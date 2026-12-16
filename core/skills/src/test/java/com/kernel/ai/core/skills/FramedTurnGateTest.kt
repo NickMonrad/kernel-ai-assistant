@@ -79,9 +79,18 @@ class FramedTurnGateTest {
         }
 
         @Test
-        fun `a read-only lookup runs in a framed turn unless a framed payload reads to it`() {
-            assertNull(timerGate.refusalForIntent("get_weather"))
-            assertEquals(FramedTurnGate.REFUSAL, FramedTurnGate(contracts, setOf("get_weather")).refusalForIntent("get_weather"))
+        fun `a read-only intent runs in a framed turn unless a framed payload reads to it`() {
+            assertNull(timerGate.refusalForIntent("get_time"))
+            assertEquals(FramedTurnGate.REFUSAL, FramedTurnGate(contracts, setOf("get_time")).refusalForIntent("get_time"))
+        }
+
+        @Test
+        fun `get_weather and find_nearby intents are refused in a framed turn, but the get_weather skill is not`() {
+            assertEquals(FramedTurnGate.REFUSAL, timerGate.refusalForIntent("get_weather"))
+            assertEquals(FramedTurnGate.REFUSAL, timerGate.refusalForIntent("find_nearby"))
+            assertEquals(FramedTurnGate.REFUSAL, timerGate.refusalForSkill("run_intent", "get_weather"))
+            assertEquals(FramedTurnGate.REFUSAL, timerGate.refusalForSkill("run_intent", "find_nearby"))
+            assertNull(timerGate.refusalForSkill("get_weather"))
         }
 
         @Test
@@ -200,6 +209,26 @@ class FramedTurnGateTest {
         }
 
         @Test
+        fun `get_weather and find_nearby through run_intent are refused by SkillExecutor`() = runTest {
+            val runIntent = mockk<Skill>()
+            every { runIntent.name } returns "run_intent"
+            every { runIntent.schema } returns SkillSchema(
+                parameters = mapOf("intent_name" to SkillParameter(type = "string", description = "intent")),
+                required = listOf("intent_name"),
+            )
+            coEvery { runIntent.execute(any()) } returns SkillResult.Success("done")
+            every { registry.get("run_intent") } returns runIntent
+            for (intent in listOf("get_weather", "find_nearby")) {
+                val result = executor.execute(
+                    """{"name": "run_intent", "arguments": {"intent_name": "$intent"}}""",
+                    timerGate,
+                )
+                assertEquals(FramedTurnGate.REFUSAL, assertInstanceOf(SkillResult.Failure::class.java, result).error, intent)
+            }
+            coVerify(exactly = 0) { runIntent.execute(any()) }
+        }
+
+        @Test
         fun `without a framed turn the same text tool call runs`() = runTest {
             val result = executor.execute("""{"name": "save_memory", "arguments": {"content": "my address"}}""")
             assertInstanceOf(SkillResult.Success::class.java, result)
@@ -242,6 +271,15 @@ class FramedTurnGateTest {
         fun `a framed intent is refused through run_intent`() {
             val result = toolSet.runIntent("cancel_timer", "{}")
             assertEquals(FramedTurnGate.REFUSAL, result["error"])
+            coVerify(exactly = 0) { registry.get(any()) }
+        }
+
+        @Test
+        fun `get_weather and find_nearby through run_intent are refused in a framed turn`() {
+            for (intent in listOf("get_weather", "find_nearby")) {
+                val result = toolSet.runIntent(intent, "{}")
+                assertEquals(FramedTurnGate.REFUSAL, result["error"], intent)
+            }
             coVerify(exactly = 0) { registry.get(any()) }
         }
 

@@ -16,6 +16,8 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 class FramedTurnGate(
     private val contracts: IntentContractRegistry,
     val framedIntents: Set<String> = emptySet(),
+    /** The text the model sees for this framed turn (the hand-off), so the send path needs no extra local (H1, L-b). */
+    val handOffText: String? = null,
 ) {
     /**
      * The refusal for a call to the skill [skillName], or null when the call may run. [intentName] is the target of a

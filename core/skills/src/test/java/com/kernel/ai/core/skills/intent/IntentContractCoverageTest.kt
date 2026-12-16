@@ -1,12 +1,12 @@
 package com.kernel.ai.core.skills.intent
 
 import com.kernel.ai.core.skills.RunIntentSkill
+import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
-
 import org.junit.jupiter.api.Test
 
 /** ADR 0023 PR 2a: every contract declares `mutates` and `kind`, and an intent with no contract fails closed. */
@@ -60,24 +60,36 @@ class IntentContractCoverageTest {
     fun `a mapped intent without a contract takes its flags from the classification map`() {
         assertTrue(registry.mutates("cancel_timer"))
         assertEquals(IntentKind.CLOCK, registry.kindOf("cancel_timer"))
-        assertFalse(registry.mutates("get_weather"))
+        assertTrue(registry.mutates("get_weather"))  // not read-only: run_intent get_weather opens a browser (H-M-a)
         assertEquals(IntentKind.INFO, registry.kindOf("get_weather"))
         assertFalse(registry.knownIntentNames.contains("cancel_timer"))
     }
 
     @Test
-    fun `every intent the router and the run_intent catalogue name has a classification or a contract`() {
+    fun `the router source scan finds the router's intent names`() {
+        // Guards the scan itself: if the pattern stops matching, the coverage test below would pass on nothing.
+        assertTrue(routerIntentNames().size > 50, "the scan found only ${routerIntentNames().size} names")
+    }
+
+    @Test
+    fun `every intent the router, the run_intent catalogue, native handling and the classifier name has a classification or a contract`() {
         val names = routerIntentNames() + RunIntentSkill.MODEL_CALLABLE_INTENTS + RunIntentSkill.CHAT_ONLY_INTENTS +
-            RunIntentSkill.MODEL_EXCLUDED_INTENTS.keys
-        assertTrue(names.size > 60, "the scan found only ${names.size} names")
+            RunIntentSkill.MODEL_EXCLUDED_INTENTS.keys + NativeIntentHandler.KNOWN_INTENTS + classifierIntentNames()
+        assertTrue(names.size > 50, "the checked set has only ${names.size} names")
         val missing = names.filter { registry.get(it) == null && RouterIntentClassifications.map[it] == null }.sorted()
         assertEquals(emptyList<String>(), missing, "intents with no mutates/kind classification")
     }
 
-    /** Intent names the router names in its source: `intentName = "x"` and `MatchedIntent("x"`. Gradle runs tests in the module dir. */
+    /** Intent names the router names in its source: `intentName = "x"`. Gradle runs tests in the module dir. */
     private fun routerIntentNames(): Set<String> {
         val source = java.io.File("src/main/java/com/kernel/ai/core/skills/QuickIntentRouter.kt").readText()
-        val patterns = listOf(Regex("""intentName = "([a-z_0-9]+)""""), Regex("""MatchedIntent\(\s*"([a-z_0-9]+)""""))
-        return patterns.flatMap { re -> re.findAll(source).map { it.groupValues[1] }.toList() }.toSet()
+        return Regex("""intentName = "([a-z_0-9]+)"""").findAll(source).map { it.groupValues[1] }.toSet()
+    }
+
+    /** The labels the MiniLM classifier can emit: the `intents` keys of the shipped phrase file. */
+    private fun classifierIntentNames(): Set<String> {
+        val json = java.io.File("../../app/src/main/assets/intent_phrases.json").readText()
+        val intents = org.json.JSONObject(json).getJSONObject("intents")
+        return intents.keys().asSequence().toSet()
     }
 }

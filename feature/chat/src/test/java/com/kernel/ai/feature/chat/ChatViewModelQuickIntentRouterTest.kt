@@ -1153,7 +1153,7 @@ class ChatViewModelQuickIntentRouterTest {
         )
 
         val viewModel = createViewModel(framedRouter())
-        advanceUntilIdle()
+        awaitBackgroundLoad { viewModel.getConversationAsText().contains("Noted.") }
         epoch.value = 1L
         viewModel.onInputChanged("tell me a joke")
         viewModel.sendMessage()
@@ -1240,6 +1240,84 @@ class ChatViewModelQuickIntentRouterTest {
         coVerify(exactly = 0) { mealPlannerCoordinator.ingestUserMessage(any(), any(), any(), any()) }
         coVerify(exactly = 0) { mealPlannerCoordinator.startOrResume(any()) }
         verify(atLeast = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a stored message the router cannot read still loads, and the replay keeps its raw text`() = runTest(dispatcher) {
+        val storedText = "the kettle note from last week"
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        every { router.route(any()) } answers { realRouter.route(firstArg()) }
+        every { router.route(storedText) } throws IllegalStateException("embedder unavailable")
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "msg-user",
+                conversationId = "conv-existing",
+                role = "user",
+                content = storedText,
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "msg-assistant",
+                conversationId = "conv-existing",
+                role = "assistant",
+                content = "Noted.",
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+
+        val viewModel = createViewModel(router)
+        awaitBackgroundLoad { viewModel.getConversationAsText().contains(storedText) }
+
+        // The replay re-derives the hand-off for stored user messages; the throw must not stop the send.
+        epoch.value = 1L
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val replay = systemPrompts.last()
+        assertTrue(replay.contains(storedText), replay)
+    }
+
+    @Test
+    fun `a framed turn retrieves RAG context for the hand-off, not the framed message`() = runTest(dispatcher) {
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) {
+            ragRepository.getRelevantContext(query = FramedTurnGate.handOffText(framedFallThrough), conversationId = any(), maxTokens = any())
+        }
+        coVerify(exactly = 0) {
+            ragRepository.getRelevantContext(query = framedInput, conversationId = any(), maxTokens = any())
+        }
+    }
+
+    /**
+     * The load routes stored user messages on Dispatchers.Default, which the test scheduler does not drive. Waits for
+     * [condition], advancing the scheduler between real-time checks.
+     */
+    private suspend fun TestScope.awaitBackgroundLoad(condition: () -> Boolean) {
+        repeat(400) {
+            advanceUntilIdle()
+            if (condition()) return
+            Thread.sleep(5)
+        }
+        throw AssertionError("the background load did not finish")
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(

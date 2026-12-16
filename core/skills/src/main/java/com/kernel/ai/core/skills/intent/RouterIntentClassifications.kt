@@ -10,9 +10,12 @@ data class IntentClassification(val mutates: Boolean, val kind: IntentKind)
  */
 object RouterIntentClassifications {
 
-    /** Lookups that change nothing. Every other listed name mutates. */
+    /**
+     * Lookups that change nothing. Every other listed name mutates. get_weather and find_nearby are not here: via
+     * run_intent they open a browser or Maps, so a framed turn must not reach them (the get_weather skill is allowed
+     * separately, in FramedTurnGate).
+     */
     private val READ_ONLY: Set<String> = setOf(
-        "get_weather",
         "get_system_info",
         "get_time",
         "get_date",
@@ -25,7 +28,6 @@ object RouterIntentClassifications {
         "list_notes",
         "list_important_dates",
         "read_calendar_events",
-        "find_nearby",
         "calculate_arithmetic",
         "convert_cooking_measure",
         "convert_units",
