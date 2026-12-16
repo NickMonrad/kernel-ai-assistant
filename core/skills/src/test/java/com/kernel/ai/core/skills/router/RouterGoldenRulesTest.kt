@@ -126,6 +126,13 @@ class RouterGoldenRulesTest {
     }
 
     @Test
+    fun `known_fail gate - a known_fail row that starts falling through stays green`() {
+        val kf = row("""{"id":"t.kf6","phrase":"set a timer for 5 minutes and cancel the alarm","expect":{"route":"intent","intent":"set_timer"},"status":"known_fail","issue":2623,"observed":"RegexMatch(cancel_alarm, {})","source":"owner","review":"reviewed","tags":[]}""")
+        val got = "FallThrough(bestGuess=null)"
+        assertNull(RouterGolden.problem(kf, "expected intent set_timer, got $got", got))
+    }
+
+    @Test
     fun `parse fails on an unknown expect key instead of ignoring it`() {
         val typo = addMilk.replace("\"route\":\"intent\"", "\"route\":\"intent\",\"forbiden\":[\"set_alarm\"]")
         val e = assertThrows(IllegalArgumentException::class.java) { row(typo) }

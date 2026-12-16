@@ -196,7 +196,8 @@ object RouterGolden {
     /**
      * The text of a clause once its wake lead and frame head are removed. The lead is stripped by the public
      * [QuickIntentRouter.stripAppNameLead] (#2551) — the same rule production uses, so this shared code and the
-     * device runner in :app cannot drift from it.
+     * device runner in :app cannot drift from it. It strips only the app-name lead ("(hey )?jandal"); greeting
+     * leads ("kia ora", "hi") are not stripped here.
      */
     private fun framedText(phrase: String): String {
         var text = QuickIntentRouter.stripAppNameLead(phrase).lowercase()
@@ -315,7 +316,7 @@ object RouterGolden {
             failure == null -> "known_fail row now passes, change its status to pass: ${row.id}"
             isForbiddenOrThrown(failure) && got != row.observed ->
                 "known_fail row changed to a forbidden or failing result (#2623 gate): ${row.id}: recorded ${row.observed}, got $got"
-            intentOfGot(got) != intentOfGot(row.observed.orEmpty()) ->
+            intentOfGot(got) != null && intentOfGot(got) != intentOfGot(row.observed.orEmpty()) ->
                 "known_fail row changed to a different intent (#2623 gate): ${row.id}: recorded ${row.observed}, got $got"
             else -> null
         }
