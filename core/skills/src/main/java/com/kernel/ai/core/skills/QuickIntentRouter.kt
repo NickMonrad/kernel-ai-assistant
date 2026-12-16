@@ -88,8 +88,6 @@ class QuickIntentRouter(
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
     /** Debug-only bypass of the frame steps (ADR-0023 migration; see [RouterFrames.bypassEnabled]). Default off. */
     private val frameBypass: () -> Boolean = { false },
-    /** D7 switch (ADR-0023). Tests flip it here; production uses [RouterFrames.NEED_TO_RUNS_OTHER_COMMANDS]. */
-    private val needToRunsOther: Boolean = RouterFrames.NEED_TO_RUNS_OTHER_COMMANDS,
 ) {
 
     /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
@@ -5992,6 +5990,27 @@ class QuickIntentRouter(
         return routeUnguarded(input)
     }
 
+    /** The contracted risk of [intentName] (LOW when unknown), from the injected registry or the default one. */
+    private fun riskOf(intentName: String): IntentRiskLevel =
+        (intentContractRegistry ?: defaultContractRegistry).riskLevel(intentName)
+
+    private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {
+        com.kernel.ai.core.skills.intent.IntentContractRegistry()
+    }
+
+    /**
+     * Frame 4 "can I X" (owner amendment 17 Dec 2026): the regex read of [payload] when it runs. Null when a capability
+     * marker is present, the intent is HIGH or cancel/stop of an alarm or timer, or a clock intent lacks a leading clock verb.
+     */
+    private fun canIRun(payload: String): RouteResult? {
+        if (RouterFrames.hasCapabilityMarker(payload)) return null
+        val read = routeUnguarded(payload, regexOnly = true)
+        val intent = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent ?: return null
+        if (intent.intentName in RouterFrames.CANCEL_INTENTS || riskOf(intent.intentName) == IntentRiskLevel.HIGH) return null
+        if (intent.intentName in CLOCK_REQUEST_INTENTS && !RouterFrames.startsWithClockVerb(payload)) return null
+        return read
+    }
+
     private fun routeUnguarded(
         input: String,
         stripTrailing: Boolean = true,
@@ -6029,13 +6048,24 @@ class QuickIntentRouter(
                 val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
                     ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
                         (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))
-                // F1: with the switch on, any other command the payload names runs, except the cancel intents.
+                // D7 (owner ruling 17 Dec 2026): "I need to / have to / got to X" runs a plain command; only cancelling or
+                // stopping an alarm or timer stays a Statement (RouterFrames.CANCEL_INTENTS). Owner amendment, 17 Dec 2026:
+                // a HIGH-risk intent never runs from this frame (the model answers and offers).
                 val other = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent
-                val runsOther = needToRunsOther && other != null && other.intentName !in RouterFrames.CANCEL_INTENTS
-                return if (clockRequest || runsOther) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
+                // A clock intent runs only with a clock verb at the payload's start (clockRequest); it is not a plain command.
+                val plainCommand = other != null && other.intentName !in RouterFrames.CANCEL_INTENTS &&
+                    other.intentName !in CLOCK_REQUEST_INTENTS && riskOf(other.intentName) != IntentRiskLevel.HIGH
+                return if (clockRequest || plainCommand) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
             }
             when (val verdict = RouterFrames.verdictOf(leadStripped.text, leadStripped.politeQuestion)) {
-                is RouterFrames.Verdict.Framed -> return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
+                is RouterFrames.Verdict.Framed -> {
+                    // Frame 4, owner amendment 17 Dec 2026: "can I X" runs X when X is a plain, non-HIGH command with no
+                    // capability marker. Otherwise it stays a framed Question.
+                    if (verdict.frame == FallThroughFrame.Question) {
+                        RouterFrames.canIPayload(leadStripped.text)?.let { payload -> canIRun(payload)?.let { return it } }
+                    }
+                    return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
+                }
                 RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
                 null -> Unit
             }

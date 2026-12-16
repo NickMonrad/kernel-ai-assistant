@@ -147,15 +147,31 @@ internal object RouterFrames {
     /** The clause after a leading "I need to" with no adjunct removed. The debug bypass uses it, as the pre-PR lead did. */
     fun needToPayload(clause: String): String? = NEED_TO_HEAD_RE.matchEntire(clause.trim())?.groupValues?.get(1)?.trim()
 
+    /**
+     * Frame 4 (owner 17 Dec 2026): the payload after "can I" (adjunct removed), or null when [clause] is not a "can I"
+     * question. Only the "can I" head is a candidate to run; "should I", "did I" and the rest stay framed.
+     */
+    fun canIPayload(clause: String): String? =
+        CAN_I_PAYLOAD_RE.matchEntire(withoutAdjunct(clause).trim())?.groupValues?.get(1)?.trim()
+
+    private val CAN_I_PAYLOAD_RE = Regex("""^can\s+i\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Capability markers (owner 17 Dec 2026): a "can I" payload with one of these asks about a capability (here, at once,
+     * while, without, through Jandal), not a plain command, so it stays a Question.
+     */
+    private val CAPABILITY_MARKER_RE = Regex(
+        """\b(?:from\s+here|on\s+(?:this|here)|on\s+my\s+phone|(?:through|with|using)\s+(?:jandal|you|the\s+app)""" +
+            """|from\s+the\s+lock\s+screen|while|without|at\s+once|at\s+the\s+same\s+time|more\s+than\s+one)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a "can I" payload holds a capability marker (frame 4, owner 17 Dec 2026). */
+    fun hasCapabilityMarker(payload: String): Boolean = CAPABILITY_MARKER_RE.containsMatchIn(payload)
+
     /** True when [text] starts with a negated command head (frame 2). The bypass uses it for the pre-PR negation check. */
     fun negatedHead(text: String): Boolean = NEGATED_COMMAND_HEAD_RE.containsMatchIn(text)
 
     /** Cancel intents that a "I need to …" statement never runs, even with the D7 switch on (#2671 F1). */
     val CANCEL_INTENTS: Set<String> = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
-
-    /**
-     * OWNER DECISION PENDING (ADR-0023 D7, #2671 review): does "I need to <non-clock command>" run the command? False: it
-     * is a Statement, nothing runs. True: a regex match on the payload runs. Changing this is the whole decision.
-     */
-    const val NEED_TO_RUNS_OTHER_COMMANDS = false
 }

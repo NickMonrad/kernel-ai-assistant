@@ -3,6 +3,8 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.IntentClassifier
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.intent.IntentRiskLevel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -152,8 +154,8 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `I need to find a gas station is a statement, not a search`() {
-            assertFrame("I need to find a gas station", FallThroughFrame.Statement)
+        fun `I need to find a pharmacy runs find_nearby (D7 owner ruling 17 Dec)`() {
+            assertEquals("RegexMatch:find_nearby", describe(router.route("I need to find a pharmacy")))
         }
 
         @Test
@@ -272,10 +274,8 @@ class RouterFramesTest {
     }
 
     @Nested
-    @DisplayName("D7 switch (#2671 F1): tests flip the switch as a parameter")
-    inner class D7Switch {
-
-        private val switchOn: QuickIntentRouter by lazy { QuickIntentRouter(classifier = spy, needToRunsOther = true) }
+    @DisplayName("D7 (owner ruling 17 Dec 2026): I need to X runs a plain command; cancel or stop of an alarm or timer does not")
+    inner class D7Runs {
 
         @ParameterizedTest(name = "[{index}] {0}")
         @ValueSource(
@@ -287,26 +287,28 @@ class RouterFramesTest {
                 "I need to turn off the alarm",
             ],
         )
-        fun `with the switch on, cancel phrasings stay a statement`(input: String) {
-            val result = switchOn.route(input)
-            assertTrue(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Statement, "'$input' got $result")
+        fun `cancel or stop of an alarm or timer stays a statement`(input: String) {
+            assertFrame(input, FallThroughFrame.Statement)
         }
 
         @Test
-        fun `with the switch on, I need to call mum runs make_call`() {
-            val result = switchOn.route("I need to call mum")
-            assertEquals("RegexMatch:make_call", describe(result))
-        }
-
-        @Test
-        fun `with the switch on, a reminder payload is restored as NeedsSlot`() {
-            val result = switchOn.route("I need to set a reminder to pay the power bill at 5")
-            assertEquals("NeedsSlot:add_reminder", describe(result))
-        }
-
-        @Test
-        fun `with the switch off, I need to call mum is a statement`() {
+        fun `I need to call mum is a statement, make_call is HIGH risk (owner 17 Dec)`() {
             assertFrame("I need to call mum", FallThroughFrame.Statement)
+        }
+
+        @Test
+        fun `I need to set a reminder to pay the power bill at 5 restores the NeedsSlot`() {
+            assertEquals("NeedsSlot:add_reminder", describe(router.route("I need to set a reminder to pay the power bill at 5")))
+        }
+
+        @Test
+        fun `I need to find a pharmacy runs find_nearby`() {
+            assertEquals("RegexMatch:find_nearby", describe(router.route("I need to find a pharmacy")))
+        }
+
+        @Test
+        fun `I need to add milk to the shopping list runs add_to_list`() {
+            assertEquals("RegexMatch:add_to_list", describe(router.route("I need to add milk to the shopping list")))
         }
     }
 
@@ -329,6 +331,84 @@ class RouterFramesTest {
             val result = router.route("can't you just set an alarm for 7")
             assertTrue(result is RouteResult.NeedsSlot, "got $result")
             assertEquals("set_alarm", (result as RouteResult.NeedsSlot).intent.intentName)
+        }
+    }
+
+    /** One phrasing per HIGH-risk intent. The coverage test below fails if a HIGH intent has no phrasing here. */
+    private val HIGH_SAMPLES = mapOf(
+        "make_call" to "call mum",
+        "send_sms" to "text Sarah running late",
+        "send_email" to "email Sarah the invoice",
+        "remove_important_date" to "remove Sarah's birthday",
+    )
+
+    @Nested
+    @DisplayName("Owner 17 Dec: HIGH-risk intents never run from a frame; can I runs plain commands")
+    inner class HighRiskAndCanI {
+
+        @Test
+        fun `every HIGH contract has a sample phrasing, so the block below covers it`() {
+            assertEquals(HIGH_SAMPLES.keys, IntentContractRegistry().intentsWithRisk(IntentRiskLevel.HIGH))
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(strings = ["make_call", "send_sms", "send_email", "remove_important_date"])
+        fun `a HIGH intent is a statement under I need to`(intent: String) {
+            val sample = HIGH_SAMPLES.getValue(intent)
+            assertEquals("$intent", intentOf(router.route(sample)), "sample for $intent must route to it alone")
+            assertFrame("I need to $sample", FallThroughFrame.Statement)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(strings = ["make_call", "send_sms", "send_email", "remove_important_date"])
+        fun `a HIGH intent is a question under can I`(intent: String) {
+            val sample = HIGH_SAMPLES.getValue(intent)
+            assertFrame("can I $sample", FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "can I set a timer for 5 minutes",
+                "can I play some music",
+                "can I add eggs to the shopping list",
+                "can I turn on the torch",
+            ],
+        )
+        fun `can I plus a plain command runs it`(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch || result is RouteResult.NeedsSlot, "'$input' got $result")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "can I set two timers at once",
+                "can I set an alarm for 6 without it ringing",
+                "can I set a timer from the lock screen",
+                "can I play music while the timer's running",
+                "can I set alarms on this",
+            ],
+        )
+        fun `can I with a capability marker stays a question`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+
+        @Test
+        fun `can you set a timer is still a polite request, unchanged`() {
+            assertEquals("set_timer", intentOf(router.route("can you set a timer for 5 minutes")))
+        }
+
+        @Test
+        fun `should I and did I stay framed questions`() {
+            assertFrame("should I set an alarm for 6 at once", FallThroughFrame.Question)
+            assertFrame("did I set an alarm", FallThroughFrame.Question)
+        }
+
+        private fun intentOf(r: RouteResult): String? = when (r) {
+            is RouteResult.RegexMatch -> r.intent.intentName
+            is RouteResult.NeedsSlot -> r.intent.intentName
+            else -> null
         }
     }
 }
