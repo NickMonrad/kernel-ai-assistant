@@ -417,8 +417,8 @@ The intent step recognises the idiom and routes to `get_weather`. The wording do
 
 ### Owner rulings
 
-- **16 Dec 2026:** *"what's it doing outside"*, *"is it gonna be a scorcher"* and *"is it bucketing down"* route to
-  `get_weather`. Issue #2639.
+- **16 Dec 2026:** weather idioms route to `get_weather`: *scorcher* (a hot day), *bucketing down* (heavy rain), and
+  *what's it doing* + a place or time. Issue #2639.
 
 ### Pipeline step and issue
 
