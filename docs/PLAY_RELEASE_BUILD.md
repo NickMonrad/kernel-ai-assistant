@@ -310,8 +310,8 @@ Owner setup, in Google Cloud project `jandal-play` (project number `784055224291
    gcloud iam workload-identity-pools providers create-oidc github-actions --project=jandal-play --location=global \
      --workload-identity-pool=github \
      --issuer-uri=https://token.actions.githubusercontent.com \
-     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref" \
-     --attribute-condition="assertion.repository == 'NickMonrad/kernel-ai-assistant' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref.startsWith('NickMonrad/kernel-ai-assistant/.github/workflows/play-promote.yml@')"
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+     --attribute-condition="assertion.repository == 'NickMonrad/kernel-ai-assistant' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref.startsWith('NickMonrad/kernel-ai-assistant/.github/workflows/play-promote.yml@refs/heads/main')"
    ```
 
    The provider resource name is `projects/784055224291/locations/global/workloadIdentityPools/github/providers/github-actions`.
@@ -341,7 +341,7 @@ Limits to know about:
 
 ##### Promote a release: one-time setup for `play-production`
 
-Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. Until it exists, a non-dry run will not find the reviewer gate.
+Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. GitHub creates an environment named in a job silently, with no protection rules, if it does not exist. So the **Validate promotion** job checks the approval environment before any approval is requested (`scripts/release/play_environment_check.sh`). It refuses unless the environment reads back as HTTP 200 with a required reviewer, `can_admins_bypass` false, and a deployment branch policy. A missing `play-production` therefore stops the run before anything else happens.
 
 | Setting | Value |
 |---|---|
@@ -349,6 +349,7 @@ Create **Settings › Environments › New environment › `play-production`** *
 | Prevent self-review | Off, as for `play-release` |
 | Allow administrators to bypass configured protection rules | Off |
 | Deployment branches and tags | **Selected branches and tags**, `main` only |
+| Environment secrets | **None.** Add nothing here |
 
 The environment holds **no secrets**. Its protection is the required reviewer, and sign-in is the keyless setup above. Do not add the upload keystore or any service-account key here.
 

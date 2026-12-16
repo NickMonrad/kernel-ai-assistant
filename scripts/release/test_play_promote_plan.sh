@@ -200,6 +200,63 @@ run_main "no access token: refused before any call" refused \
 run_main "HTTP 500 reading a track: refused with ::error::" refused \
   FAKE_HTTP_FAIL=tracks PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 42
 
+# ── Approval-environment check (play_environment_check.sh): fixture JSON and a stub API ──
+envcheck="$here/play_environment_check.sh"
+REVIEWED='"protection_rules":[{"type":"required_reviewers","reviewers":[{"type":"User","reviewer":{"login":"NickMonrad"}}]},{"type":"branch_policy"}]'
+printf '{%s,"can_admins_bypass":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$REVIEWED" > "$fx/env_ok.json"
+printf '{%s,"can_admins_bypass":true,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$REVIEWED" > "$fx/env_bypass.json"
+printf '{"protection_rules":[{"type":"branch_policy"}],"can_admins_bypass":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' > "$fx/env_no_reviewer.json"
+printf '{"protection_rules":[{"type":"required_reviewers","reviewers":[]}],"can_admins_bypass":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' > "$fx/env_empty_reviewers.json"
+printf '{%s,"can_admins_bypass":false,"deployment_branch_policy":null}' "$REVIEWED" > "$fx/env_no_branch.json"
+printf '{%s,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$REVIEWED" > "$fx/env_bypass_missing.json"
+
+# expect_env <ok|refused> <label> <env_json>
+expect_env() {
+  local want="$1" label="$2" json="$3" out rc
+  out="$( (source "$envcheck"; check_environment_json play-production "$json") 2>&1 )" && rc=0 || rc=$?
+  if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused, expected ok): $label -> $out"; failures=$((failures + 1)); return; fi
+  if [ "$want" = refused ]; then
+    if [ "$rc" -eq 0 ]; then echo "FAIL (accepted, expected refusal): $label -> $out"; failures=$((failures + 1)); return; fi
+    if ! grep -q '::error::' <<<"$out"; then echo "FAIL (no ::error::): $label -> $out"; failures=$((failures + 1)); return; fi
+  fi
+  echo "ok: environment $want $label"
+}
+
+expect_env ok "protected: reviewer, admin bypass off, branch policy set" "$fx/env_ok.json"
+expect_env refused "admin bypass on" "$fx/env_bypass.json"
+expect_env refused "admin bypass missing from the reply" "$fx/env_bypass_missing.json"
+expect_env refused "no required reviewer" "$fx/env_no_reviewer.json"
+expect_env refused "required reviewers list empty" "$fx/env_empty_reviewers.json"
+expect_env refused "no deployment branch policy" "$fx/env_no_branch.json"
+
+# main() with a stub API: HTTP 404 (environment missing) and HTTP 200 with a protected environment.
+estub="$fx/estub"; mkdir -p "$estub"
+cat > "$estub/curl" <<'STUB'
+#!/usr/bin/env bash
+# Stub GitHub API: copies FAKE_ENV_JSON to the -o file and prints FAKE_ENV_CODE.
+out=/dev/null
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -w|-H) shift 2 ;;
+    -sS|-s) shift ;;
+    *) shift ;;
+  esac
+done
+cp "$FAKE_ENV_JSON" "$out"
+printf '%s' "$FAKE_ENV_CODE"
+STUB
+chmod +x "$estub/curl"
+env_main() { env PATH="$estub:$PATH" GH_TOKEN=t GITHUB_REPOSITORY=NickMonrad/kernel-ai-assistant \
+  FAKE_ENV_JSON="$fx/env_ok.json" "$@"; }
+
+out="$( (env_main FAKE_ENV_CODE=200 bash "$envcheck" play-release) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -eq 0 ] && grep -q "environment check ok" <<<"$out"; then echo "ok: environment main, HTTP 200 and protected"; else echo "FAIL: environment main 200 -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=404 bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out" && grep -q "HTTP 404" <<<"$out"; then echo "ok: environment main refuses HTTP 404 (missing environment)"; else echo "FAIL: environment main 404 -> $out"; failures=$((failures + 1)); fi
+out="$( (env -u GH_TOKEN bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment main refuses without GH_TOKEN"; else echo "FAIL: environment main without token -> $out"; failures=$((failures + 1)); fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
   exit 1

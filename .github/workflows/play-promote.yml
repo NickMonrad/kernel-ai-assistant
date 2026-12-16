@@ -75,6 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Read-only: lets the environment check read the approval environment's protection rules.
+      actions: read
     outputs:
       environment: ${{ steps.plan.outputs.environment }}
       from_track: ${{ steps.plan.outputs.from_track }}
@@ -131,6 +133,16 @@ jobs:
             exit 1
           fi
           cat plan.env >> "$GITHUB_OUTPUT"
+
+      # Before approval: an environment that does not exist is created silently with no protection, so
+      # refuse unless the approval environment exists with a required reviewer, admin bypass off and a
+      # branch policy. Dry runs name no environment.
+      - name: Check the approval environment is protected
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT_NAME: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+        run: bash scripts/release/play_environment_check.sh "$ENVIRONMENT_NAME"
 
       - name: Summary
         env:
