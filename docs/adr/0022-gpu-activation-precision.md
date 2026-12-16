@@ -6,7 +6,7 @@ decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 
 
 # GPU activation precision: FP32 on Qualcomm flagships and MID_RANGE GPUs
 
-With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno GPU. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default.
+With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default.
 
 ## Context
 
@@ -20,7 +20,7 @@ With LiteRT's default FP16 activations, Gemma garbles digits and words on the Ad
 - `BackendType.activationDataType` returns `FLOAT32` for a GPU engine when either (a) the SoC manufacturer is `qualcomm` or `qti`, the hardware tier is `FLAGSHIP`, and total RAM is at least `FLOAT32_MIN_TOTAL_RAM_BYTES` (10 GiB), or (b) the hardware tier is `MID_RANGE`, on any SoC manufacturer (16 Dec, #968). The S23U qualifies by the S23U evidence. The Honor Magic8 Pro qualifies by spec; no READY event has confirmed it yet.
 - MID_RANGE evidence (#968): on the S21 (Exynos 2100, Mali, soc_manufacturer=Samsung, E-2B), FP16 stored 0/10 numbers exactly and restated 0/5. FLOAT32 got 10/10 and 5/5, at about 2x the time to first token. Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
 - Every other case gets `null`, the LiteRT default: other FLAGSHIP GPUs (for example a non-Qualcomm SoC), FLAGSHIP phones below 10 GiB, LOW_POWER, CPU, NPU and AUTO.
-- A FLOAT32 GPU init also needs free memory. `planGpuAttempts` (EngineAttemptPlan.kt) needs ActivityManager `availMem` of at least 2 GiB. FLAGSHIP tries FLOAT32 only above 2 GiB plus `FLOAT32_EXTRA_AVAIL_MEM_BYTES` (1,600 MiB), 3.6 GiB in total. MID_RANGE tries FLOAT32 only at or above `MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES` (3.2 GiB, 16 Dec, #968). Below the gate it starts at the default precision on the GPU (reason "float32 memory short"), not on the CPU. If the FLOAT32 init fails, it retries at the default precision, then falls back to CPU. Below 2 GiB the GPU is skipped (see Consequences).
+- A FLOAT32 GPU init also needs free memory. `planGpuAttempts` (EngineAttemptPlan.kt) needs ActivityManager `availMem` of at least 2 GiB. FLAGSHIP tries FLOAT32 only at or above 2 GiB plus `FLOAT32_EXTRA_AVAIL_MEM_BYTES` (1,600 MiB), 3.6 GiB in total. MID_RANGE tries FLOAT32 only at or above `MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES` (3.2 GiB, 16 Dec, #968). Below the gate it starts at the default precision on the GPU (reason "float32 memory short"), not on the CPU. If the FLOAT32 init fails, it retries at the default precision, then falls back to CPU. Below 2 GiB the GPU is skipped (see Consequences).
 
 ## Considered options
 
@@ -51,7 +51,7 @@ Option C: exact saves are tracked separately in #2636, and FP32 applies to S21-c
 
 - **Rule:** GPU on the MID_RANGE tier gets FLOAT32 on any SoC manufacturer (`HardwareTier.MID_RANGE` branch in `activationDataType`).
 - **Gate:** the MID_RANGE init gate is ActivityManager `availMem` of 3.2 GiB. It is the lowest of three measured S21 cold-launch readings (3,395, 3,970 and 4,142 MiB), minus 0.1 GiB and rounded down to 0.1 GiB. The lowest reading leaves about 0.12 GiB (about 118 MiB) of margin above the gate. The gate is never set below 3.0 GiB. Changing the gate is a tighten or a loosen, not a revert of the rule.
-- **S21 evidence:** FP16 0/10 exact and 0/5 restated; FLOAT32 10/10 and 5/5, at about 2x the time to first token. Memory: a 5-turn FLOAT32 run (2 turns with the screen off) was not killed. The lowest `/proc` MemAvailable was 1,006 MiB at engine ready, and the process PSS was about 0.5 to 0.65 GB above the default precision (#968).
+- **S21 evidence:** FP16 0/10 exact and 0/5 restated; FLOAT32 10/10 and 5/5, at about 2x the time to first token. Memory: a 5-turn FLOAT32 run (2 turns with the screen off) was not killed. The lowest `/proc` MemAvailable was 1,006 MiB at engine ready (debug override run; availMem at init not recorded, so this is not the post-init headroom at the 3.2 GiB gate, which is unmeasured), and the process PSS was about 0.5 to 0.65 GB above the default precision (#968).
 - **Revert the MID_RANGE rule:** delete the `HardwareTier.MID_RANGE` branch in `BackendType.activationDataType()`. Every MID_RANGE GPU then returns to the LiteRT default.
 
 ## Revert knobs
@@ -68,7 +68,7 @@ In `EngineAttemptPlan.kt`:
 
 ## Consequences
 
-- The S21 (Exynos 2100, Mali, 7 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init. Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
+- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init. Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
 - Inflect Micro (1024 MiB floor) may be refused more often on 8 GB phones under FP32; it falls back cleanly.
 - If MemAvailable is below 2 GiB at init, the GPU is skipped and E-4B runs on CPU. The 0.1.23 Play smoke on the S23U had 1,408 MB free and TTFT of 27 to 129 s (#2392, 10 Dec).
 - Between 2 GiB and the gate (3.2 GiB on MID_RANGE, 3.6 GiB on FLAGSHIP), a qualifying phone starts the GPU at the default precision (logged as `float32 memory short`).

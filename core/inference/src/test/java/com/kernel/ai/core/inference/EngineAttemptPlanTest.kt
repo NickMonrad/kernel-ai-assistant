@@ -163,7 +163,7 @@ class EngineAttemptPlanTest {
     private val mib = 1024L * 1024
 
     @Test
-    fun `S23U MemTotal plans FLOAT32 GPU first, a 7_2 GiB MID_RANGE S21 plans FLOAT32 GPU above its gate`() {
+    fun `S23U MemTotal plans FLOAT32 GPU first, a 7_2 GiB MID_RANGE S21 plans FLOAT32 GPU at its gate`() {
         val midRam = (7.2 * 1024 * 1024 * 1024).toLong()
         val s23uAttempts = planEngineAttempts(
             BackendType.GPU,
