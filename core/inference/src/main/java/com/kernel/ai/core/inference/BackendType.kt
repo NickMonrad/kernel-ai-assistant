@@ -35,8 +35,9 @@ private val GPU_ACTIVATION_DATA_TYPE: ActivationDataType = ActivationDataType.FL
 
 /**
  * Lowercased SoC manufacturers whose FLAGSHIP GPUs can get [GPU_ACTIVATION_DATA_TYPE] (S23U and
- * Honor Magic8 Pro, both Qualcomm). Revert: make this `emptySet()`, which restores the LiteRT
- * default everywhere.
+ * Honor Magic8 Pro, both Qualcomm). Revert FLAGSHIP only: make this `emptySet()`, which removes
+ * FLOAT32 from FLAGSHIP GPUs. It does not touch the MID_RANGE rule. To revert MID_RANGE, delete its
+ * `HardwareTier.MID_RANGE` branch in [activationDataType].
  */
 private val FLOAT32_SOC_MANUFACTURERS = setOf("qualcomm", "qti")
 
@@ -53,9 +54,19 @@ private val FLOAT32_SOC_MANUFACTURERS = setOf("qualcomm", "qti")
 internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 10L * 1024 * 1024 * 1024
 
 /**
- * Activation precision for an engine on this backend. GPU on a Qualcomm FLAGSHIP SoC with at least
- * [FLOAT32_MIN_TOTAL_RAM_BYTES] gets FLOAT32. Other GPUs (e.g. Exynos/Mali, MID_RANGE Qualcomm,
- * unknown manufacturer, below 10 GiB) and CPU/NPU return null, the LiteRT default.
+ * Activation precision for an engine on this backend.
+ *
+ * GPU on a Qualcomm FLAGSHIP SoC with at least [FLOAT32_MIN_TOTAL_RAM_BYTES] gets FLOAT32 (#1765,
+ * #2392). GPU on a MID_RANGE tier gets FLOAT32 on any SoC manufacturer (#968). Measured on the S21
+ * (Exynos 2100, Mali, soc_manufacturer=Samsung, E-2B): FP16 stored 0/10 numbers exactly and restated 0/5,
+ * while FLOAT32 got 10/10 and 5/5, at about 2x the time to first token. Adreno, MediaTek and Tensor
+ * MID_RANGE phones are unmeasured; FLAGSHIP Adreno shows the same FP16 corruption (#2395). The engine
+ * init planner then applies the MID_RANGE headroom gate ([MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES]) and
+ * falls back to default precision on the GPU when memory is short. Revert the MID_RANGE rule: delete
+ * the `HardwareTier.MID_RANGE` branch below, which restores the LiteRT default on MID_RANGE GPUs.
+ *
+ * LOW_POWER, CPU, NPU and AUTO return null, the LiteRT default. FLAGSHIP GPUs that are not Qualcomm,
+ * or below 10 GiB, also return null.
  */
 fun BackendType.activationDataType(
     socManufacturer: String,
@@ -64,13 +75,12 @@ fun BackendType.activationDataType(
 ): ActivationDataType? =
     when (this) {
         BackendType.GPU ->
-            if (socManufacturer.trim().lowercase() in FLOAT32_SOC_MANUFACTURERS &&
-                tier == HardwareTier.FLAGSHIP &&
-                totalRamBytes >= FLOAT32_MIN_TOTAL_RAM_BYTES
-            ) {
-                GPU_ACTIVATION_DATA_TYPE
-            } else {
-                null
+            when {
+                tier == HardwareTier.MID_RANGE -> GPU_ACTIVATION_DATA_TYPE
+                socManufacturer.trim().lowercase() in FLOAT32_SOC_MANUFACTURERS &&
+                    tier == HardwareTier.FLAGSHIP &&
+                    totalRamBytes >= FLOAT32_MIN_TOTAL_RAM_BYTES -> GPU_ACTIVATION_DATA_TYPE
+                else -> null
             }
         BackendType.CPU, BackendType.NPU, BackendType.AUTO -> null
     }

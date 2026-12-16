@@ -61,6 +61,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -175,9 +176,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -714,6 +717,11 @@ class ChatViewModel @Inject constructor(
      * See issue #621.
      */
     private var pendingConfirmationIntent: QuickIntentRouter.MatchedIntent? = null
+
+    /**
+     * The mutating-tool gate for the turn in progress: set only for a framed fall-through (ADR 0023, PR 2a). The legacy
+     * text tool-call path reads it in [tryExecuteToolCall].
+     */
 
     /**
      * #2079 experimental: the place-name question awaiting yes/no/silence. Set only when the
@@ -1647,10 +1655,11 @@ class ChatViewModel @Inject constructor(
         continuationProbe: Boolean,
         thinkingOff: Boolean,
         finalRetry: Boolean,
+        turnGate: FramedTurnGate?,
     ): Flow<GenerationResult> {
         // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
         if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
-        return when {
+        val source = when {
             abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
             continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
             thinkingOff -> inferenceEngine.generateWithoutThinking(
@@ -1660,6 +1669,12 @@ class ChatViewModel @Inject constructor(
             )
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
+        }
+        // #2668: the tool gate is armed for exactly this generation, under the toolset's lock, so an overlapping turn or
+        // another chat ViewModel sharing the toolset cannot clear or replace it. Sends are not blocked. The lock also covers
+        // each turn's post-processing after the generation ends (latency only).
+        return flow {
+            kernelAIToolSet.withFramedTurnGate(turnGate) { emitAll(source) }
         }
     }
 
@@ -1896,6 +1911,25 @@ class ChatViewModel @Inject constructor(
         conversationEpochSeen = inferenceEngine.conversationEpoch.value
     }
 
+    /**
+     * Builds the gate for a framed fall-through and keeps its hand-off in the engine history (ADR 0023 PR 2a). The gate is
+     * not armed here: [passGeneration] arms it for this turn's own generation (#2668). The hand-off is saved on the user
+     * message, so a reopened chat replays it (#2668).
+     */
+    private suspend fun beginFramedTurn(framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?, userMsgId: String): FramedTurnGate? {
+        val gate = framedFallThrough?.let {
+            FramedTurnGate(intentContractRegistry, it.framedIntents, FramedTurnGate.handOffText(it))
+        }
+        framedFallThrough?.let { fallThrough ->
+            val handOff = FramedTurnGate.handOffText(fallThrough)
+            conversationRepository.saveEngineContent(userMsgId, handOff)
+            _messages.update { messages ->
+                messages.map { if (it.id == userMsgId) it.copy(engineContent = handOff) else it }
+            }
+        }
+        return gate
+    }
+
     private suspend fun initializeConversation() {
         try {
             val isFreshConversation = navConversationId == null
@@ -1933,6 +1967,8 @@ class ChatViewModel @Inject constructor(
                         content = entity.content,
                         thinkingText = entity.thinkingText,
                         toolCall = entity.toolCallJson?.let(::toolCallInfoFromJson),
+                        // ADR 0023: the engine keeps a framed message's hand-off, saved at send time (#2668).
+                        engineContent = entity.engineContent,
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -3331,6 +3367,8 @@ class ChatViewModel @Inject constructor(
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
         // The turn's user message id while it is in flight; cleared when the turn ends (#2389).
         var turnInFlightUserMsgId = ""
+        // This turn's framed gate (ADR 0023 PR 2a). Captured by the launch, so the field it mirrors can be reset by a later send.
+        var turnGate: FramedTurnGate? = null
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -3509,8 +3547,11 @@ class ChatViewModel @Inject constructor(
             val hasActiveMealPlanSession = !safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 mealPlanSessionRepository.hasActiveSessionForConversation(convId)
+            // ADR 0023 PR 2a: a framed turn never starts or continues the planner, which writes meal-plan state.
+            val framedRoute = (mealPlannerRoute as? QuickIntentRouter.RouteResult.FallThrough)?.frame != null
             if (!safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
+                !framedRoute &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
                 // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
@@ -3657,11 +3698,19 @@ class ChatViewModel @Inject constructor(
                 applyOrchTestOverride(text, mealPlannerRoute)
             }
             var routeResult = routeAfterOverride
+            // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
+            // and the engine history keeps the hand-off text and note, not the full message.
+            val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
+                ?.takeIf { it.frame != null && !safeRunIntentTest }
+            // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
+            turnGate = beginFramedTurn(framedFallThrough, userMsgId)
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
                     ?.content
-                if (dispatchAnaphoricListAdd(text, previousUserMessage, convId, submitMode)) return@launch
+                if (framedFallThrough == null && dispatchAnaphoricListAdd(text, previousUserMessage, convId, submitMode)) {
+                    return@launch
+                }
             }
             val explicitWikipediaQuery = if (safeRunIntentTest) null else extractExplicitWikipediaQuery(text)
             val matchedIntent = explicitWikipediaQuery?.let {
@@ -4207,7 +4256,7 @@ class ChatViewModel @Inject constructor(
             val priorImportantDateIntent = if (safeRunIntentTest) {
                 null
             } else {
-                when (val priorRoute = previousBypassUser?.let { quickIntentRouter.route(it) }) {
+                when (val priorRoute = previousBypassUser?.let { quickIntentRouter.routePayload(it, QuickIntentRouter.PayloadKind.PreviousTurn) }) {
                     is QuickIntentRouter.RouteResult.RegexMatch ->
                         priorRoute.intent.takeIf { it.intentName == "save_important_date" }
                     else -> null
@@ -4292,7 +4341,7 @@ class ChatViewModel @Inject constructor(
                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_reply: ${localReply.take(1000).replace('\n', ' ')}")
                     // Index user message — normally deferred to LLM Complete handler
                     if (savedUserMsgId.isNotBlank()) {
-                        ragRepository.indexMessage(savedUserMsgId, convId, text)
+                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                     }
                     appendAssistantMessage(convId, localReply)
                     return@launch
@@ -4344,7 +4393,7 @@ class ChatViewModel @Inject constructor(
                 conversationMessages(dropLast = 2) // exclude just-added user + placeholder
             }
             val previousAssistant = priorMessages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content
-            val previousUser = priorMessages.lastOrNull { it.role == ChatMessage.Role.USER }?.content
+            val previousUser = priorMessages.lastOrNull { it.role == ChatMessage.Role.USER }?.let { it.engineContent ?: it.content }
             val isToolFollowUp = !safeRunIntentTest &&
                 looksLikeToolFollowUp(text, previousUser, previousAssistant)
 
@@ -4354,15 +4403,17 @@ class ChatViewModel @Inject constructor(
                 forceMinimalContextForNextMessage = false
                 savedStateHandle["minimalContext"] = false
             }
-            val isToolQuery = safeRunIntentTest || forceMinimalContext ||
-                (!isCurrentConversationRecall &&
-                    (isPersonalMemoryRecall ||
-                        (routeResult is QuickIntentRouter.RouteResult.FallThrough && routeResult.bestGuess != null) ||
-                        looksLikeToolQuery(text) ||
-                        isToolFollowUp))
+            // A framed turn is never a tool turn: looksLikeToolQuery is not consulted for it (ADR 0023, PR 2a).
+            val isToolQuery = safeRunIntentTest ||
+                (framedFallThrough == null && (forceMinimalContext ||
+                    (!isCurrentConversationRecall &&
+                        (isPersonalMemoryRecall ||
+                            (routeResult is QuickIntentRouter.RouteResult.FallThrough && routeResult.bestGuess != null) ||
+                            looksLikeToolQuery(text) ||
+                            isToolFollowUp))))
             isToolQueryForTurn = isToolQuery
             val preferImmediateContext =
-                !safeRunIntentTest && prefersImmediateConversationContext(text) && priorMessages.isNotEmpty()
+                !safeRunIntentTest && prefersImmediateConversationContext(turnGate?.handOffText ?: text) && priorMessages.isNotEmpty()
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
             var effectiveRagContext: String
             when {
@@ -4376,8 +4427,8 @@ class ChatViewModel @Inject constructor(
                     // New Zealand?") needs the NZ corpus, which the bare-pronoun query can't surface
                     // on its own. Resolve the anaphor from the previous user turn and pull ONLY the
                     // small cultural-context block so the prompt stays lean (#kumara recall).
-                    if (hasCulturalContextCue(text) && !previousUser.isNullOrBlank()) {
-                        val resolvedQuery = "${previousUser.take(120)} $text"
+                    if (hasCulturalContextCue((turnGate?.handOffText ?: text)) && !previousUser.isNullOrBlank()) {
+                        val resolvedQuery = "${previousUser.take(120)} ${turnGate?.handOffText ?: text}"
                         effectiveRagContext = ragRepository.getCulturalContext(query = resolvedQuery)
                         effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
                     } else {
@@ -4387,12 +4438,12 @@ class ChatViewModel @Inject constructor(
                 }
                 else -> {
                     effectiveRagContext = ragRepository.getRelevantContext(
-                        query = text,
+                        query = (turnGate?.handOffText ?: text),
                         conversationId = convId,
                         maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
                     )
                     if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
-                        val nzMentions = buildNzTermMentionBlock(text, jandalPersona.nzTruths, effectiveRagContext)
+                        val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
                         if (nzMentions.isNotBlank()) {
                             effectiveRagContext = listOf(effectiveRagContext, nzMentions)
                                 .filter { it.isNotBlank() }
@@ -4446,7 +4497,7 @@ class ChatViewModel @Inject constructor(
                     append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode)}]\n\n")
                     append("[System: ${nonToolTurnInstruction()}]\n\n")
                 }
-                append(text)
+                append((turnGate?.handOffText ?: text))
             }
             // Anaphora handling (#491): tool queries with "save that", "look it up", etc. need
             // the previous turn to resolve what "that/it/this" refers to. Inject the last
@@ -4459,7 +4510,7 @@ class ChatViewModel @Inject constructor(
                     append("[Context: previous exchange]\n")
                     for (msg in lastPair) {
                         val speaker = if (msg.role == ChatMessage.Role.USER) "User" else "Jandal"
-                        append("$speaker: ${msg.content}\n")
+                        append("$speaker: ${msg.engineContent ?: msg.content}\n")
                     }
                 }.trimEnd()
             } else ""
@@ -4472,7 +4523,7 @@ class ChatViewModel @Inject constructor(
                         composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules),
                     ) + ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS
                 } else {
-                    contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost
+                    contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) + effectiveRagTokenCost
                 },
             )
             // Plain turns reset when the projection passes the 0.75 trigger or would not fit with the reply reserve.
@@ -4497,7 +4548,7 @@ class ChatViewModel @Inject constructor(
             logTurnStage("rag_done")
 
             // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
-            val currentPromptTokens = contextWindowManager.conservativeTokenEstimate(text) +
+            val currentPromptTokens = contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) +
                 contextWindowManager.conservativeTokenEstimate(anaphoraContext) +
                 contextWindowManager.conservativeTokenEstimate(effectiveRagContext) +
                 toolPromptTokens
@@ -4535,7 +4586,7 @@ class ChatViewModel @Inject constructor(
                 // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
                 // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
                 // replay once a later turn pairs past it.
-                val messagePairs = allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
+                val messagePairs = allMessages.map { (it.engineContent ?: it.content) to (it.role == ChatMessage.Role.USER) }
                 val normalisedPairs = buildList<Pair<String, Boolean>> {
                     messagePairs.forEachIndexed { index, (content, isUser) ->
                         add(content to isUser)
@@ -4967,6 +5018,7 @@ class ChatViewModel @Inject constructor(
                 continuationProbe = loadSkillNativeContinuationProbe,
                 thinkingOff = thinkingOffForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
+                turnGate = turnGate,
             )
             // END is recorded however the flow ends: normal, error or cancel (#2389).
             // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed
@@ -5147,7 +5199,8 @@ class ChatViewModel @Inject constructor(
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
-                                    append(text)
+                                    if (turnGate != null) append("[System: ${nonToolTurnInstruction()}]\n\n")
+                                    append((turnGate?.handOffText ?: text))
                                 }
                                 // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
                                 // Its prompt is the system context plus the text, and the rebuild gate checks it against the
@@ -5204,7 +5257,7 @@ class ChatViewModel @Inject constructor(
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, text)
+                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
                                     finalizeVoicePlaybackForResponse(spokenFallback)
                                     // Clear streaming tracking — mirrors the normal Complete path.
@@ -5265,7 +5318,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // E2E marker: legacy assistant reply size (content is not logged)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
-                                tryExecuteToolCall(fullContent)
+                                tryExecuteToolCall(fullContent, turnGate)
                             } else null
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
@@ -5399,7 +5452,7 @@ class ChatViewModel @Inject constructor(
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
-                                    estimatedTurnTokens = contextWindowManager.conservativeTokenEstimate(text) +
+                                    estimatedTurnTokens = contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) +
                                         contextWindowManager.conservativeTokenEstimate(resultContent) +
                                         contextWindowManager.conservativeTokenEstimate(thinking ?: ""),
                                 )
@@ -5535,13 +5588,13 @@ class ChatViewModel @Inject constructor(
                                     !isLoadSkillAbortProbeFollowUp
                                 ) {
                                     if (savedUserMsgId.isNotBlank()) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, text)
+                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
                                     ragRepository.indexMessage(savedAssistantMsgId, convId, displayContent)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
-                                    estimatedTurnTokens = contextWindowManager.conservativeTokenEstimate(text) +
+                                    estimatedTurnTokens = contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) +
                                         contextWindowManager.conservativeTokenEstimate(displayContent) +
                                         contextWindowManager.conservativeTokenEstimate(thinking ?: ""),
                                 )
@@ -6039,12 +6092,12 @@ class ChatViewModel @Inject constructor(
      * Returns null for ParseError/UnknownSkill so Gemma-4 output is treated as plain text.
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
-    private suspend fun tryExecuteToolCall(raw: String): Pair<ToolCallInfo, String>? {
+    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        val result = skillExecutor.execute(extracted)
+        val result = skillExecutor.execute(extracted, framedTurnGate)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }

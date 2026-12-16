@@ -95,7 +95,7 @@ class ChatViewModelSlotCapTest {
     private val skillExecutor: SkillExecutor = mockk(relaxed = true)
     private val slotFillerManager = SlotFillerManager(IntentContractRegistry())
     private val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
-    private val kernelAIToolSet: KernelAIToolSet = mockk(relaxed = true)
+    private val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     private val toolProvider: ToolProvider = mockk(relaxed = true)
     private val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
     private val voiceInputController: VoiceInputController = mockk(relaxed = true)

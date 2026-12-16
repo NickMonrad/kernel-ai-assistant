@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "KernelAI"
 
@@ -92,6 +94,39 @@ class KernelAIToolSet @Inject constructor(
     )
 
     private val loadSkillResultBudget = AtomicReference<LoadSkillResultBudget?>(null)
+
+    /**
+     * The mutating-tool gate for the turn whose generation is running, or null for an ordinary turn (ADR 0023, PR 2a).
+     * ChatViewModel arms it for exactly one turn's generation and clears it after, under its generation-gate lock
+     * (#2668). Tool calls only run during a generation, so this is the gate of the turn that issued the call.
+     */
+    @Volatile
+    private var framedTurnGate: FramedTurnGate? = null
+
+    /**
+     * Serialises framed-gate owners. The lock is on this singleton, so two chat ViewModels that share it (for example a
+     * chat opened from Actions while another chat's framed turn is still running) cannot interleave their generations (#2668).
+     */
+    private val framedGateMutex = Mutex()
+
+    /**
+     * Runs [block] with [gate] armed as the framed gate, then clears it. Tool calls run only inside a generation, so each
+     * tool call sees the gate of the turn whose generation is running (#2668). Waits while another owner holds the gate.
+     */
+    suspend fun <T> withFramedTurnGate(gate: FramedTurnGate?, block: suspend () -> T): T =
+        framedGateMutex.withLock {
+            framedTurnGate = gate
+            try {
+                block()
+            } finally {
+                framedTurnGate = null
+            }
+        }
+
+    /** Sets the gate directly. Production code arms it only through [withFramedTurnGate]; tests may set it. */
+    internal fun setFramedTurnGate(gate: FramedTurnGate?) {
+        framedTurnGate = gate
+    }
     private val safeModelTestRunIntents = setOf("get_stopwatch_status")
 
     /**
@@ -144,9 +179,18 @@ class KernelAIToolSet @Inject constructor(
         toolName: String,
         request: String,
         arguments: Map<String, String>?,
+    ): Map<String, String> = denyTool(toolName, request, arguments, "Blocked by safe model-test allowlist")
+
+    /**
+     * Refuses a tool call without running it. The model gets [error] as the tool result, and the turn ends with no action.
+     */
+    private fun denyTool(
+        toolName: String,
+        request: String,
+        arguments: Map<String, String>?,
+        error: String,
     ): Map<String, String> {
         val diagnosticOrder = recordToolCall(toolName, request, arguments)
-        val error = "Blocked by safe model-test allowlist"
         val toolResult = mapOf("error" to error)
         lastToolResult = error
         lastToolPresentation = null
@@ -431,6 +475,7 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
+    /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
     fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
         unknownIntentHintsThisTurn = 0
@@ -853,6 +898,10 @@ class KernelAIToolSet @Inject constructor(
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyInSafeModelTest("run_intent", request, arguments)
         }
+        framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            return denyTool("run_intent", request, arguments, it)
+        }
         val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
@@ -1000,6 +1049,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("run_js", request, arguments)
         }
+        framedTurnGate?.refusalForSkill("run_js")?.let { return denyTool("run_js", request, arguments, it) }
         val diagnosticOrder = recordToolCall("run_js", request, arguments)
         Log.d(TAG, "ToolSet: runJs(paramsLen=${parameters.length})")
 
@@ -1146,6 +1196,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("save_memory", request, arguments)
         }
+        framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)

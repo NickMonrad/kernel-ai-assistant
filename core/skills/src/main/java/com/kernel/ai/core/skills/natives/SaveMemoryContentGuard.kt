@@ -68,7 +68,7 @@ internal fun dictatedListIntent(
     if (SAVE_MEMORY_LIST_LOCATION_RE.containsMatchIn(firstPerson)) {
         null
     } else {
-        val intent = when (val result = router.route(firstPerson)) {
+        val intent = when (val result = router.routePayload(firstPerson, QuickIntentRouter.PayloadKind.MemoryContent)) {
             is QuickIntentRouter.RouteResult.RegexMatch -> QuickIntent(result.intent.intentName, result.intent.params)
             is QuickIntentRouter.RouteResult.NeedsSlot -> QuickIntent(result.intent.intentName, result.intent.params)
             else -> null

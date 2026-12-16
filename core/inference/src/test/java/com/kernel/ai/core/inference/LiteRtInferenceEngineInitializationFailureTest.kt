@@ -56,6 +56,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
         every { context.getSystemService(PowerManager::class.java) } returns powerManager
         every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns null
         every { context.cacheDir } returns File("/tmp")
+        // Empty dir: no debug_activation_precision file, so the #968 override stays off (#968).
+        every { context.filesDir } returns File("/tmp/kernel-ai-test-files-968").also { it.mkdirs() }
         // 16 GB keeps FLOAT32 activations (#2392); below 10 GiB the attempt list has no FLOAT32 step.
         every { hardwareProfileDetector.profile } returns profileWithRam(16L * 1024 * 1024 * 1024)
 

@@ -199,8 +199,8 @@ class QuickIntentRouterFastPathAmbiguityTest {
     // ── Flashlight: "light" alone is ambiguous with smart-home lights, so a classifier match must confirm. ──
 
     @Test
-    fun `lights off please from the classifier as flashlight off asks for confirmation`() {
-        assertClassifierMatch("toggle_flashlight_off", needsConfirmation = true, route("lights off please", "toggle_flashlight_off", 0.884f))
+    fun `lights off now from the classifier as flashlight off asks for confirmation`() {
+        assertClassifierMatch("toggle_flashlight_off", needsConfirmation = true, route("lights off now", "toggle_flashlight_off", 0.884f))
     }
 
     @Test
