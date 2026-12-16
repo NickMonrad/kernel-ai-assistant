@@ -42,16 +42,27 @@ val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfter
 val isPlayBundlePublishRequested = "publishReleaseBundle" in requestedTaskNames
 val isTesterApkRequested = isPlayBundlePublishRequested &&
     providers.gradleProperty("githubTesterApk").orNull == "true"
+// Requested only by play-promote.yml (-PplayPromote=true). Promotes an existing Play release
+// between tracks; it never builds or uploads a bundle.
+val isPlayPromoteRequested = "promoteReleaseArtifact" in requestedTaskNames &&
+    providers.gradleProperty("playPromote").orNull == "true"
+val isPlayPublishingRequested = isPlayBundlePublishRequested || isPlayPromoteRequested
+// play-promote.yml authenticates keylessly (Workload Identity Federation) and sets PLAY_USE_ADC=true, so
+// Gradle-play-publisher reads application default credentials from GOOGLE_APPLICATION_CREDENTIALS.
+// The upload path (play-release.yml) keeps the service-account key file and is unchanged.
+val playUseAdc = isPlayPromoteRequested && System.getenv("PLAY_USE_ADC") == "true"
 
 play {
-    if (isPlayBundlePublishRequested && playServiceAccountFile.isFile) {
+    if (playUseAdc) {
+        useApplicationDefaultCredentials.set(true)
+    } else if (isPlayPublishingRequested && playServiceAccountFile.isFile) {
         serviceAccountCredentials.set(playServiceAccountFile)
     }
     track.set(playTrack)
     releaseStatus.set(ReleaseStatus.COMPLETED)
     defaultToAppBundles.set(true)
     resolutionStrategy.set(
-        if (isPlayBundlePublishRequested) ResolutionStrategy.AUTO else ResolutionStrategy.IGNORE,
+        if (isPlayPublishingRequested) ResolutionStrategy.AUTO else ResolutionStrategy.IGNORE,
     )
 }
 
@@ -113,6 +124,7 @@ gradle.taskGraph.whenReady {
     val unsupportedPublisherTask = gradle.taskGraph.allTasks.firstOrNull { task ->
         task.project == project &&
             task.name != "publishReleaseBundle" &&
+            !(isPlayPromoteRequested && task.name == "promoteReleaseArtifact") &&
             (task.name.startsWith("publish", ignoreCase = true) ||
                 task.name.startsWith("promote", ignoreCase = true) ||
                 task.name.startsWith("upload", ignoreCase = true))
@@ -122,7 +134,16 @@ gradle.taskGraph.whenReady {
             "Only :app:publishReleaseBundle is enabled for Play uploads; APK, metadata, internal-sharing, and promotion tasks are disabled."
         )
     }
-    if (isPlayBundlePublishRequested && !playServiceAccountFile.isFile) {
+    // Defence in depth: promotion runs only from play-promote.yml on main in GitHub Actions. A local
+    // run with -PplayPromote=true cannot promote, even with credentials on the machine.
+    if (isPlayPromoteRequested &&
+        System.getenv("GITHUB_WORKFLOW_REF")?.endsWith("/.github/workflows/play-promote.yml@refs/heads/main") != true
+    ) {
+        throw org.gradle.api.GradleException(
+            "promoteReleaseArtifact runs only from play-promote.yml on main (GITHUB_WORKFLOW_REF). Local promotion is refused."
+        )
+    }
+    if (isPlayPublishingRequested && !playUseAdc && !playServiceAccountFile.isFile) {
         throw org.gradle.api.GradleException(
             "Play publishing credentials are missing. Set -PplayServiceAccountFile=/absolute/path/to/service-account.json or PLAY_SERVICE_ACCOUNT_FILE, or place the JSON at ~/.local/share/jandal/play-publisher.json."
         )
@@ -130,7 +151,10 @@ gradle.taskGraph.whenReady {
 }
 
 tasks.configureEach {
-    if (name.startsWith("promote", ignoreCase = true) ||
+    // Only the per-variant promote task, and only when play-promote.yml asked for it.
+    if (name == "promoteReleaseArtifact" && isPlayPromoteRequested) {
+        enabled = true
+    } else if (name.startsWith("promote", ignoreCase = true) ||
         name.startsWith("upload", ignoreCase = true) ||
         (name.startsWith("publish", ignoreCase = true) && name != "publishReleaseBundle")
     ) {

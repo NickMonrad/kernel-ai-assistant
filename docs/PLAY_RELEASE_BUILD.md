@@ -148,13 +148,13 @@ To publish to the closed test instead, add `-PplayTrack=alpha`. In this repo's m
 
 Update `app/src/main/play/release-notes/en-AU/default.txt` before each upload (Play allows 500 characters).
 
-This uploads the signed release AAB to the **internal** track. `-PplayTrack` accepts only `internal`, `alpha` (closed testing), or `beta`; GPP's production and promote tasks are disabled; promotion is done by hand in Play Console (see [Release steps](#release-steps)). GPP's `AUTO` version resolution chooses one more than the highest Play version for an upload, while explicit `-PversionCode` remains effective for non-publish builds such as CI. Release notes come from `app/src/main/play/release-notes/en-AU/default.txt`. Store listing text and images remain console-managed and are not part of bundle publishing.
+This uploads the signed release AAB to the **internal** track. `-PplayTrack` accepts only `internal`, `alpha` (closed testing), or `beta`; GPP's production tasks are disabled, and its promote task is enabled only for the **Play promote** workflow (see [Promote a release](#promote-a-release-play-promoteyml)). Moving a build to beta or production is done there, or by hand in Play Console (see [Release steps](#release-steps)). GPP's `AUTO` version resolution chooses one more than the highest Play version for an upload, while explicit `-PversionCode` remains effective for non-publish builds such as CI. Release notes come from `app/src/main/play/release-notes/en-AU/default.txt`. Store listing text and images remain console-managed and are not part of bundle publishing.
 
 The local command above remains the alternative to publishing from GitHub.
 
 ### Publish from GitHub
 
-`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option.
+`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option. Moving a built release along the path (internal → beta → production) and controlling the production rollout is a separate workflow, **Play promote** (`.github/workflows/play-promote.yml`), described in [Promote a release](#promote-a-release-play-promoteyml). The release path no longer includes closed testing (`alpha`): the `alpha` upload above is kept for compatibility only and is not part of the release path.
 
 #### One-time setup
 
@@ -207,19 +207,21 @@ Write access is currently limited to the owner's two accounts; review this if a 
 
 #### Release steps
 
-Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build to **closed testing** (`alpha`), which is where the testers' Google Group is.
+Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build to **open testing** (`beta`) and then to **production**, with **Play promote** (see [Promote a release](#promote-a-release-play-promoteyml)). Closed testing (`alpha`) is not on the release path; its upload stays for compatibility only.
 
 | Track | Google review | Testers |
 |---|---|---|
 | Internal testing (`internal`) | Normally none; installable within minutes | Up to 100, by email list in Play Console. The owner's account must be on the list. |
-| Closed testing (`alpha`) | Every release; usually hours, sometimes days | Email lists or the testers' Google Group |
+| Open testing (`beta`) | Google review applies to the promoted build | Open testing opt-in, promoted from internal by Play promote |
+| Production (`production`) | Google review applies; the rollout is staged (start at 0.1, raise, complete or halt) | All users, through the rollout |
+| Closed testing (`alpha`) | Not on the release path. Kept for compatibility only | Email lists or the testers' Google Group |
 
 1. Update `app/src/main/play/release-notes/en-AU/default.txt` and merge it to `main`. The run builds the `main` commit current when it is started, so the notes must be merged first.
 2. **Actions › Play release › Run workflow**: leave **Use workflow from** on `main`, keep the track on `internal`, tick **github_release**, then **Run workflow**. Any other branch fails in the `Require main` job without requesting approval.
 3. Open the run. For **alpha**, `Publish to Play` waits for review; choose **Review deployments**, tick `play-release`, then **Approve and deploy**. The job receives the secrets only after this approval. For **internal**, the job waits for the `play-internal` wait timer instead (cancel the run within it to stop the upload).
 4. The job builds and signs the AAB, rejects it if unsigned (`verifyReleaseBundleForPlayUpload`), uploads it to internal testing with the next Play `versionCode`, and removes the credentials. With **github_release** ticked, the same Gradle run also builds the signed release APK (`:app:assembleRelease`, ordered before the upload) and publishes it as a GitHub **pre-release** (see below), which Obtainium and the Latest badge ignore. If the APK build fails, nothing is uploaded to Play.
 5. **Smoke test:** the owner updates from the Play internal-testing link and checks the build on a real phone. The GitHub pre-release is public and downloadable, but Obtainium doesn't offer it, so non-Play testers don't get it unless someone points them at it.
-6. **Promote:** in Play Console, open **Test and release › Testing › Internal testing**, choose **Promote release › Closed testing**, check the release notes, select **Next**, then **Save** and **Send for review** (on **Publishing overview** if managed publishing is on). Testers get the exact build that was smoke tested, with the same `versionCode`, so it matches the GitHub APK. It then waits for Google's review.
+6. **Promote to beta:** after the smoke test passes, run **Play promote** with `action=promote-beta` and the internal build's `version_code` (see [Promote a release](#promote-a-release-play-promoteyml)). It moves the same build to open testing (`beta`) without rebuilding it. The same steps can be done by hand in Play Console under **Internal testing › Promote release › Open testing**. Closed testing (`alpha`) is not on the release path.
 7. **Publish the GitHub APK:** turn the pre-release into the full, Latest release so GitHub and Obtainium testers get it:
 
    ```bash
@@ -232,7 +234,139 @@ Choosing `alpha` in the workflow uploads straight to closed testing, skipping th
 
 The workflow decodes the keystore and writes the signing properties file and service-account JSON under `$RUNNER_TEMP` (outside the checkout) with `umask 077`, passes only their paths to Gradle, and deletes them in an always-run step. Passwords never appear as `-P` arguments.
 
+#### Promote a release (`play-promote.yml`)
+
+**Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches beta and production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow.
+
+The only allowed path is **internal → beta → production**. Each step is a separate dispatch with its own approval. There is no internal → production step and no step involving closed testing (`alpha`); the guard script refuses both.
+
+| Step | Action | Dispatch inputs | Play effect | Environment (reviewer) |
+|---|---|---|---|---|
+| 1 | `promote-beta` | `version_code` = the internal build's versionCode | internal → beta, full release (`completed`) | `play-release` (required reviewer) |
+| 2a | `promote-production` | `version_code` = the beta build's versionCode, `rollout` = `staged` (default), `user_fraction` empty (defaults to `0.1`) | beta → production, staged rollout (`inProgress`) at 10% | `play-production` (required reviewer) |
+| 2b | `promote-production` | `version_code` = the beta build's versionCode, `rollout` = `full` | beta → production at 100% (`completed`). Use this for the **first** production release: Play may refuse a staged rollout there. It is not the default | `play-production` |
+| 3 | `rollout-raise` | `version_code` = the production build's versionCode, `user_fraction` = `0.5` | raises the in-progress rollout to 50% | `play-production` |
+| 4 | `rollout-complete` | `version_code` = the production build's versionCode | rolls out to 100% (`completed`) | `play-production` |
+| 5 | `rollout-halt` | `version_code` = the production build's versionCode | halts the rollout (`halted`); users stop receiving the update | `play-production` |
+
+Owner decision: an update to production starts as a staged rollout at 0.1. After a quiet day, raise it to 0.5 (step 3), then complete it (step 4). Use the full rollout (2b) only for the very first production release.
+
+**Resuming a halted rollout:** a halted release can be resumed with `rollout-raise` (a `user_fraction` at or above the current fraction) or with `rollout-complete`. Both use the halted release's versionCode.
+
+Every dispatch has **dry_run** ticked by default. A dry run validates the request, runs the guard tests and writes the plan to the run summary. It needs no credentials, requests no environment approval and sends nothing to Play. Untick **dry_run** only when the plan matches what you intend.
+
+##### What runs before anything changes
+
+1. **Plan job** (no environment, no secrets): `scripts/release/play_promote_plan.sh` checks the action, step order, versionCode (1 to 2100000000, no leading zero), user fraction (greater than 0 and less than 1) and rollout value. It also cross-checks the environment the promote job will request against its own answer, and stops on a mismatch before any approval is requested.
+2. **Approval:** the job waits for the environment's reviewer.
+3. **Read-only pre-check** (`scripts/release/play_promote_precheck.sh`): with the access token from the keyless sign-in (below), it opens a Play edit, reads the tracks it needs, then deletes the edit. Nothing is committed. It refuses unless Play's state matches the request:
+   - `promote-beta`: the versionCode is the highest on internal.
+   - `promote-production`: the versionCode is the highest on beta, and no production rollout is already `inProgress`.
+   - `rollout-raise`: production has an `inProgress` or `halted` release with that versionCode, and the new fraction is at least its current fraction.
+   - `rollout-complete`: that release is `inProgress` or `halted`.
+   - `rollout-halt`: that release is `inProgress`.
+
+   The guard tests (`scripts/release/test_play_promote_plan.sh`) run these checks against fixture JSON, and run the pre-check's HTTP flow against a stub `curl`, with no network. A full `rollout=full` is refused unless production has never had a release.
+4. **Gradle** runs `:app:promoteReleaseArtifact` only after the pre-check passes.
+
+Gradle-play-publisher 4.1.1 does **not** check `--version-code`: it overwrites the versionCodes on the source track's releases, and Play accepts any uploaded code. That is why the pre-check exists. Do not rely on Gradle to refuse a wrong code.
+
+Gradle also refuses the task unless `GITHUB_WORKFLOW_REF` names `play-promote.yml@refs/heads/main`, so a local run cannot promote, even with credentials on the machine.
+
+##### Flags used
+
+The promote job runs one Gradle task, `:app:promoteReleaseArtifact`, with these flags (names checked against the plugin's 4.1.1 classes and its `--help` output):
+
+- `--from-track` (`internal`, `beta` or `production`)
+- `--promote-track` (`beta`, `production`, or the same track for a rollout change)
+- `--release-status` (`completed`, `inProgress` or `halted`)
+- `--user-fraction` (only with `inProgress`)
+- `--version-code`
+
+The plugin has no separate halt flag: halting is `--release-status halted`. The same-track form (`--from-track production --promote-track production`) is how the plugin documents updating a rollout (its `--update` option is the same thing). The Gradle task is gated: `app/build.gradle.kts` enables `promoteReleaseArtifact` only when `-PplayPromote=true` is passed, and every other `promote*` task stays disabled.
+
+##### Release notes
+
+Before the Gradle step, the promote job deletes `app/src/main/play/release-notes`. That stops this checkout's next-build notes from overwriting the notes the existing release already carries, so the promoted release keeps its own notes.
+
+##### Concurrency and cancelling
+
+The promote job shares the `play-release` concurrency group with the upload workflow, so a promotion never overlaps an upload. The group sits on the promote job only, so the check-ref and plan jobs never queue. `cancel-in-progress` is false: a promotion already running is never cut short. GitHub keeps one pending run per concurrency group, so a newer queued run replaces an older queued one. Cancel stale runs that are waiting for approval by hand. An urgent halt can always be done directly in Play Console.
+
+##### Keyless sign-in (Workload Identity Federation)
+
+The promote workflow holds no service-account key. Each run requests a short-lived GitHub OIDC token, and `google-github-actions/auth` (pinned to a commit SHA in the workflow) exchanges it for a Google access token for the promote service account. The action also writes an `external_account` credentials file and sets `GOOGLE_APPLICATION_CREDENTIALS`. Gradle-play-publisher 4.1.1 reads that file through application default credentials (its `useApplicationDefaultCredentials` option, which the promote build turns on only when `PLAY_USE_ADC=true`, set by this workflow). The upload workflow keeps its service-account key and is unchanged.
+
+The two values the workflow needs are **repository variables**, not secrets, because they identify the provider and the account but grant nothing on their own.
+
+Owner setup, in Google Cloud project `jandal-play` (project number `784055224291`):
+
+1. Enable the IAM Credentials API and the Google Play Android Developer API for the project.
+2. Create the workload identity pool and the OIDC provider. The provider condition restricts sign-in to this repository, `main`, and the promote workflow:
+
+   ```bash
+   gcloud iam workload-identity-pools create github --project=jandal-play --location=global \
+     --display-name="GitHub Actions"
+   gcloud iam workload-identity-pools providers create-oidc github-actions --project=jandal-play --location=global \
+     --workload-identity-pool=github \
+     --issuer-uri=https://token.actions.githubusercontent.com \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+     --attribute-condition="assertion.repository == 'NickMonrad/kernel-ai-assistant' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref.startsWith('NickMonrad/kernel-ai-assistant/.github/workflows/play-promote.yml@refs/heads/main')"
+   ```
+
+   The provider resource name is `projects/784055224291/locations/global/workloadIdentityPools/github/providers/github-actions`.
+3. Create the promote service account `play-promote@jandal-play.iam.gserviceaccount.com` if it does not exist. Create **no key** for it. Let the provider impersonate it:
+
+   ```bash
+   gcloud iam service-accounts add-iam-policy-binding play-promote@jandal-play.iam.gserviceaccount.com \
+     --project=jandal-play --role=roles/iam.workloadIdentityUser \
+     --member="principalSet://iam.googleapis.com/projects/784055224291/locations/global/workloadIdentityPools/github/attribute.repository/NickMonrad/kernel-ai-assistant"
+   ```
+4. In **Play Console › Users and permissions**, invite `play-promote@jandal-play.iam.gserviceaccount.com` and grant it access to **Jandal AI** only, with the release permissions the promotions need: testing-track release for `promote-beta`, and production release for the production actions. Use the exact labels Play Console shows. Do not grant account-wide admin rights.
+5. Set the two repository variables (**Settings › Secrets and variables › Actions › Variables**):
+
+   ```bash
+   gh variable set PLAY_WIF_PROVIDER --body "projects/784055224291/locations/global/workloadIdentityPools/github/providers/github-actions"
+   gh variable set PLAY_PROMOTE_SERVICE_ACCOUNT --body "play-promote@jandal-play.iam.gserviceaccount.com"
+   ```
+
+   The **Validate promotion** job fails before any approval is requested if either variable is unset. Dry runs do not need them.
+
+Limits to know about:
+
+- The provider condition checks the repository, `main` and the workflow file. It does not name the GitHub environment. The `play-release` and `play-production` reviewer gates are enforced by GitHub before the promote job starts, not by Google.
+- The first live run is the first real test of the auth action's credentials file and of ADC in Gradle-play-publisher. Neither is exercised in CI without credentials. Check the **Authenticate to Google** and **Promote the release** steps on the first run.
+
+**Revoking access:** disable the provider (`gcloud iam workload-identity-pools providers update-oidc github-actions --project=jandal-play --location=global --workload-identity-pool=github --disabled`). Every promote sign-in stops at once. Re-enable with `--no-disabled`. For a permanent stop, also remove the `roles/iam.workloadIdentityUser` binding, and remove the user from Play Console.
+
+##### Promote a release: one-time setup for `play-production`
+
+Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. GitHub creates an environment named in a job silently, with no protection rules, if it does not exist. So the **Validate promotion** job checks the approval environment before any approval is requested (`scripts/release/play_environment_check.sh`). It refuses unless the environment reads back as HTTP 200 with a required reviewer, `can_admins_bypass` false, and a deployment branch policy. A missing `play-production` therefore stops the run before anything else happens.
+
+| Setting | Value |
+|---|---|
+| Required reviewers | `NickMonrad` (the repo owner) |
+| Prevent self-review | Off, as for `play-release` |
+| Allow administrators to bypass configured protection rules | Off |
+| Deployment branches and tags | **Selected branches and tags**, `main` only |
+| Environment secrets | **None.** Add nothing here |
+
+The environment holds **no secrets**. Its protection is the required reviewer, and sign-in is the keyless setup above. Do not add the upload keystore or any service-account key here.
+
+##### Promote a release: exact dispatch
+
+Start **Actions › Play promote › Run workflow**, keep **Use workflow from** on `main`, and set the inputs. Example for step 2a, with the default dry run:
+
+```bash
+gh workflow run play-promote.yml --ref main \
+  -f action=promote-production -f version_code=<beta versionCode> \
+  -f rollout=staged -f user_fraction= -f dry_run=true
+```
+
+Then rerun with `-f dry_run=false` once the plan is right. The job waits for the `play-production` reviewer before it receives any secret.
+
 #### Bundle only (manual Console upload)
+
 
 Play refuses to commit a release while a policy declaration is missing, and some declarations (for example the exact alarm permission) only appear in **App content** once Play has a bundle that needs them. Because the normal run uploads and commits in one edit, a refused commit discards the upload. To get past this, run **Play release** with **bundle_only** ticked and **version_code** set higher than any code in **All app bundles**. The job runs the release attribution gate, builds and verifies the signed AAB (`:app:verifyReleaseAttributionMetadata`, `:app:verifyReleaseBundleForPlayUpload`), sends nothing to Play, removes the credentials and keeps the AAB as a 1-day `release-bundle` artifact. Upload that file on **All app bundles › Upload new version** and complete the declaration. Then release that same bundle from the Console (**Internal testing › Create new release › Add from library**, with the notes from `app/src/main/play/release-notes/en-AU/default.txt`). Don't follow it with a normal workflow run for the same code: GPP picks the next versionCode from track releases only, so a bundle that sits only in the library is invisible to it and Play would reject the duplicate.
 
@@ -275,8 +409,8 @@ Obtainium cannot install over a Play-installed copy (different signature), so us
 - Keystore files and passwords are never committed; `keystore.properties` is ignored and contains plaintext at rest.
 - Keep the locally generated upload keystore outside the checkout; retain encrypted backups, including one offline, and store passwords separately in a password manager.
 - Never pass passwords in command-line arguments or Gradle `-P`/`-D` properties. Gradle reads them only from a signing properties file: the ignored local `keystore.properties` (owner read/write only), or the owner-only temporary file the Play release workflow writes and deletes.
-- Play Console credentials and service-account keys remain outside the repository.
-- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal.
+- Play Console credentials and service-account keys remain outside the repository. The promote workflow holds no key: it signs in with Workload Identity Federation (see [Keyless sign-in](#keyless-sign-in-workload-identity-federation)).
+- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow stores no key: it signs in with Workload Identity Federation, and runs through `play-release` for internal → beta and `play-production` (required reviewer) for every production action, including halt.
 
 ## Versioning Convention
 

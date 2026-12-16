@@ -1,0 +1,303 @@
+name: Play promote
+
+# Promotes an existing Play release between tracks without rebuilding or re-signing it:
+# internal -> beta, and beta -> production (with staged rollout control). Alpha is not on this path.
+# The same build moves through each track. A read-only pre-check reads Play's state and refuses a
+# versionCode that is not on the source track (gradle-play-publisher 4.1.1 does not check it).
+#
+# Credentials: none stored. The promote job authenticates keylessly with Workload Identity Federation
+# (OIDC token from GitHub, exchanged by google-github-actions/auth). Nothing in this workflow reads
+# PLAY_SERVICE_ACCOUNT_JSON. The job runs in `play-release` for promote-beta and in `play-production`
+# (required reviewer) for every production action, including halt. A dry run has no environment.
+# Setup and the dispatch table: docs/PLAY_RELEASE_BUILD.md ("Promote a release").
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to do. promote-beta: internal -> beta. promote-production: beta -> production (staged or full). rollout-raise / rollout-complete / rollout-halt: change the production rollout (also how to resume a halted rollout).'
+        type: choice
+        required: true
+        default: promote-beta
+        options:
+          - promote-beta
+          - promote-production
+          - rollout-raise
+          - rollout-complete
+          - rollout-halt
+      version_code:
+        description: 'versionCode of the Play release to act on (must be on the source track now)'
+        type: string
+        required: true
+        default: ''
+      rollout:
+        description: 'promote-production only. staged (default): staged rollout at user_fraction, default 0.1. full: 100% at once. Play may refuse a staged rollout on the first production release, so use full there.'
+        type: choice
+        required: false
+        default: staged
+        options:
+          - staged
+          - full
+      user_fraction:
+        description: 'Fraction of users for an in-progress rollout, greater than 0 and less than 1, such as 0.1 or 0.5. Used by promote-production (staged), rollout-raise. Leave empty otherwise.'
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: 'Validate the request and print the plan only. Needs no credentials and touches nothing in Play.'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Fails before any environment approval is requested, so a run from another ref never reaches the reviewer.
+  check-ref:
+    name: Require main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse non-main refs
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Play promotions run only from refs/heads/main (got $REF)."
+            exit 1
+          fi
+
+  # No environment and no secrets. Runs the guard tests, validates the request, and cross-checks the
+  # environment the promote job will request against the script's own answer.
+  plan:
+    name: Validate promotion (${{ inputs.action }})
+    needs: check-ref
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read-only: lets the environment check read the approval environment's protection rules.
+      actions: read
+    outputs:
+      environment: ${{ steps.plan.outputs.environment }}
+      from_track: ${{ steps.plan.outputs.from_track }}
+      promote_track: ${{ steps.plan.outputs.promote_track }}
+      release_status: ${{ steps.plan.outputs.release_status }}
+      user_fraction: ${{ steps.plan.outputs.user_fraction }}
+      version_code: ${{ steps.plan.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+
+      - name: Test the step-order, versionCode and pre-check guards
+        run: bash scripts/release/test_play_promote_plan.sh
+
+      # Fails before approval if the Workload Identity variables are missing. Not needed for a dry run.
+      - name: Check the Workload Identity variables
+        if: ${{ !inputs.dry_run }}
+        env:
+          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          PLAY_PROMOTE_SERVICE_ACCOUNT: ${{ vars.PLAY_PROMOTE_SERVICE_ACCOUNT }}
+        run: |
+          missing=0
+          if [ -z "$PLAY_WIF_PROVIDER" ]; then
+            echo "::error::Repository variable PLAY_WIF_PROVIDER is not set (see docs/PLAY_RELEASE_BUILD.md, 'Promote a release')."
+            missing=1
+          fi
+          if [ -z "$PLAY_PROMOTE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Repository variable PLAY_PROMOTE_SERVICE_ACCOUNT is not set (see docs/PLAY_RELEASE_BUILD.md, 'Promote a release')."
+            missing=1
+          fi
+          exit "$missing"
+
+      - name: Validate the request
+        id: plan
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ROLLOUT: ${{ inputs.rollout }}
+          USER_FRACTION: ${{ inputs.user_fraction }}
+          EXPECTED_ENV: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+        run: |
+          set -euo pipefail
+          ARGS=("$ACTION" "$VERSION_CODE" "$USER_FRACTION")
+          if [ "$ACTION" = "promote-production" ]; then
+            ARGS+=("$ROLLOUT")
+          fi
+          bash scripts/release/play_promote_plan.sh "${ARGS[@]}" | tee plan.env
+          # The promote job's environment is written as an expression in this file. Fail here,
+          # before any approval, if the script and that expression disagree.
+          SCRIPT_ENV=$(sed -n 's/^environment=//p' plan.env)
+          if [ "$SCRIPT_ENV" != "$EXPECTED_ENV" ]; then
+            echo "::error::Environment mismatch: script says '$SCRIPT_ENV', workflow expects '$EXPECTED_ENV'. Refusing."
+            exit 1
+          fi
+          cat plan.env >> "$GITHUB_OUTPUT"
+
+      # Before approval: an environment that does not exist is created silently with no protection, so
+      # refuse unless the approval environment exists with a required reviewer, admin bypass off and a
+      # branch policy. Dry runs name no environment.
+      - name: Check the approval environment is protected
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT_NAME: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+        run: bash scripts/release/play_environment_check.sh "$ENVIRONMENT_NAME"
+
+      - name: Summary
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          ACTION: ${{ inputs.action }}
+          PLAN_FROM: ${{ steps.plan.outputs.from_track }}
+          PLAN_TO: ${{ steps.plan.outputs.promote_track }}
+          PLAN_STATUS: ${{ steps.plan.outputs.release_status }}
+          PLAN_FRACTION: ${{ steps.plan.outputs.user_fraction }}
+          PLAN_ENV: ${{ steps.plan.outputs.environment }}
+          PLAN_VERSION_CODE: ${{ steps.plan.outputs.version_code }}
+        run: |
+          {
+            echo "## Play promotion plan"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Action | \`$ACTION\` |"
+            echo "| versionCode | \`$PLAN_VERSION_CODE\` |"
+            echo "| From track | \`$PLAN_FROM\` |"
+            echo "| Promote track | \`$PLAN_TO\` |"
+            echo "| Release status | \`$PLAN_STATUS\` |"
+            echo "| User fraction | \`$PLAN_FRACTION\` |"
+            echo "| Environment | \`$PLAN_ENV\` |"
+            echo
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "**Dry run:** nothing was sent to Play. Re-run with dry_run unticked to promote."
+            else
+              echo "The promote job runs next, and waits for the \`$PLAN_ENV\` environment approval. It then reads Play's state and refuses if the versionCode is not where this plan expects it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Skipped for dry runs, so the environment gate and its secrets are never requested.
+  # Concurrency sits on this job only: check-ref and plan never queue behind a run waiting for approval.
+  promote:
+    name: Promote on Play (${{ inputs.action }})
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+    # Shares the release group with play-release.yml, so a promotion never overlaps an upload.
+    # cancel-in-progress is false: a run that is already promoting is never cut short. Cancel stale runs
+    # waiting for approval by hand; an urgent halt can always be done in Play Console.
+    concurrency:
+      group: play-release
+      cancel-in-progress: false
+    permissions:
+      # id-token: write lets this job request a GitHub OIDC token for Workload Identity Federation.
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+
+      # ── Android build setup (Gradle must configure the app module) ───
+      - name: Set up JDK 21
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          packages: platform-tools ndk;28.2.13676358
+
+      # Restore-only, as in play-release.yml: a job that holds Play secrets never saves a cache.
+      - name: Restore Gradle packages
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Keyless: exchanges the job's OIDC token for a short-lived Google access token and writes an
+      # external_account credentials file, which Gradle-play-publisher reads as application default
+      # credentials (GOOGLE_APPLICATION_CREDENTIALS). No key is stored anywhere.
+      - name: Authenticate to Google (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_PROMOTE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+
+      # ── Read-only pre-check. Refuses before anything is changed. ─────
+      # Reads the source track (and production for promote-production) inside a Play edit it then deletes.
+      - name: Pre-check the versionCode against Play (read only)
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          ACTION: ${{ inputs.action }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
+          ROLLOUT: ${{ inputs.rollout }}
+        run: |
+          set -euo pipefail
+          ARGS=("$ACTION" "$VERSION_CODE" "$USER_FRACTION")
+          if [ "$ACTION" = "promote-production" ]; then
+            ARGS+=("$ROLLOUT")
+          fi
+          bash scripts/release/play_promote_precheck.sh "${ARGS[@]}"
+
+      # Owner decision: promotion must not carry this checkout's next-build release notes into the
+      # release that already exists. Remove the directory so the promoted release keeps its notes.
+      - name: Keep the existing release notes (no notes from main)
+        run: rm -rf app/src/main/play/release-notes
+
+      # ── The promotion itself: one Gradle task, no build of the bundle ──
+      - name: Promote the release
+        env:
+          FROM_TRACK: ${{ needs.plan.outputs.from_track }}
+          PROMOTE_TRACK: ${{ needs.plan.outputs.promote_track }}
+          RELEASE_STATUS: ${{ needs.plan.outputs.release_status }}
+          USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          # Tells build.gradle.kts to use application default credentials (the auth step's file).
+          PLAY_USE_ADC: 'true'
+        run: |
+          set -euo pipefail
+          FRACTION_ARGS=()
+          if [ "$RELEASE_STATUS" = "inProgress" ]; then
+            FRACTION_ARGS=(--user-fraction "$USER_FRACTION")
+          fi
+          ./gradlew --no-daemon --no-build-cache :app:promoteReleaseArtifact \
+            -PplayPromote=true \
+            --from-track "$FROM_TRACK" \
+            --promote-track "$PROMOTE_TRACK" \
+            --release-status "$RELEASE_STATUS" \
+            --version-code "$VERSION_CODE" \
+            "${FRACTION_ARGS[@]}"
+
+      - name: Record the promotion
+        if: always()
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          FROM_TRACK: ${{ needs.plan.outputs.from_track }}
+          PROMOTE_TRACK: ${{ needs.plan.outputs.promote_track }}
+          RELEASE_STATUS: ${{ needs.plan.outputs.release_status }}
+          USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
+        run: |
+          {
+            echo "## Play promotion"
+            echo
+            echo "- Action: \`$ACTION\`"
+            echo "- versionCode: \`$VERSION_CODE\`"
+            echo "- \`$FROM_TRACK\` -> \`$PROMOTE_TRACK\`, status \`$RELEASE_STATUS\`${USER_FRACTION:+, user fraction $USER_FRACTION}"
+            echo
+            echo "Check the release in Play Console before the next step."
+          } >> "$GITHUB_STEP_SUMMARY"
