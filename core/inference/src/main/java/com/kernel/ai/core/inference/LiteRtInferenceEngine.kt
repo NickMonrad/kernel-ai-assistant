@@ -1043,6 +1043,17 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Native conversation rebuilds since engine init, logged with a reason (#1920). */
     private var conversationRebuildCount = 0
 
+    /** Activation of the engine that reached READY; the #2665 M3 generation hook checks it. */
+    @Volatile
+    private var activeEngineActivation: ActivationDataType? = null
+
+    /** #2665 M2: a guarded launch counts at most one clean launch per process. */
+    private var killGuardLaunchCounted = false
+
+    /** #2665 M3: a FLOAT32 engine reached READY; the marker clears on the first completed FLOAT32 generation or the survival timer. */
+    @Volatile
+    private var killGuardFloat32ProofPending = false
+
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -1200,6 +1211,9 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for [cancelAndSettle] so tests exercise its bound without a 5 s wait (#2490). */
     internal var nativeSettleTimeoutOverrideMs: Long? = null
+
+    /** Overrides [FLOAT32_KILL_GUARD_SURVIVAL_MS] so tests exercise the #2665 M3 survival timer. */
+    internal var float32KillGuardSurvivalOverrideMs: Long? = null
 
     /**
      * Held while a native conversation is closed, and by [cancelGeneration] while it cancels a one-shot. That cancel
@@ -1376,6 +1390,9 @@ class LiteRtInferenceEngine @Inject constructor(
                             eng.createConversation(buildConversationConfig(backendType, resolvedConfig))
                         } catch (e: Throwable) {
                             safeClose(eng, "engine")
+                            // L3 (#2665): a handled failure — clear the marker unless the guard was
+                            // active (M1 rule), so the next launch stays guarded until the guard clears.
+                            if (!created.killGuardActive) persistFloat32KillGuard(float32KillGuardOnFailure())
                             throw e
                         } finally {
                             resetExperimentalFlags()
@@ -1392,16 +1409,25 @@ class LiteRtInferenceEngine @Inject constructor(
                         gpuResetCount = 0
                         nativeBroken = false
                         _isReady.value = true
+                        activeEngineActivation = created.activation
 
-                        // The engine reached READY: the FLOAT32 init survived, or the #2665 kill guard
-                        // counted a clean default-precision launch. Persist the guard state (#2665).
-                        persistFloat32KillGuard(
-                            float32KillGuardOnReady(
-                                created.killGuardState,
-                                created.killGuardActive,
-                                created.activation == ActivationDataType.FLOAT32,
-                            ),
-                        )
+                        // #2665 kill guard: READY alone is not proof a FLOAT32 init survived — the
+                        // process can be killed soon after (M3). The marker clears on the first
+                        // completed FLOAT32 generation or the survival timer. A guarded
+                        // default-precision launch counts at most one clean launch per process (M2).
+                        val countCleanLaunch =
+                            created.reason == EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED && !killGuardLaunchCounted
+                        if (countCleanLaunch) killGuardLaunchCounted = true
+                        val updatedKillGuard = float32KillGuardOnReady(created.killGuardState, countCleanLaunch)
+                        if (updatedKillGuard != created.killGuardState) persistFloat32KillGuard(updatedKillGuard)
+                        if (created.activation == ActivationDataType.FLOAT32) {
+                            killGuardFloat32ProofPending = true
+                            val survivalMs = float32KillGuardSurvivalOverrideMs ?: FLOAT32_KILL_GUARD_SURVIVAL_MS
+                            CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
+                                delay(survivalMs)
+                                clearFloat32KillGuardProof()
+                            }
+                        }
 
                         Log.i(TAG, "Engine ready — backend: $backendType, maxTokens: ${resolvedConfig.maxTokens}")
                         val activation = when (created.activation) {
@@ -1789,6 +1815,8 @@ class LiteRtInferenceEngine @Inject constructor(
 
         fun releaseGenerationLock(stream: ActiveStreamGeneration?, lingerAfterCompletion: Boolean = false) {
             if (!lockReleased.compareAndSet(false, true)) return
+            // #2665 M3: a normally completed chat generation is survival proof for a FLOAT32 init.
+            if (lingerAfterCompletion) noteFloat32GenerationCompleted()
             activeStreamGeneration.compareAndSet(stream, null)
             _isGenerating.value = false
             try {
@@ -2691,7 +2719,10 @@ class LiteRtInferenceEngine @Inject constructor(
                     return@withContext OneShotOutcome.Stopped
                 }
                 try {
-                    OneShotOutcome.Completed(withTimeout(timeoutMs) { latch.await() })
+                    // #2665 M3: a completed one-shot is survival proof for a FLOAT32 init.
+                    val text = withTimeout(timeoutMs) { latch.await() }
+                    noteFloat32GenerationCompleted()
+                    OneShotOutcome.Completed(text)
                 } catch (e: TimeoutCancellationException) {
                     Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation")
                     OneShotOutcome.TimedOut
@@ -3137,8 +3168,9 @@ class LiteRtInferenceEngine @Inject constructor(
         val (attempt, initializedEngine) = try {
             runEngineAttempts(attempts) { initEngineAttempt(config, it) }
         } catch (e: Exception) {
-            // A handled failure is not a kill: clear the marker so the next launch is not guarded (#2665).
-            persistFloat32KillGuard(float32KillGuardOnFailure())
+            // A handled failure is not a kill, but an ACTIVE guard must survive it (M1, #2665):
+            // only this init could have written the marker when the guard was not active.
+            if (!killGuardActive) persistFloat32KillGuard(float32KillGuardOnFailure())
             currentCoroutineContext().ensureActive()
             val memInfo = "$memInfoMb MB available / ${hardwareProfile.totalRamBytes / (1024 * 1024 * 1024)} GB total"
             val summary = when {
@@ -3177,6 +3209,7 @@ class LiteRtInferenceEngine @Inject constructor(
             initStarted = prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false),
             versionCode = prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L),
             cleanLaunches = prefs.getInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 0),
+            retries = prefs.getInt(FLOAT32_KILL_GUARD_RETRIES, 0),
         )
     }
 
@@ -3185,6 +3218,7 @@ class LiteRtInferenceEngine @Inject constructor(
         editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, state.initStarted)
         editor.putLong(FLOAT32_KILL_GUARD_VERSION_CODE, state.versionCode)
         editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, state.cleanLaunches)
+        editor.putInt(FLOAT32_KILL_GUARD_RETRIES, state.retries)
         editor.apply()
     }
 
@@ -3196,12 +3230,33 @@ class LiteRtInferenceEngine @Inject constructor(
         val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
         editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, true)
         currentAppVersionCode()?.let { editor.putLong(FLOAT32_KILL_GUARD_VERSION_CODE, it) }
-        editor.commit()
+        if (!editor.commit()) {
+            Log.w(TAG, "kill-guard marker commit failed (#2665)")
+        }
     }
 
     private fun currentAppVersionCode(): Long? = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     }.getOrNull()
+
+    /**
+     * #2665 M3: a completed generation on a FLOAT32 engine proves the FLOAT32 init survived, so
+     * the kill-guard marker clears. The survival timer scheduled at READY is the other clear
+     * path; whichever comes first. Runs on LlmDispatcher (the chat flow finalizer and the
+     * one-shot both do).
+     */
+    private fun noteFloat32GenerationCompleted() {
+        if (!killGuardFloat32ProofPending) return
+        if (activeEngineActivation != ActivationDataType.FLOAT32) return
+        clearFloat32KillGuardProof()
+    }
+
+    private fun clearFloat32KillGuardProof() {
+        if (!killGuardFloat32ProofPending) return
+        killGuardFloat32ProofPending = false
+        // L1: a successful FLOAT32 run resets the back-off retries with the marker.
+        persistFloat32KillGuard(float32KillGuardSurvived())
+    }
 
     /** One engine-init attempt for [runEngineAttempts]: throws on failure after closing the candidate. */
     private suspend fun initEngineAttempt(config: ModelConfig, attempt: EngineAttempt): Engine {

@@ -7,7 +7,11 @@ import android.content.pm.PackageInfo
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import com.google.ai.edge.litertlm.ActivationDataType
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.MessageCallback
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -25,18 +29,32 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * #2665: the engine-side kill-guard wiring. The FLOAT32 attempt commits the marker before native
- * init (a SIGKILL leaves no exception), READY clears it, and a marker found at startup plans default
- * precision with the FLOAT32_PREVIOUS_INIT_DIED READY reason.
+ * init (a SIGKILL leaves no exception). READY alone does not clear it (M3): the first completed
+ * FLOAT32 generation or the survival timer does. A marker found at startup plans default precision
+ * with the FLOAT32_PREVIOUS_INIT_DIED READY reason, counts at most one clean launch per process
+ * (M2), and an active guard survives handled failures and cancels (M1).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiteRtInferenceEngineFloat32KillGuardTest {
@@ -45,6 +63,8 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     private val hardwareProfileDetector = mockk<HardwareProfileDetector>()
     private val prefs = mockk<SharedPreferences>(relaxed = true)
     private val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+    private val conversation = mockk<Conversation>(relaxed = true)
+    private val callbacks = Channel<MessageCallback>(Channel.UNLIMITED)
 
     @BeforeEach
     fun setUp() {
@@ -69,6 +89,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         every { prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) } returns false
         every { prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L) } returns 0L
         every { prefs.getInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 0) } returns 0
+        every { prefs.getInt(FLOAT32_KILL_GUARD_RETRIES, 0) } returns 0
         val packageInfo = mockk<PackageInfo>()
         every { packageInfo.longVersionCode } returns 42L
         every { context.packageManager.getPackageInfo(any<String>(), any<Int>()) } returns packageInfo
@@ -76,6 +97,10 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         mockkObject(InferenceLoadingService.Companion)
         every { InferenceLoadingService.start(any()) } just runs
         every { InferenceLoadingService.stop(any()) } just runs
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.start(any()) } returns true
+        every { InferenceGenerationService.stop(any()) } just runs
+        every { InferenceGenerationService.stopAfterReply(any()) } just runs
         mockkObject(QuantizationVerifier)
         every { QuantizationVerifier.verify(any(), any(), any()) } returns true
         mockkStatic(Log::class)
@@ -90,15 +115,17 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
 
     @AfterEach
     fun tearDown() {
+        callbacks.close()
         unmockkConstructor(Engine::class)
         unmockkStatic(Log::class)
         unmockkStatic(Settings.Global::class)
-        unmockkObject(QuantizationVerifier, InferenceLoadingService.Companion)
+        unmockkObject(QuantizationVerifier, InferenceLoadingService.Companion, InferenceGenerationService.Companion)
     }
 
     @Test
-    fun `FLOAT32 attempt commits the kill guard marker before native init and READY clears it`() = runTest {
+    fun `FLOAT32 attempt commits the kill guard marker before native init and READY alone does not clear it`() = runTest {
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
 
         engine.initialize(testConfig())
 
@@ -110,9 +137,8 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
             editor.commit()
             anyConstructed<Engine>().initialize()
         }
-        // READY clears the marker and the counter.
-        verify(exactly = 1) { editor.apply() }
-        verify { editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) }
+        // M3: READY alone is not proof of survival — nothing is cleared here.
+        verify(exactly = 0) { editor.apply() }
     }
 
     @Test
@@ -135,6 +161,127 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         verify { editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 1) }
     }
 
+    @Test
+    fun `a failed init with the guard active does not clear the marker`() = runTest {
+        every { prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) } returns true
+        every { prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L) } returns 42L
+        every { anyConstructed<Engine>().initialize() } throws IllegalStateException("init failed")
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+
+        val failure = runCatching { engine.initialize(testConfig()) }.exceptionOrNull()
+
+        assertTrue(failure is InferenceException, "got: $failure")
+        // M1: an ACTIVE guard survives a handled failure — the next launch stays guarded.
+        verify(exactly = 0) { editor.apply() }
+        verify(exactly = 0) { editor.commit() }
+    }
+
+    @Test
+    fun `a cancel while the guard is active does not clear the marker`() = runTest {
+        every { prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) } returns true
+        every { prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L) } returns 42L
+        val enteredInitialize = CountDownLatch(1)
+        val finishInitialize = CountDownLatch(1)
+        every { anyConstructed<Engine>().initialize() } answers {
+            enteredInitialize.countDown()
+            finishInitialize.await()
+        }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        val initJob = launch { engine.initialize(testConfig()) }
+
+        try {
+            assertTrue(withContext(Dispatchers.IO) { enteredInitialize.await(5, TimeUnit.SECONDS) })
+            initJob.cancel()
+        } finally {
+            finishInitialize.countDown()
+        }
+        initJob.join()
+
+        assertTrue(initJob.isCancelled)
+        // M1: a cancel is not a kill, but the active guard must survive it.
+        verify(exactly = 0) { editor.apply() }
+    }
+
+    @Test
+    fun `FLOAT32 failing in code and falling back to default precision leaves the marker set`() = runTest {
+        val initializeCalls = AtomicInteger()
+        every { anyConstructed<Engine>().initialize() } answers {
+            if (initializeCalls.incrementAndGet() == 1) error("FLOAT32 init failed")
+        }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+
+        engine.initialize(testConfig())
+
+        assertTrue(engine.isReady.value)
+        // The marker was committed before the FLOAT32 attempt...
+        verify(exactly = 1) { editor.commit() }
+        // ...and M3 does not clear it at READY: the fallback engine is not FLOAT32, so neither the
+        // generation hook nor the survival timer can prove that init survived.
+        verify(exactly = 0) { editor.apply() }
+    }
+
+    @Test
+    fun `a mid-session re-init does not count a second clean launch`() = runTest {
+        every { prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) } returns true
+        every { prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L) } returns 42L
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+
+        engine.initialize(testConfig())
+        assertTrue(engine.isReady.value)
+        verify(exactly = 1) { editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 1) }
+
+        // M2: a mid-session re-init (memory-pressure release then lazy reload) must not count again.
+        engine.shutdown()
+        engine.initialize(testConfig())
+
+        assertTrue(engine.isReady.value)
+        verify(exactly = 0) { editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 2) }
+    }
+
+    @Test
+    fun `the survival timer clears the kill guard marker after a FLOAT32 READY`() = runBlocking {
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 200
+
+        engine.initialize(testConfig())
+
+        assertTrue(engine.isReady.value)
+        verify(exactly = 1) { editor.commit() }
+        // The timer runs on LlmDispatcher; poll for the clear.
+        val deadline = System.currentTimeMillis() + 5_000
+        var cleared = false
+        while (System.currentTimeMillis() < deadline && !cleared) {
+            cleared = runCatching { verify(exactly = 1) { editor.apply() } }.isSuccess
+            if (!cleared) Thread.sleep(25)
+        }
+        assertTrue(cleared, "the survival timer must clear the marker")
+        verify { editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) }
+        // L1: a successful FLOAT32 run resets the back-off retries.
+        verify { editor.putInt(FLOAT32_KILL_GUARD_RETRIES, 0) }
+    }
+
+    @Test
+    fun `the first completed generation on a FLOAT32 engine clears the kill guard marker`() = runBlocking {
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        setPrivateField(engine, "conversation", conversation)
+        setPrivateField(engine, "killGuardFloat32ProofPending", true)
+        setPrivateField(engine, "activeEngineActivation", ActivationDataType.FLOAT32)
+        every {
+            conversation.sendMessageAsync(any<Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers { callbacks.trySend(secondArg<MessageCallback>()).getOrThrow() }
+
+        val results = async { engine.generate("hello").toList() }
+        val callback = nextCallback()
+        callback.onDone()
+        val completed = withTimeout(5_000) { results.await() }
+
+        assertEquals(1, completed.count { it is GenerationResult.Complete })
+        // M3: the completed generation is the survival proof — the marker clears, retries reset (L1).
+        verify(exactly = 1) { editor.apply() }
+        verify { editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false) }
+        verify { editor.putInt(FLOAT32_KILL_GUARD_RETRIES, 0) }
+    }
+
     private fun testConfig(backend: BackendType = BackendType.GPU) = ModelConfig(
         modelPath = "/models/gemma-4-E4B-it.litertlm",
         backendType = backend,
@@ -151,4 +298,13 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
 
     private fun readyLineSince(mark: Long): String =
         checkNotNull(eventsSince(mark).lastOrNull { it.contains("engine init_stage stage=READY") }) { "no READY event" }
+
+    private suspend fun nextCallback(): MessageCallback = withTimeout(3_000) { callbacks.receive() }
+
+    private fun setPrivateField(target: Any, fieldName: String, value: Any?) {
+        target.javaClass.getDeclaredField(fieldName).apply {
+            isAccessible = true
+            set(target, value)
+        }
+    }
 }
