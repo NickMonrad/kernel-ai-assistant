@@ -4,7 +4,9 @@
 > migration adds the table, both runners and the baseline.
 
 One table of phrases, each with the route and slots it should give, measures the quick-command router. The JVM run
-gates every PR in CI. The phone run checks the same rows under Android's ICU regex engine (#1968).
+gates every PR in CI. The phone run checks the same rows under Android's ICU regex engine (#1968). The real-world
+Kiwi and Australian phrasing patterns behind the `pattern:*` tags are catalogued in
+[router-patterns.md](router-patterns.md).
 
 ## Changes after the #2625 review (13 Dec 2026)
 
