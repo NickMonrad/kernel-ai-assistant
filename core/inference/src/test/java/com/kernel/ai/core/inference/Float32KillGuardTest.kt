@@ -43,6 +43,32 @@ class Float32KillGuardTest {
     }
 
     @Test
+    fun `a handled failure clears the marker but keeps the back-off retries`() {
+        // L2: the back-off survives a handled failure, so a launch that keeps failing FLOAT32
+        // does not reset it.
+        val state = Float32KillGuardState(initStarted = true, versionCode = 42L, cleanLaunches = 2, retries = 1)
+
+        val result = float32KillGuardOnFailure(state)
+
+        assertFalse(result.initStarted)
+        assertEquals(0, result.cleanLaunches)
+        assertEquals(1, result.retries)
+        assertEquals(42L, result.versionCode)
+    }
+
+    @Test
+    fun `a release before the proof clears the marker but keeps the back-off retries`() {
+        // L1: release/shutdown cancels the survival timer before the M3 proof completes; a later
+        // cached-process kill is not an FP32-init kill, so the marker clears but the back-off stays.
+        val state = Float32KillGuardState(initStarted = true, versionCode = 42L, cleanLaunches = 0, retries = 1)
+
+        val result = float32KillGuardOnRelease(state)
+
+        assertFalse(result.initStarted)
+        assertEquals(1, result.retries)
+    }
+
+    @Test
     fun `the clean launch threshold doubles per retry and caps at 24`() {
         assertEquals(3, float32CleanLaunchThreshold(0))
         assertEquals(6, float32CleanLaunchThreshold(1))

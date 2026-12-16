@@ -1408,7 +1408,10 @@ class LiteRtInferenceEngine @Inject constructor(
                             safeClose(eng, "engine")
                             // L3 (#2665): a handled failure — clear the marker unless the guard was
                             // active (M1 rule), so the next launch stays guarded until the guard clears.
-                            if (!created.killGuardActive) persistFloat32KillGuard(float32KillGuardOnFailure())
+                            // L2: the back-off retries stay.
+                            if (!created.killGuardActive) {
+                                persistFloat32KillGuard(float32KillGuardOnFailure(readFloat32KillGuardState()))
+                            }
                             throw e
                         } finally {
                             resetExperimentalFlags()
@@ -1720,6 +1723,12 @@ class LiteRtInferenceEngine @Inject constructor(
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
+            // L1 (#2665): the shutdown cancels the survival timer before the M3 proof completes.
+            // The process was healthy enough to shut down, so a later cached-process kill is not an
+            // FP32-init kill: clear the marker but keep the back-off retries.
+            if (killGuardFloat32ProofPending) {
+                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            }
             killGuardFloat32ProofPending = false
             activeEngineActivation = null
             // Detached before it is closed, so cancelGeneration never reaches it while the engine goes (#2490).
@@ -1759,6 +1768,12 @@ class LiteRtInferenceEngine @Inject constructor(
             // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
             // before the teardown suspends on the native closes.
             killGuardSurvivalJob?.cancel()
+            // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
+            // The process was healthy enough to handle the release, so a later cached-process kill
+            // is not an FP32-init kill: clear the marker but keep the back-off retries.
+            if (killGuardFloat32ProofPending) {
+                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            }
             killGuardFloat32ProofPending = false
             activeEngineActivation = null
             val conv = detachConversation()
@@ -3197,7 +3212,10 @@ class LiteRtInferenceEngine @Inject constructor(
         } catch (e: Exception) {
             // A handled failure is not a kill, but an ACTIVE guard must survive it (M1, #2665):
             // only this init could have written the marker when the guard was not active.
-            if (!killGuardActive) persistFloat32KillGuard(float32KillGuardOnFailure())
+            // L2: the back-off retries stay.
+            if (!killGuardActive) {
+                persistFloat32KillGuard(float32KillGuardOnFailure(readFloat32KillGuardState()))
+            }
             currentCoroutineContext().ensureActive()
             val memInfo = "$memInfoMb MB available / ${hardwareProfile.totalRamBytes / (1024 * 1024 * 1024)} GB total"
             val summary = when {

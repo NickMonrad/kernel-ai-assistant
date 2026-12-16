@@ -91,9 +91,20 @@ internal fun float32KillGuardOnReady(
 
 /**
  * State to persist after a handled init failure or fallback that could have written the marker
- * (the guard was not active): the process survived, so it was not a kill.
+ * (the guard was not active): the process survived, so it was not a kill. The marker and the
+ * clean-launch counter clear; the back-off retries stay, so a launch that keeps failing FLOAT32
+ * does not reset the back-off (L2).
  */
-internal fun float32KillGuardOnFailure(): Float32KillGuardState = Float32KillGuardState()
+internal fun float32KillGuardOnFailure(state: Float32KillGuardState): Float32KillGuardState =
+    state.copy(initStarted = false, cleanLaunches = 0)
+
+/**
+ * State to persist when release or shutdown cancels the survival timer before the M3 proof
+ * completes (L1): the process was healthy enough to handle the release, so a later cached-process
+ * kill is not an FP32-init kill. The marker clears; the back-off retries stay.
+ */
+internal fun float32KillGuardOnRelease(state: Float32KillGuardState): Float32KillGuardState =
+    state.copy(initStarted = false)
 
 /**
  * State to persist on the M3 survival proof (a completed FLOAT32 generation or the survival
