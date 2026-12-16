@@ -3,10 +3,10 @@
 > **Status:** first catalogue, 16 Dec 2026 (#2623). Companion to [ADR-0023](../adr/0023-router-lead-frame-clause-pipeline.md)
 > and the [router golden phrase table](router-golden-table.md). Owner review pending.
 
-This catalogue names the real-world Kiwi and Australian phrasing patterns the quick-command router must handle, and
-what the router should do with each. It is derived from the owner's hand-picked hold-out phrasings (#2623), but it is
-written against the **pattern**, never against a hold-out row: every example below is fresh and illustrative. A fix
-for a pattern is written against the rule here and against example rows the fixer adds to the **tuned** set; the
+This catalogue names the real-world Kiwi and Australian phrasing patterns the quick-command router must handle. It
+also says what the router should do with each. It is derived from the owner's hand-picked hold-out phrasings (#2623).
+It is written against the **pattern**, never against a hold-out row. Every example below is fresh and illustrative. A
+fix for a pattern is written against the rule here and against example rows the fixer adds to the **tuned** set. The
 fixer must not read or copy hold-out rows (see the hold-out rule in the
 [table README](../../core/skills/src/sharedTest/resources/router/README.md)).
 
@@ -37,14 +37,14 @@ Each `pattern:*` tag used in `golden.jsonl` has one section here. A row can carr
 | #2638 | clause split (PR 6) |
 | #2639 | intent tightening and remaining phrasings (PR 7+) |
 
-**Owner rulings** are dated. The 13 Dec 2026 rulings (D1–D8) are in ADR-0023; the 16 Dec 2026 rulings are recorded
-here and in the table README.
+**Owner rulings** are dated. The 13 Dec 2026 rulings (D1–D8) are in ADR-0023. The 16 Dec 2026 rulings are recorded
+here.
 
 ## Summary
 
 | Pattern | Owned by | Issue |
 |---|---|---|
-| `pattern:signoff` | lead (trailing) + slot (value cleanup) | #2632, #2639 |
+| `pattern:signoff` | slot (value cleanup) + trailing stripping | #2639 |
 | `pattern:daypart` | intent + slot (time parsing) | #2639 |
 | `pattern:clock_idiom` | intent + slot (time parsing) | #2639 |
 | `pattern:slang_noun` | intent (vocabulary) | #2639 |
@@ -58,18 +58,26 @@ here and in the table README.
 
 ### General rule
 
-A courtesy or filler word trails the command: *chur*, *cheers*, *ta*, *eh*, *yeah*, *mate*, *thanks*, and similar.
-It carries no command content. It must not reach a slot value, an item, a label or a contact name, and it must not
-stop the command from routing.
+A courtesy or filler word trails the command. It carries no command content. It must not reach a slot value, an
+item, a label or a contact name. It must not stop the command from routing.
 
 ### Word list
 
 From the #2623 slang research, plus common NZ/AU forms:
 
-- **Confirmed:** chur, cheers, ta, eh, yeah, mate, thanks, sweet as, no worries, all good.
-- **Context-dependent:** yeah nah / nah yeah (the last word signals the leaning; unreliable to route — do not treat
-  as a plain sign-off).
+- **Confirmed single words:** chur, cheers, ta, eh, yeah, mate, thanks, sorry, bro, cuz, aye, sweet as, no worries,
+  all good.
+- **Confirmed multi-word and trailing forms:** thanks heaps, cheers mate, ta mate, a trailing *please*, a trailing
+  *um*.
+- **Tag endings:** *then* and *or what* can end a command as fillers ("…set it, then", "…what time, or what").
+- **Not a sign-off:** *yeah nah* / *nah yeah*. The last word signals the speaker's leaning, so it is
+  context-dependent and unreliable to route. Do not treat it as a plain sign-off.
 - **To confirm:** kapai / ka pai (good; often a closing courtesy, but also a standalone comment).
+
+### Guard rule
+
+Strip only a **final unbound** word. Never strip a word that follows *my*, *for* or *the*: "for my mate" is content,
+not a sign-off. The guard keeps possessive and prepositional phrases intact.
 
 ### Expected router behaviour
 
@@ -83,14 +91,14 @@ captured into. The command routes as if the sign-off were not there.
 
 ### Pipeline step and issue
 
-Owned by the **lead** step (trailing stripping — today's lead step strips only leading words, so trailing sign-offs
-are a gap) and the **slot** step (value cleanup). Issue **#2632** (lead step) for the stripping; the slot-value
-dropping is tracked under **#2639**.
+Owned by the **slot** step (value cleanup) and, for the stripping itself, **#2639**. ADR-0023 step 1 (#2632) strips
+leading words only, so trailing sign-offs are not covered by the lead step today. Whether to extend the lead step to
+trailing words is open (see [Still to confirm](#still-to-confirm)).
 
 ### Examples (fresh, not hold-out)
 
-- `turn on the torch ta` → `toggle_flashlight_on`, no *ta* in any slot.
-- `set a timer for five minutes cheers` → `set_timer{duration_seconds: 300}`, no *cheers*.
+- `play some music cheers` → `play_media`, no *cheers* in any slot.
+- `turn off the heater ta` → `smart_home_off{device: heater}`, no *ta* in any slot.
 
 ---
 
@@ -98,27 +106,29 @@ dropping is tracked under **#2639**.
 
 ### General rule
 
-A day-part word places the command in a part of the day: *arvo* (afternoon), *morning*, *afternoon*, *evening*,
-*tonight*, *midday*. It usually combines with a clock time or a day (*this arvo*, *tomorrow morning*).
+A day-part word places the command in a part of the day. It usually combines with a clock time or a day.
 
 ### Word list
 
-- **Confirmed:** arvo, morning, afternoon, evening, tonight, midday, midnight.
+- **Confirmed:** arvo, morning, afternoon, evening, tonight, midday, midnight, this evening, lunchtime, first thing,
+  tea time, noon.
 - **Note:** *arvo* is Australian but common in New Zealand casual speech. *brekkie* (breakfast) and *tea* (the
   evening meal) are meal nouns that imply a day-part; see `pattern:slang_noun`.
 
 ### Expected router behaviour
 
-The day-part resolves to a time-of-day. *arvo* means **afternoon**. When a day-part follows a clock time
-(*"four this arvo"*), the hour is kept and the day-part sets the half of the day: *four this arvo* is 16:00. A bare
-day-part with no hour (*"tomorrow morning"*) asks for the time if the intent needs one.
+The day-part resolves to a time-of-day. *arvo* means **afternoon**. When a day-part follows a clock time, the hour is
+kept and the day-part sets the half of the day: *three this arvo* is 15:00. The bare-hour rule must recognise *arvo*
+as a day-part. It currently lists *morning*, *afternoon*, *evening* and *night* only, so *arvo* must join that list;
+otherwise *three this arvo* is misread as a bare hour. A bare day-part with no hour asks for the time if the intent
+needs one.
 
 ### Owner rulings
 
-- **16 Dec 2026:** *"X this arvo"* **keeps the hour**, and *arvo* = **afternoon**. *"four this arvo"* is 16:00, not a
+- **16 Dec 2026:** *"X this arvo"* **keeps the hour**, and *arvo* = **afternoon**. *Three this arvo* is 15:00, not a
   dropped hour.
-- **16 Dec 2026:** a calendar event created from a day-part **asks for a time** (`create_calendar_event` with a
-  missing time slot), rather than guessing one.
+- **16 Dec 2026:** calendar events **ask for a time** rather than guessing one. `create_calendar_event` has only
+  `title` and `date` today, so this needs a `time` slot added to its contract (#2639).
 
 ### Pipeline step and issue
 
@@ -135,25 +145,25 @@ Owned by the **intent** and **slot** steps (time parsing). Issue **#2639**.
 
 ### General rule
 
-An idiomatic clock time instead of a digital one: *half six*, *half seven*, *quarter past*, *quarter to*, *o'clock*,
-or a bare hour (*six*, *seven*).
+An idiomatic clock time instead of a digital one: *half \<hour\>*, *quarter past*, *quarter to*, *o'clock*, or a bare
+hour.
 
 ### Word list
 
-- **Confirmed:** half \<hour\> (*half six* = 6:30, *half seven* = 7:30), half past \<hour\>, quarter past \<hour\>,
-  quarter to \<hour\>, \<hour\> o'clock, and a bare hour.
-- **Note:** in NZ/AU usage *half seven* means **7:30** (the named hour is the hour being half-passed), matching the
-  table's expectations.
+- **Confirmed:** half \<hour\> (*half four* = 4:30), half past \<hour\>, quarter past \<hour\>, quarter to \<hour\>,
+  \<hour\> o'clock, and a bare hour.
+- **Note:** in NZ/AU usage *half \<hour\>* means the named hour plus thirty minutes (*half four* = 4:30).
 
 ### Expected router behaviour
 
-The idiom parses to a 24-hour time. *half six* → `06:30`, *half seven* → `07:30`, *quarter past six* → `06:15`,
-*quarter to seven* → `06:45`. A **bare hour** (*six*, *seven*) is ambiguous between am and pm, so the router **asks
-"am or pm?"** — that question is correct behaviour, not a failure.
+A word-form clock time with **no am/pm and no day-part** sets the `bare_time` slot and asks the `time_of_day` slot
+("Morning or evening?"). The router does not guess am/pm. With am/pm or a day-part, the time resolves directly. A
+day-part said with a day and no time is kept as `day_part` for the later time question. A bare hour is ambiguous, so
+asking am/pm is correct behaviour, not a failure.
 
 ### Owner rulings
 
-- **16 Dec 2026:** *half six* / *half seven* are **valid clock idioms**, not parse failures.
+- **16 Dec 2026:** *half \<hour\>* (for example *half four*) is a **valid clock idiom**, not a parse failure.
 - **16 Dec 2026:** asking **am/pm for a bare hour is correct** behaviour.
 
 ### Pipeline step and issue
@@ -162,8 +172,8 @@ Owned by the **intent** and **slot** steps (time parsing). Issue **#2639**.
 
 ### Examples (fresh, not hold-out)
 
-- `set an alarm for quarter past six` → `set_alarm`, time `06:15`.
-- `wake me at quarter to seven` → `set_alarm`, time `06:45`.
+- `set an alarm for half four` → `set_alarm`, `bare_time` `04:30`, asks `time_of_day`.
+- `set an alarm for quarter past eight` → `set_alarm`, `bare_time` `08:15`, asks `time_of_day`.
 
 ---
 
@@ -171,18 +181,19 @@ Owned by the **intent** and **slot** steps (time parsing). Issue **#2639**.
 
 ### General rule
 
-A slang noun stands for an object, place or meal: *chilly bin*, *esky*, *togs*, *dairy*, *ute*, *brolly*. The intent
-step must recognise the noun so the command routes to the right intent and the noun lands in the right slot.
+A slang noun stands for an object, place or meal. The intent step must recognise the noun so the command routes to
+the right intent and the noun lands in the right slot.
 
 ### Word list
 
 From the #2623 slang research, plus common NZ/AU forms:
 
 - **Confirmed:** chilly bin (NZ cooler; AU *esky*), esky, dairy (NZ corner shop), brekkie (breakfast), kai (food),
-  tea (NZ evening meal), ute (AU pick-up), whānau (family), hui (meeting), smoko (work break), servo (service
-  station), bottle-o (liquor store), brolly (umbrella), sunnies (sunglasses), barbie (barbecue).
+  tea (NZ evening meal), ute (NZ/AU pick-up), whānau (family), hui (meeting), smoko (work break), servo (service
+  station), bottle-o (liquor store), brolly (umbrella), sunnies (sunglasses), barbie (barbecue), bach / crib (holiday
+  home / house), lollies (sweets), snags (sausages), jersey (jumper), gumboots, chook (chicken), mozzie (mosquito).
 - **Ambiguous — handle with care:**
-  - *togs*: swimwear, but also close-fitting male swimming briefs in some regions.
+  - *togs*: swimwear.
   - *dairy*: a shop, but also dairy products in a list item.
   - *Maccas* (McDonald's): could be a place (`navigate_to`) or an app (`open_app`).
   - *jandals* (flip-flops): **excluded from phrases** — collides with the assistant's name and wake word *Jandal*.
@@ -190,9 +201,9 @@ From the #2623 slang research, plus common NZ/AU forms:
 
 ### Expected router behaviour
 
-The noun is understood in context. A list item keeps the slang word verbatim (*add esky to the list* → item
-*esky*); a place noun routes to the location intent; a meal noun that implies a day-part is handled with
-`pattern:daypart`. Ambiguous nouns are disambiguated by the surrounding words, never by dropping the command.
+The noun is understood in context. A list item keeps the slang word verbatim. A place noun routes to `find_nearby`
+with the noun as the `query`. A meal noun that implies a day-part is handled with `pattern:daypart`. Ambiguous nouns
+are disambiguated by the surrounding words, never by dropping the command.
 
 ### Owner rulings
 
@@ -204,8 +215,8 @@ Owned by the **intent** step (vocabulary). Issue **#2639**.
 
 ### Examples (fresh, not hold-out)
 
-- `is there a dairy near me` → `navigate_to` / place search, destination *dairy*.
-- `where's the nearest bottle-o` → place search, destination *bottle-o*.
+- `is there a dairy near me` → `find_nearby{query: dairy}`.
+- `find me the nearest servo` → `find_nearby{query: servo}`.
 
 ---
 
@@ -213,21 +224,29 @@ Owned by the **intent** step (vocabulary). Issue **#2639**.
 
 ### General rule
 
-A colloquial verb or verb phrase replaces a standard command verb: *chuck* / *pop* (put, add), *ring* (call), *give
-a bell* / *give a buzz* (call), *suss* (work out), *reckon* (think), *stick on* (play). The intent step must map the
-colloquial verb to the right intent.
+A colloquial verb or verb phrase replaces a standard command verb. The intent step maps the colloquial verb to the
+right intent.
 
 ### Word list
 
-- **Confirmed:** chuck, pop (to), ring, buzz, stick on, suss, reckon, give a bell, give a buzz.
-- **Related colloquial forms** (no dedicated routing behaviour; vocabulary the intent step may meet): keen (eager),
-  heaps (a lot), chocka / chockers (full, packed), kapai / ka pai (good).
+**Maps to an intent:**
+
+- chuck / pop / toss / stick / bung + *X on the list* → `add_to_list`.
+- stick on (media) → `play_media`; *whack on* and *bung on* as play synonyms are to confirm.
+- ring / give a bell / give a buzz → `make_call`.
+- shoot / flick \<contact\> a text → `send_sms`.
+- kill / shut off / turn off → turn off or cancel: `smart_home_off` for a device, `toggle_flashlight_off` for the
+  torch, `toggle_dnd_off` for dnd, and `toggle_wifi` with the `state` slot set to `off` for wifi.
+- crank up / crank down → `set_volume`.
+- *chuck* is also a toggle verb: with a trailing *off* it turns a target off (a toggle with the state slot set to
+  off), not only a list-add verb.
+
+**Related colloquial forms** (no dedicated routing; vocabulary the intent step may meet): keen (eager), heaps (a
+lot), chocka / chockers (full, packed), kapai / ka pai (good), suss (work out), reckon (think).
 
 ### Expected router behaviour
 
-The colloquial verb maps to its standard intent: *chuck X on the list* → `add_to_list`, *ring <contact>* →
-`make_call`, *stick on <media>* → `play_media`, *give <contact> a buzz* → `make_call`. The colloquial wording does
-not change the slots.
+The colloquial verb maps to its standard intent. The colloquial wording does not change the slots.
 
 ### Owner rulings
 
@@ -239,8 +258,8 @@ Owned by the **intent** step (vocabulary). Issue **#2639**.
 
 ### Examples (fresh, not hold-out)
 
-- `ring the dentist` → `make_call`, contact *dentist*.
-- `give Sarah a buzz` → `make_call`, contact *Sarah*.
+- `ring the plumber` → `make_call`, contact *plumber*.
+- `shoot Leon a text` → `send_sms`, contact *Leon*.
 
 ---
 
@@ -259,8 +278,8 @@ The words that commonly get captured into a slot and must be dropped or bounded 
 
 ### Expected router behaviour
 
-The slot value stops where the content stops. A trailing sign-off is not part of the value; a time adjunct is not
-part of a label; a message body runs to the end of the clause; a list name is bounded by the list-add shape.
+The slot value stops where the content stops. A trailing sign-off is not part of the value. A time adjunct is not
+part of a label. A message body runs to the end of the clause. A list name is bounded by the list-add shape.
 
 ### Owner rulings
 
@@ -272,7 +291,7 @@ Owned by the **slot** step. Issue **#2639**.
 
 ### Examples (fresh, not hold-out)
 
-- `turn on the lights cheers` → `toggle_flashlight_on` (or the lights intent), no *cheers* in any slot.
+- `turn on the garage lights cheers` → `smart_home_on{device: garage lights}`, no *cheers* in any slot.
 
 ---
 
@@ -280,8 +299,8 @@ Owned by the **slot** step. Issue **#2639**.
 
 ### General rule
 
-The user references alarm **state** and expects the alarms that are set to be read back: *which alarms do I have*,
-*what alarms are set*, *read my alarms*. This is a listing query, not a set or cancel.
+The user references alarm **state** and expects the alarms that are set to be read back. This is a listing query, not
+a set or cancel.
 
 ### Word list
 
@@ -290,9 +309,10 @@ alarms*, *what's set*.
 
 ### Expected router behaviour
 
-The router should return the list of alarms currently set. **The router has no alarm-listing intent today** (there
-is no `list_alarms` / `get_alarms` intent in `QuickIntentRouter`), so these rows are `decision` rows: reported, not
-scored, and they do not appear in the pass-rate summary. A new alarm-listing intent is needed.
+The router should return the list of alarms currently set. **The router has no alarm-listing intent today** (there is
+no `list_alarms` intent in `QuickIntentRouter`; `list_timers` exists for timers). So these rows are `decision` rows:
+reported, not scored, and they do not appear in the pass-rate summary. A new alarm-listing intent is needed. The
+proposed name is `list_alarms`, to match `list_timers` (see [Still to confirm](#still-to-confirm)).
 
 ### Owner rulings
 
@@ -313,27 +333,38 @@ Owned by the **intent** step (a new intent is needed). Issue **#2639**.
 
 These cut across patterns and are recorded here so a fixer does not "fix" them the wrong way.
 
-1. **Birthdays and anniversaries go to `save_important_date`.** *"remember that \<someone\>'s birthday is \<date\>"*
-   is an exception to ADR-0023 frame 6 (remember-that → `save_memory`): it routes to `save_important_date` with the
-   date. **Owner ruling, 16 Dec 2026.** Frame owned by #2636; the intent routing is #2639.
-   - Fresh example: `remember that Dad's birthday is on the 3rd of June` → `save_important_date`.
-2. **Asking am/pm for a bare hour is correct.** A bare hour (*six*, *seven*) is ambiguous, so the router asks "am or
-   pm?". This is intended behaviour, not a failure. **Owner ruling, 16 Dec 2026.** See `pattern:clock_idiom`.
-3. **"never X" negations go to the model.** A *never* / *don't* negation is a frame-2 `Negation` verdict: a framed
-   fall-through with no best guess, handed to the model, and the mutating command never runs. **ADR-0023 frame 2;
-   #2634.**
+1. **Birthdays and anniversaries go to `save_important_date`.** *"remember that \<someone\>'s birthday/anniversary is
+   \<date\>"* is an exception to ADR-0023 frame 6 (remember-that → `save_memory`): it routes to `save_important_date`
+   with the date. **Owner ruling, 16 Dec 2026.** Frame owned by #2636; the intent routing is #2639.
+  - Fresh example: `remember that Ray and Ana's 10th anniversary is on the 4th of July` → `save_important_date`.
+2. **Asking am/pm for a bare hour is correct.** A bare hour is ambiguous, so the router sets `bare_time` and asks the
+   `time_of_day` slot. This is intended behaviour, not a failure. **Owner ruling, 16 Dec 2026.** See
+   `pattern:clock_idiom`.
+3. **"never X" negations go to the model.** A *"never \<do X\>"* preference is a frame-2 `Negation` verdict: a framed
+   fall-through with no best guess, handed to the model, and the mutating command never runs. **Owner ruling, 16 Dec
+   2026**, scoped to *"never \<do X\>"* preferences. ADR-0023 frame 2; #2634. The frame-2 exclusions are **not**
+   negations: *"don't forget"*, *"don't let me forget"*, and a polite *"can't you…"*.
    - Fresh example: `never turn off the alarm` → framed fall-through `Negation`, no command runs.
 
-## Slang terms without a dedicated pattern
+## Still to confirm
 
-These #2623 slang terms are vocabulary the intent step may meet but have no dedicated routing behaviour of their
-own. They are listed so the catalogue covers the full slang research:
+Open questions with no tag or ruling yet. Each needs an owner or code answer before it becomes a pattern rule.
 
-- **keen** (eager, interested), **heaps** (a lot), **chocka / chockers** (full, packed), **kapai / ka pai** (good).
+- **Who owns trailing sign-off stripping.** ADR-0023 step 1 (#2632) strips leading words only. Extend the lead step
+  to trailing words (ADR amendment?), or handle it entirely in the slot step? Tracked under #2639 for now.
+- **The alarm-listing intent name.** Proposed `list_alarms`, to match `list_timers`.
+- **The calendar time slot.** `create_calendar_event` needs a `time` slot added to its contract (#2639).
+- **mate / smoko / tea / kapai.** Confirm region and meaning: *mate* is universal; *smoko* may narrow to a cigarette
+  break; *tea* is the evening meal; *kapai* = good.
+- **Mid-utterance self-corrections.** *"no sorry…"*, *"I mean…"*. No tag yet.
+- **Possessive "me" for "my".** *"grab me X"*. No tag yet.
+- **Weather idioms.** *"what's it doing"*, *"scorcher"*. No tag yet.
 
 ## Sources
 
-- #2623 slang research (`owner_picks.json`), 25 terms, each with a region and a source.
+- #2623: the router golden phrase table issue, and the slang research behind the hold-out phrasings (25 terms, each
+  with a region and a source).
+- PR #2648: the owner hold-out phrasings and NZ/AU slang variants added to the table.
 - [ADR-0023](../adr/0023-router-lead-frame-clause-pipeline.md): pipeline steps, frames and owner decisions D1–D8.
 - [Router golden phrase table](router-golden-table.md) and its
   [README](../../core/skills/src/sharedTest/resources/router/README.md): row schema, tags and the hold-out rule.
