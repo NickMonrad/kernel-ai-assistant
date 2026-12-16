@@ -18,24 +18,30 @@ internal const val MIN_AVAIL_MEM_FOR_GPU_BYTES = 2L * 1024 * 1024 * 1024
 internal const val FLOAT32_EXTRA_AVAIL_MEM_BYTES = 1_600L * 1024 * 1024
 
 /**
- * MemAvailable needed before a FLOAT32 GPU init on a MID_RANGE phone (#968). It is the total
- * availMem, not extra on top of the 2 GB floor. Evidence (S21, E-2B, Qualcomm): init saw about 3.2 GiB
- * available, and FLOAT32 init with 5 turns (2 with the screen off) was not killed. The lowest
- * MemAvailable was 1006 MiB at engine ready, and PSS was about 0.5-0.65 GB above the default precision.
- * The FLAGSHIP gate ([float32MinAvailMemBytes]) is 3.6 GiB, which the S21 never reaches, so FLOAT32
- * never engaged there. 2.8 GiB sits below the S21's measured 3.2 GiB, which still leaves about 1.0 GiB
- * after FLOAT32 init. This is a measured threshold, not a theoretical one, so re-check it if
- * MID_RANGE devices with less headroom show OOM kills. Source: #968.
- * Revert: set this to `FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES` (3.6 GiB, the same as FLAGSHIP), which
- * keeps FLOAT32 off the S21 class again.
+ * ActivityManager.availMem needed before a FLOAT32 GPU init on a MID_RANGE phone (#968). This is the
+ * same figure [getAvailableMemoryBytes] reads for the gate. It is not `/proc/meminfo` MemAvailable,
+ * which the READY event logs as `mem_before_mb`.
+ *
+ * Measured on the S21 (Exynos 2100, Mali, soc_manufacturer=Samsung, E-2B). Three cold launches (force-stop,
+ * relaunch, one typed turn) read availMem at engine init: 3,395 MiB, 3,970 MiB and 4,142 MiB. The
+ * lowest reading is 3.32 GiB, so the gate (3.2 GiB) leaves a measured margin of about 0.12 GiB
+ * (about 118 MiB) on the worst launch. The gate is the lowest reading minus 0.1 GiB, rounded down to
+ * 0.1 GiB, and never below 3.0 GiB. FLOAT32 init on that device was not killed in a 5-turn run
+ * (2 with the screen off). Source: #968.
+ *
+ * The FLAGSHIP gate ([float32MinAvailMemBytes]) stays at 3.6 GiB. Raising this value is a tighten,
+ * not a revert: it sends more launches to default precision (reason "float32 memory short").
+ * Revert the MID_RANGE rule itself by deleting the `HardwareTier.MID_RANGE` branch in
+ * `BackendType.activationDataType()`. Setting this constant to [FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES]
+ * only makes the gate stricter; it does not turn FLOAT32 off on MID_RANGE.
  */
-internal val MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES: Long = (2.8 * 1024 * 1024 * 1024).toLong()
+internal val MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES: Long = (3.2 * 1024 * 1024 * 1024).toLong()
 
-/** Total MemAvailable needed for a FLOAT32 GPU init on FLAGSHIP and other tiers. Unchanged. */
+/** Total availMem needed for a FLOAT32 GPU init on FLAGSHIP and other tiers. Unchanged. */
 internal val FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES: Long = MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES
 
 /**
- * Total MemAvailable needed for a FLOAT32 GPU init on [tier] (#968). MID_RANGE uses
+ * Total availMem needed for a FLOAT32 GPU init on [tier] (#968). MID_RANGE uses
  * [MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES]; every other tier keeps the FLAGSHIP value. Below it, the
  * GPU runs at default precision, not on the CPU (see [planGpuAttempts]).
  */

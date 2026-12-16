@@ -68,10 +68,10 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `GPU on Qualcomm MID_RANGE with 7_2 GiB (S21 class) requests FLOAT32 activations (#968)`() {
+    fun `GPU on MID_RANGE with 7_2 GiB (S21 class) requests FLOAT32 activations`() {
         assertEquals(
             ActivationDataType.FLOAT32,
-            BackendType.GPU.activationDataType("qualcomm", HardwareTier.MID_RANGE, gib(7.2)),
+            BackendType.GPU.activationDataType("Samsung", HardwareTier.MID_RANGE, gib(7.2)),
         )
     }
 
@@ -111,9 +111,9 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `MID_RANGE FLOAT32 is for the GPU only, not CPU or NPU, on Qualcomm`() {
-        assertNull(BackendType.CPU.activationDataType("qualcomm", HardwareTier.MID_RANGE, gib(7.2)))
-        assertNull(BackendType.NPU.activationDataType("qualcomm", HardwareTier.MID_RANGE, gib(7.2)))
+    fun `MID_RANGE FLOAT32 is for the GPU only, not CPU or NPU, on Samsung (S21)`() {
+        assertNull(BackendType.CPU.activationDataType("Samsung", HardwareTier.MID_RANGE, gib(7.2)))
+        assertNull(BackendType.NPU.activationDataType("Samsung", HardwareTier.MID_RANGE, gib(7.2)))
     }
 
     @Test
