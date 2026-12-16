@@ -103,6 +103,9 @@ jobs:
           python3 -m py_compile scripts/split_owner_recordings.py
           python3 -m unittest scripts.tests.test_split_owner_recordings
 
+      - name: Play promote guard tests (#2679, no credentials)
+        run: bash scripts/release/test_play_promote_plan.sh
+
       # ── Android build setup ──────────────────────────────────────────
       - name: Set up JDK 21
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654

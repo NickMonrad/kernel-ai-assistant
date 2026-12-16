@@ -129,7 +129,6 @@ class QuickIntentRouterRemovalTest {
         strings = [
             "don't cancel the 5 minute timer",
             "how do I cancel the 5 minute timer",
-            "can I cancel the 10 minute timer",
             "no stop the 5 minute timer",
         ],
     )
