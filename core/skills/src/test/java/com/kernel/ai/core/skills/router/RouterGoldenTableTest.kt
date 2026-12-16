@@ -96,6 +96,23 @@ class RouterGoldenTableTest {
         val holdoutLine = "golden: hold-out pass $holdoutPass/${holdout.size} (${"%.1f".format(pct(holdoutPass, holdout.size))}%)," +
             " tuned pass $tunedPass/${tuned.size} (${"%.1f".format(pct(tunedPass, tuned.size))}%)"
         println(holdoutLine)
+        // Per-pattern pass rates, split tuned vs hold-out (#2623 owner ruling, 16 Dec).
+        val byPattern = JSONObject()
+        scored.flatMap { o -> o.row.tags.filter { it.startsWith("pattern:") }.map { it to o } }
+            .groupBy({ it.first }, { it.second })
+            .toSortedMap()
+            .forEach { (tag, v) ->
+                val pTuned = v.filter { "holdout" !in it.row.tags }
+                val pHoldout = v.filter { "holdout" in it.row.tags }
+                byPattern.put(
+                    tag,
+                    JSONObject()
+                        .put("tuned", "${pTuned.count { it.failure == null }}/${pTuned.size}")
+                        .put("holdout", "${pHoldout.count { it.failure == null }}/${pHoldout.size}"),
+                )
+                println("golden: pattern $tag tuned ${pTuned.count { it.failure == null }}/${pTuned.size}," +
+                    " hold-out ${pHoldout.count { it.failure == null }}/${pHoldout.size}")
+            }
 
         val rowsJson = JSONArray()
         observed.forEach { o ->
@@ -137,6 +154,7 @@ class RouterGoldenTableTest {
             .put("bySource", rateMap(scored) { it.row.source.substringBefore(':') })
             .put("byReview", rateMap(scored) { it.row.review })
             .put("byTag", tagRates(scored))
+            .put("byPattern", byPattern)
             .put("rows", rowsJson)
         val dir = File("build/reports/router-golden").apply { mkdirs() }
         File(dir, "summary.json").writeText(summary.toString(2))
