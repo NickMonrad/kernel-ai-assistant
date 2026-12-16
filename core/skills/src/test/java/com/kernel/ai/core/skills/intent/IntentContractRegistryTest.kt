@@ -82,8 +82,8 @@ class IntentContractRegistryTest {
     }
 
     @Test
-    fun `riskLevelReturnsLowForUnknownIntent`() {
-        assertEquals(IntentRiskLevel.LOW, registry.riskLevel("nonexistent_intent"))
+    fun `riskLevelReturnsHighForUnknownIntent`() {
+        assertEquals(IntentRiskLevel.HIGH, registry.riskLevel("nonexistent_intent"))
     }
 
     @Test

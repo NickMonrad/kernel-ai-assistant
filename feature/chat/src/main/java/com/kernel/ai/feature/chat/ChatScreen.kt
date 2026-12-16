@@ -279,6 +279,7 @@ fun ChatScreen(
     onNavigateToModelManagement: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
+    LockedActionOfferHost()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceCaptureState by viewModel.voiceCaptureState.collectAsStateWithLifecycle()
     val voicePlaybackState by viewModel.voicePlaybackState.collectAsStateWithLifecycle()

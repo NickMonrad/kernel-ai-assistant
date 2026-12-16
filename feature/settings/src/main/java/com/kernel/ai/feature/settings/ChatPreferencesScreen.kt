@@ -406,6 +406,10 @@ fun ChatPreferencesScreen(
                 },
             )
 
+            // ─────── Locked phone (#2673) ───────
+            SectionHeader("Locked phone")
+            LockedActionSettingsItem()
+
             Spacer(Modifier.height(32.dp))
         }
     }

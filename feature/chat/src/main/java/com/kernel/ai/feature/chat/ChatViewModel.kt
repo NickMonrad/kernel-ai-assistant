@@ -94,6 +94,8 @@ import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
+import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionReplies
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
@@ -2771,6 +2773,11 @@ class ChatViewModel @Inject constructor(
      * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
      */
     private fun onSilentChatCapture(message: String, handedOff: Boolean) {
+        // #2673: silence answers a held HIGH action's question with no, so it is cancelled and never re-asked.
+        if (LockedActionGate.cancelPending()) {
+            endOpenQuestion(LockedActionReplies.CANCELLED)
+            return
+        }
         // #2413: a silent miss on an open question counts against its cap, the one typed misses use.
         // Past the cap the question ends quietly. A command gets one silent re-prompt (#2070).
         val slotId = conversationId?.takeIf { slotFillerManager.hasPendingFor(it) }
@@ -3406,6 +3413,7 @@ class ChatViewModel @Inject constructor(
                     slotFillerManager.cancel()
                     pendingConfirmationIntent = null
                     forgetMemoryPending?.clear()
+                    LockedActionGate.cancelPending()
                 }
                 // A safe-run intent test replays history, and that rebuild is its reset (#1920).
                 if (safeRunIntentTest) {
@@ -3430,6 +3438,8 @@ class ChatViewModel @Inject constructor(
                     Log.d("KernelAI", "ADB_INTENT_TRACE commandId=$commandId conversation_reset=true")
                 }
             }
+            // #2673: a HIGH action held on a locked phone runs only on a spoken yes. Anything else cancels it.
+            if (LockedActionGate.pendingCall() != null && answerHeldLockedAction(convId, text)) return@launch
             var isDeviceActionExchange = false
             // Actions-tab fallthroughs and safe debug probes temporarily use a MINIMAL prompt;
             // mark the next turn for replay so normal chat restores the full prompt safely.
@@ -6331,7 +6341,11 @@ class ChatViewModel @Inject constructor(
         awaitingVoicePlaybackCompletion = true
         // A spoken slot question reopens a one-shot mic once it has played (#2083).
         reopenMicAfterSpeech = _voiceMode.value == VoiceMode.OneShot &&
-            (conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null)
+            (
+                conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
+                    pendingPlaceDidYouMean != null ||
+                    LockedActionGate.pendingCall() != null
+            )
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
             if (handoffAckMayBePlaying) awaitHandoffAckStop()
@@ -6476,6 +6490,32 @@ class ChatViewModel @Inject constructor(
         } else {
             "$need Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again."
         }
+    }
+
+    /**
+     * #2673: answers a turn while a HIGH action waits for a spoken yes. A yes runs it and replies, and returns true. Any
+     * other answer cancels it, and the turn carries on as a normal message (returns false).
+     */
+    private suspend fun answerHeldLockedAction(convId: String, text: String): Boolean {
+        val confirmed = LockedActionGate.takeConfirmed(text)
+        if (confirmed == null) {
+            appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
+            return false
+        }
+        val heldSkill = skillRegistry.get(confirmed.skillName)
+        val held = if (heldSkill == null) {
+            SkillResult.Failure(confirmed.skillName, LockedActionReplies.FAILED)
+        } else {
+            SkillOutcomeEvents.execute(heldSkill, confirmed)
+        }
+        val reply = when (held) {
+            is SkillResult.DirectReply -> held.content
+            is SkillResult.Success -> held.content
+            is SkillResult.Failure -> held.error
+            else -> LockedActionReplies.FAILED
+        }
+        appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        return true
     }
 
     private fun spokenSummaryFrom(result: SkillResult): String? = when (result) {
