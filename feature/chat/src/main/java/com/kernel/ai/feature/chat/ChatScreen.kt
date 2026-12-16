@@ -1254,6 +1254,7 @@ private fun ChatContent(
                     textRevision = state.inputTextReplacementRevision,
                     replacementText = state.inputTextReplacementText,
                     isGenerating = state.isGenerating,
+                    isPreparingResponse = state.isPreparingResponse,
                     voiceCaptureState = voiceCaptureState,
                     voiceInputLevel = voiceInputLevel,
                     micHintVisible = micHintVisible,
@@ -1712,6 +1713,8 @@ private fun InputBar(
     textRevision: Long,
     replacementText: String,
     isGenerating: Boolean,
+    /** A turn is preparing (before its first token): a send is ignored, as it is while generating (M1). */
+    isPreparingResponse: Boolean = false,
     voiceCaptureState: ChatViewModel.VoiceCaptureState,
     voicePlaybackState: ChatViewModel.VoicePlaybackState,
     voiceMode: ChatViewModel.VoiceMode?,
@@ -2133,7 +2136,7 @@ private fun InputBar(
                     // Voice/TTS stop uses separate Close-icon surfaces elsewhere.
                     // Visual distinction: Stop icon + errorContainer background
                     // vs the plain Close-icon IconButtons used for voice stops.
-                    keyboardActions = KeyboardActions(onSend = { if (!isGenerating && sendEnabled) onSend() }),
+                    keyboardActions = KeyboardActions(onSend = { if (!isGenerating && !isPreparingResponse && sendEnabled) onSend() }),
                     trailingIcon = {
                         if (isGenerating) {
                             Surface(
@@ -2155,7 +2158,7 @@ private fun InputBar(
                                 IconButton(
                                     modifier = Modifier.padding(end = 10.dp),
                                     onClick = onSend,
-                                    enabled = sendEnabled,
+                                    enabled = sendEnabled && !isPreparingResponse,
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,

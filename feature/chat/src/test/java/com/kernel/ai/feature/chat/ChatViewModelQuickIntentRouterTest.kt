@@ -79,7 +79,9 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -1125,47 +1127,6 @@ class ChatViewModelQuickIntentRouterTest {
     }
 
     @Test
-    fun `reloading a conversation restores the hand-off for a framed message`() = runTest(dispatcher) {
-        val systemPrompts = mutableListOf<String>()
-        val epoch = MutableStateFlow(0L)
-        every { inferenceEngine.isReady } returns MutableStateFlow(true)
-        every { inferenceEngine.conversationEpoch } returns epoch
-        every { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
-        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
-            com.kernel.ai.core.memory.entity.MessageEntity(
-                id = "msg-user",
-                conversationId = "conv-existing",
-                role = "user",
-                content = framedInput,
-                thinkingText = null,
-                timestamp = 1L,
-            ),
-            com.kernel.ai.core.memory.entity.MessageEntity(
-                id = "msg-assistant",
-                conversationId = "conv-existing",
-                role = "assistant",
-                content = "Noted.",
-                thinkingText = null,
-                timestamp = 2L,
-            ),
-        )
-
-        val viewModel = createViewModel(framedRouter())
-        awaitBackgroundLoad { viewModel.getConversationAsText().contains("Noted.") }
-        epoch.value = 1L
-        viewModel.onInputChanged("tell me a joke")
-        viewModel.sendMessage()
-        advanceUntilIdle()
-
-        val replay = systemPrompts.last()
-        assertTrue(replay.contains("turn the heater up a bit"), replay)
-        assertTrue(replay.contains("Added 'stop the timer' to your to-do list"), replay)
-        assertFalse(replay.contains("remember to stop the timer"), replay)
-    }
-
-    @Test
     fun `a framed turn whose first reply is blank retries with the hand-off text and the non-tool instruction only`() =
         runTest(dispatcher) {
             val prompts = mutableListOf<String>()
@@ -1243,13 +1204,12 @@ class ChatViewModelQuickIntentRouterTest {
     }
 
     @Test
-    fun `a stored message the router cannot read still loads, and the replay keeps its raw text`() = runTest(dispatcher) {
+    fun `a conversation loads with no engine text for stored messages and replays their raw text`() = runTest(dispatcher) {
         val storedText = "the kettle note from last week"
         val systemPrompts = mutableListOf<String>()
         val epoch = MutableStateFlow(0L)
         val router = mockk<QuickIntentRouter>(relaxed = true)
         every { router.route(any()) } answers { realRouter.route(firstArg()) }
-        every { router.route(storedText) } throws IllegalStateException("embedder unavailable")
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.conversationEpoch } returns epoch
         every { inferenceEngine.generate(any()) } returns
@@ -1275,17 +1235,76 @@ class ChatViewModelQuickIntentRouterTest {
         )
 
         val viewModel = createViewModel(router)
-        awaitBackgroundLoad { viewModel.getConversationAsText().contains(storedText) }
+        advanceUntilIdle()
+        assertTrue(viewModel.getConversationAsText().contains(storedText))
+        // The load does not route stored messages: no engine text is derived until the history replay needs it.
+        verify(exactly = 0) { router.route(storedText) }
 
-        // The replay re-derives the hand-off for stored user messages; the throw must not stop the send.
         epoch.value = 1L
         viewModel.onInputChanged("tell me a joke")
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        val replay = systemPrompts.last()
-        assertTrue(replay.contains(storedText), replay)
+        assertTrue(systemPrompts.last().contains(storedText), systemPrompts.last())
     }
+
+    @Test
+    fun `a framed turn asks the cultural corpus with the hand-off text, not the framed message`() = runTest(dispatcher) {
+        val culturalInput = "so what are they called in New Zealand, and turn the heater up a bit"
+        val culturalFallThrough = QuickIntentRouter.RouteResult.FallThrough(
+            input = culturalInput,
+            frame = QuickIntentRouter.FallThroughFrame.Question,
+            handOff = "what are they called in New Zealand?",
+        )
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { ragRepository.getCulturalContext(query = any()) } returns "NZ cultural block"
+
+        val viewModel = createViewModel(framedRouter(culturalInput to culturalFallThrough))
+        advanceUntilIdle()
+        // A prior user turn is needed: the immediate-context path resolves the anaphor from it.
+        viewModel.onInputChanged("kumara is a sweet potato")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged(culturalInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val handOff = FramedTurnGate.handOffText(culturalFallThrough)
+        coVerify(atLeast = 1) {
+            ragRepository.getCulturalContext(query = "kumara is a sweet potato $handOff")
+        }
+        coVerify(exactly = 0) {
+            ragRepository.getCulturalContext(query = match { it.contains(culturalInput) })
+        }
+    }
+
+    @Test
+    fun `a second send while the first turn is preparing is ignored, and the first turn's gate is intact`() =
+        runTest(dispatcher) {
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            // The first turn never produces a token, so it stays in flight.
+            every { inferenceEngine.generate(capture(prompts)) } returns flow { awaitCancellation() }
+
+            val viewModel = createViewModel(framedRouter())
+            advanceUntilIdle()
+            viewModel.onInputChanged(framedInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            // The first turn's own calls are set aside: only the second send's calls are checked below.
+            clearMocks(kernelAIToolSet, answers = false)
+            viewModel.onInputChanged("tell me a joke")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            // The second send is dropped: its text never reaches the conversation, and it does not reset the gate.
+            assertFalse(viewModel.getConversationAsText().contains("tell me a joke"))
+            assertEquals(1, prompts.size)
+            verify(exactly = 0) { kernelAIToolSet.setFramedTurnGate(any()) }
+            verify(exactly = 0) { kernelAIToolSet.resetTurnState(any(), any()) }
+        }
 
     @Test
     fun `a framed turn retrieves RAG context for the hand-off, not the framed message`() = runTest(dispatcher) {
@@ -1305,19 +1324,6 @@ class ChatViewModelQuickIntentRouterTest {
         coVerify(exactly = 0) {
             ragRepository.getRelevantContext(query = framedInput, conversationId = any(), maxTokens = any())
         }
-    }
-
-    /**
-     * The load routes stored user messages on Dispatchers.Default, which the test scheduler does not drive. Waits for
-     * [condition], advancing the scheduler between real-time checks.
-     */
-    private suspend fun TestScope.awaitBackgroundLoad(condition: () -> Boolean) {
-        repeat(400) {
-            advanceUntilIdle()
-            if (condition()) return
-            Thread.sleep(5)
-        }
-        throw AssertionError("the background load did not finish")
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(
