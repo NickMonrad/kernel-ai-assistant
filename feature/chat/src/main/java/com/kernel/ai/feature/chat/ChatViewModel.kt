@@ -61,6 +61,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -714,6 +715,12 @@ class ChatViewModel @Inject constructor(
      * See issue #621.
      */
     private var pendingConfirmationIntent: QuickIntentRouter.MatchedIntent? = null
+
+    /**
+     * The mutating-tool gate for the turn in progress: set only for a framed fall-through (ADR 0023, PR 2a). The legacy
+     * text tool-call path reads it in [tryExecuteToolCall].
+     */
+    private var framedTurnGate: FramedTurnGate? = null
 
     /**
      * #2079 experimental: the place-name question awaiting yes/no/silence. Set only when the
@@ -3431,6 +3438,9 @@ class ChatViewModel @Inject constructor(
             }
             try {
             _isPreparingResponse.value = true
+            // A turn starts with no framed gate; the route below may set one (ADR 0023, PR 2a).
+            framedTurnGate = null
+            kernelAIToolSet.setFramedTurnGate(null)
             val userMsgId = UUID.randomUUID().toString()
             val userMessage = ChatMessage(
                 id = userMsgId,
@@ -3657,6 +3667,19 @@ class ChatViewModel @Inject constructor(
                 applyOrchTestOverride(text, mealPlannerRoute)
             }
             var routeResult = routeAfterOverride
+            // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
+            // and the engine history keeps the hand-off text and note, not the full message.
+            val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
+                ?.takeIf { it.frame != null && !safeRunIntentTest }
+            framedTurnGate = framedFallThrough?.let { FramedTurnGate(intentContractRegistry, it.framedIntents) }
+            kernelAIToolSet.setFramedTurnGate(framedTurnGate)
+            framedFallThrough?.let { fallThrough ->
+                val handOff = FramedTurnGate.handOffText(fallThrough)
+                _messages.update { messages ->
+                    messages.map { if (it.id == userMsgId) it.copy(engineContent = handOff) else it }
+                }
+            }
+            val promptUserText = framedFallThrough?.let { FramedTurnGate.handOffText(it) } ?: text
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -4207,7 +4230,7 @@ class ChatViewModel @Inject constructor(
             val priorImportantDateIntent = if (safeRunIntentTest) {
                 null
             } else {
-                when (val priorRoute = previousBypassUser?.let { quickIntentRouter.route(it) }) {
+                when (val priorRoute = previousBypassUser?.let { quickIntentRouter.routePayload(it, QuickIntentRouter.PayloadKind.PreviousTurn) }) {
                     is QuickIntentRouter.RouteResult.RegexMatch ->
                         priorRoute.intent.takeIf { it.intentName == "save_important_date" }
                     else -> null
@@ -4354,12 +4377,14 @@ class ChatViewModel @Inject constructor(
                 forceMinimalContextForNextMessage = false
                 savedStateHandle["minimalContext"] = false
             }
-            val isToolQuery = safeRunIntentTest || forceMinimalContext ||
-                (!isCurrentConversationRecall &&
-                    (isPersonalMemoryRecall ||
-                        (routeResult is QuickIntentRouter.RouteResult.FallThrough && routeResult.bestGuess != null) ||
-                        looksLikeToolQuery(text) ||
-                        isToolFollowUp))
+            // A framed turn is never a tool turn: looksLikeToolQuery is not consulted for it (ADR 0023, PR 2a).
+            val isToolQuery = safeRunIntentTest ||
+                (framedFallThrough == null && (forceMinimalContext ||
+                    (!isCurrentConversationRecall &&
+                        (isPersonalMemoryRecall ||
+                            (routeResult is QuickIntentRouter.RouteResult.FallThrough && routeResult.bestGuess != null) ||
+                            looksLikeToolQuery(text) ||
+                            isToolFollowUp))))
             isToolQueryForTurn = isToolQuery
             val preferImmediateContext =
                 !safeRunIntentTest && prefersImmediateConversationContext(text) && priorMessages.isNotEmpty()
@@ -4446,7 +4471,7 @@ class ChatViewModel @Inject constructor(
                     append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode)}]\n\n")
                     append("[System: ${nonToolTurnInstruction()}]\n\n")
                 }
-                append(text)
+                append(promptUserText)
             }
             // Anaphora handling (#491): tool queries with "save that", "look it up", etc. need
             // the previous turn to resolve what "that/it/this" refers to. Inject the last
@@ -4535,7 +4560,7 @@ class ChatViewModel @Inject constructor(
                 // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
                 // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
                 // replay once a later turn pairs past it.
-                val messagePairs = allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
+                val messagePairs = allMessages.map { (it.engineContent ?: it.content) to (it.role == ChatMessage.Role.USER) }
                 val normalisedPairs = buildList<Pair<String, Boolean>> {
                     messagePairs.forEachIndexed { index, (content, isUser) ->
                         add(content to isUser)
@@ -6044,7 +6069,7 @@ class ChatViewModel @Inject constructor(
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        val result = skillExecutor.execute(extracted)
+        val result = skillExecutor.execute(extracted, framedTurnGate)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }

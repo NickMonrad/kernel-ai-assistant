@@ -1741,7 +1741,7 @@ class ChatViewModelVoiceTest {
         )
         every { quickIntentRouter.route("remember that") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "remember that")
-        every { quickIntentRouter.route("My birthday is March 15th") } returns
+        every { quickIntentRouter.routePayload("My birthday is March 15th", QuickIntentRouter.PayloadKind.PreviousTurn) } returns
             QuickIntentRouter.RouteResult.RegexMatch(
                 QuickIntentRouter.MatchedIntent(
                     intentName = "save_important_date",
@@ -1796,7 +1796,7 @@ class ChatViewModelVoiceTest {
         )
         every { quickIntentRouter.route("can you remember that") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "can you remember that")
-        every { quickIntentRouter.route("My birthday is March 15th") } returns
+        every { quickIntentRouter.routePayload("My birthday is March 15th", QuickIntentRouter.PayloadKind.PreviousTurn) } returns
             QuickIntentRouter.RouteResult.RegexMatch(
                 QuickIntentRouter.MatchedIntent(
                     intentName = "save_important_date",
@@ -1856,7 +1856,7 @@ class ChatViewModelVoiceTest {
         )
         every { quickIntentRouter.route("remember that") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "remember that")
-        every { quickIntentRouter.route("My birthday is March 15th") } returns
+        every { quickIntentRouter.routePayload("My birthday is March 15th", QuickIntentRouter.PayloadKind.PreviousTurn) } returns
             QuickIntentRouter.RouteResult.RegexMatch(
                 QuickIntentRouter.MatchedIntent(
                     intentName = "save_important_date",

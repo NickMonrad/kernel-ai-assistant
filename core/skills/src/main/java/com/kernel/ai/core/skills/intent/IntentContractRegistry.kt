@@ -30,6 +30,15 @@ class IntentContractRegistry {
         contracts[intentName]?.riskLevel ?: IntentRiskLevel.LOW
 
     /**
+     * True when running [intentName] changes something. An intent with no contract counts as mutating: a framed turn
+     * refuses it (fail closed, ADR 0023 PR 2a).
+     */
+    fun mutates(intentName: String): Boolean = contracts[intentName]?.mutates ?: true
+
+    /** The [IntentKind] of [intentName], or null when it has no contract. */
+    fun kindOf(intentName: String): IntentKind? = contracts[intentName]?.kind
+
+    /**
      * Finds the first required slot that is missing (null or blank) in [params].
      * Returns null when all required slots are present.
      */
@@ -59,6 +68,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.HIGH,
+                mutates = true,
+                kind = IntentKind.PEOPLE,
             ),
             IntentContract(
                 intentName = "send_sms",
@@ -74,6 +85,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.HIGH,
+                mutates = true,
+                kind = IntentKind.PEOPLE,
             ),
             IntentContract(
                 intentName = "send_email",
@@ -93,6 +106,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.HIGH,
+                mutates = true,
+                kind = IntentKind.PEOPLE,
             ),
             IntentContract(
                 intentName = "remove_important_date",
@@ -104,6 +119,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.HIGH,
+                mutates = true,
+                kind = IntentKind.CONTENT,
             ),
 
             // ── MEDIUM RISK ────────────────────────────────────────────────────
@@ -122,6 +139,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.MEDIUM,
+                mutates = true,
+                kind = IntentKind.CLOCK,
             ),
             IntentContract(
                 intentName = "add_reminder",
@@ -137,6 +156,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.MEDIUM,
+                mutates = true,
+                kind = IntentKind.CLOCK,
             ),
             IntentContract(
                 intentName = "save_important_date",
@@ -152,6 +173,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.MEDIUM,
+                mutates = true,
+                kind = IntentKind.CONTENT,
             ),
 
             // ── LOW RISK (alarms — time required, day optional) ───────────
@@ -171,6 +194,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CLOCK,
             ),
             IntentContract(
                 intentName = "set_timer",
@@ -188,6 +213,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CLOCK,
             ),
             IntentContract(
                 intentName = "open_app",
@@ -199,6 +226,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.DEVICE,
             ),
 
             // ── LOW RISK (safe to execute with slots filled) ──────────────────
@@ -216,6 +245,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CONTENT,
             ),
             IntentContract(
                 intentName = "create_list",
@@ -227,6 +258,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CONTENT,
             ),
             IntentContract(
                 intentName = "save_memory",
@@ -238,6 +271,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CONTENT,
             ),
             IntentContract(
                 intentName = "create_note",
@@ -249,6 +284,8 @@ class IntentContractRegistry {
                     ),
                 ),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CONTENT,
             ),
         )
     }

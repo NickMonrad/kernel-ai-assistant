@@ -1,0 +1,65 @@
+package com.kernel.ai.core.skills
+
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.FallThrough
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
+
+/**
+ * The mutating-tool gate for one framed turn (ADR 0023, PR 2a).
+ *
+ * A framed fall-through hands the turn to the model without a command. For that turn the model can read but cannot
+ * change anything: `save_memory` and `run_js` are refused, a `run_intent` to a mutating intent is refused, and so is a
+ * `run_intent` to an intent that a framed payload reads to. Tools not listed in [READ_ONLY_SKILLS] are refused too.
+ *
+ * [KernelAIToolSet] checks this at dispatch. [SkillExecutor] checks it for legacy text tool calls. A refusal is a plain
+ * message, never an exception.
+ */
+class FramedTurnGate(
+    private val contracts: IntentContractRegistry,
+    val framedIntents: Set<String> = emptySet(),
+) {
+    /**
+     * The refusal for a call to the skill [skillName], or null when the call may run. [intentName] is the target of a
+     * `run_intent` call.
+     */
+    fun refusalForSkill(skillName: String, intentName: String? = null): String? = when {
+        skillName == RUN_INTENT_SKILL -> refusalForIntent(intentName)
+        skillName in READ_ONLY_SKILLS -> null
+        else -> REFUSAL
+    }
+
+    /** The refusal for a `run_intent` call to [intentName], or null when it may run. */
+    fun refusalForIntent(intentName: String?): String? = when {
+        intentName == null -> REFUSAL
+        contracts.mutates(intentName) || intentName in framedIntents -> REFUSAL
+        else -> null
+    }
+
+    companion object {
+        /** Shown to the user when a framed turn's tool call is refused. Plain words, nothing about internals. */
+        const val REFUSAL = "I can't do that in this reply. Ask for it in its own message and I'll help then."
+
+        private const val RUN_INTENT_SKILL = "run_intent"
+
+        /** Skills that only read. A framed turn may call them. */
+        val READ_ONLY_SKILLS: Set<String> = setOf(
+            "load_skill",
+            "get_weather",
+            "get_weather_gps",
+            "query_wikipedia",
+            "search_memory",
+            "get_system_info",
+            "convert_currency",
+        )
+
+        /**
+         * The hand-off text of a framed turn: the note (what already ran or is waiting), then the hand-off text. The
+         * model receives this in place of the full message, and the engine history keeps this too. A framed payload's
+         * text is never part of it.
+         */
+        fun handOffText(fallThrough: FallThrough): String =
+            listOfNotNull(
+                fallThrough.handOffNote?.takeIf { it.isNotBlank() }?.let { "[System: $it]" },
+                fallThrough.handOff ?: fallThrough.input,
+            ).joinToString("\n\n")
+    }
+}

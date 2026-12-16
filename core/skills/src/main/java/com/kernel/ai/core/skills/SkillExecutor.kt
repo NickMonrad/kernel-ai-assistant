@@ -11,9 +11,17 @@ import javax.inject.Singleton
 class SkillExecutor @Inject constructor(
     private val registry: SkillRegistry,
 ) {
-    suspend fun execute(rawOutput: String): SkillResult {
+    /**
+     * Runs the skill named in [rawOutput]. A call in a framed turn ([framedTurn] set) that the [FramedTurnGate] refuses
+     * returns a [SkillResult.Failure] with the gate's plain message, and the skill does not run (ADR 0023, PR 2a).
+     */
+    suspend fun execute(rawOutput: String, framedTurn: FramedTurnGate? = null): SkillResult {
         val call = parseSkillCall(rawOutput)?.copy(route = IntentRoute.LLM_TOOL)
             ?: return SkillResult.ParseError(rawOutput, "Invalid JSON or missing 'name' field")
+
+        framedTurn?.refusalForSkill(call.skillName, call.arguments["intent_name"])?.let { refusal ->
+            return SkillResult.Failure(call.skillName, refusal)
+        }
 
         val skill = registry.get(call.skillName)
             ?: return SkillResult.UnknownSkill(call.skillName)

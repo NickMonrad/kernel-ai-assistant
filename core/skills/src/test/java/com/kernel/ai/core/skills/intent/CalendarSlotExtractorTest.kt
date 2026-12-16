@@ -17,6 +17,8 @@ class CalendarSlotExtractorTest {
             "date" to SlotSpec("date", "What day is {title} for?"),
         ),
         riskLevel = IntentRiskLevel.MEDIUM,
+        mutates = true,
+        kind = IntentKind.CLOCK,
     )
 
     /** Friday 11 December 2026, so the year bounds (2026 to 2036) are fixed. */

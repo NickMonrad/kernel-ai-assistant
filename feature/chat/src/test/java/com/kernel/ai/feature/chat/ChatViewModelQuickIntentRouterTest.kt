@@ -29,6 +29,7 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.js.JsSkillRunner
 import com.kernel.ai.core.skills.HomeCountryProvider
@@ -1019,6 +1020,84 @@ class ChatViewModelQuickIntentRouterTest {
         assertTrue(prompt.isCaptured)
         assertTrue(prompt.captured.contains("Answer the user from this article in your own words"))
         assertTrue(prompt.captured.contains("Source: https://en.wikipedia.org/wiki/Andy_Samberg"))
+    }
+
+    // ── ADR 0023 PR 2a: framed fall-through ──────────────────────────────────
+
+    private val framedInput = "remember to stop the timer, and turn the heater up a bit"
+    private val framedFallThrough = QuickIntentRouter.RouteResult.FallThrough(
+        input = framedInput,
+        frame = QuickIntentRouter.FallThroughFrame.Statement,
+        handOff = "turn the heater up a bit",
+        handOffNote = "Added 'stop the timer' to your to-do list",
+        framedIntents = setOf("cancel_timer"),
+    )
+
+    /** Answers [framedInput] with [framedFallThrough] and every other phrase with the real router. */
+    private fun framedRouter(): QuickIntentRouter {
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        every { router.route(any()) } answers {
+            val text = firstArg<String>()
+            if (text == framedInput) framedFallThrough else realRouter.route(text)
+        }
+        every { router.routePayload(any(), any()) } answers {
+            val text = firstArg<String>()
+            if (text == framedInput) framedFallThrough else realRouter.route(text)
+        }
+        return router
+    }
+
+    @Test
+    fun `framed fall-through is a non-tool turn that sends only the hand-off text and note, and arms the tool gate`() =
+        runTest(dispatcher) {
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            every { inferenceEngine.generate(capture(prompts)) } returns
+                flowOf(GenerationResult.Complete(durationMs = 1L))
+
+            val viewModel = createViewModel(framedRouter())
+            advanceUntilIdle()
+            viewModel.onInputChanged(framedInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            // The first generation is the turn itself; a later call (the title) may carry the raw text.
+            val prompt = prompts.first()
+            assertTrue(prompt.contains("turn the heater up a bit"), prompt)
+            assertTrue(prompt.contains("[System: Added 'stop the timer' to your to-do list]"), prompt)
+            assertTrue(prompt.contains(nonToolTurnInstruction()), prompt)
+            assertFalse(prompt.contains("remember to stop the timer"), prompt)
+            verify {
+                kernelAIToolSet.setFramedTurnGate(match { it != null && it.framedIntents == setOf("cancel_timer") })
+            }
+        }
+
+    @Test
+    fun `engine history keeps the hand-off text and note, not the full framed message`() = runTest(dispatcher) {
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // A new engine epoch makes the next turn replay the conversation history into the system prompt.
+        epoch.value = 1L
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val replay = systemPrompts.last()
+        assertTrue(replay.contains("Added 'stop the timer' to your to-do list"), replay)
+        assertTrue(replay.contains("turn the heater up a bit"), replay)
+        assertFalse(replay.contains("remember to stop the timer"), replay)
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(

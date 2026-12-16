@@ -223,7 +223,10 @@ object RouterGolden {
         checkRoute(expect, result, got, seen)?.let { return it }
         // The frame verdict is checked after the route, so a wrong route is reported with the route it got.
         if (expect.framePresent && expect.frame != null) {
-            return "FallThrough.frame is not available in this router (ADR PR 2a), expected ${expect.frame}, got $got"
+            val actual = (result as? RouteResult.FallThrough)?.frame?.name
+            if (actual != expect.frame) {
+                return "FallThrough.frame is ${actual ?: "none"}, expected ${expect.frame}, got $got"
+            }
         }
         return null
     }
