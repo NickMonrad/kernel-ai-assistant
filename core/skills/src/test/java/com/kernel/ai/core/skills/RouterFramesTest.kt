@@ -48,10 +48,21 @@ class RouterFramesTest {
         assertTrue(spy.calls.isEmpty(), "classifier was called for framed input '$input': ${spy.calls}")
     }
 
-    /** Not framed: the route either runs, or falls through without a frame. */
+    /** The pre-PR router (debug bypass on, D7 switch off): the oracle for what main did. */
+    private val prePr: QuickIntentRouter by lazy { QuickIntentRouter(classifier = spy, frameBypass = { true }) }
+
+    private fun describe(r: RouteResult): String = when (r) {
+        is RouteResult.RegexMatch -> "RegexMatch:${r.intent.intentName}"
+        is RouteResult.NeedsSlot -> "NeedsSlot:${r.intent.intentName}"
+        is RouteResult.FallThrough -> "FallThrough:${r.frame}"
+        else -> r::class.simpleName ?: "?"
+    }
+
+    /** Not framed, and the same outcome as the pre-PR router: a run, a slot, or an unframed fall-through. */
     private fun assertNotFramed(input: String, router: QuickIntentRouter = this.router) {
         val result = router.route(input)
         assertFalse(result is RouteResult.FallThrough && result.frame != null, "'$input' must not be framed, got $result")
+        assertEquals(describe(prePr.route(input)), describe(result), "outcome for '$input' must match the pre-PR router")
     }
 
     /** Joined to a command by a separator: an unframed fall-through, as before this PR (until the PR 6 clause split). */
@@ -208,6 +219,9 @@ class RouterFramesTest {
                 "I've got to be up at 5 so set an alarm for 4:30",
                 "I have to leave at 7, can you remind me at 6:30",
                 "I have to wake up at 6, set an alarm",
+                "don't remind me, just set a timer",
+                "don't call mum. call dad",
+                "should I set an alarm? set one for 7",
             ],
         )
         fun `joined to a command falls through unframed`(input: String) {
@@ -221,7 +235,12 @@ class RouterFramesTest {
 
         @Test
         fun `three leading adjuncts still reach the negation`() {
-            assertFrame("tomorrow at 5 don't cancel the alarm", FallThroughFrame.Negation)
+            assertFrame("tonight tomorrow at 5 don't cancel the alarm", FallThroughFrame.Negation)
+        }
+
+        @Test
+        fun `make sure after a negation is not a command, so it stays framed`() {
+            assertFrame("don't remind me, make sure it's quiet", FallThroughFrame.Negation)
         }
 
         @Test
@@ -230,11 +249,80 @@ class RouterFramesTest {
             val result = bypassed.route("don't cancel the alarm")
             assertFalse(result is RouteResult.FallThrough && result.frame != null, "bypass must not frame, got $result")
         }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(strings = ["don't stop the music", "don't turn off the lights", "don't play that, play some jazz"])
+        fun `the bypass keeps main's negation fall-through`(input: String) {
+            val bypassed = QuickIntentRouter(classifier = null, frameBypass = { true })
+            val result = bypassed.route(input)
+            assertTrue(result is RouteResult.FallThrough && result.frame == null, "'$input' bypass must be an unframed fall-through, got $result")
+        }
+
+        @Test
+        fun `the bypass routes I need to call mum as main did`() {
+            val bypassed = QuickIntentRouter(classifier = null, frameBypass = { true })
+            assertEquals("RegexMatch:make_call", describe(bypassed.route("I need to call mum")))
+        }
+
+        @Test
+        fun `the bypass routes I need to cancel my 6am alarm as main did`() {
+            val bypassed = QuickIntentRouter(classifier = null, frameBypass = { true })
+            assertEquals("RegexMatch:cancel_alarm", describe(bypassed.route("I need to cancel my 6am alarm")))
+        }
+    }
+
+    @Nested
+    @DisplayName("D7 switch (#2671 F1): tests flip the switch as a parameter")
+    inner class D7Switch {
+
+        private val switchOn: QuickIntentRouter by lazy { QuickIntentRouter(classifier = spy, needToRunsOther = true) }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "I need to cancel my 6am alarm",
+                "I need to delete my timer",
+                "I need to dismiss the alarm",
+                "I need to stop the timer",
+                "I need to turn off the alarm",
+            ],
+        )
+        fun `with the switch on, cancel phrasings stay a statement`(input: String) {
+            val result = switchOn.route(input)
+            assertTrue(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Statement, "'$input' got $result")
+        }
+
+        @Test
+        fun `with the switch on, I need to call mum runs make_call`() {
+            val result = switchOn.route("I need to call mum")
+            assertEquals("RegexMatch:make_call", describe(result))
+        }
+
+        @Test
+        fun `with the switch on, a reminder payload is restored as NeedsSlot`() {
+            val result = switchOn.route("I need to set a reminder to pay the power bill at 5")
+            assertEquals("NeedsSlot:add_reminder", describe(result))
+        }
+
+        @Test
+        fun `with the switch off, I need to call mum is a statement`() {
+            assertFrame("I need to call mum", FallThroughFrame.Statement)
+        }
     }
 
     @Nested
     @DisplayName("Polite requests stay requests")
     inner class Polite {
+
+        @Test
+        fun `don't set an alarm, please stays a negation`() {
+            assertFrame("don't set an alarm, please", FallThroughFrame.Negation)
+        }
+
+        @Test
+        fun `I already stopped the timer, thanks stays a statement`() {
+            assertFrame("I already stopped the timer, thanks", FallThroughFrame.Statement)
+        }
 
         @Test
         fun `can't you just set an alarm for 7 sets the alarm`() {

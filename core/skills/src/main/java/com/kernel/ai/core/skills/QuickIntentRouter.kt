@@ -88,6 +88,8 @@ class QuickIntentRouter(
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
     /** Debug-only bypass of the frame steps (ADR-0023 migration; see [RouterFrames.bypassEnabled]). Default off. */
     private val frameBypass: () -> Boolean = { false },
+    /** D7 switch (ADR-0023). Tests flip it here; production uses [RouterFrames.NEED_TO_RUNS_OTHER_COMMANDS]. */
+    private val needToRunsOther: Boolean = RouterFrames.NEED_TO_RUNS_OTHER_COMMANDS,
 ) {
 
     /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
@@ -5990,7 +5992,12 @@ class QuickIntentRouter(
         return routeUnguarded(input)
     }
 
-    private fun routeUnguarded(input: String, stripTrailing: Boolean = true, regexOnly: Boolean = false): RouteResult {
+    private fun routeUnguarded(
+        input: String,
+        stripTrailing: Boolean = true,
+        regexOnly: Boolean = false,
+        politeTail: Boolean = false,
+    ): RouteResult {
         // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
         val leadStripped = RouterLeads.strip(input)
@@ -6004,7 +6011,17 @@ class QuickIntentRouter(
         // negation too. A polite "can / could / would you" lead is exempt from negation, as before.
         // Frame 3 (D7): "I need to set an alarm for 7" is a direct request when the clause after it is a set_alarm or
         // set_timer payload. The clause is read regex only, so the payload never reaches the classifier.
-        if (!frameBypass()) {
+        if (frameBypass()) {
+            // Debug bypass (#2671 F3): the pre-PR path. Main's negation check, then "I need to" is stripped and the payload
+            // is routed as main routed it (lead, then the full pipeline, classifier included). A payload after "I need to"
+            // is polite (politeTail), so main's negation check is skipped for it, as main skipped it.
+            if (!politeTail && !leadStripped.politeQuestion && RouterFrames.negatedHead(leadStripped.text)) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            RouterFrames.needToPayload(leadStripped.text)?.let { payload ->
+                return routeUnguarded(payload, stripTrailing = stripTrailing, politeTail = true)
+            }
+        } else {
             RouterFrames.needToRemainder(leadStripped.text)?.let { payload ->
                 // H2: a joined command after "I need to" runs nothing framed; it falls through unframed (pre-PR).
                 if (RouterFrames.joinedToCommand(payload)) return RouteResult.FallThrough(input = trimmed)
@@ -6012,7 +6029,9 @@ class QuickIntentRouter(
                 val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
                     ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
                         (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))
-                val runsOther = RouterFrames.NEED_TO_RUNS_OTHER_COMMANDS && read is RouteResult.RegexMatch
+                // F1: with the switch on, any other command the payload names runs, except the cancel intents.
+                val other = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent
+                val runsOther = needToRunsOther && other != null && other.intentName !in RouterFrames.CANCEL_INTENTS
                 return if (clockRequest || runsOther) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
             }
             when (val verdict = RouterFrames.verdictOf(leadStripped.text, leadStripped.politeQuestion)) {

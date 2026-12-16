@@ -106,7 +106,9 @@ internal object RouterFrames {
      * a command this way, the clause is not framed and falls through unframed, as before this PR, until the PR 6 clause split.
      */
     private val JOINED_COMMAND_RE = Regex(
-        """(?:,|;|\s(?:so|but|and|then)\s)\s*(?:(?:can|could|would|will|please)\s+)?(?:you\s+)?(?:$COMMAND_HEAD)\b""",
+        """(?:[,;.?!]|\s(?:so|but|and|then)\s)\s*""" +
+            """(?:(?:can|could|would|will|please|just|now|instead|also|then)\s+)*""" +
+            """(?!make\s+sure|end\s+of|play\s+it\s+safe)(?:you\s+)?(?:$COMMAND_HEAD)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -141,6 +143,15 @@ internal object RouterFrames {
      * The caller decides whether that clause is a direct request.
      */
     fun needToRemainder(clause: String): String? = NEED_TO_HEAD_RE.matchEntire(withoutAdjunct(clause))?.groupValues?.get(1)?.trim()
+
+    /** The clause after a leading "I need to" with no adjunct removed. The debug bypass uses it, as the pre-PR lead did. */
+    fun needToPayload(clause: String): String? = NEED_TO_HEAD_RE.matchEntire(clause.trim())?.groupValues?.get(1)?.trim()
+
+    /** True when [text] starts with a negated command head (frame 2). The bypass uses it for the pre-PR negation check. */
+    fun negatedHead(text: String): Boolean = NEGATED_COMMAND_HEAD_RE.containsMatchIn(text)
+
+    /** Cancel intents that a "I need to …" statement never runs, even with the D7 switch on (#2671 F1). */
+    val CANCEL_INTENTS: Set<String> = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
 
     /**
      * OWNER DECISION PENDING (ADR-0023 D7, #2671 review): does "I need to <non-clock command>" run the command? False: it
