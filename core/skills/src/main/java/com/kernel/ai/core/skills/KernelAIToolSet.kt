@@ -449,8 +449,9 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
-    fun resetTurnState(userMessage: String? = null) {
+    fun resetTurnState(userMessage: String? = null, framedTurn: FramedTurnGate? = null) {
         turnUserMessage = userMessage
+        framedTurnGate = framedTurn
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false

@@ -79,6 +79,12 @@ class FramedTurnGateTest {
         }
 
         @Test
+        fun `a read-only lookup runs in a framed turn unless a framed payload reads to it`() {
+            assertNull(timerGate.refusalForIntent("get_weather"))
+            assertEquals(FramedTurnGate.REFUSAL, FramedTurnGate(contracts, setOf("get_weather")).refusalForIntent("get_weather"))
+        }
+
+        @Test
         fun `a framed intent is refused even without a contract to say it mutates`() {
             val gate = FramedTurnGate(contracts, framedIntents = setOf("get_time"))
             assertNotNull(gate.refusalForIntent("get_time"))
@@ -166,6 +172,31 @@ class FramedTurnGateTest {
             val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
             assertEquals(FramedTurnGate.REFUSAL, failure.error)
             coVerify(exactly = 0) { saveMemory.execute(any()) }
+        }
+
+        @Test
+        fun `an unknown skill in a framed turn is UnknownSkill, so the plain-text fallback still works`() = runTest {
+            every { registry.get("made_up_skill") } returns null
+            val result = executor.execute("""{"name": "made_up_skill", "arguments": {}}""", timerGate)
+            assertEquals("made_up_skill", assertInstanceOf(SkillResult.UnknownSkill::class.java, result).skillName)
+        }
+
+        @Test
+        fun `a run_intent to a framed intent is refused by SkillExecutor`() = runTest {
+            val runIntent = mockk<Skill>()
+            every { runIntent.name } returns "run_intent"
+            every { runIntent.schema } returns SkillSchema(
+                parameters = mapOf("intent_name" to SkillParameter(type = "string", description = "intent")),
+                required = listOf("intent_name"),
+            )
+            coEvery { runIntent.execute(any()) } returns SkillResult.Success("done")
+            every { registry.get("run_intent") } returns runIntent
+            val result = executor.execute(
+                """{"name": "run_intent", "arguments": {"intent_name": "cancel_timer"}}""",
+                timerGate,
+            )
+            assertEquals(FramedTurnGate.REFUSAL, assertInstanceOf(SkillResult.Failure::class.java, result).error)
+            coVerify(exactly = 0) { runIntent.execute(any()) }
         }
 
         @Test

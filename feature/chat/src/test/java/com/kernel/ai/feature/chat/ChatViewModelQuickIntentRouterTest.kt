@@ -1100,6 +1100,70 @@ class ChatViewModelQuickIntentRouterTest {
         assertFalse(replay.contains("remember to stop the timer"), replay)
     }
 
+    @Test
+    fun `a yes after a framed turn does not put the framed payload back into the prompts`() = runTest(dispatcher) {
+        val prompts = mutableListOf<String>()
+        val systemPrompts = mutableListOf<String>()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(capture(prompts)) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("yes do it")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // The second turn may carry the previous exchange, but only its hand-off, never the framed command.
+        assertFalse(prompts.last().contains("remember to stop the timer"), prompts.last())
+        assertFalse(systemPrompts.joinToString("\n").contains("remember to stop the timer"))
+    }
+
+    @Test
+    fun `reloading a conversation restores the hand-off for a framed message`() = runTest(dispatcher) {
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "msg-user",
+                conversationId = "conv-existing",
+                role = "user",
+                content = framedInput,
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "msg-assistant",
+                conversationId = "conv-existing",
+                role = "assistant",
+                content = "Noted.",
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        epoch.value = 1L
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val replay = systemPrompts.last()
+        assertTrue(replay.contains("turn the heater up a bit"), replay)
+        assertTrue(replay.contains("Added 'stop the timer' to your to-do list"), replay)
+        assertFalse(replay.contains("remember to stop the timer"), replay)
+    }
+
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(
         savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),

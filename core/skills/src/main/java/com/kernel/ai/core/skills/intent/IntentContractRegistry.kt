@@ -30,13 +30,15 @@ class IntentContractRegistry {
         contracts[intentName]?.riskLevel ?: IntentRiskLevel.LOW
 
     /**
-     * True when running [intentName] changes something. An intent with no contract counts as mutating: a framed turn
-     * refuses it (fail closed, ADR 0023 PR 2a).
+     * True when running [intentName] changes something: from its contract, else from [RouterIntentClassifications]. An
+     * intent in neither counts as mutating, so a framed turn refuses it (fail closed, ADR 0023 PR 2a).
      */
-    fun mutates(intentName: String): Boolean = contracts[intentName]?.mutates ?: true
+    fun mutates(intentName: String): Boolean =
+        contracts[intentName]?.mutates ?: RouterIntentClassifications.map[intentName]?.mutates ?: true
 
     /** The [IntentKind] of [intentName], or null when it has no contract. */
-    fun kindOf(intentName: String): IntentKind? = contracts[intentName]?.kind
+    fun kindOf(intentName: String): IntentKind? =
+        contracts[intentName]?.kind ?: RouterIntentClassifications.map[intentName]?.kind
 
     /**
      * Finds the first required slot that is missing (null or blank) in [params].

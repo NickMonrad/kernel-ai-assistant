@@ -1,10 +1,12 @@
 package com.kernel.ai.core.skills.intent
 
+import com.kernel.ai.core.skills.RunIntentSkill
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+
 import org.junit.jupiter.api.Test
 
 /** ADR 0023 PR 2a: every contract declares `mutates` and `kind`, and an intent with no contract fails closed. */
@@ -49,10 +51,33 @@ class IntentContractCoverageTest {
     }
 
     @Test
-    fun `an intent with no contract fails closed as mutating, with no kind`() {
+    fun `an intent in neither the contracts nor the classification map fails closed as mutating, with no kind`() {
+        assertTrue(registry.mutates("not_a_real_intent"))
+        assertNull(registry.kindOf("not_a_real_intent"))
+    }
+
+    @Test
+    fun `a mapped intent without a contract takes its flags from the classification map`() {
         assertTrue(registry.mutates("cancel_timer"))
-        assertTrue(registry.mutates("get_weather"))
-        assertNull(registry.kindOf("cancel_timer"))
+        assertEquals(IntentKind.CLOCK, registry.kindOf("cancel_timer"))
+        assertFalse(registry.mutates("get_weather"))
+        assertEquals(IntentKind.INFO, registry.kindOf("get_weather"))
         assertFalse(registry.knownIntentNames.contains("cancel_timer"))
+    }
+
+    @Test
+    fun `every intent the router and the run_intent catalogue name has a classification or a contract`() {
+        val names = routerIntentNames() + RunIntentSkill.MODEL_CALLABLE_INTENTS + RunIntentSkill.CHAT_ONLY_INTENTS +
+            RunIntentSkill.MODEL_EXCLUDED_INTENTS.keys
+        assertTrue(names.size > 60, "the scan found only ${names.size} names")
+        val missing = names.filter { registry.get(it) == null && RouterIntentClassifications.map[it] == null }.sorted()
+        assertEquals(emptyList<String>(), missing, "intents with no mutates/kind classification")
+    }
+
+    /** Intent names the router names in its source: `intentName = "x"` and `MatchedIntent("x"`. Gradle runs tests in the module dir. */
+    private fun routerIntentNames(): Set<String> {
+        val source = java.io.File("src/main/java/com/kernel/ai/core/skills/QuickIntentRouter.kt").readText()
+        val patterns = listOf(Regex("""intentName = "([a-z_0-9]+)""""), Regex("""MatchedIntent\(\s*"([a-z_0-9]+)""""))
+        return patterns.flatMap { re -> re.findAll(source).map { it.groupValues[1] }.toList() }.toSet()
     }
 }
