@@ -511,8 +511,9 @@ Answered, 13 Dec 2026:
     1. X is a plain `RegexMatch` or `NeedsSlot`, read from the payload after "can I" (regex only), as in D7. A clock
        intent (`set_alarm`, `set_timer`) also needs a clock verb at X's first token.
     2. The intent's contracted risk is not `HIGH` (the rule in D7 below).
-    3. X is not a cancel or stop of an alarm or timer (the D7 amendment, carried over; owner to confirm). A cancel or
-       stop stays a Question.
+    3. Owner ruling, 17 Dec 2026: a cancel or stop of an alarm or timer runs like the bare command. "can I cancel my
+       alarm" gives the route of "cancel my alarm", including its slot question or confirmation when vague. This applies
+       only to "can I". Under "I need to", a cancel or stop stays a Statement (D7 is unchanged).
     4. X holds no **capability marker**. The markers are: "from here", "on this", "on here", "on my phone",
        "through / with / using Jandal", "through / with / using you", "through / with / using the app", "from the lock
        screen", "while" before a clause ("while the…", "while I…", "while it…", "while you…", "while my…", and the other

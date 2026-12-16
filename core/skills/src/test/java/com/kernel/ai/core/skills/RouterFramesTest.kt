@@ -173,7 +173,6 @@ class RouterFramesTest {
             strings = [
                 "should I set an alarm",
                 "did I set an alarm",
-                "can I cancel my timer",
                 "what happens if I delete the alarm",
                 "how do I stop the timer",
                 "tomorrow should I set an alarm for 6",
@@ -433,8 +432,24 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `M1 can I just stop the timer stays a question`() {
-            assertFrame("can I just stop the timer", FallThroughFrame.Question)
+        fun `M1 can I just stop the timer runs like the bare command`() {
+            assertEquals(intentName(router.route("stop the timer")), intentName(router.route("can I just stop the timer")))
+            assertEquals("cancel_timer", intentName(router.route("can I just stop the timer")))
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = ["can I cancel my alarm", "can I stop the timer", "can I just cancel my 7am alarm", "can I cancel the 10 minute timer"],
+        )
+        fun `can I cancel or stop runs exactly like the bare command (owner 17 Dec)`(input: String) {
+            val bare = input.removePrefix("can I just ").removePrefix("can I ")
+            assertEquals(intentName(router.route(bare)), intentName(router.route(input)), "'$input' vs bare '$bare'")
+            assertTrue(intentName(router.route(input)) != null, "'$input' should run, got ${router.route(input)}")
+        }
+
+        @Test
+        fun `can I cancel with a capability marker stays a question`() {
+            assertFrame("can I cancel an alarm from the lock screen", FallThroughFrame.Question)
         }
 
         @ParameterizedTest(name = "[{index}] {0}")

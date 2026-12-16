@@ -6007,7 +6007,9 @@ class QuickIntentRouter(
         // L1: guarded as route() guards it, so a smart-home target stays a fall-through here and the frame keeps it.
         val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
         val intent = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent ?: return null
-        if (intent.intentName in RouterFrames.CANCEL_INTENTS || riskOf(intent.intentName) == IntentRiskLevel.HIGH) return null
+        // Owner ruling 17 Dec 2026: "can I cancel / stop my alarm or timer" runs like the bare command, so cancel intents are
+        // not excluded here. HIGH risk still is.
+        if (riskOf(intent.intentName) == IntentRiskLevel.HIGH) return null
         if (intent.intentName in CLOCK_REQUEST_INTENTS && !RouterFrames.startsWithClockVerb(payload)) return null
         return read
     }
