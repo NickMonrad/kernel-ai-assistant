@@ -78,6 +78,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -130,7 +132,7 @@ class ChatViewModelQuickIntentRouterTest {
     private val skillExecutor: SkillExecutor = mockk(relaxed = true)
     private val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     private val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
-    private val kernelAIToolSet: KernelAIToolSet = mockk(relaxed = true)
+    private val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     private val toolProvider: ToolProvider = mockk(relaxed = true)
     private val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
     private val voiceInputController: VoiceInputController = mockk(relaxed = true)
@@ -195,6 +197,11 @@ class ChatViewModelQuickIntentRouterTest {
         every { downloadManager.downloadSources } returns MutableStateFlow(emptyMap())
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { downloadManager.deviceTier } returns HardwareTier.FLAGSHIP
+
+        // The real toolset runs each generation's block with its gate (#2668). The mock must run it too.
+        coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers {
+            secondArg<suspend () -> Any?>().invoke()
+        }
 
         // Conversation repo
         coEvery { conversationRepository.getConversation(any()) } answers {
@@ -1072,8 +1079,8 @@ class ChatViewModelQuickIntentRouterTest {
             assertTrue(prompt.contains("[System: Added 'stop the timer' to your to-do list]"), prompt)
             assertTrue(prompt.contains(nonToolTurnInstruction()), prompt)
             assertFalse(prompt.contains("remember to stop the timer"), prompt)
-            verify {
-                kernelAIToolSet.setFramedTurnGate(match { it != null && it.framedIntents == setOf("cancel_timer") })
+            coVerify {
+                kernelAIToolSet.withFramedTurnGate<Any?>(match { it != null && it.framedIntents == setOf("cancel_timer") }, any())
             }
         }
 
@@ -1424,9 +1431,19 @@ class ChatViewModelQuickIntentRouterTest {
         // The gate armed on the toolset right now, and the gate each generation ran under, with its prompt.
         var armedNow: FramedTurnGate? = null
         val gateByPrompt = mutableListOf<Pair<String, String?>>()
-        every { kernelAIToolSet.setFramedTurnGate(any()) } answers {
-            armedNow = firstArg<FramedTurnGate?>()
-            Unit
+        // The test double keeps the toolset's contract: one owner at a time, the gate armed for the owner's block only.
+        val gateLock = Mutex()
+        coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers {
+            val gate = firstArg<FramedTurnGate?>()
+            val block = secondArg<suspend () -> Any?>()
+            gateLock.withLock {
+                armedNow = gate
+                try {
+                    block()
+                } finally {
+                    armedNow = null
+                }
+            }
         }
         val releaseFramedTurn = CompletableDeferred<Unit>()
         var generations = 0

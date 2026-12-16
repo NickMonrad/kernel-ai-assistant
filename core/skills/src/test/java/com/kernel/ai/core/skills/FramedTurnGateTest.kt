@@ -8,6 +8,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -297,6 +301,33 @@ class FramedTurnGateTest {
             val result = toolSet.runIntent("cancel_alarm", "{}")
             assertEquals(FramedTurnGate.REFUSAL, result["error"])
             coVerify(exactly = 0) { registry.get(any()) }
+        }
+
+        @Test
+        fun `two owners of one toolset - the framed turn stays gated until it finishes, then the next turn runs ungated`() = runTest {
+            // Two chat ViewModels share this toolset. The second owner must wait for the first, never clear its gate.
+            val events = mutableListOf<String>()
+            val releaseFramedTurn = CompletableDeferred<Unit>()
+            val framedTurn = launch {
+                toolSet.withFramedTurnGate(timerGate) {
+                    events += "framed: started"
+                    releaseFramedTurn.await()
+                    events += "framed: refused=${toolSet.saveMemory("likes tea")["error"] == FramedTurnGate.REFUSAL}"
+                }
+            }
+            runCurrent()
+            val nextTurn = launch {
+                toolSet.withFramedTurnGate(null) {
+                    events += "next: refused=${toolSet.saveMemory("likes tea")["error"] == FramedTurnGate.REFUSAL}"
+                }
+            }
+            runCurrent()
+            releaseFramedTurn.complete(Unit)
+            joinAll(framedTurn, nextTurn)
+            assertEquals(
+                listOf("framed: started", "framed: refused=true", "next: refused=false"),
+                events,
+            )
         }
 
         @Test

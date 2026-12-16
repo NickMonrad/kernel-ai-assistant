@@ -166,7 +166,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1671,22 +1670,13 @@ class ChatViewModel @Inject constructor(
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
         }
-        // #2668: the tool gate is armed for exactly this generation. Generations are serialised by the engine, and
-        // this lock keeps the gate's lifetime inside one generation, so an overlapping turn cannot clear or replace it.
-        // Sends are not blocked: only the generation itself waits, as the engine already makes it wait.
+        // #2668: the tool gate is armed for exactly this generation, under the toolset's lock, so an overlapping turn or
+        // another chat ViewModel sharing the toolset cannot clear or replace it. Sends are not blocked. The lock also covers
+        // each turn's post-processing after the generation ends (latency only).
         return flow {
-            framedGenerationGateMutex.withLock {
-                kernelAIToolSet.setFramedTurnGate(turnGate)
-                try {
-                    emitAll(source)
-                } finally {
-                    kernelAIToolSet.setFramedTurnGate(null)
-                }
-            }
+            kernelAIToolSet.withFramedTurnGate(turnGate) { emitAll(source) }
         }
     }
-
-    private val framedGenerationGateMutex = Mutex()
 
     /**
      * Loads Gemma-4 for a model turn if it is not ready. Returns false when the turn has already ended with a message:
