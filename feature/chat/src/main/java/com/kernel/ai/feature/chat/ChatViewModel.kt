@@ -6328,6 +6328,13 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        // #2651: speech that starts at CRITICAL heat speaks only the first sentence, then the notice, as the
+        // mid-reply rule does (#2579). The notice's own speech is excluded, so it never re-triggers.
+        val criticalAtStart = !heatSpeechHandled &&
+            spokenText != THERMAL_CRITICAL_NOTICE &&
+            thermalGovernor.tier.value == ThermalTier.CRITICAL
+        val textToSpeak = if (criticalAtStart) truncateForSpeech(spokenText, 1) else spokenText
+
         awaitingVoicePlaybackCompletion = true
         // A spoken slot question reopens a one-shot mic once it has played (#2083).
         reopenMicAfterSpeech = _voiceMode.value == VoiceMode.OneShot &&
@@ -6338,13 +6345,13 @@ class ChatViewModel @Inject constructor(
             val result = try {
                 val presynthesised = voicePresynthesis.take()
                 // A streamed reply's SpeakingStarted reports only its first sentence: the subtitle shows the whole reply.
-                confirmedSpeechText = presynthesised?.let { spokenText }
+                confirmedSpeechText = presynthesised?.let { textToSpeak }
                 if (presynthesised != null && _voicePlaybackState.value is VoicePlaybackState.Speaking) {
-                    _voicePlaybackState.value = VoicePlaybackState.Speaking(spokenText)
+                    _voicePlaybackState.value = VoicePlaybackState.Speaking(textToSpeak)
                 }
                 speakInSentenceChunks(
                     voiceOutputController,
-                    spokenText,
+                    textToSpeak,
                     presynthesised,
                     dropHeld = voicePresynthesis::cancelTaken,
                 )
@@ -6363,6 +6370,14 @@ class ChatViewModel @Inject constructor(
                 _voicePlaybackState.value = VoicePlaybackState.Idle
                 confirmedSpeechText = null
             }
+        }
+        if (criticalAtStart) {
+            heatSpeechHandled = true
+            // The notice's own speech owns completion and the single re-arm, as the mid-reply path does (#2579).
+            awaitingVoicePlaybackCompletion = false
+            reopenMicAfterSpeech = false
+            val convId = conversationId ?: return
+            launchThermalNotice(convId, voiceTurn = true, awaitPlayback = true)
         }
     }
 
