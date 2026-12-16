@@ -83,8 +83,14 @@ object LockedActionPolicy {
 
     /** Words that count as a spoken yes. Deliberately narrow: "sure" and "please" alone do not confirm. */
     private val YES_WORDS = setOf("yes", "yeah", "yep", "yup", "yes please", "go ahead", "do it", "confirm")
+    private val NO_WORDS = setOf("no", "nope", "no thanks", "no thank you", "cancel", "stop", "don't", "dont")
 
     fun isYes(text: String): Boolean = text.trim().trimEnd('.', '!').lowercase() in YES_WORDS
+
+
+    /** A clear no: it cancels the held action and ends the turn (#2673). */
+
+    fun isNo(text: String): Boolean = text.trim().trimEnd('.', '!').lowercase() in NO_WORDS
 }
 
 /**

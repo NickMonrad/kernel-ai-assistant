@@ -778,6 +778,8 @@ class ChatViewModel @Inject constructor(
      * The first request since the last replay wins, so the logged cause is the root one (#1703).
      */
     private var historyReplayReason: String? = null
+    /** Whether the prompt last installed in the engine carries personal context (profile, history). #2673. */
+    private var enginePromptPersonal = true
 
     private val needsHistoryReplay: Boolean
         get() = historyReplayReason != null
@@ -3449,6 +3451,8 @@ class ChatViewModel @Inject constructor(
             if (LockedActionGate.pendingCall(convId) != null && answerHeldLockedAction(convId, text)) return@launch
             // #2673: locked with the setting off, personal context (memory, RAG, profile, stored values) stays out.
             val personalAllowed = LockedActionGate.personalReadsAllowed()
+            // A locked turn with the setting off must not reuse a prompt that carries the profile or history.
+            if (personalAllowed != enginePromptPersonal) requestHistoryReplay("lockedContextGate")
             var isDeviceActionExchange = false
             // Actions-tab fallthroughs and safe debug probes temporarily use a MINIMAL prompt;
             // mark the next turn for replay so normal chat restores the full prompt safely.
@@ -4570,7 +4574,7 @@ class ChatViewModel @Inject constructor(
                 // commands' history — the injected tool calls bias the model toward the
                 // previously used tool (#1190).
                 val allMessages = when {
-                    wasConversationReset || isPersonalMemoryRecall -> {
+                    wasConversationReset || isPersonalMemoryRecall || !personalAllowed -> {
                         if (isPersonalMemoryRecall) {
                             Log.d("KernelAI", "ADB_INTENT_TRACE commandId=$commandId personal_memory_history_skipped=true")
                         } else {
@@ -4630,6 +4634,7 @@ class ChatViewModel @Inject constructor(
                 Log.i("KernelAI", "CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=$replayReason")
                 deferPromptInstallToFirstTurn = false
                 inferenceEngine.updateSystemPrompt(systemPromptWithHistory)
+                enginePromptPersonal = personalAllowed
                 logTurnStage("prompt_reset_done")
                 if (isLoadSkillAbortProbeFollowUp) {
                     val probeReplayed = systemPromptWithHistory.contains(LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT)
@@ -5321,7 +5326,15 @@ class ChatViewModel @Inject constructor(
                                 tryExecuteToolCall(fullContent, turnGate)
                             } else null
                             // #2673: a call the gate held or refused ends the turn with the gate's own text, not the model's reply.
-                            LockedActionGate.turnHoldText()?.let { hold -> replyLockGateHold(convId, hold); return@collect }
+                            LockedActionGate.turnHoldText()?.let { hold ->
+                                // The streamed bubble holds the model's text, which the gate's reply replaces (#2673).
+                                _messages.update { msgs -> msgs.filterNot { it.id == assistantMsgId } }
+                                activeStreamingMsgId = null
+                                activeStreamingPersistenceDisabled = false
+                                activeStreamingContent = StringBuilder()
+                                replyLockGateHold(convId, hold)
+                                return@collect
+                            }
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -6556,7 +6569,8 @@ class ChatViewModel @Inject constructor(
         val confirmed = LockedActionGate.takeConfirmed(text, convId)
         if (confirmed == null) {
             appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
-            return false
+            // A clear no ends the turn here. Any other reply clears the hold and carries on as a normal message (#2673).
+            return LockedActionPolicy.isNo(text)
         }
         val heldSkill = skillRegistry.get(confirmed.skillName)
         val held = if (heldSkill == null) {
