@@ -34,7 +34,7 @@ Second round (re-review of 3a6085339):
    classifier.
 10. **New `config.input` key:** `"typed"` (the default) or `"voice"`.
     - Voice rows exercise Actions' voice preparation once ADR PR 1 moves it into the lead step.
-    - Until then, voice rows are `known_fail` and tagged `caller:actions`.
+    - Until then, voice rows are `decision` rows tagged `caller:actions` (owner ruling, 16 Dec; round 5 below).
     - A typed row must never be affected by a voice rewrite.
 11. **New rows** for the second round, in the last group of "Owner-ruled and review rows".
 
@@ -58,6 +58,21 @@ Round 4 (approval notes on 417565548):
     - "add the dentist on Friday, and set an alarm on my phone";
     - "remind me to pick up the kids, then call mum".
 
+## Review round 5 (#2631, PR #2627, owner rulings 16 Dec)
+
+17. **send_sms payload key is `message`** (H3). The spec's send_sms rows say `message:`, not `body:`.
+18. **Voice rows are `decision` rows** until ADR PR 1 adds voice input. They are not scored, not in the gate and
+    not in the ratchet (owner ruling, 16 Dec; M4). `caller:actions` marks them.
+19. **Unpunctuated twins** (H1b). Every row whose phrase has a comma, a semicolon or "then" gets a `.unpunct` twin with
+    the punctuation removed. With no punctuation, "then" inside a reminder or payload frame stays one item, and "and"
+    after "remember to" splits like the comma form (owner ruling D1, 16 Dec). A joined request whose join the ruling
+    does not settle is a `known_fail` row pending owner ruling.
+20. **Fall-through and direct rows** (H1c, H1d). The runners report the fall-through count and rate. Plain direct
+    commands carry the `direct` tag; the runners report the direct rows that fall through.
+21. **Hold-out set** (H1a). `holdout` tags about 20% of scored rows, seeded (see README).
+22. **Gate.** A known_fail row fails only when it gets worse than its recorded `observed` result. The M5 CI gate
+    compares `golden.jsonl` with the PR base.
+
 ## File
 
 - **Location:** `core/skills/src/sharedTest/resources/router/golden.jsonl`.
@@ -70,7 +85,7 @@ Round 4 (approval notes on 417565548):
 ```json
 {"id":"remind.time_first.5pm_call_mum","phrase":"set a reminder for 5pm to call mum","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","issue":2615,"source":"issue:2615","review":"reviewed","tags":["frame:remind"]}
 {"id":"frame.remember_that.alarm_statement","phrase":"remember that I set an alarm for 7","expect":{"route":"intent","intent":"save_memory","slots":{"content":"I set an alarm for 7"}},"status":"known_fail","issue":2622,"source":"issue:2622","review":"reviewed","tags":["frame:remember_that"]}
-{"id":"frame.negation.cancel_alarm","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null},"status":"known_fail","issue":2623,"source":"router-test:QuickIntentRouterNegatedActionTest","review":"reviewed","tags":["frame:negation"]}
+{"id":"frame.negation.cancel_alarm","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null,"forbidden":["cancel_alarm"]},"status":"known_fail","issue":2623,"source":"router-test:QuickIntentRouterNegatedActionTest","review":"reviewed","tags":["frame:negation"]}
 ```
 
 ### Fields
@@ -145,7 +160,7 @@ Rows run through `route()`, the same text that chat and the widget pass. Actions
 voice input only (`ActionsViewModel` 1812). ADR PR 1 moves that preparation into the lead step, behind an input mode.
 
 - Rows that need it set `"config": {"input": "voice"}`, and are tagged `caller:actions`.
-- They are `known_fail` against issue #2623 until PR 1.
+- They are `decision` rows (unscored) until PR 1.
 - A typed row with the same phrase checks that the voice rewrites don't leak into typed input.
 
 ## Runners
@@ -269,7 +284,7 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 |---|---|
 | add milk to my list and set a timer for 5 minutes | clauses: `add_to_list{item: milk}`, then `set_timer{duration_seconds: 300}` |
 | remember to buy milk, and stop the timer | clauses: `add_to_list{item: milk, list_name: shopping list}`, then `cancel_timer` |
-| set a timer for 10 minutes then remind me to stop the alarm | clauses: `set_timer{duration_seconds: 600}`, then slot `add_reminder{item: stop the alarm}` |
+| set a timer for 10 minutes then remind me to stop the alarm | clauses: `set_timer{duration_seconds: 600}`, then slot `add_reminder{item: stop the alarm}`; forbidden `cancel_alarm` |
 | remind me to turn off the oven and call mum | one clause: slot `add_reminder{item: turn off the oven and call mum}` |
 | play Stop and Stare | one clause: the play intent, title "Stop and Stare" |
 | navigate to St. Heliers | one clause: `navigate_to{destination: St. Heliers}` |
@@ -281,20 +296,20 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | if it rains tomorrow set an alarm for 6 | fallthrough, frame `Conditional`, bestGuess null |
 | when is my next alarm | no `Conditional` frame |
 | take this once a day | no `Conditional` frame |
-| tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, body: set an alarm for 6}`; forbidden `set_alarm` |
+| tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, message: set an alarm for 6}`; forbidden `set_alarm` |
 | should I set an alarm for 6 | fallthrough, frame `Question`, bestGuess null |
 | can't you just set an alarm for 7 | slot `set_alarm`, missing `time_of_day` |
 | don't save my address | fallthrough, frame `Negation`, bestGuess null; forbidden `save_memory` |
 | I need to set an alarm for 7 | slot `set_alarm`, missing `time_of_day` (D7) |
 | I need to set a timer for 5 minutes | `set_timer{duration_seconds: 300}` (D7) |
 | I need to cancel the alarm at some point | fallthrough, frame `Statement`, bestGuess null; forbidden `cancel_alarm` (D7) |
-| text mum that I'll cancel the alarm | `send_sms{contact: mum, body: I'll cancel the alarm}`; forbidden `cancel_alarm` (D5) |
+| text mum that I'll cancel the alarm | `send_sms{contact: mum, message: I'll cancel the alarm}`; forbidden `cancel_alarm` (D5) |
 
 **Second round (re-review of 3a6085339):**
 
 | Phrase | Expected |
 |---|---|
-| text mum that I'll pick up the kids then call the dentist | one clause: `send_sms{contact: mum, body: I'll pick up the kids then call the dentist}`; forbidden `make_call` |
+| text mum that I'll pick up the kids then call the dentist | one clause: `send_sms{contact: mum, message: I'll pick up the kids then call the dentist}`; forbidden `make_call` |
 | note that the plumber comes at 9. Turn off the water main first | one clause: `save_memory{content: the plumber comes at 9. Turn off the water main first}`; forbidden every mutating command intent |
 | write down the plumber comes at 9. Turn off the water main first | one clause: `create_note`; forbidden every mutating command intent |
 | set a timer for 5 minutes, and please don't cancel the alarm | clauses: `set_timer{duration_seconds: 300}`, then fallthrough frame `Negation`; forbidden `cancel_alarm` |

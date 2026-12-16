@@ -87,6 +87,12 @@ class QuickIntentRouter(
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
 ) {
 
+    /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
+    private fun calendarClock(): java.time.Clock {
+        val zone = java.time.ZoneId.systemDefault()
+        return java.time.Clock.fixed(clock().atZone(zone).toInstant(), zone)
+    }
+
     /**
      * Day and time params for a reminder time phrase (#2132), resolved by [reminderScheduleParams].
      * [dayToken] is the day word in the utterance, if any; [input] is the whole utterance, read only
@@ -1689,7 +1695,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|put|book)\s+(?!(?:calendar\s+)?voice\s+memo\b)(?!note\b)(.{3,60}?)\s+(?:to|in|on|into)\s+(?:the\s+|my\s+)?calendar\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
@@ -1703,7 +1709,7 @@ class QuickIntentRouter(
                 """^(?:add|create|schedule|book)\s+(?!.*\b(?:list|lists|to[\s-]*dos?|tasks?|playlist|memos?|reminders?|alarms?|timers?|notes?|important\s+date)\b)(?!(?:an?\s+)?(?:calendar\s+)?voice\s+memo\b)[^\d]{3,60}?(?:\s+for\s+\d{1,2})?\s+(?:tonight|this\s+evening)\s+at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.))?\s*[.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
@@ -1742,7 +1748,7 @@ class QuickIntentRouter(
                 """^(?:a\s+|an\s+)?(?:calendar\s+)?(?:appointment|meeting|event|session|booking)\b(?=.*\b(?:today|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.?m\.?|p\.?m\.?))\b).*$""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1751,7 +1757,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a\s+|an\s+)?(?!(?:calendar\s+)?voice\s+memo\b)(?:calendar\s+)?(?:event|appointment|meeting|entry|invite|session|booking|class|lesson|training|assembly|gathering|get.?together|party|celebration)\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1760,7 +1766,7 @@ class QuickIntentRouter(
                 """(?:set\s+up|schedule)\s+(?:a\s+|an\s+)?(?:meeting|appointment|event|session|booking)\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1769,7 +1775,7 @@ class QuickIntentRouter(
                 """block\s+(?:out\s+)?(?:time\s+)?(?:on\s+(?:my\s+)?calendar\b|(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon|evening)\b|tomorrow\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1778,7 +1784,7 @@ class QuickIntentRouter(
                 """put\s+.{3,40}\s+(?:in|on|into)\s+(?:my\s+)?calendar\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         // "invite Sarah to my Friday dinner" / "invite John and Sarah to the team meeting"
@@ -1788,7 +1794,7 @@ class QuickIntentRouter(
                 """^invite\s+.+\s+to\s+(?:my\s+|the\s+|a\s+|an\s+)?.{3,}""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
@@ -1800,7 +1806,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|book|put)\s+(?:a\s+|an\s+)?(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?|(?:dentist|gym|school|dental|hair|haircut|massage|doctor|eye|therapy|soccer|football|basketball|cricket|tennis|swim|swimming|physical|surgery|consultation|interview|wedding|party|date|playdate|play\s+date|movie|film|concert|show|dinner|lunch|breakfast|brunch|coffee|drinks)\s+(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?(?:\s+(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))?|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))))""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         // "set a dental appointment" / "book a hair appointment" — requires article "a/an" so
@@ -1811,7 +1817,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a|an)\s+(?!(?:calendar\s+)?voice\s+memo\b)(?!note\b)(?:\S+\s+){1,4}?(?:appointment|meeting|event|session|booking)\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
@@ -6917,9 +6923,8 @@ class QuickIntentRouter(
          * Handles: "today", "tomorrow", "next monday" … "next sunday".
          * Returns null if the string cannot be resolved.
          */
-        internal fun resolveDate(input: String): String? {
+        internal fun resolveDate(input: String, today: LocalDate = LocalDate.now()): String? {
             val normalized = input.lowercase().trim()
-            val today = LocalDate.now()
             return when (normalized) {
                 "today" -> today.format(DateTimeFormatter.ISO_LOCAL_DATE)
                 "tomorrow" -> today.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)

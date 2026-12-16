@@ -1,7 +1,7 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-13
-decided-by: owner direction, 13 Dec 2026 (#2623: stop one-phrase routing guards, release may slip); owner rulings D1–D8, 13 Dec 2026 (see "Owner decisions"); the design waits on owner review
+decided-by: owner direction, 13 Dec 2026 (#2623: stop one-phrase routing guards, release may slip); owner rulings D1–D8, 13 Dec 2026 (see "Owner decisions"); accepted per #2631 (PR #2627)
 ---
 
 # The quick-command router runs lead, clause and frame steps before it matches an intent
@@ -111,7 +111,7 @@ These results are from main on the JVM (13 Dec), with the regex-only router:
   - "turn on the torch, then set a timer for 2 minutes" → torch only
   - "set a timer for 10 minutes then remind me to stop the alarm" → `cancel_alarm`, and no timer is set
 
-## Decision (proposed)
+## Decision
 
 ### Step 1: Lead
 
