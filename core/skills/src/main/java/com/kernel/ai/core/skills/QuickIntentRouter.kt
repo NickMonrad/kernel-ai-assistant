@@ -5951,22 +5951,14 @@ class QuickIntentRouter(
     }
 
     /**
-     * The intent comes from the matching copy (lead and trailing sign-off stripped). Free-text values come from the
-     * lead-stripped copy only (sign-offs kept), so a trailing word is never lost from a message, memory, item or
-     * contact. Sign-off removal from values is #2639's. Both copies must name the same intent.
+     * Routes the lead-stripped copy first, sign-offs kept, so a trailing word that is content ("play the album Sorry")
+     * keeps its intent and values. Only when that copy gives no command (fall-through, or a non-slot result) is the
+     * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
      */
     private fun routeWithValues(input: String): RouteResult {
-        val matched = routeUnguarded(input)
-        val valueText = RouterLeads.strip(input).text
-        if (valueText == RouterLeads.stripTrailingSignOffs(valueText)) return matched
-        val valued = routeUnguarded(valueText, stripTrailing = false)
-        return when {
-            matched is RouteResult.RegexMatch && valued is RouteResult.RegexMatch &&
-                matched.intent.intentName == valued.intent.intentName -> valued
-            matched is RouteResult.NeedsSlot && valued is RouteResult.NeedsSlot &&
-                matched.intent.intentName == valued.intent.intentName -> valued
-            else -> matched
-        }
+        val valued = routeUnguarded(RouterLeads.strip(input).text, stripTrailing = false)
+        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return valued
+        return routeUnguarded(input)
     }
 
     private fun routeUnguarded(input: String, stripTrailing: Boolean = true): RouteResult {
@@ -5983,7 +5975,6 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = trimmed)
         }
         // #2566 — a negated command at the head of the input is never a command: the LLM answers the whole input.
-        // Checked before RouterLeads strips the lead, which removes "can you" and "could you": "could you not set an alarm" is exempt.
         // Checked on the lead-stripped text, so "kia ora Jandal, don't cancel the alarm" is a negation too. A polite
         // "can / could / would you" lead is exempt, as before: "could you not set an alarm" is not a negation.
         if (!leadStripped.politeQuestion && NEGATED_COMMAND_HEAD_RE.containsMatchIn(leadStripped.text)) {
