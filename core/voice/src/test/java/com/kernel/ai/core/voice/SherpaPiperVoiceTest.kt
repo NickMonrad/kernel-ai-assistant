@@ -51,10 +51,10 @@ class SherpaPiperVoiceTest {
     }
 
     @Test
-    fun `only Cori and Northern English Male are releaseVisible among Piper voices`() {
+    fun `only Jenny, Cori and Northern English Male are releaseVisible among Piper voices`() {
         val releaseVisibleVoices = SherpaPiperVoice.entries.filter { it.releaseVisible }
         assertEquals(
-            listOf(SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
+            listOf(SherpaPiperVoice.JennyDioco, SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
             releaseVisibleVoices,
         )
     }
@@ -76,9 +76,9 @@ class SherpaPiperVoiceTest {
     }
 
     @Test
-    fun `entriesForBuild release offers only Cori and Northern English Male among Piper voices`() {
+    fun `entriesForBuild release offers only Jenny, Cori and Northern English Male among Piper voices`() {
         assertEquals(
-            listOf(SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
+            listOf(SherpaPiperVoice.JennyDioco, SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
             SherpaPiperVoice.entriesForBuild(true),
         )
     }

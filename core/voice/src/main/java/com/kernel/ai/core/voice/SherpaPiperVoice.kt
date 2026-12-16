@@ -22,11 +22,14 @@ enum class SherpaPiperVoice(
     val speakerCount: Int = 1,
 ) {
     JennyDioco(
-        displayName = "Jenny Dioco",
-        description = "Balanced medium-quality British English voice and the default Sherpa option for this spike.",
+        displayName = "Jenny (Dioco)",
+        description = "Balanced medium-quality British English voice. Slow phones default to it.",
         assetDirectoryName = "vits-piper-en_GB-jenny_dioco-medium",
         downloadKey = "en_GB-jenny_dioco-medium",
-        approxDownloadBytes = 73_000_000L,
+        approxDownloadBytes = 67_225_842L,
+        // Owner decision 13 Dec 2026: release-visible under the non-commercial policy, with the Dioco attribution and
+        // Lessac-lineage notices in NOTICE. See docs/legal/piper-voice-review.md.
+        releaseVisible = true,
     ),
     SouthernEnglishFemale(
         displayName = "Southern English Female",

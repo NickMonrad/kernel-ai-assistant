@@ -2454,6 +2454,88 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `follow-up after process death replays the interrupted question but not the notice`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Tom Holland is"))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("Where is Tom Holland from")
+        advanceUntilIdle()
+
+        store.simulateProcessDeath()
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        restored.onInputChanged("Retry")
+        restored.sendMessage()
+        advanceUntilIdle()
+
+        val replayed = systemPrompts.filter { it.contains("Where is Tom Holland from") }
+        assertTrue(replayed.isNotEmpty(), systemPrompts.joinToString(separator = "\n---\n"))
+        assertTrue(systemPrompts.none { it.contains(INTERRUPTED_TURN_NOTICE) })
+        // The question must be replayed as its own turn with the neutral placeholder, not smuggled in elsewhere.
+        assertTrue(
+            replayed.any { it.contains("User: Where is Tom Holland from\nAssistant: (no answer was given)") },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
+        // The interrupted turn is not re-run: one generate for the initial question, one for "Retry".
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `interrupted question survives a completed retry turn and a later replay`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Tom Holland is"))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("Where is Tom Holland from")
+        advanceUntilIdle()
+
+        store.simulateProcessDeath()
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        // First follow-up resolves "Retry" against the replayed question.
+        restored.onInputChanged("Retry")
+        restored.sendMessage()
+        advanceUntilIdle()
+        // Second follow-up completes a full turn after the retry.
+        restored.onInputChanged("And where does he live now")
+        restored.sendMessage()
+        advanceUntilIdle()
+
+        // Force a fresh replay the way the next process death or restart would: the interrupted
+        // question must still be carried, not dropped because a later user message now follows it.
+        val promptsBeforeLater = systemPrompts.size
+        val later = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        later.onInputChanged("Thanks")
+        later.sendMessage()
+        advanceUntilIdle()
+
+        val laterPrompts = systemPrompts.drop(promptsBeforeLater)
+        assertTrue(
+            laterPrompts.any { it.contains("User: Where is Tom Holland from\nAssistant: (no answer was given)") },
+            laterPrompts.joinToString(separator = "\n---\n"),
+        )
+        assertTrue(systemPrompts.none { it.contains(INTERRUPTED_TURN_NOTICE) })
+    }
+
+    @Test
     fun `completed turn clears the marker and leaves no notice after restart`() = runTest(dispatcher) {
         val store = backConversationStore("conv-existing")
         routeEverythingToLlm()

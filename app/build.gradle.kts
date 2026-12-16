@@ -289,6 +289,13 @@ android {
         }
     }
 
+    // Router golden phrase table (#2623): the device runner reads the same golden.jsonl and shares its Kotlin rules.
+    sourceSets.getByName("androidTest") {
+        assets.srcDir("../core/skills/src/sharedTest/resources")
+        java.srcDir("../core/skills/src/sharedTest/java")
+        kotlin.srcDir("../core/skills/src/sharedTest/java")
+    }
+
     lint {
         baseline = file("lint-baseline.xml")
     }
