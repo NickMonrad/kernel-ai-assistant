@@ -127,10 +127,10 @@ internal suspend fun speakInSentenceChunks(
             }
         }
         throw e
-        } finally {
-            if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended exit=$exit")
-        }
+    } finally {
+        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended exit=$exit")
     }
+}
 
 /**
  * The first chunk [planSpeech] would queue for [text] (#2651): the heat start rule speaks exactly this, so the
