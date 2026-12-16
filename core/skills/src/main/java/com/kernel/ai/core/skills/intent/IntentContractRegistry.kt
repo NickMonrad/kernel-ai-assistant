@@ -25,6 +25,10 @@ class IntentContractRegistry {
     fun requiredSlots(intentName: String): Map<String, SlotSpec> =
         contracts[intentName]?.requiredSlots ?: emptyMap()
 
+    /** The names of every contracted intent at [level] (ADR-0023 D7 and frame 4: HIGH risk never runs from a frame). */
+    fun intentsWithRisk(level: IntentRiskLevel): Set<String> =
+        CONTRACTS.filter { it.riskLevel == level }.map { it.intentName }.toSet()
+
     /** Returns the [IntentRiskLevel] for [intentName], or LOW if unknown. */
     fun riskLevel(intentName: String): IntentRiskLevel =
         contracts[intentName]?.riskLevel ?: IntentRiskLevel.LOW

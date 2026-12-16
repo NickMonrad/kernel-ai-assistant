@@ -3856,8 +3856,7 @@ class QuickIntentRouterTest {
             Arguments.of("get me the nearest chemist", "chemist"),
             Arguments.of("get me the nearest pharmacy", "pharmacy"),
             Arguments.of("get me the nearest cafe", "cafe"),
-            // "I need to find a/an X" — new pattern
-            Arguments.of("I need to find a gas station", "gas station"),
+            // "I need to find a X" runs find_nearby (ADR-0023 D7, owner ruling 17 Dec 2026): see RouterFramesTest.
             Arguments.of("I need to find a pharmacy", "pharmacy"),
             Arguments.of("I'm looking for a cafe", "cafe"),
             Arguments.of("I am looking for an ATM", "ATM"),

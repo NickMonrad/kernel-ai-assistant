@@ -86,6 +86,8 @@ class QuickIntentRouter(
     private val similarityThreshold: Float = 0.85f,
     private val intentContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry? = null,
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
+    /** Debug-only bypass of the frame steps (ADR-0023 migration; see [RouterFrames.bypassEnabled]). Default off. */
+    private val frameBypass: () -> Boolean = { false },
 ) {
 
     /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
@@ -502,20 +504,11 @@ class QuickIntentRouter(
         """\b(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)\b""",
         RegexOption.IGNORE_CASE,
     )
+    /** Clock intents (frame 3 D7, frame 4 "can I"): they run only with a clock verb at the payload's first token. */
+    private val CLOCK_REQUEST_INTENTS = setOf("set_alarm", "set_timer")
     private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
 
-    // #2566 — a negated command at the head of the input ("can't set a timer", "didn't set my alarm", "it isn't playing
-    // music", "I don't want you to set a timer") is a complaint or a statement. The whole input falls through to the
-    // model: no payload is rebuilt from a remainder, and the classifier is skipped. Only the first clause counts: the
-    // negation must sit at the start, after an optional subject (I, you, it, we, he, she, they, Jandal). A negation
-    // after a content verb or connector ("text mum that I can't make it", "remember that Sarah can't play", "play I
-    // can't make you love me", "remind me to not call dad") is not a head. Questions and softeners ("why don't you",
-    // "can't you", "could you not", "why not", "never mind,", "no,") do not match because nothing but a subject may
-    // precede the negation. A negation after the verb ("play Don't Stop Me Now") is not a head either.
-    private val NEGATED_COMMAND_HEAD_RE = Regex(
-        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)(?:set|sets|setting|create|created|creating|add|added|adding|make|made|making|start|started|starting|schedule|scheduled|scheduling|book|booked|booking|remind|reminded|reminding|reminds|cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|deleting|remove|removed|removing|clear|cleared|clearing|dismiss|dismissed|dismissing|stop|stopped|stopping|turn|turned|turning|switch|switched|switching|enable|enabled|enabling|disable|disabled|disabling|text|texted|texting|send|sent|sending|call|called|calling|ring|ringing|dial|dialed|dialled|dialing|dialling|play|played|playing|open|opened|opening|save|saved|saving|note|noted|noting|log|logged|logging|remember|remembered|remembering)\b""",
-        RegexOption.IGNORE_CASE,
-    )
+    // #2566 moved to RouterFrames.NEGATED_COMMAND_HEAD_RE (frame 2, #2634).
 
     private val DOTTED_MERIDIEM_RE = Regex("""\b([ap])\.m\b\.?""", RegexOption.IGNORE_CASE)
 
@@ -5997,7 +5990,36 @@ class QuickIntentRouter(
         return routeUnguarded(input)
     }
 
-    private fun routeUnguarded(input: String, stripTrailing: Boolean = true): RouteResult {
+    /** The contracted risk of [intentName] (LOW when unknown), from the injected registry or the default one. */
+    private fun riskOf(intentName: String): IntentRiskLevel =
+        (intentContractRegistry ?: defaultContractRegistry).riskLevel(intentName)
+
+    private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {
+        com.kernel.ai.core.skills.intent.IntentContractRegistry()
+    }
+
+    /**
+     * Frame 4 "can I X" (owner amendment 17 Dec 2026): the regex read of [payload] when it runs. Null when a capability
+     * marker is present, the intent is HIGH or cancel/stop of an alarm or timer, or a clock intent lacks a leading clock verb.
+     */
+    private fun canIRun(payload: String): RouteResult? {
+        if (RouterFrames.hasCapabilityMarker(payload)) return null
+        // L1: guarded as route() guards it, so a smart-home target stays a fall-through here and the frame keeps it.
+        val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
+        val intent = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent ?: return null
+        // Owner ruling 17 Dec 2026: "can I cancel / stop my alarm or timer" runs like the bare command, so cancel intents are
+        // not excluded here. HIGH risk still is.
+        if (riskOf(intent.intentName) == IntentRiskLevel.HIGH) return null
+        if (intent.intentName in CLOCK_REQUEST_INTENTS && !RouterFrames.startsWithClockVerb(payload)) return null
+        return read
+    }
+
+    private fun routeUnguarded(
+        input: String,
+        stripTrailing: Boolean = true,
+        regexOnly: Boolean = false,
+        politeTail: Boolean = false,
+    ): RouteResult {
         // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
         val leadStripped = RouterLeads.strip(input)
@@ -6006,14 +6028,55 @@ class QuickIntentRouter(
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
         }
+        // ADR-0023 frames 2 to 4 (#2634). A clause that a frame owns is talked about, so it never runs a command and the
+        // classifier never sees it. Checked on the lead-stripped text, so "kia ora Jandal, don't cancel the alarm" is a
+        // negation too. A polite "can / could / would you" lead is exempt from negation, as before.
+        // Frame 3 (D7): "I need to set an alarm for 7" is a direct request when the clause after it is a set_alarm or
+        // set_timer payload. The clause is read regex only, so the payload never reaches the classifier.
+        if (frameBypass()) {
+            // Debug bypass (#2671 F3): the pre-PR path. Main's negation check, then "I need to" is stripped and the payload
+            // is routed as main routed it (lead, then the full pipeline, classifier included). A payload after "I need to"
+            // is polite (politeTail), so main's negation check is skipped for it, as main skipped it.
+            if (!politeTail && !leadStripped.politeQuestion && RouterFrames.negatedHead(leadStripped.text)) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            RouterFrames.needToPayload(leadStripped.text)?.let { payload ->
+                return routeUnguarded(payload, stripTrailing = stripTrailing, politeTail = true)
+            }
+        } else {
+            RouterFrames.needToRemainder(leadStripped.text)?.let { payload ->
+                // H2: a joined command after "I need to" runs nothing framed; it falls through unframed (pre-PR).
+                if (RouterFrames.joinedToCommand(payload)) return RouteResult.FallThrough(input = trimmed)
+                // L1: the frame read goes through the same device guard as route(), so "I need to turn the alarm off" is
+                // guarded to a fall-through and stays framed (Statement) instead of escaping the frame.
+                val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
+                val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
+                    ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
+                        (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))
+                // D7 (owner ruling 17 Dec 2026): "I need to / have to / got to X" runs a plain command; only cancelling or
+                // stopping an alarm or timer stays a Statement (RouterFrames.CANCEL_INTENTS). Owner amendment, 17 Dec 2026:
+                // a HIGH-risk intent never runs from this frame (the model answers and offers).
+                val other = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent
+                // A clock intent runs only with a clock verb at the payload's start (clockRequest); it is not a plain command.
+                val plainCommand = other != null && other.intentName !in RouterFrames.CANCEL_INTENTS &&
+                    other.intentName !in CLOCK_REQUEST_INTENTS && riskOf(other.intentName) != IntentRiskLevel.HIGH
+                return if (clockRequest || plainCommand) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
+            }
+            when (val verdict = RouterFrames.verdictOf(leadStripped.text, leadStripped.politeQuestion)) {
+                is RouterFrames.Verdict.Framed -> {
+                    // Frame 4, owner amendment 17 Dec 2026: "can I X" runs X when X is a plain, non-HIGH command with no
+                    // capability marker. Otherwise it stays a framed Question.
+                    if (verdict.frame == FallThroughFrame.Question) {
+                        RouterFrames.canIPayload(leadStripped.text)?.let { payload -> canIRun(payload)?.let { return it } }
+                    }
+                    return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
+                }
+                RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
+                null -> Unit
+            }
+        }
         // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
         if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
-            return RouteResult.FallThrough(input = trimmed)
-        }
-        // #2566 — a negated command at the head of the input is never a command: the LLM answers the whole input.
-        // Checked on the lead-stripped text, so "kia ora Jandal, don't cancel the alarm" is a negation too. A polite
-        // "can / could / would you" lead is exempt, as before: "could you not set an alarm" is not a negation.
-        if (!leadStripped.politeQuestion && NEGATED_COMMAND_HEAD_RE.containsMatchIn(leadStripped.text)) {
             return RouteResult.FallThrough(input = trimmed)
         }
         // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
@@ -6143,7 +6206,7 @@ class QuickIntentRouter(
 
 
         // Stage 2: BERT-tiny classifier (if available). #2455 — skipped for a long input, see LONG_INPUT_CHARS.
-        (if (longInput) null else classifier)?.let { cls ->
+        (if (longInput || regexOnly) null else classifier)?.let { cls ->
             val result = cls.classify(trimmed)
             // #1455 — same daypart guard as Stage 1: never let the classifier claim a
             // get_weather answer for wording the weather skill cannot represent.
