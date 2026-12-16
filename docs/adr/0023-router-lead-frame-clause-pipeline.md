@@ -155,6 +155,9 @@ The rules:
 - **Shared with chat.** `feature/chat` calls the same object for the pronunciation route and for `StoredValueRecall`.
 - **The classifier** gets the lead-stripped text, as it does today.
 
+**Amendment (owner, 16 Dec 2026).** Step 1 also strips **trailing** filler and sign-offs, not only leading words
+(see `pattern:signoff` in [`../testing/router-patterns.md`](../testing/router-patterns.md)).
+
 ### Step 2: Whole-input checks and clause split (owner decision D1: do both)
 
 Joined requests are split into clauses, and each clause is framed on its own (step 3). Some checks must see the

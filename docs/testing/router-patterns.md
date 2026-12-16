@@ -44,13 +44,16 @@ here.
 
 | Pattern | Owned by | Issue |
 |---|---|---|
-| `pattern:signoff` | slot (value cleanup) + trailing stripping | #2639 |
+| `pattern:signoff` | lead (trailing stripping) + slot (value cleanup) | #2632 |
 | `pattern:daypart` | intent + slot (time parsing) | #2639 |
 | `pattern:clock_idiom` | intent + slot (time parsing) | #2639 |
 | `pattern:slang_noun` | intent (vocabulary) | #2639 |
 | `pattern:colloquial_verb` | intent (vocabulary) | #2639 |
 | `pattern:slot_boundary` | slot | #2639 |
 | `pattern:list_alarms` | intent (a new intent is needed) | #2639 |
+| `pattern:self_correction` | clause + slot | #2639 |
+| `pattern:me_for_my` | slot | #2639 |
+| `pattern:weather_idiom` | intent | #2639 |
 
 ---
 
@@ -66,13 +69,12 @@ item, a label or a contact name. It must not stop the command from routing.
 From the #2623 slang research, plus common NZ/AU forms:
 
 - **Confirmed single words:** chur, cheers, ta, eh, yeah, mate, thanks, sorry, bro, cuz, aye, sweet as, no worries,
-  all good.
+  all good, kapai / ka pai (good).
 - **Confirmed multi-word and trailing forms:** thanks heaps, cheers mate, ta mate, a trailing *please*, a trailing
   *um*.
 - **Tag endings:** *then* and *or what* can end a command as fillers ("…set it, then", "…what time, or what").
 - **Not a sign-off:** *yeah nah* / *nah yeah*. The last word signals the speaker's leaning, so it is
   context-dependent and unreliable to route. Do not treat it as a plain sign-off.
-- **To confirm:** kapai / ka pai (good; often a closing courtesy, but also a standalone comment).
 
 ### Guard rule
 
@@ -88,12 +90,13 @@ captured into. The command routes as if the sign-off were not there.
 
 - **16 Dec 2026:** sign-offs are **dropped from slot values**. A trailing *eh*, *cheers* or *ta* is never part of a
   memory content, reminder item, list item or label.
+- **16 Dec 2026:** *mate* is a filler and is stripped like a sign-off. *kapai* / *ka pai* means **good**; confirmed.
 
 ### Pipeline step and issue
 
-Owned by the **slot** step (value cleanup) and, for the stripping itself, **#2639**. ADR-0023 step 1 (#2632) strips
-leading words only, so trailing sign-offs are not covered by the lead step today. Whether to extend the lead step to
-trailing words is open (see [Still to confirm](#still-to-confirm)).
+Owned by the **lead** step: ADR-0023 step 1 (#2632) is extended to strip trailing filler and sign-offs too (owner
+ruling, 16 Dec 2026; see the ADR-0023 amendment). The **slot** step still drops a sign-off from a slot value it would
+otherwise be captured into (#2639).
 
 ### Examples (fresh, not hold-out)
 
@@ -127,8 +130,8 @@ needs one.
 
 - **16 Dec 2026:** *"X this arvo"* **keeps the hour**, and *arvo* = **afternoon**. *Three this arvo* is 15:00, not a
   dropped hour.
-- **16 Dec 2026:** calendar events **ask for a time** rather than guessing one. `create_calendar_event` has only
-  `title` and `date` today, so this needs a `time` slot added to its contract (#2639).
+- **16 Dec 2026:** calendar events **ask for a time** rather than guessing one. `create_calendar_event` gets a `time`
+  slot added to its contract (#2639) — owner confirmed, 16 Dec 2026.
 
 ### Pipeline step and issue
 
@@ -189,15 +192,15 @@ the right intent and the noun lands in the right slot.
 From the #2623 slang research, plus common NZ/AU forms:
 
 - **Confirmed:** chilly bin (NZ cooler; AU *esky*), esky, dairy (NZ corner shop), brekkie (breakfast), kai (food),
-  tea (NZ evening meal), ute (NZ/AU pick-up), whānau (family), hui (meeting), smoko (work break), servo (service
-  station), bottle-o (liquor store), brolly (umbrella), sunnies (sunglasses), barbie (barbecue), bach / crib (holiday
-  home / house), lollies (sweets), snags (sausages), jersey (jumper), gumboots, chook (chicken), mozzie (mosquito).
+  tea (the evening meal when it is about food or time; a drink otherwise), ute (NZ/AU pick-up), whānau (family),
+  hui (meeting), smoko (a short work break, morning or afternoon tea; not the lunch break), servo (service station),
+  bottle-o (liquor store), brolly (umbrella), sunnies (sunglasses), barbie (barbecue), bach / crib (holiday home /
+  house), lollies (sweets), snags (sausages), jersey (jumper), gumboots, chook (chicken), mozzie (mosquito).
 - **Ambiguous — handle with care:**
   - *togs*: swimwear.
   - *dairy*: a shop, but also dairy products in a list item.
   - *Maccas* (McDonald's): could be a place (`navigate_to`) or an app (`open_app`).
   - *jandals* (flip-flops): **excluded from phrases** — collides with the assistant's name and wake word *Jandal*.
-- **To confirm:** *smoko* (some sources narrow it to a cigarette break); *tea* (can be confused with "a cup of tea").
 
 ### Expected router behaviour
 
@@ -207,7 +210,10 @@ are disambiguated by the surrounding words, never by dropping the command.
 
 ### Owner rulings
 
-None specific beyond the general 16 Dec rulings. Ambiguity flags above come from the #2623 slang research.
+- **16 Dec 2026:** *smoko* is a short work break (morning or afternoon tea), **not** the lunch break. *tea* is the
+  evening meal when it is about food or time, and a drink otherwise. Both confirmed.
+
+Ambiguity flags above come from the #2623 slang research.
 
 ### Pipeline step and issue
 
@@ -311,13 +317,14 @@ alarms*, *what's set*.
 
 The router should return the list of alarms currently set. **The router has no alarm-listing intent today** (there is
 no `list_alarms` intent in `QuickIntentRouter`; `list_timers` exists for timers). So these rows are `decision` rows:
-reported, not scored, and they do not appear in the pass-rate summary. A new alarm-listing intent is needed. The
-proposed name is `list_alarms`, to match `list_timers` (see [Still to confirm](#still-to-confirm)).
+reported, not scored, and they do not appear in the pass-rate summary. A new alarm-listing intent is needed. The name
+is `list_alarms`, to match `list_timers` (owner ruling, 16 Dec 2026).
 
 ### Owner rulings
 
 - The owner's note on the alarm-listing phrasings: the expected behaviour is to **tell the user which alarms are
   set**. Until the intent exists, the row is a `decision` row.
+- **16 Dec 2026:** the alarm-listing intent is named `list_alarms` (matches `list_timers`).
 
 ### Pipeline step and issue
 
@@ -326,6 +333,101 @@ Owned by the **intent** step (a new intent is needed). Issue **#2639**.
 ### Examples (fresh, not hold-out)
 
 - `which alarms do I have` → alarm listing (no intent today; `decision` row).
+
+---
+
+## pattern:self_correction
+
+### General rule
+
+The speaker corrects a value they just said, mid-utterance. The correction replaces the earlier value: the **last
+value wins**.
+
+### Word list
+
+Not a word list. The correction shapes are *no sorry …*, *I mean …* and *actually …* said mid-utterance, followed by
+the corrected value.
+
+### Expected router behaviour
+
+The clause and slot steps take the last stated value and drop the earlier one. The command routes with the corrected
+value only.
+
+### Owner rulings
+
+- **16 Dec 2026:** mid-utterance self-corrections are handled by the clause and slot steps; the last value wins.
+  Issue #2639.
+
+### Pipeline step and issue
+
+Owned by the **clause** and **slot** steps. Issue **#2639**.
+
+### Examples (fresh, not hold-out)
+
+- `set an alarm for 6 no sorry 7` → `set_alarm`, time **07:00**; the *6* is dropped.
+- `set a timer for ten minutes actually make it fifteen` → `set_timer`, duration **15 minutes**.
+
+---
+
+## pattern:me_for_my
+
+### General rule
+
+*me* is read as *my* when a noun follows it. It is not read as *my* when *me* is the object of the verb.
+
+### Word list
+
+Not a word list. The shape is *me* + noun (*me keys*, *me phone*). The object shapes are *remind me*, *call me* and
+similar, where *me* is the indirect object.
+
+### Expected router behaviour
+
+The slot step reads *me X* as *my X* when a noun follows, so the possessive lands in the slot. When *me* is the
+object of the verb, it stays the object and no possessive reading applies.
+
+### Owner rulings
+
+- **16 Dec 2026:** *me* is read as *my* when a noun follows; not when *me* is an object. Issue #2639.
+
+### Pipeline step and issue
+
+Owned by the **slot** step. Issue **#2639**.
+
+### Examples (fresh, not hold-out)
+
+- `where's me keys` → *me keys* reads as *my keys*; a possessive reading, not the object *me*.
+- `remind me to water the plants` → *me* stays the object of *remind*; no possessive reading.
+
+---
+
+## pattern:weather_idiom
+
+### General rule
+
+An idiomatic weather question routes to `get_weather`, like a plain weather question.
+
+### Word list
+
+The idioms are *scorcher* (a very hot day), *bucketing down* (raining hard), and shapes like *what's it doing
+outside*.
+
+### Expected router behaviour
+
+The intent step recognises the idiom and routes to `get_weather`. The wording does not change the slots.
+
+### Owner rulings
+
+- **16 Dec 2026:** *"what's it doing outside"*, *"is it gonna be a scorcher"* and *"is it bucketing down"* route to
+  `get_weather`. Issue #2639.
+
+### Pipeline step and issue
+
+Owned by the **intent** step. Issue **#2639**.
+
+### Examples (fresh, not hold-out)
+
+- `is it going to pour later` → `get_weather`.
+- `looks like rain out there` → `get_weather`.
 
 ---
 
@@ -345,20 +447,6 @@ These cut across patterns and are recorded here so a fixer does not "fix" them t
    2026**, scoped to *"never \<do X\>"* preferences. ADR-0023 frame 2; #2634. The frame-2 exclusions are **not**
    negations: *"don't forget"*, *"don't let me forget"*, and a polite *"can't you…"*.
    - Fresh example: `never turn off the alarm` → framed fall-through `Negation`, no command runs.
-
-## Still to confirm
-
-Open questions with no tag or ruling yet. Each needs an owner or code answer before it becomes a pattern rule.
-
-- **Who owns trailing sign-off stripping.** ADR-0023 step 1 (#2632) strips leading words only. Extend the lead step
-  to trailing words (ADR amendment?), or handle it entirely in the slot step? Tracked under #2639 for now.
-- **The alarm-listing intent name.** Proposed `list_alarms`, to match `list_timers`.
-- **The calendar time slot.** `create_calendar_event` needs a `time` slot added to its contract (#2639).
-- **mate / smoko / tea / kapai.** Confirm region and meaning: *mate* is universal; *smoko* may narrow to a cigarette
-  break; *tea* is the evening meal; *kapai* = good.
-- **Mid-utterance self-corrections.** *"no sorry…"*, *"I mean…"*. No tag yet.
-- **Possessive "me" for "my".** *"grab me X"*. No tag yet.
-- **Weather idioms.** *"what's it doing"*, *"scorcher"*. No tag yet.
 
 ## Sources
 
