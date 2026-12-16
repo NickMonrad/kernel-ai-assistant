@@ -50,21 +50,25 @@ internal data class Float32KillGuardState(
 )
 
 /**
- * Guard state for the current version. A marker written on a different versionCode is an app
- * update: everything is cleared, back-off retries included, so the new version retries FLOAT32.
+ * Guard state for the current version. A different versionCode is an app update: everything is
+ * cleared, back-off retries included, so the new version retries FLOAT32. The check covers the
+ * whole state, not just the marker: a guard already cleared by the counter still carries back-off
+ * state that an update must reset (L-b).
  */
 internal fun float32KillGuardForVersion(
     state: Float32KillGuardState,
     currentVersionCode: Long,
 ): Float32KillGuardState =
-    if (state.initStarted && state.versionCode != currentVersionCode) Float32KillGuardState() else state
+    if (state.versionCode != currentVersionCode &&
+        (state.initStarted || state.retries > 0 || state.cleanLaunches > 0)
+    ) Float32KillGuardState() else state
 
 /**
  * L1 back-off: each guard clear doubles the clean launches needed before FLOAT32 is retried
  * again, capped at [FLOAT32_MAX_CLEAN_LAUNCHES_BEFORE_RETRY].
  */
 internal fun float32CleanLaunchThreshold(retries: Int): Int = minOf(
-    FLOAT32_CLEAN_LAUNCHES_BEFORE_RETRY shl retries.coerceAtMost(5),
+    FLOAT32_CLEAN_LAUNCHES_BEFORE_RETRY shl retries.coerceIn(0, 5),
     FLOAT32_MAX_CLEAN_LAUNCHES_BEFORE_RETRY,
 )
 

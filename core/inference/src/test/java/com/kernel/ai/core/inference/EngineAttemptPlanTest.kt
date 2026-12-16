@@ -302,6 +302,15 @@ class EngineAttemptPlanTest {
     }
 
     @Test
+    fun `a memory-short launch does not count as a guarded clean launch`() {
+        // L-a: below the FLOAT32 gate the launch would be memory-short anyway, so the memory-short
+        // reason wins and the guarded launch does not count toward the clean-launch retry.
+        val attempts = planGpuAttempts(enoughForDefaultOnly, ActivationDataType.FLOAT32, float32PreviousInitDied = true)
+
+        assertEquals(listOf("float32 memory short"), attempts.map { it.reason })
+    }
+
+    @Test
     fun `debug override wins over the kill guard`() {
         val attempts = planGpuAttempts(
             enoughForFloat32,

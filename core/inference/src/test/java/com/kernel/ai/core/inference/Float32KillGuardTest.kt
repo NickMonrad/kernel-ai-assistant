@@ -34,6 +34,15 @@ class Float32KillGuardTest {
     }
 
     @Test
+    fun `an app update clears the back-off state even without the marker`() {
+        // L-b: a guard already cleared by the counter still carries back-off state; an app update
+        // must reset it so the new version starts from a clean slate.
+        val state = Float32KillGuardState(initStarted = false, versionCode = 42L, cleanLaunches = 0, retries = 1)
+
+        assertEquals(Float32KillGuardState(), float32KillGuardForVersion(state, 43L))
+    }
+
+    @Test
     fun `the clean launch threshold doubles per retry and caps at 24`() {
         assertEquals(3, float32CleanLaunchThreshold(0))
         assertEquals(6, float32CleanLaunchThreshold(1))
@@ -41,6 +50,8 @@ class Float32KillGuardTest {
         assertEquals(24, float32CleanLaunchThreshold(3))
         assertEquals(24, float32CleanLaunchThreshold(4))
         assertEquals(24, float32CleanLaunchThreshold(10))
+        // coerceIn(0, 5): a negative retries cannot underflow the shift.
+        assertEquals(3, float32CleanLaunchThreshold(-1))
     }
 
     @Test

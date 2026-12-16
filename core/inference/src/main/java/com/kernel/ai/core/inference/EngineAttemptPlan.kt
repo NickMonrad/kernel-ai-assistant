@@ -111,7 +111,9 @@ internal fun planEngineAttempts(
  * [float32PreviousInitDied] is the #2665 kill guard: the previous FLOAT32 init never reached READY
  * (a possible lmkd kill), so this launch plans default precision only (reason "float32 previous
  * init died"). The debug override (#2641) wins over the guard: a forced precision is an explicit
- * developer choice, so the guard never downgrades it.
+ * developer choice, so the guard never downgrades it. A launch below [float32MinAvailMem] is
+ * memory-short anyway, so the memory-short reason wins and the guarded launch does not count
+ * toward the clean-launch retry (L-a).
  */
 internal fun planGpuAttempts(
     availMem: Long,
@@ -124,11 +126,11 @@ internal fun planGpuAttempts(
     if (gpuPreferred == null) {
         return listOf(EngineAttempt(BackendType.GPU, null, if (debugOverride) "debug_override" else "default precision"))
     }
-    if (!debugOverride && float32PreviousInitDied) {
-        return listOf(EngineAttempt(BackendType.GPU, null, "float32 previous init died"))
-    }
     if (!debugOverride && availMem < float32MinAvailMem) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
+    }
+    if (!debugOverride && float32PreviousInitDied) {
+        return listOf(EngineAttempt(BackendType.GPU, null, "float32 previous init died"))
     }
     return listOf(
         EngineAttempt(BackendType.GPU, gpuPreferred, if (debugOverride) "debug_override" else "float32"),
