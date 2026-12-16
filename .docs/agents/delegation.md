@@ -10,7 +10,7 @@ OMP or Codex sessions that coordinate work have no `Agent` tool. They use their 
 
 ## Use workers
 
-For smaller work, use Paseo agents on the local Qwen4 model (`omp/llama.cpp/Qwen4-35B-A3B-UD-Q4_K_XL`; free; at most 2 at a time) first. When Qwen4 slots are full, or the work needs tools Qwen4 lacks, use Claude Code's own subagents (the `Agent` tool). The owner set this order on 16 Dec 2026; see `.omp/AGENTS.md`, "Usage rules (agents and reviews)".
+Pick the worker per .omp/AGENTS.md, "Usage rules (agents and reviews)" (owner, 16 Dec 2026).
 
 ### Claude Code subagents
 
