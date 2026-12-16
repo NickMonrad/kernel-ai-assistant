@@ -79,9 +79,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -1279,32 +1277,6 @@ class ChatViewModelQuickIntentRouterTest {
             ragRepository.getCulturalContext(query = match { it.contains(culturalInput) })
         }
     }
-
-    @Test
-    fun `a second send while the first turn is preparing is ignored, and the first turn's gate is intact`() =
-        runTest(dispatcher) {
-            val prompts = mutableListOf<String>()
-            every { inferenceEngine.isReady } returns MutableStateFlow(true)
-            // The first turn never produces a token, so it stays in flight.
-            every { inferenceEngine.generate(capture(prompts)) } returns flow { awaitCancellation() }
-
-            val viewModel = createViewModel(framedRouter())
-            advanceUntilIdle()
-            viewModel.onInputChanged(framedInput)
-            viewModel.sendMessage()
-            advanceUntilIdle()
-            // The first turn's own calls are set aside: only the second send's calls are checked below.
-            clearMocks(kernelAIToolSet, answers = false)
-            viewModel.onInputChanged("tell me a joke")
-            viewModel.sendMessage()
-            advanceUntilIdle()
-
-            // The second send is dropped: its text never reaches the conversation, and it does not reset the gate.
-            assertFalse(viewModel.getConversationAsText().contains("tell me a joke"))
-            assertEquals(1, prompts.size)
-            verify(exactly = 0) { kernelAIToolSet.setFramedTurnGate(any()) }
-            verify(exactly = 0) { kernelAIToolSet.resetTurnState(any(), any()) }
-        }
 
     @Test
     fun `a framed turn retrieves RAG context for the hand-off, not the framed message`() = runTest(dispatcher) {

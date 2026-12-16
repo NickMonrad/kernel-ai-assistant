@@ -720,13 +720,6 @@ class ChatViewModel @Inject constructor(
      * The mutating-tool gate for the turn in progress: set only for a framed fall-through (ADR 0023, PR 2a). The legacy
      * text tool-call path reads it in [tryExecuteToolCall].
      */
-    private var framedTurnGate: FramedTurnGate? = null
-
-    /**
-     * True from a send's start until its turn job completes. The gate is one KernelAIToolSet singleton, so an
-     * overlapping send is ignored rather than allowed to reset the running turn's gate (M1).
-     */
-    private var turnInFlight = false
 
     /**
      * #2079 experimental: the place-name question awaiting yes/no/silence. Set only when the
@@ -1911,17 +1904,17 @@ class ChatViewModel @Inject constructor(
 
     /** Arms the tool gate for a framed fall-through and keeps its hand-off in the engine history (ADR 0023 PR 2a). */
     private fun beginFramedTurn(framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?, userMsgId: String): FramedTurnGate? {
-        framedTurnGate = framedFallThrough?.let {
+        val gate = framedFallThrough?.let {
             FramedTurnGate(intentContractRegistry, it.framedIntents, FramedTurnGate.handOffText(it))
         }
-        kernelAIToolSet.setFramedTurnGate(framedTurnGate)
+        kernelAIToolSet.setFramedTurnGate(gate)
         framedFallThrough?.let { fallThrough ->
             val handOff = FramedTurnGate.handOffText(fallThrough)
             _messages.update { messages ->
                 messages.map { if (it.id == userMsgId) it.copy(engineContent = handOff) else it }
             }
         }
-        return framedTurnGate
+        return gate
     }
 
     private suspend fun initializeConversation() {
@@ -3274,11 +3267,6 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun sendMessage(submitMode: SubmitMode) {
-        // A turn still preparing or running keeps its gate; a second send waits for it to finish (M1). The text stays in the box.
-        if (turnInFlight) {
-            Log.d("KernelAI", "send_ignored: turn in flight submit=$submitMode")
-            return
-        }
         // A new turn drops a heat notice still waiting for its chunk (#2579, M1). A refused turn adds its own below.
         cancelThermalNotice()
         // A typed send or voice submit cancels a running episodic sweep at once (#2499).
@@ -3370,7 +3358,6 @@ class ChatViewModel @Inject constructor(
         // This turn's framed gate (ADR 0023 PR 2a). Captured by the launch, so the field it mirrors can be reset by a later send.
         var turnGate: FramedTurnGate? = null
 
-        turnInFlight = true
         viewModelScope.launch {
             logTurnStage("coroutine_started")
             // Hoisted so the streaming section (outside the try/finally) can read them.
@@ -3471,7 +3458,6 @@ class ChatViewModel @Inject constructor(
             try {
             _isPreparingResponse.value = true
             // A turn starts with no framed gate; the route below may set one (ADR 0023, PR 2a).
-            framedTurnGate = null
             kernelAIToolSet.setFramedTurnGate(null)
             val userMsgId = UUID.randomUUID().toString()
             val userMessage = ChatMessage(
@@ -5791,8 +5777,6 @@ class ChatViewModel @Inject constructor(
                     activeStreamingContent = StringBuilder()
                 }
             } finally {
-                // The turn is no longer preparing or generating, so the next send may start (M1). Speech held after it is not a turn.
-                turnInFlight = false
                 _isPreparingResponse.value = false
                 kernelAIToolSet.setLoadSkillToolResultTokenBudget(null, null)
                 safeModelTestScope?.close()
@@ -5809,8 +5793,6 @@ class ChatViewModel @Inject constructor(
                 finishLoadSkillAbortProbe(loadSkillResultAborted)
             }
         }.invokeOnCompletion {
-            // Ends the turn however it ended: completion, an early return, a failure or a cancel (M1).
-            turnInFlight = false
             if (turnInFlightUserMsgId.isNotEmpty()) {
                 liveTurns.remove(turnInFlightUserMsgId)
                 // Closing the chat cancels a reply without saving it, so its marker stays and the notice shows on reopen.

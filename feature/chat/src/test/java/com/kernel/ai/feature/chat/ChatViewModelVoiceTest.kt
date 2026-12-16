@@ -4284,11 +4284,12 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `a typed send while the drain is generating is ignored, and the notice still plays when the chunk ends`() = runTest(dispatcher) {
+    fun `a new typed turn drops the notice still waiting for its chunk`() = runTest(dispatcher) {
         val viewModel = drainSetup()
         every { quickIntentRouter.route("tell me a joke") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
-        // The drain's turn is still generating, so a typed send is an overlap and is ignored (M1).
+        // The drain's generation has ended, so a typed turn can start.
+        (inferenceEngine.isGenerating as MutableStateFlow).value = false
         viewModel.onInputChanged("tell me a joke")
         viewModel.sendMessage()
         advanceUntilIdle()
@@ -4296,9 +4297,7 @@ class ChatViewModelVoiceTest {
         advanceTimeBy(500)
         runCurrent()
 
-        // An ignored send does not cancel the notice: it plays when the drain's chunk ends.
-        assertTrue(streamedChunks.any { it.first.contains("too hot") }, "the notice did not play: $streamedChunks")
-        assertFalse(viewModel.getConversationAsText().contains("tell me a joke"))
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "the notice was spoken over a new turn: $streamedChunks")
     }
 
     @Test
@@ -4442,9 +4441,6 @@ class ChatViewModelVoiceTest {
         assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the notice must be spoken once: $streamedChunks")
     }
 
-    /** The drain turn's generation; completing it ends that turn, so a later send is not an overlap (M1). */
-    private var drainGate: CompletableDeferred<Unit>? = null
-
     private suspend fun kotlinx.coroutines.test.TestScope.drainSetup(): ChatViewModel {
         every { quickIntentRouter.route("Tell me a story") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
@@ -4453,7 +4449,6 @@ class ChatViewModelVoiceTest {
         val generating = MutableStateFlow(false)
         every { inferenceEngine.isGenerating } returns generating
         val gate = CompletableDeferred<Unit>()
-        drainGate = gate
         every { inferenceEngine.generate(any()) } returns flow {
             generating.value = true
             emit(GenerationResult.Token("Partial words"))
