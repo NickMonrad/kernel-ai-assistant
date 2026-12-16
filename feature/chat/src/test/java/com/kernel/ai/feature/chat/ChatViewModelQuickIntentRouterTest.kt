@@ -1033,16 +1033,17 @@ class ChatViewModelQuickIntentRouterTest {
         framedIntents = setOf("cancel_timer"),
     )
 
-    /** Answers [framedInput] with [framedFallThrough] and every other phrase with the real router. */
-    private fun framedRouter(): QuickIntentRouter {
+    /** Answers [framedInput] and any extra pairs with their framed results, and every other phrase with the real router. */
+    private fun framedRouter(vararg extra: Pair<String, QuickIntentRouter.RouteResult.FallThrough>): QuickIntentRouter {
+        val framed = mapOf(framedInput to framedFallThrough) + extra
         val router = mockk<QuickIntentRouter>(relaxed = true)
         every { router.route(any()) } answers {
             val text = firstArg<String>()
-            if (text == framedInput) framedFallThrough else realRouter.route(text)
+            framed[text] ?: realRouter.route(text)
         }
         every { router.routePayload(any(), any()) } answers {
             val text = firstArg<String>()
-            if (text == framedInput) framedFallThrough else realRouter.route(text)
+            framed[text] ?: realRouter.route(text)
         }
         return router
     }
@@ -1162,6 +1163,83 @@ class ChatViewModelQuickIntentRouterTest {
         assertTrue(replay.contains("turn the heater up a bit"), replay)
         assertTrue(replay.contains("Added 'stop the timer' to your to-do list"), replay)
         assertFalse(replay.contains("remember to stop the timer"), replay)
+    }
+
+    @Test
+    fun `a framed turn whose first reply is blank retries with the hand-off text and the non-tool instruction only`() =
+        runTest(dispatcher) {
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            // First pass: 0 tokens (blank). The retry produces a reply.
+            every { inferenceEngine.generate(capture(prompts)) } returnsMany listOf(
+                flowOf(GenerationResult.Complete(durationMs = 1L)),
+                flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L)),
+            )
+
+            val viewModel = createViewModel(framedRouter())
+            advanceUntilIdle()
+            viewModel.onInputChanged(framedInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            assertTrue(prompts.size >= 2, "Expected a blank first pass and a retry, got ${prompts.size}")
+            val retry = prompts[1]
+            assertTrue(retry.contains("turn the heater up a bit"), retry)
+            assertTrue(retry.contains("[System: ${nonToolTurnInstruction()}]"), retry)
+            assertFalse(retry.contains("remember to stop the timer"), retry)
+        }
+
+    @Test
+    fun `a framed turn never runs the anaphoric list add, even when the previous message names the items`() =
+        runTest(dispatcher) {
+            val listInput = "add it to my shopping list, and turn the heater up a bit"
+            val listFallThrough = QuickIntentRouter.RouteResult.FallThrough(
+                input = listInput,
+                frame = QuickIntentRouter.FallThroughFrame.Statement,
+                handOff = "turn the heater up a bit",
+                handOffNote = "Added 'it' to your shopping list",
+            )
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            every { inferenceEngine.generate(capture(prompts)) } returns
+                flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+
+            val viewModel = createViewModel(framedRouter(listInput to listFallThrough))
+            advanceUntilIdle()
+            // The previous user message names the item, so an unframed "add it" would add milk.
+            viewModel.onInputChanged("The only item is milk.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            clearMocks(skillRegistry, answers = false)
+
+            viewModel.onInputChanged(listInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { skillRegistry.get("run_intent") }
+            coVerify(exactly = 0) { skillExecutor.execute(any(), any()) }
+            // A later title call may carry the raw text, so take the framed turn's own prompt.
+            val framedPrompt = prompts.last { it.contains(nonToolTurnInstruction()) }
+            assertTrue(framedPrompt.contains("turn the heater up a bit"), framedPrompt)
+            assertFalse(framedPrompt.contains("add it to my shopping list"), framedPrompt)
+        }
+
+    @Test
+    fun `a framed turn does not continue an active meal plan`() = runTest(dispatcher) {
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation(any()) } returns true
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mealPlannerCoordinator.ingestUserMessage(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { mealPlannerCoordinator.startOrResume(any()) }
+        verify(atLeast = 1) { inferenceEngine.generate(any()) }
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(
