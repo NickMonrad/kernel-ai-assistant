@@ -116,6 +116,20 @@ internal class VoicePresynthesis(
         scope.launch { runCatching { session.cancel() } }
     }
 
+    /**
+     * Drops the hold during the heat drain (#2579). A released session that is still playing is not cancelled: its chunk
+     * finishes and the drain ends it. Any other hold is discarded as [discard] does.
+     */
+    fun discardKeepingPlayback() {
+        val dropped = hold ?: return
+        val session = dropped.session
+        if (session == null || !dropped.released) return discard()
+        hold = null
+        dropped.discarded = true
+        dropped.chunks.close()
+        markStaleStop(session, released = true)
+    }
+
     /** Returns true once for the late SpeakingStopped of a released hold dropped by [discard]. */
     fun consumeStaleStop(): Boolean {
         val stale = staleStopPending

@@ -254,6 +254,17 @@ class KokoroVoiceOutputControllerTest {
     }
 
     @Test
+    fun `stopAfterCurrentChunk with no Kokoro audio started stops the reply and returns false (kk_no_stop_when_silent)`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) // no append: nothing is audible yet
+        val silencedBefore = sink.silenceCalls.get()
+
+        assertFalse(controller.stopAfterCurrentChunk())
+        assertEquals(silencedBefore + 1, sink.silenceCalls.get(), "a silent reply must still be stopped")
+    }
+
+    @Test
     fun `stop silences the reply that is playing, discards its track, and releases focus`() = runBlocking {
         val sink = FakeSink()
         val controller = controller(sink)

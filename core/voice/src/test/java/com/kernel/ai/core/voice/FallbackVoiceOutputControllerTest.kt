@@ -60,6 +60,38 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `stopAfterCurrentChunk finishes a Kokoro chunk and stops no other engine`() = runTest(dispatcher) {
+        every { kokoro.stopAfterCurrentChunk() } returns true
+        val controller = buildController()
+
+        assertTrue(controller.stopAfterCurrentChunk())
+        verify(exactly = 0) { sherpa.stop() }
+        verify(exactly = 0) { inflect.stop() }
+        verify(exactly = 0) { androidTts.stop() }
+    }
+
+    @Test
+    fun `stopAfterCurrentChunk finishes a Sherpa chunk when Kokoro is not playing`() = runTest(dispatcher) {
+        every { kokoro.stopAfterCurrentChunk() } returns false
+        every { sherpa.stopAfterCurrentChunk() } returns true
+        val controller = buildController()
+
+        assertTrue(controller.stopAfterCurrentChunk())
+        verify(exactly = 0) { androidTts.stop() }
+    }
+
+    @Test
+    fun `stopAfterCurrentChunk stops every engine at once and returns false when nothing is audible`() = runTest(dispatcher) {
+        every { kokoro.stopAfterCurrentChunk() } returns false
+        every { sherpa.stopAfterCurrentChunk() } returns false
+        val controller = buildController()
+
+        assertFalse(controller.stopAfterCurrentChunk())
+        verify(atLeast = 1) { inflect.stop() }
+        verify(atLeast = 1) { androidTts.stop() }
+    }
+
+    @Test
     fun `warmUp selects Android TTS when Android engine is preferred`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.AndroidTts
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
