@@ -29,6 +29,7 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.js.JsSkillRunner
 import com.kernel.ai.core.skills.HomeCountryProvider
@@ -1019,6 +1020,282 @@ class ChatViewModelQuickIntentRouterTest {
         assertTrue(prompt.isCaptured)
         assertTrue(prompt.captured.contains("Answer the user from this article in your own words"))
         assertTrue(prompt.captured.contains("Source: https://en.wikipedia.org/wiki/Andy_Samberg"))
+    }
+
+    // ── ADR 0023 PR 2a: framed fall-through ──────────────────────────────────
+
+    private val framedInput = "remember to stop the timer, and turn the heater up a bit"
+    private val framedFallThrough = QuickIntentRouter.RouteResult.FallThrough(
+        input = framedInput,
+        frame = QuickIntentRouter.FallThroughFrame.Statement,
+        handOff = "turn the heater up a bit",
+        handOffNote = "Added 'stop the timer' to your to-do list",
+        framedIntents = setOf("cancel_timer"),
+    )
+
+    /** Answers [framedInput] and any extra pairs with their framed results, and every other phrase with the real router. */
+    private fun framedRouter(vararg extra: Pair<String, QuickIntentRouter.RouteResult.FallThrough>): QuickIntentRouter {
+        val framed = mapOf(framedInput to framedFallThrough) + extra
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        every { router.route(any()) } answers {
+            val text = firstArg<String>()
+            framed[text] ?: realRouter.route(text)
+        }
+        every { router.routePayload(any(), any()) } answers {
+            val text = firstArg<String>()
+            framed[text] ?: realRouter.route(text)
+        }
+        return router
+    }
+
+    @Test
+    fun `framed fall-through is a non-tool turn that sends only the hand-off text and note, and arms the tool gate`() =
+        runTest(dispatcher) {
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            every { inferenceEngine.generate(capture(prompts)) } returns
+                flowOf(GenerationResult.Complete(durationMs = 1L))
+
+            val viewModel = createViewModel(framedRouter())
+            advanceUntilIdle()
+            viewModel.onInputChanged(framedInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            // The first generation is the turn itself; a later call (the title) may carry the raw text.
+            val prompt = prompts.first()
+            assertTrue(prompt.contains("turn the heater up a bit"), prompt)
+            assertTrue(prompt.contains("[System: Added 'stop the timer' to your to-do list]"), prompt)
+            assertTrue(prompt.contains(nonToolTurnInstruction()), prompt)
+            assertFalse(prompt.contains("remember to stop the timer"), prompt)
+            verify {
+                kernelAIToolSet.setFramedTurnGate(match { it != null && it.framedIntents == setOf("cancel_timer") })
+            }
+        }
+
+    @Test
+    fun `engine history keeps the hand-off text and note, not the full framed message`() = runTest(dispatcher) {
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // A new engine epoch makes the next turn replay the conversation history into the system prompt.
+        epoch.value = 1L
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val replay = systemPrompts.last()
+        assertTrue(replay.contains("Added 'stop the timer' to your to-do list"), replay)
+        assertTrue(replay.contains("turn the heater up a bit"), replay)
+        assertFalse(replay.contains("remember to stop the timer"), replay)
+    }
+
+    @Test
+    fun `a yes after a framed turn does not put the framed payload back into the prompts`() = runTest(dispatcher) {
+        val prompts = mutableListOf<String>()
+        val systemPrompts = mutableListOf<String>()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(capture(prompts)) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("yes do it")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // The second turn may carry the previous exchange, but only its hand-off, never the framed command.
+        assertFalse(prompts.last().contains("remember to stop the timer"), prompts.last())
+        assertFalse(systemPrompts.joinToString("\n").contains("remember to stop the timer"))
+    }
+
+    @Test
+    fun `a framed turn whose first reply is blank retries with the hand-off text and the non-tool instruction only`() =
+        runTest(dispatcher) {
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            // First pass: 0 tokens (blank). The retry produces a reply.
+            every { inferenceEngine.generate(capture(prompts)) } returnsMany listOf(
+                flowOf(GenerationResult.Complete(durationMs = 1L)),
+                flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L)),
+            )
+
+            val viewModel = createViewModel(framedRouter())
+            advanceUntilIdle()
+            viewModel.onInputChanged(framedInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            assertTrue(prompts.size >= 2, "Expected a blank first pass and a retry, got ${prompts.size}")
+            val retry = prompts[1]
+            assertTrue(retry.contains("turn the heater up a bit"), retry)
+            assertTrue(retry.contains("[System: ${nonToolTurnInstruction()}]"), retry)
+            assertFalse(retry.contains("remember to stop the timer"), retry)
+        }
+
+    @Test
+    fun `a framed turn never runs the anaphoric list add, even when the previous message names the items`() =
+        runTest(dispatcher) {
+            val listInput = "add it to my shopping list, and turn the heater up a bit"
+            val listFallThrough = QuickIntentRouter.RouteResult.FallThrough(
+                input = listInput,
+                frame = QuickIntentRouter.FallThroughFrame.Statement,
+                handOff = "turn the heater up a bit",
+                handOffNote = "Added 'it' to your shopping list",
+            )
+            val prompts = mutableListOf<String>()
+            every { inferenceEngine.isReady } returns MutableStateFlow(true)
+            every { inferenceEngine.generate(capture(prompts)) } returns
+                flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+
+            val viewModel = createViewModel(framedRouter(listInput to listFallThrough))
+            advanceUntilIdle()
+            // The previous user message names the item, so an unframed "add it" would add milk.
+            viewModel.onInputChanged("The only item is milk.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            clearMocks(skillRegistry, answers = false)
+
+            viewModel.onInputChanged(listInput)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { skillRegistry.get("run_intent") }
+            coVerify(exactly = 0) { skillExecutor.execute(any(), any()) }
+            // A later title call may carry the raw text, so take the framed turn's own prompt.
+            val framedPrompt = prompts.last { it.contains(nonToolTurnInstruction()) }
+            assertTrue(framedPrompt.contains("turn the heater up a bit"), framedPrompt)
+            assertFalse(framedPrompt.contains("add it to my shopping list"), framedPrompt)
+        }
+
+    @Test
+    fun `a framed turn does not continue an active meal plan`() = runTest(dispatcher) {
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation(any()) } returns true
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { mealPlannerCoordinator.ingestUserMessage(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { mealPlannerCoordinator.startOrResume(any()) }
+        verify(atLeast = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a conversation loads with no engine text for stored messages and replays their raw text`() = runTest(dispatcher) {
+        val storedText = "the kettle note from last week"
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        every { router.route(any()) } answers { realRouter.route(firstArg()) }
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "msg-user",
+                conversationId = "conv-existing",
+                role = "user",
+                content = storedText,
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "msg-assistant",
+                conversationId = "conv-existing",
+                role = "assistant",
+                content = "Noted.",
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+
+        val viewModel = createViewModel(router)
+        advanceUntilIdle()
+        assertTrue(viewModel.getConversationAsText().contains(storedText))
+        // The load does not route stored messages: no engine text is derived until the history replay needs it.
+        verify(exactly = 0) { router.route(storedText) }
+
+        epoch.value = 1L
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(systemPrompts.last().contains(storedText), systemPrompts.last())
+    }
+
+    @Test
+    fun `a framed turn asks the cultural corpus with the hand-off text, not the framed message`() = runTest(dispatcher) {
+        val culturalInput = "so what are they called in New Zealand, and turn the heater up a bit"
+        val culturalFallThrough = QuickIntentRouter.RouteResult.FallThrough(
+            input = culturalInput,
+            frame = QuickIntentRouter.FallThroughFrame.Question,
+            handOff = "what are they called in New Zealand?",
+        )
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { ragRepository.getCulturalContext(query = any()) } returns "NZ cultural block"
+
+        val viewModel = createViewModel(framedRouter(culturalInput to culturalFallThrough))
+        advanceUntilIdle()
+        // A prior user turn is needed: the immediate-context path resolves the anaphor from it.
+        viewModel.onInputChanged("kumara is a sweet potato")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged(culturalInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val handOff = FramedTurnGate.handOffText(culturalFallThrough)
+        coVerify(atLeast = 1) {
+            ragRepository.getCulturalContext(query = "kumara is a sweet potato $handOff")
+        }
+        coVerify(exactly = 0) {
+            ragRepository.getCulturalContext(query = match { it.contains(culturalInput) })
+        }
+    }
+
+    @Test
+    fun `a framed turn retrieves RAG context for the hand-off, not the framed message`() = runTest(dispatcher) {
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+
+        val viewModel = createViewModel(framedRouter())
+        advanceUntilIdle()
+        viewModel.onInputChanged(framedInput)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) {
+            ragRepository.getRelevantContext(query = FramedTurnGate.handOffText(framedFallThrough), conversationId = any(), maxTokens = any())
+        }
+        coVerify(exactly = 0) {
+            ragRepository.getRelevantContext(query = framedInput, conversationId = any(), maxTokens = any())
+        }
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(

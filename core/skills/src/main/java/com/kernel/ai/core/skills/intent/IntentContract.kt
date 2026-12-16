@@ -15,6 +15,9 @@ import com.kernel.ai.core.skills.slot.SlotSpec
  * @property requiredSlots Slots that must be filled before the intent can be executed.
  * @property optionalSlots Slots that may be filled but are not required.
  * @property riskLevel How risky the action is — used to decide whether confirmation is required.
+ * @property mutates True when running the intent changes something (set, cancel, add, remove, send, call, toggle).
+ *   A framed turn never runs a mutating intent (ADR 0023 PR 2a).
+ * @property kind The domain the intent acts on. See [IntentKind].
  */
 data class IntentContract(
     val intentName: String,
@@ -23,6 +26,11 @@ data class IntentContract(
     val requiredSlots: Map<String, SlotSpec>,
     val optionalSlots: Map<String, SlotSpec> = emptyMap(),
     val riskLevel: IntentRiskLevel,
+    val mutates: Boolean,
+    val kind: IntentKind,
 )
 
 enum class IntentRiskLevel { LOW, MEDIUM, HIGH }
+
+/** The domain an intent acts on (ADR 0023, `kind`). */
+enum class IntentKind { CLOCK, DEVICE, PEOPLE, CONTENT, INFO }

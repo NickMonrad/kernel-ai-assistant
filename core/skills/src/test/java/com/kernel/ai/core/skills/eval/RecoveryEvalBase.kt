@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.eval
 
 import com.kernel.ai.core.skills.intent.IntentContract
+import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 import com.kernel.ai.core.skills.slot.SlotSpec
 import org.junit.jupiter.api.Assertions
@@ -71,6 +72,8 @@ abstract class RecoveryEvalBase {
             "MEDIUM" -> IntentRiskLevel.MEDIUM
             else -> IntentRiskLevel.LOW
         },
+        mutates = true,
+        kind = IntentKind.CLOCK,
     )
 
     protected fun findCorpusFile(): File {

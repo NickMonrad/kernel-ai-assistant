@@ -11,12 +11,25 @@ import javax.inject.Singleton
 class SkillExecutor @Inject constructor(
     private val registry: SkillRegistry,
 ) {
-    suspend fun execute(rawOutput: String): SkillResult {
+    /**
+     * Runs the skill named in [rawOutput]. A call in a framed turn ([framedTurn] set) that the [FramedTurnGate] refuses
+     * returns a [SkillResult.Failure] with the gate's plain message, and the skill does not run (ADR 0023, PR 2a).
+     */
+    suspend fun execute(rawOutput: String, framedTurn: FramedTurnGate? = null): SkillResult {
         val call = parseSkillCall(rawOutput)?.copy(route = IntentRoute.LLM_TOOL)
             ?: return SkillResult.ParseError(rawOutput, "Invalid JSON or missing 'name' field")
 
+        // An unknown skill stays UnknownSkill (plain-text fallback), even in a framed turn (AGENTS.md hard constraint).
         val skill = registry.get(call.skillName)
             ?: return SkillResult.UnknownSkill(call.skillName)
+
+        framedTurn?.let { gate ->
+            // run_intent is checked under the name KernelAIToolSet would run, so an alias cannot slip past the gate.
+            val intentName = call.arguments["intent_name"]?.let { KernelAIToolSet.resolveRunIntentName(it) }
+            gate.refusalForSkill(call.skillName, intentName)?.let { refusal ->
+                return SkillResult.Failure(call.skillName, refusal)
+            }
+        }
 
         val missingParams = skill.schema.required.filter { it !in call.arguments }
         if (missingParams.isNotEmpty()) {

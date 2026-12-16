@@ -16,6 +16,7 @@ import com.kernel.ai.core.skills.natives.UnitConversionEvaluator
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.ExtractionResult
 import com.kernel.ai.core.skills.intent.IntentContract
+import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
 internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
@@ -132,12 +133,28 @@ class QuickIntentRouter(
             val needsConfirmation: Boolean,
         ) : RouteResult()
 
-        /** No match — fall through to E4B. */
+        /**
+         * No match — fall through to E4B.
+         *
+         * A frame that hands the turn to the model sets [frame] (ADR 0023, PR 2a). A framed fall-through never has a
+         * [bestGuess]. The caller then makes it a non-tool turn and refuses mutating tool calls (see FramedTurnGate).
+         * [handOff] is the text the model receives in place of [input] (null means [input]). [handOffNote] says in plain
+         * words what already ran or is waiting. [framedIntents] are the intents that the framed payloads read to; a tool
+         * call to one of them is refused for the turn.
+         */
         data class FallThrough(
             val input: String,
             val bestGuess: MatchedIntent? = null,
             val bestConfidence: Float = 0f,
-        ) : RouteResult()
+            val frame: FallThroughFrame? = null,
+            val handOff: String? = null,
+            val handOffNote: String? = null,
+            val framedIntents: Set<String> = emptySet(),
+        ) : RouteResult() {
+            init {
+                require(frame == null || bestGuess == null) { "a framed fall-through has no best guess" }
+            }
+        }
 
         /**
          * Regex matched but a required parameter is absent — pause execution and ask the user
@@ -154,6 +171,15 @@ class QuickIntentRouter(
         val params: Map<String, String>,
         val source: String = "regex",
     )
+
+    /**
+     * The frame verdict of a framed fall-through (ADR 0023, "Framed fall-through"). The names match the golden table's
+     * `frame` values.
+     */
+    enum class FallThroughFrame { Negation, Statement, Question, Message, Conditional, UnsafeClauses }
+
+    /** What a routed text is (ADR 0023, "Re-routing a payload"). */
+    enum class PayloadKind { UserTurn, PreviousTurn, MemoryContent }
 
 
     interface IntentClassifier {
@@ -5858,6 +5884,16 @@ class QuickIntentRouter(
         else -> null
     }
 
+    /**
+     * Routes [text] for [kind]. Only [PayloadKind.UserTurn] is a fresh request. The other kinds are payloads that are read
+     * and never run as a request: the previous turn (anaphoric save) and the content being saved. They still route as
+     * [route] does until the ADR 0023 frame and clause steps narrow what each kind runs. Callers name their kind so that
+     * narrowing needs no caller change.
+     */
+    fun routePayload(text: String, kind: PayloadKind): RouteResult = when (kind) {
+        PayloadKind.UserTurn, PayloadKind.PreviousTurn, PayloadKind.MemoryContent -> route(text)
+    }
+
     fun route(input: String): RouteResult = try {
         guardSmartHomeTarget(input, routeWithValues(input))
     } catch (_: StackOverflowError) {
@@ -6563,6 +6599,8 @@ class QuickIntentRouter(
                 capability = "",
                 requiredSlots = emptyMap(),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CLOCK,
             )
             when (val result = extractor.extract(raw, dummyContract, clock)) {
                 is ExtractionResult.Extracted -> params.putAll(result.params)
