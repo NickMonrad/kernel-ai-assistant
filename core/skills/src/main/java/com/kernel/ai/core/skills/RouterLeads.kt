@@ -23,9 +23,12 @@ object RouterLeads {
 
     private val FILLER_RE = Regex("""^(?:um|ok|so|right)(?:,\s*|\s+)""", RegexOption.IGNORE_CASE)
 
-    /** "I want to" and "I'd like to" are politeness. "I need to" is kept as before until frame 3 (ADR-0023, D7). */
+    /**
+     * "I want to" and "I'd like to" are politeness. "I need to", "I have to" and "I've got to" are not leads: they go to
+     * frame 3 (ADR-0023, D7), where only a set_alarm or set_timer payload runs.
+     */
     private val POLITE_RE = Regex(
-        """^(?:please|hey(?:\s+jandal)?|(?:i\s+)?(?:want|need)\s+to|i\s+would\s+like\s+to|i['’]d\s+like\s+to|(?:can|could|would)\s+you|(?:can['’]?t|couldn['’]?t|won['’]?t)\s+you(?:\s+just)?)(?:,\s*|\s+)""",
+        """^(?:please|hey(?:\s+jandal)?|(?:i\s+)?want\s+to|i\s+would\s+like\s+to|i['’]d\s+like\s+to|(?:can|could|would)\s+you|(?:can['’]?t|couldn['’]?t|won['’]?t)\s+you(?:\s+just)?)(?:,\s*|\s+)""",
         RegexOption.IGNORE_CASE,
     )
 
