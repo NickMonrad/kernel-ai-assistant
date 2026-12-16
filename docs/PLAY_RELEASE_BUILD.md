@@ -259,14 +259,14 @@ Every dispatch has **dry_run** ticked by default. A dry run validates the reques
 
 1. **Plan job** (no environment, no secrets): `scripts/release/play_promote_plan.sh` checks the action, step order, versionCode (1 to 2100000000, no leading zero), user fraction (greater than 0 and less than 1) and rollout value. It also cross-checks the environment the promote job will request against its own answer, and stops on a mismatch before any approval is requested.
 2. **Approval:** the job waits for the environment's reviewer.
-3. **Read-only pre-check** (`scripts/release/play_promote_precheck.sh`): with the service account, it opens a Play edit, reads the tracks it needs, then deletes the edit. Nothing is committed. It refuses unless Play's state matches the request:
+3. **Read-only pre-check** (`scripts/release/play_promote_precheck.sh`): with the access token from the keyless sign-in (below), it opens a Play edit, reads the tracks it needs, then deletes the edit. Nothing is committed. It refuses unless Play's state matches the request:
    - `promote-beta`: the versionCode is the highest on internal.
    - `promote-production`: the versionCode is the highest on beta, and no production rollout is already `inProgress`.
    - `rollout-raise`: production has an `inProgress` or `halted` release with that versionCode, and the new fraction is at least its current fraction.
    - `rollout-complete`: that release is `inProgress` or `halted`.
    - `rollout-halt`: that release is `inProgress`.
 
-   The guard tests (`scripts/release/test_play_promote_plan.sh`) run these checks against fixture JSON, and check the JWT the script builds.
+   The guard tests (`scripts/release/test_play_promote_plan.sh`) run these checks against fixture JSON, and run the pre-check's HTTP flow against a stub `curl`, with no network. A full `rollout=full` is refused unless production has never had a release.
 4. **Gradle** runs `:app:promoteReleaseArtifact` only after the pre-check passes.
 
 Gradle-play-publisher 4.1.1 does **not** check `--version-code`: it overwrites the versionCodes on the source track's releases, and Play accepts any uploaded code. That is why the pre-check exists. Do not rely on Gradle to refuse a wrong code.
@@ -291,31 +291,57 @@ Before the Gradle step, the promote job deletes `app/src/main/play/release-notes
 
 ##### Concurrency and cancelling
 
-The promote job shares the `play-release` concurrency group with the upload workflow, so a promotion never overlaps an upload. The group sits on the promote job only, so the check-ref and plan jobs never queue. `cancel-in-progress` is false: a promotion already running is never cut short. Cancel stale runs that are waiting for approval by hand. An urgent halt can always be done directly in Play Console.
+The promote job shares the `play-release` concurrency group with the upload workflow, so a promotion never overlaps an upload. The group sits on the promote job only, so the check-ref and plan jobs never queue. `cancel-in-progress` is false: a promotion already running is never cut short. GitHub keeps one pending run per concurrency group, so a newer queued run replaces an older queued one. Cancel stale runs that are waiting for approval by hand. An urgent halt can always be done directly in Play Console.
 
-##### Two Play service accounts (owner setup)
+##### Keyless sign-in (Workload Identity Federation)
 
-There are two service accounts, one per privilege level:
+The promote workflow holds no service-account key. Each run requests a short-lived GitHub OIDC token, and `google-github-actions/auth` (pinned to a commit SHA in the workflow) exchanges it for a Google access token for the promote service account. The action also writes an `external_account` credentials file and sets `GOOGLE_APPLICATION_CREDENTIALS`. Gradle-play-publisher 4.1.1 reads that file through application default credentials (its `useApplicationDefaultCredentials` option, which the promote build turns on only when `PLAY_USE_ADC=true`, set by this workflow). The upload workflow keeps its service-account key and is unchanged.
 
-- **Testing account**: the existing `PLAY_SERVICE_ACCOUNT_JSON` in `play-internal` and `play-release`. It has testing-track release rights only (internal, alpha, beta). It must **not** have production release rights.
-- **Production account**: a separate service account whose JSON key is stored **only** in `play-production`. It has production release rights.
+The two values the workflow needs are **repository variables**, not secrets, because they identify the provider and the account but grant nothing on their own.
 
-Owner steps, in order. Do not copy the production key into any other environment:
+Owner setup, in Google Cloud project `jandal-play` (project number `784055224291`):
 
-1. In Google Cloud, create a service account for production (or use one already linked to the Play project) and create a JSON key. Keep the file outside the repo, for example `~/.local/share/jandal/play-publisher-production.json`.
-2. In **Play Console › Users and permissions**, grant that service account the app-level permission to release to production for Jandal AI only. Use the exact label Play Console shows there. Do not give account-wide admin rights.
-3. Check the testing account in **Users and permissions**: its app permissions must not include production release.
-4. Set the production secret on the owner host, streaming the file so the key never appears on the command line or on screen:
+1. Enable the IAM Credentials API and the Google Play Android Developer API for the project.
+2. Create the workload identity pool and the OIDC provider. The provider condition restricts sign-in to this repository, `main`, and the promote workflow:
 
    ```bash
-   gh secret set PLAY_SERVICE_ACCOUNT_JSON --env play-production < ~/.local/share/jandal/play-publisher-production.json
+   gcloud iam workload-identity-pools create github --project=jandal-play --location=global \
+     --display-name="GitHub Actions"
+   gcloud iam workload-identity-pools providers create-oidc github-actions --project=jandal-play --location=global \
+     --workload-identity-pool=github \
+     --issuer-uri=https://token.actions.githubusercontent.com \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref" \
+     --attribute-condition="assertion.repository == 'NickMonrad/kernel-ai-assistant' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref.startsWith('NickMonrad/kernel-ai-assistant/.github/workflows/play-promote.yml@')"
    ```
 
-Secrets are per environment. Changing or rotating one does not touch the others.
+   The provider resource name is `projects/784055224291/locations/global/workloadIdentityPools/github/providers/github-actions`.
+3. Create the promote service account `play-promote@jandal-play.iam.gserviceaccount.com` if it does not exist. Create **no key** for it. Let the provider impersonate it:
+
+   ```bash
+   gcloud iam service-accounts add-iam-policy-binding play-promote@jandal-play.iam.gserviceaccount.com \
+     --project=jandal-play --role=roles/iam.workloadIdentityUser \
+     --member="principalSet://iam.googleapis.com/projects/784055224291/locations/global/workloadIdentityPools/github/attribute.repository/NickMonrad/kernel-ai-assistant"
+   ```
+4. In **Play Console › Users and permissions**, invite `play-promote@jandal-play.iam.gserviceaccount.com` and grant it access to **Jandal AI** only, with the release permissions the promotions need: testing-track release for `promote-beta`, and production release for the production actions. Use the exact labels Play Console shows. Do not grant account-wide admin rights.
+5. Set the two repository variables (**Settings › Secrets and variables › Actions › Variables**):
+
+   ```bash
+   gh variable set PLAY_WIF_PROVIDER --body "projects/784055224291/locations/global/workloadIdentityPools/github/providers/github-actions"
+   gh variable set PLAY_PROMOTE_SERVICE_ACCOUNT --body "play-promote@jandal-play.iam.gserviceaccount.com"
+   ```
+
+   The **Validate promotion** job fails before any approval is requested if either variable is unset. Dry runs do not need them.
+
+Limits to know about:
+
+- The provider condition checks the repository, `main` and the workflow file. It does not name the GitHub environment. The `play-release` and `play-production` reviewer gates are enforced by GitHub before the promote job starts, not by Google.
+- The first live run is the first real test of the auth action's credentials file and of ADC in Gradle-play-publisher. Neither is exercised in CI without credentials. Check the **Authenticate to Google** and **Promote the release** steps on the first run.
+
+**Revoking access:** disable the provider (`gcloud iam workload-identity-pools providers update-oidc github-actions --project=jandal-play --location=global --workload-identity-pool=github --disabled`). Every promote sign-in stops at once. Re-enable with `--no-disabled`. For a permanent stop, also remove the `roles/iam.workloadIdentityUser` binding, and remove the user from Play Console.
 
 ##### Promote a release: one-time setup for `play-production`
 
-Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. Until it exists, a non-dry run will not find the reviewer gate or the production secret.
+Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. Until it exists, a non-dry run will not find the reviewer gate.
 
 | Setting | Value |
 |---|---|
@@ -324,7 +350,7 @@ Create **Settings › Environments › New environment › `play-production`** *
 | Allow administrators to bypass configured protection rules | Off |
 | Deployment branches and tags | **Selected branches and tags**, `main` only |
 
-The environment holds **only** `PLAY_SERVICE_ACCOUNT_JSON`, the production account from the steps above. It holds no signing keystore and no upload secrets. The promote job stops at **Check required secret** if the secret is missing, before it touches Play.
+The environment holds **no secrets**. Its protection is the required reviewer, and sign-in is the keyless setup above. Do not add the upload keystore or any service-account key here.
 
 ##### Promote a release: exact dispatch
 
@@ -382,8 +408,8 @@ Obtainium cannot install over a Play-installed copy (different signature), so us
 - Keystore files and passwords are never committed; `keystore.properties` is ignored and contains plaintext at rest.
 - Keep the locally generated upload keystore outside the checkout; retain encrypted backups, including one offline, and store passwords separately in a password manager.
 - Never pass passwords in command-line arguments or Gradle `-P`/`-D` properties. Gradle reads them only from a signing properties file: the ignored local `keystore.properties` (owner read/write only), or the owner-only temporary file the Play release workflow writes and deletes.
-- Play Console credentials and service-account keys remain outside the repository.
-- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow receives only the service-account secret, through `play-release` for internal → beta and `play-production` (required reviewer) for every production action, including halt.
+- Play Console credentials and service-account keys remain outside the repository. The promote workflow holds no key: it signs in with Workload Identity Federation (see [Keyless sign-in](#keyless-sign-in-workload-identity-federation)).
+- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow stores no key: it signs in with Workload Identity Federation, and runs through `play-release` for internal → beta and `play-production` (required reviewer) for every production action, including halt.
 
 ## Versioning Convention
 

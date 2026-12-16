@@ -1,56 +1,54 @@
 #!/usr/bin/env bash
-# Read-only pre-check for a Play promotion. Runs before Gradle in play-promote.yml.
+# Read-only pre-check for a Play promotion. Runs in play-promote.yml before Gradle.
 #
 # gradle-play-publisher 4.1.1 does not check --version-code: it overwrites the versionCodes on the
-# source track's releases and Play accepts any uploaded code. This script reads the Play state and
-# refuses a request that would move the wrong build. It makes no edit and sends no change:
-# it opens an edit only to read the track, then deletes that edit.
+# source track's releases and Play accepts any uploaded code. This script reads Play's state and
+# refuses a request that would move the wrong build. It makes no edit and sends no change: it opens
+# an edit only to read the track, then deletes that edit.
 #
-# Usage: play_promote_precheck.sh <action> <version_code> [user_fraction] [rollout] <service_account_json>
-#   Needs curl, openssl and python3. The package defaults to ai.jandal.assistant (PLAY_PACKAGE overrides).
+# Usage: play_promote_precheck.sh <action> <version_code> [user_fraction] [rollout]
+#   Needs PLAY_ACCESS_TOKEN in the environment (the OAuth access token from the Google auth step,
+#   obtained by Workload Identity Federation; no key file is read here). Needs curl and python3.
+#   PLAY_PACKAGE overrides the package (default ai.jandal.assistant).
 #
-# Sourced by play_promote_precheck_test (test_play_promote_plan.sh) for the pure functions, which need
-# no credentials: make_jwt, check_promotion.
+# Sourced by test_play_promote_plan.sh for the pure function check_promotion, which needs no
+# credentials and no network.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLAY_PACKAGE="${PLAY_PACKAGE:-ai.jandal.assistant}"
 API="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PLAY_PACKAGE"
-TOKEN_URL="https://oauth2.googleapis.com/token"
-SCOPE="https://www.googleapis.com/auth/androidpublisher"
+
+# Globals so the EXIT trap can see them after the functions that set them have returned.
+WORK=""
+EDIT_ID=""
 
 fail() {
   echo "::error::$*" >&2
   exit 1
 }
 
-b64url() {
-  openssl base64 -A | tr '+/' '-_' | tr -d '='
+cleanup() {
+  if [ -n "$EDIT_ID" ] && [ -n "${PLAY_ACCESS_TOKEN:-}" ]; then
+    curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $PLAY_ACCESS_TOKEN" \
+      "$API/edits/$EDIT_ID" || true
+  fi
+  if [ -n "$WORK" ]; then
+    rm -rf "$WORK"
+  fi
 }
 
-# make_jwt <client_email> <private_key_pem_file> <now_epoch>
-# Prints a signed RS256 JWT for the Play API scope. Pure: no network.
-make_jwt() {
-  local email="$1" key="$2" now="$3"
-  local header claims signing sig
-  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
-  claims=$(python3 -c 'import json,sys; print(json.dumps({"iss":sys.argv[1],"scope":sys.argv[2],"aud":sys.argv[3],"iat":int(sys.argv[4]),"exp":int(sys.argv[4])+3600}, separators=(",",":")))' \
-    "$email" "$SCOPE" "$TOKEN_URL" "$now" | b64url)
-  signing="$header.$claims"
-  sig=$(printf '%s' "$signing" | openssl dgst -sha256 -sign "$key" -binary | b64url)
-  printf '%s.%s' "$signing" "$sig"
-}
-
-# check_promotion <action> <version_code> <user_fraction> <from_track_json> [production_track_json]
+# check_promotion <action> <version_code> <user_fraction> <from_track_json> [production_track_json] [rollout]
 # Pure JSON check. Returns 0 if the request matches Play's state, 1 with an ::error:: line otherwise.
 # Track JSON is the Play tracks.get response: {"releases":[{"status","versionCodes":["12"],"userFraction"}]}.
 check_promotion() {
-  local action="$1" vc="$2" fraction="$3" from_json="$4" prod_json="${5:-}"
-  python3 - "$action" "$vc" "$fraction" "$from_json" "$prod_json" <<'PY'
+  local action="$1" vc="$2" fraction="$3" from_json="$4" prod_json="${5:-}" rollout="${6:-}"
+  python3 - "$action" "$vc" "$fraction" "$from_json" "$prod_json" "$rollout" <<'PY'
 import json, sys
 
-action, vc, fraction, from_path, prod_path = sys.argv[1:6]
+action, vc, fraction, from_path, prod_path, rollout = sys.argv[1:7]
 vc = int(vc)
+rollout = rollout or "staged"
 
 def load(path):
     if not path:
@@ -83,10 +81,12 @@ if action in ("promote-beta", "promote-production"):
     if top != vc:
         fail(f"versionCode {vc} is not the highest on the source track (highest is {top}). Refusing to promote.")
     if action == "promote-production":
+        if rollout == "full" and highest(prod) is not None:
+            fail("A full rollout is only for the first production release. Production already has a release; use a staged rollout.")
         running = [r for r in releases(prod) if r.get("status") == "inProgress"]
         if running:
             fail("A production rollout is already in progress. Finish it (rollout-complete) or halt it before starting another.")
-    print(f"precheck ok: {action} of versionCode {vc} matches the source track")
+    print(f"precheck ok: {action} of versionCode {vc} ({rollout}) matches the source track")
     sys.exit(0)
 
 if action == "rollout-raise":
@@ -116,62 +116,74 @@ fail(f"unknown action {action}")
 PY
 }
 
-# fetch_track <token> <edit_id> <track> <out_file>
-# Reads one track inside an open edit. A track that does not exist yet is an empty track.
-fetch_track() {
-  local token="$1" edit="$2" track="$3" out="$4" code
-  code=$(curl -sS -o "$out" -w '%{http_code}' \
-    -H "Authorization: Bearer $token" \
-    "$API/edits/$edit/tracks/$track") || fail "Could not read the $track track from Play."
-  if [ "$code" = "404" ]; then
-    printf '{"releases":[]}' > "$out"
-  elif [ "$code" != "200" ]; then
-    fail "Play returned HTTP $code reading the $track track."
+# play_call <method> <url> <out_file> [json_body]
+# Prints the HTTP status code. curl failure (no connection) is an error.
+play_call() {
+  local method="$1" url="$2" out="$3" body="${4:-}" code
+  local -a args=(-sS -o "$out" -w '%{http_code}' -X "$method" -H "Authorization: Bearer $PLAY_ACCESS_TOKEN")
+  if [ -n "$body" ]; then
+    args+=(-H 'Content-Type: application/json' --data "$body")
   fi
+  code=$(curl "${args[@]}" "$url") || fail "Could not reach the Play API ($method)."
+  printf '%s' "$code"
+}
+
+# json_field <file> <field>
+json_field() {
+  python3 - "$1" "$2" <<'PYF' || fail "Play's reply has no '$2' field."
+import json, sys
+try:
+    print(json.load(open(sys.argv[1], encoding="utf-8"))[sys.argv[2]])
+except Exception:
+    sys.exit(1)
+PYF
+}
+
+# fetch_track <track> <out_file>
+# Reads one track inside the open edit. A track with no releases may return 404: treat it as empty.
+fetch_track() {
+  local track="$1" out="$2" code
+  code=$(play_call GET "$API/edits/$EDIT_ID/tracks/$track" "$out")
+  case "$code" in
+    200) ;;
+    404) printf '{"releases":[]}' > "$out" ;;
+    *) fail "Play returned HTTP $code reading the $track track." ;;
+  esac
 }
 
 main() {
-  if [ "$#" -lt 3 ]; then
-    fail "usage: $0 <action> <version_code> [user_fraction] [rollout] <service_account_json>"
+  if [ "$#" -lt 2 ]; then
+    fail "usage: $0 <action> <version_code> [user_fraction] [rollout]"
   fi
-  local sa_json="${*: -1}"
-  local args=("${@:1:$#-1}")
-  local plan
-  plan=$(bash "$here/play_promote_plan.sh" "${args[@]}") || exit 1
-  local action="${args[0]}" vc="${args[1]}" fraction="" from_track promote_track
+  if [ -z "${PLAY_ACCESS_TOKEN:-}" ]; then
+    fail "PLAY_ACCESS_TOKEN is empty. The Google auth step must run first (Workload Identity Federation)."
+  fi
+
+  local plan action vc from_track fraction rollout=""
+  plan=$(bash "$here/play_promote_plan.sh" "$@") || exit 1
+  action="$1"; vc="$2"
   from_track=$(sed -n 's/^from_track=//p' <<<"$plan")
-  promote_track=$(sed -n 's/^promote_track=//p' <<<"$plan")
   fraction=$(sed -n 's/^user_fraction=//p' <<<"$plan")
+  if [ "$action" = "promote-production" ]; then
+    rollout="${4:-staged}"
+  fi
 
-  local work email key token edit_json edit
-  work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  WORK=$(mktemp -d)
   umask 077
+  trap cleanup EXIT
 
-  email=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["client_email"])' "$sa_json")
-  python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["private_key"])' "$sa_json" > "$work/key.pem"
-  local jwt
-  jwt=$(make_jwt "$email" "$work/key.pem" "$(date +%s)")
-  token=$(curl -sS -X POST "$TOKEN_URL" \
-    --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer" \
-    --data-urlencode "assertion=$jwt" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])') \
-    || fail "Could not get a Play access token from the service account."
+  local code
+  code=$(play_call POST "$API/edits" "$WORK/edit.json" '{}')
+  [ "$code" = "200" ] || fail "Play refused to open an edit for the pre-check (HTTP $code)."
+  EDIT_ID=$(json_field "$WORK/edit.json" id)
 
-  # Open an edit (read only; it is deleted below and nothing is committed).
-  edit_json=$(curl -sS -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-    -d '{}' "$API/edits") || fail "Could not open a Play edit for the pre-check."
-  edit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$edit_json")
-  # shellcheck disable=SC2064
-  trap "curl -sS -o /dev/null -X DELETE -H 'Authorization: Bearer $token' '$API/edits/$edit' || true; rm -rf '$work'" EXIT
-
-  fetch_track "$token" "$edit" "$from_track" "$work/from.json"
+  fetch_track "$from_track" "$WORK/from.json"
   local prod_arg=""
   if [ "$action" = "promote-production" ]; then
-    fetch_track "$token" "$edit" production "$work/prod.json"
-    prod_arg="$work/prod.json"
+    fetch_track production "$WORK/prod.json"
+    prod_arg="$WORK/prod.json"
   fi
-  check_promotion "$action" "$vc" "$fraction" "$work/from.json" "$prod_arg"
+  check_promotion "$action" "$vc" "$fraction" "$WORK/from.json" "$prod_arg" "$rollout"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

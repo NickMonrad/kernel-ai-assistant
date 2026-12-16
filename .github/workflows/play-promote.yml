@@ -5,9 +5,10 @@ name: Play promote
 # The same build moves through each track. A read-only pre-check reads Play's state and refuses a
 # versionCode that is not on the source track (gradle-play-publisher 4.1.1 does not check it).
 #
-# Credentials: only the Play service-account secret. The job runs in `play-release` for promote-beta
-# and in `play-production` (required reviewer) for every production action, including halt. The
-# production account lives only in play-production. A dry run has no environment and no secrets.
+# Credentials: none stored. The promote job authenticates keylessly with Workload Identity Federation
+# (OIDC token from GitHub, exchanged by google-github-actions/auth). Nothing in this workflow reads
+# PLAY_SERVICE_ACCOUNT_JSON. The job runs in `play-release` for promote-beta and in `play-production`
+# (required reviewer) for every production action, including halt. A dry run has no environment.
 # Setup and the dispatch table: docs/PLAY_RELEASE_BUILD.md ("Promote a release").
 
 on:
@@ -89,6 +90,24 @@ jobs:
       - name: Test the step-order, versionCode and pre-check guards
         run: bash scripts/release/test_play_promote_plan.sh
 
+      # Fails before approval if the Workload Identity variables are missing. Not needed for a dry run.
+      - name: Check the Workload Identity variables
+        if: ${{ !inputs.dry_run }}
+        env:
+          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          PLAY_PROMOTE_SERVICE_ACCOUNT: ${{ vars.PLAY_PROMOTE_SERVICE_ACCOUNT }}
+        run: |
+          missing=0
+          if [ -z "$PLAY_WIF_PROVIDER" ]; then
+            echo "::error::Repository variable PLAY_WIF_PROVIDER is not set (see docs/PLAY_RELEASE_BUILD.md, 'Promote a release')."
+            missing=1
+          fi
+          if [ -z "$PLAY_PROMOTE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Repository variable PLAY_PROMOTE_SERVICE_ACCOUNT is not set (see docs/PLAY_RELEASE_BUILD.md, 'Promote a release')."
+            missing=1
+          fi
+          exit "$missing"
+
       - name: Validate the request
         id: plan
         env:
@@ -159,21 +178,11 @@ jobs:
       group: play-release
       cancel-in-progress: false
     permissions:
+      # id-token: write lets this job request a GitHub OIDC token for Workload Identity Federation.
+      id-token: write
       contents: read
 
     steps:
-      - name: Check required secret
-        env:
-          DEPLOY_ENV: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "::error::Missing secret PLAY_SERVICE_ACCOUNT_JSON in the $DEPLOY_ENV environment."
-            echo "::error::Add it (see docs/PLAY_RELEASE_BUILD.md, 'Promote a release')."
-            exit 1
-          fi
-          echo "Play service-account secret is present."
-
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
@@ -203,27 +212,23 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Write Play service-account credential (owner-only, outside the checkout)
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          set -euo pipefail
-          umask 077
-          CRED_DIR="$RUNNER_TEMP/play-promote"
-          mkdir -p "$CRED_DIR"
-          chmod 700 "$CRED_DIR"
-          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$CRED_DIR/play-service-account.json"
-          if ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' \
-            "$CRED_DIR/play-service-account.json" >/dev/null 2>&1; then
-            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not valid JSON."
-            exit 1
-          fi
-          echo "CRED_DIR=$CRED_DIR" >> "$GITHUB_ENV"
+      # Keyless: exchanges the job's OIDC token for a short-lived Google access token and writes an
+      # external_account credentials file, which Gradle-play-publisher reads as application default
+      # credentials (GOOGLE_APPLICATION_CREDENTIALS). No key is stored anywhere.
+      - name: Authenticate to Google (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_PROMOTE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
 
       # ── Read-only pre-check. Refuses before anything is changed. ─────
       # Reads the source track (and production for promote-production) inside a Play edit it then deletes.
       - name: Pre-check the versionCode against Play (read only)
         env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           ACTION: ${{ inputs.action }}
           VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
@@ -234,7 +239,7 @@ jobs:
           if [ "$ACTION" = "promote-production" ]; then
             ARGS+=("$ROLLOUT")
           fi
-          bash scripts/release/play_promote_precheck.sh "${ARGS[@]}" "$CRED_DIR/play-service-account.json"
+          bash scripts/release/play_promote_precheck.sh "${ARGS[@]}"
 
       # Owner decision: promotion must not carry this checkout's next-build release notes into the
       # release that already exists. Remove the directory so the promoted release keeps its notes.
@@ -249,6 +254,8 @@ jobs:
           RELEASE_STATUS: ${{ needs.plan.outputs.release_status }}
           USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
           VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          # Tells build.gradle.kts to use application default credentials (the auth step's file).
+          PLAY_USE_ADC: 'true'
         run: |
           set -euo pipefail
           FRACTION_ARGS=()
@@ -257,18 +264,11 @@ jobs:
           fi
           ./gradlew --no-daemon --no-build-cache :app:promoteReleaseArtifact \
             -PplayPromote=true \
-            -PplayServiceAccountFile="$CRED_DIR/play-service-account.json" \
             --from-track "$FROM_TRACK" \
             --promote-track "$PROMOTE_TRACK" \
             --release-status "$RELEASE_STATUS" \
             --version-code "$VERSION_CODE" \
             "${FRACTION_ARGS[@]}"
-
-      - name: Remove credentials
-        if: always()
-        run: |
-          rm -rf "$RUNNER_TEMP/play-promote"
-          echo "Credential directory removed."
 
       - name: Record the promotion
         if: always()

@@ -135,40 +135,70 @@ expect_check refused "rollout-raise for a code not on production" rollout-raise 
 expect_check ok "rollout-raise resumes a halted release at or above its fraction" rollout-raise 40 0.5 "$fx/prod_halted.json"
 expect_check ok "rollout-complete on an inProgress release" rollout-complete 40 "" "$fx/prod_rollout.json"
 expect_check ok "rollout-complete resumes a halted release" rollout-complete 40 "" "$fx/prod_halted.json"
+expect_check refused "full rollout when production already has a release" promote-production 40 "" "$fx/beta.json" "$fx/prod_completed.json" full
+expect_check refused "full rollout when production has a running rollout" promote-production 40 "" "$fx/beta.json" "$fx/prod_running.json" full
+expect_check ok "full rollout allowed on an empty production track (first release)" promote-production 40 "" "$fx/beta.json" "$fx/prod_empty.json" full
+expect_check refused "full rollout when the code is not the highest on beta" promote-production 40 "" "$fx/beta_two.json" "$fx/prod_empty.json" full
 expect_check refused "rollout-complete on an already completed release" rollout-complete 40 "" "$fx/prod_completed.json"
 expect_check ok "rollout-halt on an inProgress release" rollout-halt 40 "" "$fx/prod_rollout.json"
 expect_check refused "rollout-halt on a halted release" rollout-halt 40 "" "$fx/prod_halted.json"
 expect_check refused "rollout-halt on a completed release" rollout-halt 40 "" "$fx/prod_completed.json"
 
-# JWT: three parts, correct claims, signature verifies against the public key. Throwaway key, no network.
-key="$fx/key.pem"; pub="$fx/pub.pem"
-openssl genrsa -out "$key" 2048 2>/dev/null
-openssl rsa -in "$key" -pubout -out "$pub" 2>/dev/null
-jwt_out="$( (source "$precheck"; make_jwt "svc@example.iam.gserviceaccount.com" "$key" 1700000000) )"
-if [ "$(awk -F. '{print NF}' <<<"$jwt_out")" -ne 3 ]; then
-  echo "FAIL: JWT does not have three parts"; failures=$((failures + 1))
-else
-  python3 - "$jwt_out" "$fx" <<'PYJWT' || failures=$((failures + 1))
-import base64, json, sys
-jwt, fx = sys.argv[1], sys.argv[2]
-def unb64(part):
-    return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
-h, c, sig = jwt.split(".")
-header = json.loads(unb64(h)); claims = json.loads(unb64(c))
-assert header == {"alg": "RS256", "typ": "JWT"}, header
-assert claims["iss"] == "svc@example.iam.gserviceaccount.com", claims
-assert claims["scope"] == "https://www.googleapis.com/auth/androidpublisher", claims
-assert claims["aud"] == "https://oauth2.googleapis.com/token", claims
-assert claims["exp"] - claims["iat"] == 3600, claims
-open(fx + "/sig.bin", "wb").write(unb64(sig))
-open(fx + "/signing.txt", "w").write(h + "." + c)
-PYJWT
-  if [ -f "$fx/sig.bin" ] && openssl dgst -sha256 -verify "$pub" -signature "$fx/sig.bin" "$fx/signing.txt" >/dev/null 2>&1; then
-    echo "ok: JWT claims and RS256 signature verify"
-  else
-    echo "FAIL: JWT signature does not verify"; failures=$((failures + 1))
+# ── Pre-check main(): HTTP flow against a stub curl (no network) ──
+stub="$fx/bin"; mkdir -p "$stub"
+cat > "$stub/curl" <<'STUB'
+#!/usr/bin/env bash
+# Stub Play API: answers the edit, track and delete calls the pre-check makes.
+out=/dev/null; method=GET; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -X) method="$2"; shift 2 ;;
+    -w|-H|--data|-d) shift 2 ;;
+    -sS|-s) shift ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+echo "$method $url" >> "$FAKE_LOG"
+if [ "${FAKE_HTTP_FAIL:-}" = tracks ] && [[ "$url" == */tracks/* ]]; then printf 500; exit 0; fi
+case "$method $url" in
+  "POST "*/edits) printf '{"id":"E1"}' > "$out"; printf 200 ;;
+  "GET "*/tracks/internal) cp "$FAKE_INTERNAL" "$out"; printf 200 ;;
+  "GET "*/tracks/beta) cp "$FAKE_BETA" "$out"; printf 200 ;;
+  "GET "*/tracks/production) cp "$FAKE_PROD" "$out"; printf 200 ;;
+  "DELETE "*) printf 204 ;;
+  *) printf 500 ;;
+esac
+STUB
+chmod +x "$stub/curl"
+precheck_main() { env PATH="$stub:$PATH" FAKE_LOG="$fx/calls.log" FAKE_INTERNAL="$fx/internal.json" \
+  FAKE_BETA="$fx/beta.json" FAKE_PROD="$fx/prod_empty.json" "$@"; }
+
+run_main() { # <label> <want ok|refused> <env...> -- <args...>
+  local label="$1" want="$2"; shift 2
+  local out rc
+  : > "$fx/calls.log"
+  out="$( (precheck_main "$@") 2>&1 )" && rc=0 || rc=$?
+  if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused): $label -> $out"; failures=$((failures + 1)); return; fi
+  if [ "$want" = refused ] && [ "$rc" -eq 0 ]; then echo "FAIL (accepted): $label -> $out"; failures=$((failures + 1)); return; fi
+  if [ "$want" = refused ] && ! grep -q '::error::' <<<"$out"; then echo "FAIL (no ::error::): $label -> $out"; failures=$((failures + 1)); return; fi
+  # The edit must always be deleted once it was opened.
+  if grep -q "POST .*/edits$" "$fx/calls.log" && ! grep -q "^DELETE " "$fx/calls.log"; then
+    echo "FAIL (edit not deleted): $label"; failures=$((failures + 1)); return
   fi
-fi
+  echo "ok: precheck main $want $label"
+}
+
+precheck_script="$precheck"
+run_main "promote-beta, highest code, opens and deletes the edit" ok \
+  PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 42
+run_main "promote-beta, not highest, edit still deleted" refused \
+  PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 41
+run_main "no access token: refused before any call" refused \
+  env -u PLAY_ACCESS_TOKEN bash "$precheck_script" promote-beta 42
+run_main "HTTP 500 reading a track: refused with ::error::" refused \
+  FAKE_HTTP_FAIL=tracks PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 42
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

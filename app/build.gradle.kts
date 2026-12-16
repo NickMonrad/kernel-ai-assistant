@@ -47,9 +47,15 @@ val isTesterApkRequested = isPlayBundlePublishRequested &&
 val isPlayPromoteRequested = "promoteReleaseArtifact" in requestedTaskNames &&
     providers.gradleProperty("playPromote").orNull == "true"
 val isPlayPublishingRequested = isPlayBundlePublishRequested || isPlayPromoteRequested
+// play-promote.yml authenticates keylessly (Workload Identity Federation) and sets PLAY_USE_ADC=true, so
+// Gradle-play-publisher reads application default credentials from GOOGLE_APPLICATION_CREDENTIALS.
+// The upload path (play-release.yml) keeps the service-account key file and is unchanged.
+val playUseAdc = isPlayPromoteRequested && System.getenv("PLAY_USE_ADC") == "true"
 
 play {
-    if (isPlayPublishingRequested && playServiceAccountFile.isFile) {
+    if (playUseAdc) {
+        useApplicationDefaultCredentials.set(true)
+    } else if (isPlayPublishingRequested && playServiceAccountFile.isFile) {
         serviceAccountCredentials.set(playServiceAccountFile)
     }
     track.set(playTrack)
@@ -131,13 +137,13 @@ gradle.taskGraph.whenReady {
     // Defence in depth: promotion runs only from play-promote.yml on main in GitHub Actions. A local
     // run with -PplayPromote=true cannot promote, even with credentials on the machine.
     if (isPlayPromoteRequested &&
-        System.getenv("GITHUB_WORKFLOW_REF")?.contains("play-promote.yml@refs/heads/main") != true
+        System.getenv("GITHUB_WORKFLOW_REF")?.endsWith("/.github/workflows/play-promote.yml@refs/heads/main") != true
     ) {
         throw org.gradle.api.GradleException(
             "promoteReleaseArtifact runs only from play-promote.yml on main (GITHUB_WORKFLOW_REF). Local promotion is refused."
         )
     }
-    if (isPlayPublishingRequested && !playServiceAccountFile.isFile) {
+    if (isPlayPublishingRequested && !playUseAdc && !playServiceAccountFile.isFile) {
         throw org.gradle.api.GradleException(
             "Play publishing credentials are missing. Set -PplayServiceAccountFile=/absolute/path/to/service-account.json or PLAY_SERVICE_ACCOUNT_FILE, or place the JSON at ~/.local/share/jandal/play-publisher.json."
         )
