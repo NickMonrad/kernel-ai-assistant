@@ -257,4 +257,63 @@ class EngineAttemptPlanTest {
             planEngineAttempts(BackendType.GPU, threePointFourGib, ActivationDataType.FLOAT32).first().activation,
         )
     }
+
+    // -------------------------------------------------------------------------
+    // #2665 kill guard: the previous FLOAT32 init never reached READY.
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `kill guard marker set plans default GPU with the new reason, never FLOAT32`() {
+        val attempts = planGpuAttempts(enoughForFloat32, ActivationDataType.FLOAT32, float32PreviousInitDied = true)
+
+        assertEquals(listOf(BackendType.GPU to null), attempts.map { it.backend to it.activation })
+        assertEquals(listOf("float32 previous init died"), attempts.map { it.reason })
+        assertEquals(
+            EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED,
+            attempts.single().initReason(ramGated = false),
+        )
+    }
+
+    @Test
+    fun `kill guard marker set keeps the CPU fallback after the guarded default precision`() {
+        val attempts = planEngineAttempts(
+            BackendType.GPU,
+            enoughForFloat32,
+            ActivationDataType.FLOAT32,
+            float32PreviousInitDied = true,
+        )
+
+        assertEquals(
+            listOf(BackendType.GPU to null, BackendType.CPU to null),
+            attempts.map { it.backend to it.activation },
+        )
+        assertEquals(listOf("float32 previous init died", "cpu fallback"), attempts.map { it.reason })
+    }
+
+    @Test
+    fun `kill guard marker clear plans FLOAT32 as before`() {
+        val attempts = planGpuAttempts(enoughForFloat32, ActivationDataType.FLOAT32, float32PreviousInitDied = false)
+
+        assertEquals(
+            listOf(BackendType.GPU to ActivationDataType.FLOAT32, BackendType.GPU to null),
+            attempts.map { it.backend to it.activation },
+        )
+        assertEquals(listOf("float32", "default precision after float32 failure"), attempts.map { it.reason })
+    }
+
+    @Test
+    fun `debug override wins over the kill guard`() {
+        val attempts = planGpuAttempts(
+            enoughForFloat32,
+            ActivationDataType.FLOAT32,
+            debugOverride = true,
+            float32PreviousInitDied = true,
+        )
+
+        assertEquals(
+            listOf(BackendType.GPU to ActivationDataType.FLOAT32, BackendType.GPU to null),
+            attempts.map { it.backend to it.activation },
+        )
+        assertEquals(listOf("debug_override", "default precision after float32 failure"), attempts.map { it.reason })
+    }
 }

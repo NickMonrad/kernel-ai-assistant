@@ -1393,6 +1393,16 @@ class LiteRtInferenceEngine @Inject constructor(
                         nativeBroken = false
                         _isReady.value = true
 
+                        // The engine reached READY: the FLOAT32 init survived, or the #2665 kill guard
+                        // counted a clean default-precision launch. Persist the guard state (#2665).
+                        persistFloat32KillGuard(
+                            float32KillGuardOnReady(
+                                created.killGuardState,
+                                created.killGuardActive,
+                                created.activation == ActivationDataType.FLOAT32,
+                            ),
+                        )
+
                         Log.i(TAG, "Engine ready — backend: $backendType, maxTokens: ${resolvedConfig.maxTokens}")
                         val activation = when (created.activation) {
                             null -> EngineActivation.DEFAULT
@@ -3062,6 +3072,8 @@ class LiteRtInferenceEngine @Inject constructor(
         val reason: EngineInitReason,
         val totalRamBytes: Long,
         val memAvailableBeforeBytes: Long?,
+        val killGuardActive: Boolean,
+        val killGuardState: Float32KillGuardState,
     )
 
     private suspend fun createEngineWithFallback(config: ModelConfig): CreatedEngine {
@@ -3089,12 +3101,25 @@ class LiteRtInferenceEngine @Inject constructor(
         val ramGated = gpuPreferred == null &&
             BackendType.GPU.activationDataType(socManufacturer, tier, Long.MAX_VALUE) != null
         val float32MinAvailMem = float32MinAvailMemBytes(tier)
+        // Kill guard (#2665): a FLOAT32 init killed by lmkd leaves the marker set, so this launch
+        // plans default precision only. An app update clears the marker so the new version retries
+        // FLOAT32. The debug override (#2641) wins over the guard inside planGpuAttempts.
+        val storedKillGuard = readFloat32KillGuardState()
+        val killGuardState = currentAppVersionCode()
+            ?.let { float32KillGuardForVersion(storedKillGuard, it) }
+            ?: storedKillGuard
+        if (killGuardState != storedKillGuard) persistFloat32KillGuard(killGuardState)
+        val killGuardActive = killGuardState.initStarted
+        if (killGuardActive) {
+            Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
+        }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
             gpuPreferred,
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
+            float32PreviousInitDied = killGuardActive,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
@@ -3112,6 +3137,8 @@ class LiteRtInferenceEngine @Inject constructor(
         val (attempt, initializedEngine) = try {
             runEngineAttempts(attempts) { initEngineAttempt(config, it) }
         } catch (e: Exception) {
+            // A handled failure is not a kill: clear the marker so the next launch is not guarded (#2665).
+            persistFloat32KillGuard(float32KillGuardOnFailure())
             currentCoroutineContext().ensureActive()
             val memInfo = "$memInfoMb MB available / ${hardwareProfile.totalRamBytes / (1024 * 1024 * 1024)} GB total"
             val summary = when {
@@ -3138,12 +3165,51 @@ class LiteRtInferenceEngine @Inject constructor(
             reason = attempt.initReason(ramGated),
             totalRamBytes = hardwareProfile.totalRamBytes,
             memAvailableBeforeBytes = memAvailableBeforeBytes,
+            killGuardActive = killGuardActive,
+            killGuardState = killGuardState,
         )
     }
+
+    /** Kill-guard state from SharedPreferences (#2665). Runs on LlmDispatcher behind initializationMutex, never Main. */
+    private fun readFloat32KillGuardState(): Float32KillGuardState {
+        val prefs = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE)
+        return Float32KillGuardState(
+            initStarted = prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false),
+            versionCode = prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L),
+            cleanLaunches = prefs.getInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 0),
+        )
+    }
+
+    private fun persistFloat32KillGuard(state: Float32KillGuardState) {
+        val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
+        editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, state.initStarted)
+        editor.putLong(FLOAT32_KILL_GUARD_VERSION_CODE, state.versionCode)
+        editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, state.cleanLaunches)
+        editor.apply()
+    }
+
+    /**
+     * Marks the start of a FLOAT32 init (#2665). commit(), not apply(): the marker must reach disk
+     * before a possible lmkd kill, which leaves no exception behind.
+     */
+    private fun markFloat32InitStarted() {
+        val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
+        editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, true)
+        currentAppVersionCode()?.let { editor.putLong(FLOAT32_KILL_GUARD_VERSION_CODE, it) }
+        editor.commit()
+    }
+
+    private fun currentAppVersionCode(): Long? = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+    }.getOrNull()
 
     /** One engine-init attempt for [runEngineAttempts]: throws on failure after closing the candidate. */
     private suspend fun initEngineAttempt(config: ModelConfig, attempt: EngineAttempt): Engine {
         Log.d(TAG, "Trying backend: ${attempt.backend} activation=${attempt.activation ?: "default"} reason=${attempt.reason}")
+        // Write the kill-guard marker before the FLOAT32 attempt, committed to disk (#2665).
+        if (attempt.activation == ActivationDataType.FLOAT32) {
+            markFloat32InitStarted()
+        }
         val engineConfig = EngineConfig(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),

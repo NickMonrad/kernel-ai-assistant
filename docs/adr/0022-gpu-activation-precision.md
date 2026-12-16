@@ -54,6 +54,10 @@ Option C: exact saves are tracked separately in #2636, and FP32 applies to S21-c
 - **S21 evidence:** FP16 0/10 exact and 0/5 restated; FLOAT32 10/10 and 5/5, at about 2x the time to first token. Memory: a 5-turn FLOAT32 run (2 turns with the screen off) was not killed. The lowest `/proc` MemAvailable was 1,006 MiB at engine ready (debug override run; availMem at init not recorded, so this is not the post-init headroom at the 3.2 GiB gate, which is unmeasured), and the process PSS was about 0.5 to 0.65 GB above the default precision (#968).
 - **Revert the MID_RANGE rule:** delete the `HardwareTier.MID_RANGE` branch in `BackendType.activationDataType()`. Every MID_RANGE GPU then returns to the LiteRT default.
 
+## The 17 Dec kill guard (#2665)
+
+lmkd can SIGKILL the process during or soon after a FLOAT32 engine init. A SIGKILL leaves no exception, so nothing is persisted and the next launch would try FLOAT32 again; on a tight-memory phone that can become a launch → kill → launch loop. The engine now commits a "float32 init started" marker to SharedPreferences before a FLOAT32 attempt and clears it when the engine reaches READY, or on a handled failure or fallback. If the marker is still set at the next init, `planGpuAttempts` plans default precision only (READY reason `FLOAT32_PREVIOUS_INIT_DIED`). An app update clears the guard (the marker stores the versionCode), as do 3 clean default-precision launches. The debug precision override (#2641) wins over the guard.
+
 ## Revert knobs
 
 In `BackendType.kt`:
@@ -77,6 +81,6 @@ In `EngineAttemptPlan.kt`:
 
 ## References
 
-- Issues: #1765 (digit and word loss), #2130 (FLOAT32 gate and cost figures, merged), #2395 (RAM gate and READY diagnostics, merged), #2392 (memory and the 9 Dec decision), #2407 (model-aware context cap, merged 9 Dec), #2409 (estimator under-count), #1630 (mobile-QAT weights), #968 (numeric reliability, open)
+- Issues: #1765 (digit and word loss), #2130 (FLOAT32 gate and cost figures, merged), #2395 (RAM gate and READY diagnostics, merged), #2392 (memory and the 9 Dec decision), #2407 (model-aware context cap, merged 9 Dec), #2409 (estimator under-count), #1630 (mobile-QAT weights), #968 (numeric reliability, open), #2665 (kill guard, open)
 - Evidence: `docs/evidence/2395/SCORES.md`, `docs/evidence/2392-levers/README.md`
 - Code: `core/inference/src/main/java/com/kernel/ai/core/inference/BackendType.kt` (`activationDataType`), `EngineAttemptPlan.kt` (`planGpuAttempts`)
