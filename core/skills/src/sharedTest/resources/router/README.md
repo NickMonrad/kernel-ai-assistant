@@ -38,7 +38,7 @@ One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape
 | `issue` | required for `known_fail` |
 | `observed` | required for `known_fail`: the result the router gave when recorded, e.g. `NeedsSlot(set_alarm, missing=time_of_day)` |
 | `reason` | optional: why a row fails |
-| `tags` | `frame:*`, `clause:multi`, `lead:*`, `caller:actions`, `direct`, `holdout`, `unpunctuated`, `probe:no_frame`, and others |
+| `tags` | `frame:*`, `pattern:*`, `clause:multi`, `lead:*`, `caller:actions`, `direct`, `holdout`, `slang`, `region:nz`, `region:au`, `unpunctuated`, `probe:no_frame`, and others |
 | `config` | optional; see below |
 
 ## Statuses and the gate
@@ -80,6 +80,30 @@ reproduces only against the table at 018fecda4; later table edits do not re-run 
 seeded rule applied to the new rows alone: for each source prefix, `round(0.2 × new rows)` of that prefix's new
 rows, sampled from the id-sorted list with `random.Random(2631)`. Existing rows are never re-sampled and no row
 leaves the set. Do not move rows into or out of it to change the rate.
+
+**The #2623 owner hold-out phrasings are always hold-out.** Every row this PR adds from the owner's hand-picked
+phrasings is tagged `holdout` and is never used to tune the router; the older `source: owner` rows are not
+retagged. A fix for an owner phrasing is written against the pattern catalogue (coming in a separate PR) and
+against example rows the fixer writes into the tuned set; the fixer must not read or copy hold-out rows.
+
+## Pattern, slang and region tags
+
+`pattern:*` tags mark the real-world phrasing pattern a row exercises; a row can carry several. The JVM run prints
+the pass rate per pattern, split tuned vs hold-out. The full catalogue and expected behaviour come in a separate
+PR; the tags in use are:
+
+| Tag | Pattern |
+|---|---|
+| `pattern:signoff` | a trailing sign-off or courtesy word (chur, cheers, ta, eh, yeah, mate, thanks, …) |
+| `pattern:daypart` | a day-part word (arvo, morning, afternoon, …) |
+| `pattern:clock_idiom` | an idiomatic clock time (half six, half seven, …) |
+| `pattern:slang_noun` | a slang noun (chilly bin, esky, togs, dairy, ute, brolly, …) |
+| `pattern:colloquial_verb` | a colloquial verb (chuck, pop to, ring, buzz, stick on, …) |
+| `pattern:slot_boundary` | the expected slot value tests where the slot ends (a trailing sign-off dropped, label vs time, message body, list name) |
+| `pattern:list_alarms` | the user references alarm state and expects the alarms set to be read back; only a `decision` row carries it, so it is unscored and does not appear in the summary |
+
+A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
+to). It is a hold-out row like its parent.
 
 ## Output
 
