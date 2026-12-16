@@ -81,8 +81,9 @@ seeded rule applied to the new rows alone: for each source prefix, `round(0.2 ×
 rows, sampled from the id-sorted list with `random.Random(2631)`. Existing rows are never re-sampled and no row
 leaves the set. Do not move rows into or out of it to change the rate.
 
-**Owner rows are always hold-out.** Every row with `source: owner` is tagged `holdout` and is never used to tune
-the router. A fix for an owner phrasing is written against the pattern catalogue (coming in a separate PR) and
+**The #2623 owner hold-out phrasings are always hold-out.** Every row this PR adds from the owner's hand-picked
+phrasings is tagged `holdout` and is never used to tune the router; the older `source: owner` rows are not
+retagged. A fix for an owner phrasing is written against the pattern catalogue (coming in a separate PR) and
 against example rows the fixer writes into the tuned set; the fixer must not read or copy hold-out rows.
 
 ## Pattern, slang and region tags
@@ -99,7 +100,7 @@ PR; the tags in use are:
 | `pattern:slang_noun` | a slang noun (chilly bin, esky, togs, dairy, ute, brolly, …) |
 | `pattern:colloquial_verb` | a colloquial verb (chuck, pop to, ring, buzz, stick on, …) |
 | `pattern:slot_boundary` | the expected slot value tests where the slot ends (a trailing sign-off dropped, label vs time, message body, list name) |
-| `pattern:list_alarms` | the user references alarm state and expects the alarms set to be read back |
+| `pattern:list_alarms` | the user references alarm state and expects the alarms set to be read back; only a `decision` row carries it, so it is unscored and does not appear in the summary |
 
 A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
 to). It is a hold-out row like its parent.
