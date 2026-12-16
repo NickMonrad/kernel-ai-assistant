@@ -50,7 +50,7 @@ class RouterFramesTest {
         assertTrue(spy.calls.isEmpty(), "classifier was called for framed input '$input': ${spy.calls}")
     }
 
-    /** The pre-PR router (debug bypass on, D7 switch off): the oracle for what main did. */
+    /** The pre-PR router (debug bypass on): the oracle for what main did. */
     private val prePr: QuickIntentRouter by lazy { QuickIntentRouter(classifier = spy, frameBypass = { true }) }
 
     private fun describe(r: RouteResult): String = when (r) {
