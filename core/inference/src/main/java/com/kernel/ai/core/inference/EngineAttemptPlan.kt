@@ -61,11 +61,13 @@ internal data class EngineAttempt(
 )
 
 /**
+ * A debug FP16 override reports NORMAL rather than RAM_GATE by design: it is a forced default, not a RAM decision.
+ *
  * Fixed [EngineInitReason] for the attempt that produced the engine (#2392). [ramGated] means the
  * default precision comes from the total-RAM gate ([FLOAT32_MIN_TOTAL_RAM_BYTES]), not from an SoC or tier choice.
  */
 internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = when (reason) {
-    "requested", "float32" -> EngineInitReason.NORMAL
+    "requested", "float32", "debug_override" -> EngineInitReason.NORMAL
     "default precision" -> if (ramGated) EngineInitReason.RAM_GATE else EngineInitReason.NORMAL
     "float32 memory short" -> EngineInitReason.MEMORY_SHORT
     "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
@@ -83,10 +85,11 @@ internal fun planEngineAttempts(
     availMem: Long,
     gpuPreferred: ActivationDataType?,
     float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
+    debugOverride: Boolean = false,
 ): List<EngineAttempt> {
     if (requested == BackendType.CPU) return listOf(EngineAttempt(BackendType.CPU, null, "requested"))
     val cpu = EngineAttempt(BackendType.CPU, null, "cpu fallback")
-    val gpu = planGpuAttempts(availMem, gpuPreferred, float32MinAvailMem)
+    val gpu = planGpuAttempts(availMem, gpuPreferred, float32MinAvailMem, debugOverride)
     // Below the absolute floor GPU is skipped, and NPU is skipped with it (unchanged behaviour).
     if (gpu.isEmpty()) return listOf(cpu)
     val npu = if (requested == BackendType.NPU) {
@@ -100,20 +103,24 @@ internal fun planEngineAttempts(
 /**
  * GPU attempts for [availMem]. Below [float32MinAvailMem] the FLOAT32 attempt is dropped and the GPU
  * runs at default precision (reason "float32 memory short"), not on the CPU. The CPU only comes after
- * the GPU attempts fail (see [planEngineAttempts]).
+ * the GPU attempts fail (see [planEngineAttempts]). A debug override (#968) skips the tier gate, so
+ * forced FLOAT32 really runs below it; the absolute GPU floor and the fallback still apply.
  */
 internal fun planGpuAttempts(
     availMem: Long,
     gpuPreferred: ActivationDataType?,
     float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
+    debugOverride: Boolean = false,
 ): List<EngineAttempt> {
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES) return emptyList()
-    if (gpuPreferred == null) return listOf(EngineAttempt(BackendType.GPU, null, "default precision"))
-    if (availMem < float32MinAvailMem) {
+    if (gpuPreferred == null) {
+        return listOf(EngineAttempt(BackendType.GPU, null, if (debugOverride) "debug_override" else "default precision"))
+    }
+    if (!debugOverride && availMem < float32MinAvailMem) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
     }
     return listOf(
-        EngineAttempt(BackendType.GPU, gpuPreferred, "float32"),
+        EngineAttempt(BackendType.GPU, gpuPreferred, if (debugOverride) "debug_override" else "float32"),
         EngineAttempt(BackendType.GPU, null, "default precision after float32 failure"),
     )
 }
