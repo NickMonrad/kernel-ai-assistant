@@ -35,6 +35,9 @@ internal class KokoroReplySession(
         logSummaryWhenPlayed(handoff.reason)
     }
 
+    /** Heat path (#2579): the chunk now playing finishes; queued and later chunks are dropped. */
+    fun finishCurrentChunk(): Boolean = stream.finishCurrentChunk()
+
     /** Stop path: silences the reply at once and abandons any remainder. */
     fun abort() {
         stream.abort()
