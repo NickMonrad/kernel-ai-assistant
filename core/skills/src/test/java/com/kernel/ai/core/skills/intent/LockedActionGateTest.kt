@@ -9,16 +9,17 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
-/** #2673: the gate at the choke point, for router calls, confirmations and model tool calls, and the yes/no/silence paths. */
+/** #2673: the gate at the choke point, with conversation scope, lapse, unlock, one HIGH per turn, and the replies. */
 class LockedActionGateTest {
 
     /** Records every run. The gate must stop calls before they reach here. */
@@ -35,121 +36,245 @@ class LockedActionGateTest {
     private var locked = false
     private var optIn = false
     private var blocked = 0
+    private var nowMs = 0L
 
     @BeforeEach
     fun setUp() {
         locked = false
         optIn = false
         blocked = 0
+        nowMs = 1_000_000L
         LockedActionGate.install(locked = { locked }, optIn = { optIn }, blockedWhileLocked = { blocked++ })
+        LockedActionGate.clock = { nowMs }
+        LockedActionGate.beginTurn(null)
         LockedActionGate.cancelPending()
     }
 
     @AfterEach
     fun tearDown() {
         LockedActionGate.install(locked = { false }, optIn = { false })
+        LockedActionGate.clock = { System.currentTimeMillis() }
+        LockedActionGate.beginTurn(null)
         LockedActionGate.cancelPending()
     }
 
     private fun run(skill: Skill, args: Map<String, String> = emptyMap(), route: IntentRoute = IntentRoute.QUICK_REGEX) =
         runBlocking { SkillOutcomeEvents.execute(skill, SkillCall(skill.name, args, route = route)) }
 
-    @Test
-    fun `unlocked, every risk level runs`() {
-        assertInstanceOf(SkillResult.Success::class.java, run(FakeSkill("make_call"), mapOf("contact" to "Mum")))
-        assertInstanceOf(SkillResult.Success::class.java, run(FakeSkill("set_timer")))
-        assertNull(LockedActionGate.pendingCall())
-    }
-
-    @Test
-    fun `locked with the setting on, LOW and MEDIUM run`() {
+    /** Holds a HIGH send_email in [conversation] on a locked phone with the setting on. */
+    private fun holdEmailIn(conversation: String): FakeSkill {
         locked = true; optIn = true
-        assertInstanceOf(SkillResult.Success::class.java, run(FakeSkill("set_timer")))
-        assertInstanceOf(SkillResult.Success::class.java, run(FakeSkill("add_reminder")))
-    }
-
-    @Test
-    fun `locked with the setting on, a HIGH action is held for a yes and does not run`() {
-        locked = true; optIn = true
-        val skill = FakeSkill("make_call")
-        val held = run(skill, mapOf("contact" to "Mum"))
-        assertInstanceOf(SkillResult.Failure::class.java, held)
-        assertEquals("Call Mum? Say yes to call.", (held as SkillResult.Failure).error)
+        LockedActionGate.beginTurn(conversation)
+        val skill = FakeSkill("send_email")
+        val result = run(skill, mapOf("contact" to "Sam"))
+        assertEquals("locked_voice_yes", (result as SkillResult.Failure).technicalDetail)
         assertEquals(0, skill.runs)
-        assertEquals("make_call", LockedActionGate.pendingCall()?.skillName)
+        return skill
+    }
+
+    private fun confirmedRunOf(conversation: String, text: String): SkillCall? =
+        LockedActionGate.takeConfirmed(text, conversation)
+
+    @Test
+    fun `unlocked, every risk level runs and nothing is held`() {
+        for (name in listOf("set_timer", "save_important_date", "send_email", "remove_important_date")) {
+            val skill = FakeSkill(name)
+            assertFalse(run(skill) is SkillResult.Failure, name)
+            assertEquals(1, skill.runs, name)
+        }
+        assertNull(LockedActionGate.pendingCall("c1"))
     }
 
     @Test
-    fun `a yes runs the held call once with the confirmed route`() {
+    fun `locked with the setting on, LOW and MEDIUM run and HIGH is held for a yes`() {
         locked = true; optIn = true
-        val skill = FakeSkill("make_call")
-        run(skill, mapOf("contact" to "Mum"))
-        val confirmed = LockedActionGate.takeConfirmed("yes")
-        assertEquals(IntentRoute.CONFIRMATION, confirmed?.route)
-        assertInstanceOf(SkillResult.Success::class.java, run(skill, confirmed!!.arguments, route = confirmed.route))
-        assertEquals(1, skill.runs)
-        assertNull(LockedActionGate.pendingCall())
+        LockedActionGate.beginTurn("c1")
+        val low = FakeSkill("set_timer")
+        val medium = FakeSkill("save_important_date")
+        assertFalse(run(low) is SkillResult.Failure)
+        assertFalse(run(medium) is SkillResult.Failure)
+        assertEquals(1, low.runs)
+        assertEquals(1, medium.runs)
+        holdEmailIn("c1")
+        assertEquals("send_email", LockedActionGate.pendingCall("c1")?.skillName)
     }
 
     @Test
-    fun `a no or silence or anything else cancels the held call and it never runs`() {
-        for (answer in listOf("no", "", "maybe later", "yes but not Mum")) {
-            locked = true; optIn = true
-            val skill = FakeSkill("send_sms")
-            run(skill, mapOf("contact" to "Sam", "message" to "hi"))
-            assertNull(LockedActionGate.takeConfirmed(answer), answer)
-            assertNull(LockedActionGate.pendingCall(), answer)
+    fun `a yes in the same conversation runs the held call once with the confirmed route`() {
+        val skill = holdEmailIn("c1")
+        LockedActionGate.beginTurn("c1")
+        val confirmed = confirmedRunOf("c1", "yes")
+        assertNotNull(confirmed)
+        assertEquals(IntentRoute.CONFIRMATION, confirmed!!.route)
+        runBlocking { SkillOutcomeEvents.execute(skill, confirmed) }
+        assertEquals(1, skill.runs)
+        assertNull(LockedActionGate.pendingCall("c1"))
+        assertNull(confirmedRunOf("c1", "yes"))
+    }
+
+    @Test
+    fun `a no, silence or anything else cancels the held call and it never runs`() {
+        for (answer in listOf("no", "", "sure", "maybe later")) {
+            val skill = holdEmailIn("c1")
+            LockedActionGate.beginTurn("c1")
+            assertNull(confirmedRunOf("c1", answer), answer)
+            assertNull(LockedActionGate.pendingCall("c1"), answer)
             assertEquals(0, skill.runs, answer)
         }
     }
 
     @Test
-    fun `a yes with nothing held does nothing`() {
-        assertNull(LockedActionGate.takeConfirmed("yes"))
+    fun `a yes in another conversation does not run it, and clears it`() {
+        val skill = holdEmailIn("c1")
+        LockedActionGate.beginTurn("c2")
+        assertNull(confirmedRunOf("c2", "yes"))
+        LockedActionGate.beginTurn("c1")
+        assertNull(LockedActionGate.pendingCall("c1"))
+        assertEquals(0, skill.runs)
+    }
+
+    @Test
+    fun `a yes after the phone is unlocked does not run it`() {
+        holdEmailIn("c1")
+        locked = false
+        LockedActionGate.beginTurn("c1")
+        assertNull(confirmedRunOf("c1", "yes"))
+    }
+
+    @Test
+    fun `a yes after the window lapses does not run it, and a lapsed hold is not a cancel`() {
+        holdEmailIn("c1")
+        nowMs += LockedActionGate.PENDING_MS + 1
+        LockedActionGate.beginTurn("c1")
+        assertNull(LockedActionGate.pendingCall("c1"))
+        assertNull(confirmedRunOf("c1", "yes"))
+        assertFalse(LockedActionGate.cancelPending())
+    }
+
+    @Test
+    fun `cancelPending reports a live hold as cancelled and nothing else`() {
+        assertFalse(LockedActionGate.cancelPending())
+        holdEmailIn("c1")
+        assertTrue(LockedActionGate.cancelPending())
+        assertFalse(LockedActionGate.cancelPending())
+    }
+
+    @Test
+    fun `a model follow-up turn clears the hold, so a later yes does not run it`() {
+        val skill = holdEmailIn("c1")
+        LockedActionGate.beginTurn("c1")
+        assertNull(confirmedRunOf("c1", "what is the weather like"))
+        LockedActionGate.beginTurn("c1")
+        assertNull(confirmedRunOf("c1", "yes"))
+        assertEquals(0, skill.runs)
+    }
+
+    @Test
+    fun `a second HIGH action in one turn is refused, and the first stays held`() {
+        locked = true; optIn = true
+        LockedActionGate.beginTurn("c1")
+        val first = FakeSkill("send_email")
+        val second = FakeSkill("make_call")
+        assertEquals("locked_voice_yes", (run(first, mapOf("contact" to "Sam")) as SkillResult.Failure).technicalDetail)
+        val refused = run(second, mapOf("contact" to "Mum")) as SkillResult.Failure
+        assertEquals("locked_refused", refused.technicalDetail)
+        assertEquals(LockedActionPolicy.ONE_AT_A_TIME, refused.error)
+        assertEquals(0, second.runs)
+        assertEquals("send_email", LockedActionGate.pendingCall("c1")?.skillName)
+        LockedActionGate.beginTurn("c1")
+        assertNull(LockedActionGate.turnHoldText())
+    }
+
+    @Test
+    fun `the turn hold text is the question, or the refusal, and clears with the next turn`() {
+        locked = true; optIn = true
+        LockedActionGate.beginTurn("c1")
+        run(FakeSkill("make_call"), mapOf("contact" to "Mum"))
+        assertEquals("Call Mum? Say yes to call.", LockedActionGate.turnHoldText())
+        LockedActionGate.beginTurn("c1")
+        optIn = false
+        run(FakeSkill("send_sms"), mapOf("contact" to "Sam"))
+        assertEquals(LockedActionPolicy.UNLOCK_TO_DO, LockedActionGate.turnHoldText())
+        LockedActionGate.beginTurn("c1")
+        assertNull(LockedActionGate.turnHoldText())
     }
 
     @Test
     fun `locked with the setting off, HIGH is refused and notes the blocked turn`() {
         locked = true
-        val skill = FakeSkill("make_call")
-        val refused = run(skill, mapOf("contact" to "Mum"))
-        assertEquals("Unlock your phone to do that.", (refused as SkillResult.Failure).error)
+        val skill = FakeSkill("send_email")
+        val refused = run(skill, mapOf("contact" to "Sam")) as SkillResult.Failure
+        assertEquals(LockedActionPolicy.UNLOCK_TO_DO, refused.error)
+        assertEquals("locked_refused", refused.technicalDetail)
         assertEquals(0, skill.runs)
         assertEquals(1, blocked)
-        assertNull(LockedActionGate.pendingCall())
+        assertNull(LockedActionGate.pendingCall("c1"))
     }
 
     @Test
-    fun `locked with the setting off, a confirmed HIGH is still refused`() {
+    fun `locked with the setting off, a personal read is refused with unlock to hear`() {
         locked = true
-        val skill = FakeSkill("remove_important_date")
-        val refused = run(skill, mapOf("label" to "Test"), route = IntentRoute.CONFIRMATION)
-        assertInstanceOf(SkillResult.Failure::class.java, refused)
+        val skill = FakeSkill("list_important_dates")
+        val refused = run(skill) as SkillResult.Failure
+        assertEquals(LockedActionPolicy.UNLOCK_TO_HEAR, refused.error)
         assertEquals(0, skill.runs)
     }
 
     @Test
-    fun `locked with the setting off, MEDIUM saves still run`() {
+    fun `locked with the setting off, a list read and a MEDIUM save still run`() {
         locked = true
-        val skill = FakeSkill("save_important_date")
-        assertInstanceOf(SkillResult.Success::class.java, run(skill, mapOf("label" to "x", "date" to "2027-01-01")))
-        assertEquals(1, skill.runs)
-        assertEquals(0, blocked)
+        val list = FakeSkill("get_list_items")
+        val save = FakeSkill("save_important_date")
+        assertFalse(run(list) is SkillResult.Failure)
+        assertFalse(run(save) is SkillResult.Failure)
+        assertEquals(1, list.runs)
+        assertEquals(1, save.runs)
     }
 
     @Test
-    fun `locked with the setting off, a personal read is refused and the reply says unlock to hear`() {
-        locked = true
-        val skill = FakeSkill("read_calendar_events")
-        val refused = run(skill)
-        assertEquals("Unlock your phone to hear that.", (refused as SkillResult.Failure).error)
-        assertEquals(0, skill.runs)
-    }
-
-    @Test
-    fun `locked with the setting on, a personal read runs`() {
+    fun `forget is a personal read with the setting on, and its confirmation is HIGH`() {
         locked = true; optIn = true
-        assertInstanceOf(SkillResult.Success::class.java, run(FakeSkill("search_memory")))
+        LockedActionGate.beginTurn("c1")
+        val forget = FakeSkill("forget_memory")
+        assertFalse(run(forget, mapOf("query" to "dog")) is SkillResult.Failure)
+        assertEquals(1, forget.runs)
+        val confirm = FakeSkill("confirm_forget_memory")
+        assertEquals("locked_voice_yes", (run(confirm) as SkillResult.Failure).technicalDetail)
+        assertEquals(0, confirm.runs)
+        assertEquals("Forget that? Say yes to forget it.", LockedActionGate.turnHoldText())
+        assertNotNull(confirmedRunOf("c1", "yes"))
+    }
+
+    @Test
+    fun `forget with the setting off is refused as a personal read`() {
+        locked = true
+        val forget = FakeSkill("forget_memory")
+        assertEquals(LockedActionPolicy.UNLOCK_TO_HEAR, (run(forget) as SkillResult.Failure).error)
+        assertEquals(0, forget.runs)
+    }
+
+    @Test
+    fun `run_js runs for the bundled read-only skills and is HIGH for any other`() {
+        locked = true
+        val bundled = FakeSkill("run_js")
+        assertFalse(run(bundled, mapOf("skill_name" to "query-wikipedia")) is SkillResult.Failure)
+        assertEquals(1, bundled.runs)
+        val other = FakeSkill("run_js")
+        assertEquals(LockedActionPolicy.UNLOCK_TO_DO, (run(other, mapOf("skill_name" to "send-sms-js")) as SkillResult.Failure).error)
+        assertEquals(0, other.runs)
+        optIn = true
+        LockedActionGate.beginTurn("c1")
+        val held = FakeSkill("run_js")
+        assertEquals("locked_voice_yes", (run(held, mapOf("skill_name" to "send-sms-js")) as SkillResult.Failure).technicalDetail)
+        assertEquals(0, held.runs)
+    }
+
+    @Test
+    fun `connectivity toggles only open Settings, so they run while locked with the setting off`() {
+        locked = true
+        val airplane = FakeSkill("toggle_airplane_mode")
+        assertFalse(run(airplane) is SkillResult.Failure)
+        assertEquals(1, airplane.runs)
     }
 
     @Test
@@ -165,6 +290,7 @@ class LockedActionGateTest {
     @Test
     fun `a model run_intent call is gated on the intent it names, not on run_intent`() {
         locked = true; optIn = true
+        LockedActionGate.beginTurn("c1")
         val runIntent = FakeSkill("run_intent")
         val registry = SkillRegistry(setOf(runIntent))
         val result = runBlocking {
@@ -172,7 +298,7 @@ class LockedActionGateTest {
         }
         assertInstanceOf(SkillResult.Failure::class.java, result)
         assertEquals(0, runIntent.runs)
-        assertEquals("remove_important_date", LockedActionGate.pendingCall()?.arguments?.get("intent_name"))
+        assertEquals("remove_important_date", LockedActionGate.pendingCall("c1")?.arguments?.get("intent_name"))
     }
 
     @Test

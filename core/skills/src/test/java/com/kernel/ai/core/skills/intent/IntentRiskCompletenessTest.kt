@@ -14,19 +14,20 @@ class IntentRiskCompletenessTest {
 
     private val registry = IntentContractRegistry()
 
-    /** Skill tools the model or the router calls by their own name, outside the run_intent catalogue. */
-    private val directSkillNames = setOf(
-        "query_wikipedia", "get_weather_gps", "load_skill", "meal_planner", "run_js", "search_memory",
-        "save_memory", "get_weather", "get_system_info", "convert_currency", "create_calendar_event",
-        "read_calendar_events", "save_important_date", "navigate_to", "get_date_diff",
-    )
+    /** Skill names read from the source: every `override val name = "..."` under src/main (#2673, item 8). */
+    private fun directSkillNames(): Set<String> {
+        val root = java.io.File("src/main/java")
+        return root.walk().filter { it.isFile && it.extension == "kt" }
+            .flatMap { Regex("""override val name\s*=\s*"([a-z_0-9]+)"""").findAll(it.readText()).map { m -> m.groupValues[1] } }
+            .toSet() - "run_intent" // a wrapper: its intents are checked by the run_intent catalogue test
+    }
 
     /** Every name the app can emit (router, run_intent catalogue, native handling, classifier, direct skills). */
     private fun emittedNames(): Set<String> {
         val classifier = org.json.JSONObject(java.io.File("../../app/src/main/assets/intent_phrases.json").readText())
             .getJSONObject("intents").keys().asSequence().toSet()
         return routerIntentNames() + RunIntentSkill.MODEL_CALLABLE_INTENTS + RunIntentSkill.CHAT_ONLY_INTENTS +
-            RunIntentSkill.MODEL_EXCLUDED_INTENTS.keys + NativeIntentHandler.KNOWN_INTENTS + classifier + directSkillNames
+            RunIntentSkill.MODEL_EXCLUDED_INTENTS.keys + NativeIntentHandler.KNOWN_INTENTS + classifier + directSkillNames()
     }
 
     private fun routerIntentNames(): Set<String> {
@@ -62,7 +63,7 @@ class IntentRiskCompletenessTest {
     @Test
     fun `the named destructive intents from the issue have the deliberate levels`() {
         assertEquals(IntentRiskLevel.HIGH, registry.riskLevel("remove_from_list"))
-        assertEquals(IntentRiskLevel.MEDIUM, registry.riskLevel("toggle_airplane_mode"))
+        assertEquals(IntentRiskLevel.LOW, registry.riskLevel("toggle_airplane_mode"))
         assertEquals(IntentRiskLevel.LOW, registry.riskLevel("toggle_wifi"))
         assertEquals(IntentRiskLevel.LOW, registry.riskLevel("smart_home_off"))
         assertEquals(IntentRiskLevel.LOW, registry.riskLevel("reset_stopwatch"))
@@ -71,21 +72,20 @@ class IntentRiskCompletenessTest {
 
     @Test
     fun `the HIGH set is exactly the intents that contact someone or delete saved personal data`() {
+        // run_js is LOW for the bundled skills; a non-bundled skill name is HIGH at the gate (LockedActionGateTest).
         assertEquals(
             setOf(
                 "make_call", "send_sms", "send_email", "remove_important_date", "remove_from_list",
-                "forget_memory", "confirm_forget_memory", "run_js",
+                "confirm_forget_memory",
             ),
             registry.intentsWithRisk(IntentRiskLevel.HIGH),
         )
     }
 
     @Test
-    fun `the MEDIUM set is the saves and the connectivity toggles that read back`() {
+    fun `the MEDIUM set is the saves that read back`() {
         assertEquals(
-            setOf(
-                "create_calendar_event", "add_reminder", "save_important_date", "toggle_airplane_mode", "toggle_hotspot",
-            ),
+            setOf("create_calendar_event", "add_reminder", "save_important_date"),
             registry.intentsWithRisk(IntentRiskLevel.MEDIUM),
         )
     }

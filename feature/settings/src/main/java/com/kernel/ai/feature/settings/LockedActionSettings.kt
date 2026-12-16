@@ -1,6 +1,6 @@
 package com.kernel.ai.feature.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Switch
@@ -11,8 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.lifecycle.ViewModel
@@ -62,30 +62,26 @@ fun LockedActionSettingsItem(viewModel: LockedActionSettingsViewModel = hiltView
     var showExplain by remember { mutableStateOf(false) }
     var showUnlock by remember { mutableStateOf(false) }
 
+    // One toggle for the whole row: the switch has no handler of its own, so a tap or a switch change is one action.
+    val onValueChange: (Boolean) -> Unit = { wanted ->
+        when {
+            !wanted -> viewModel.turnOff()
+            viewModel.isLocked() -> showUnlock = true
+            viewModel.needsExplanation() -> showExplain = true
+            else -> viewModel.turnOn()
+        }
+    }
     ListItem(
-        modifier = Modifier.fillMaxWidth().clickable {
-            when {
-                enabled -> viewModel.turnOff()
-                viewModel.isLocked() -> showUnlock = true
-                viewModel.needsExplanation() -> showExplain = true
-                else -> viewModel.turnOn()
-            }
-        },
+        modifier = Modifier.fillMaxWidth().toggleable(value = enabled, role = Role.Switch, onValueChange = onValueChange),
         headlineContent = { Text(stringResource(R.string.locked_action_title)) },
-        supportingContent = { Text(stringResource(R.string.locked_action_summary)) },
-        trailingContent = {
-            Switch(
-                checked = enabled,
-                onCheckedChange = {
-                    when {
-                        !it -> viewModel.turnOff()
-                        viewModel.isLocked() -> showUnlock = true
-                        viewModel.needsExplanation() -> showExplain = true
-                        else -> viewModel.turnOn()
-                    }
-                },
+        supportingContent = {
+            Text(
+                stringResource(
+                    if (enabled) R.string.locked_action_summary_on else R.string.locked_action_summary_off,
+                ),
             )
         },
+        trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
     )
 
     if (showExplain) {

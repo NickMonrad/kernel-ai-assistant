@@ -3,7 +3,7 @@ package com.kernel.ai.core.skills.intent
 /**
  * Risk contracts for every intent and skill name the router, the classifier and the model can run that has no slot
  * contract of its own (#2673). Each one has a deliberate [IntentRiskLevel]: HIGH for anything that contacts another
- * person or deletes saved personal data, MEDIUM for saves and connectivity toggles that read back, LOW otherwise.
+ * person or deletes saved personal data, MEDIUM for saves that read back, LOW otherwise (connectivity toggles only open Settings; forget_memory is a personal read).
  * `mutates` and `kind` agree with [RouterIntentClassifications] wherever that map names the intent.
  *
  * Every entry has no required slots, so router slot behaviour is unchanged. The level table is in the PR body.
@@ -30,8 +30,8 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     // ── DEVICE ───────────────────────────────────────────────────────────────
     policy("navigate_to", "Navigate To", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     // Connectivity: reads back. Airplane mode cuts every network, hotspot shares this phone's connection.
-    policy("toggle_airplane_mode", "Toggle Airplane Mode", IntentRiskLevel.MEDIUM, mutates = true, IntentKind.DEVICE),
-    policy("toggle_hotspot", "Toggle Hotspot", IntentRiskLevel.MEDIUM, mutates = true, IntentKind.DEVICE),
+    policy("toggle_airplane_mode", "Toggle Airplane Mode", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
+    policy("toggle_hotspot", "Toggle Hotspot", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     policy("toggle_wifi", "Toggle Wi-Fi", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     policy("toggle_bluetooth", "Toggle Bluetooth", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     policy("toggle_dnd_on", "Turn On Do Not Disturb", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
@@ -60,7 +60,7 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     policy("smart_home_on", "Smart Home On", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     policy("smart_home_off", "Smart Home Off", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     // Runs code in the JS sandbox with no per-action review: unknown reach, so HIGH.
-    policy("run_js", "Run JavaScript", IntentRiskLevel.HIGH, mutates = true, IntentKind.DEVICE),
+    policy("run_js", "Run JavaScript", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
 
     // ── PEOPLE (make_call, send_sms, send_email have slot contracts) ─────────
     // ── INFO ─────────────────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     policy("list_notes", "List Notes", IntentRiskLevel.LOW, mutates = false, IntentKind.CONTENT),
     policy("list_important_dates", "List Important Dates", IntentRiskLevel.LOW, mutates = false, IntentKind.CONTENT),
     // Deletes a saved memory (personal data): HIGH.
-    policy("forget_memory", "Forget Memory", IntentRiskLevel.HIGH, mutates = true, IntentKind.CONTENT),
+    policy("forget_memory", "Forget Memory", IntentRiskLevel.LOW, mutates = true, IntentKind.CONTENT),
     policy("confirm_forget_memory", "Confirm Forget Memory", IntentRiskLevel.HIGH, mutates = true, IntentKind.CONTENT),
     policy("search_memory", "Search Memory", IntentRiskLevel.LOW, mutates = false, IntentKind.CONTENT),
     policy("start_meal_planner", "Start Meal Planner", IntentRiskLevel.LOW, mutates = true, IntentKind.CONTENT),

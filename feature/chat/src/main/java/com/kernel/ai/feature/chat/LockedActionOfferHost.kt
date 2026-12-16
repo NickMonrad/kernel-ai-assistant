@@ -34,6 +34,8 @@ class LockedActionOfferViewModel @Inject constructor(
     fun isLocked(): Boolean = context.isScreenOffOrLocked()
 
     fun turnOn() {
+        // The opt-in is only switched on while the phone is unlocked, checked again here at the moment of the tap.
+        if (isLocked()) return
         viewModelScope.launch {
             prefs.setOptIn(true)
             prefs.markExplained()

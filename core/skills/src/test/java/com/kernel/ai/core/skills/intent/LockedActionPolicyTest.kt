@@ -4,12 +4,14 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
-/** #2673: the decision table for every risk level in every lock state, the personal-read class and the HIGH yes/no. */
+/** #2673: the pure rule. Every risk level in every lock and opt-in state, the personal reads, and the yes words. */
 class LockedActionPolicyTest {
 
     private fun decide(
-        intent: String = "set_timer",
+        intent: String? = "x",
         risk: IntentRiskLevel,
         locked: Boolean,
         optIn: Boolean,
@@ -17,89 +19,89 @@ class LockedActionPolicyTest {
     ) = LockedActionPolicy.decide(intent, risk, locked, optIn, confirmed)
 
     @Test
-    fun `unlocked everything runs whatever the setting, with no read-back`() {
-        for (risk in IntentRiskLevel.values()) for (optIn in listOf(false, true)) {
-            assertEquals(LockedActionDecision.Run(), decide(risk = risk, locked = false, optIn = optIn))
+    fun `unlocked everything runs whatever the setting`() {
+        for (risk in IntentRiskLevel.entries) for (optIn in listOf(false, true)) {
+            assertEquals(LockedActionDecision.Run, decide(risk = risk, locked = false, optIn = optIn))
         }
-        assertEquals(LockedActionDecision.Run(), decide("read_calendar_events", IntentRiskLevel.LOW, false, false))
+        assertEquals(LockedActionDecision.Run, decide("list_important_dates", IntentRiskLevel.LOW, false, false))
     }
 
     @Test
-    fun `locked with the setting on - LOW runs, MEDIUM runs with read-back, HIGH asks by voice`() {
-        assertEquals(LockedActionDecision.Run(), decide(risk = IntentRiskLevel.LOW, locked = true, optIn = true))
+    fun `locked with the setting on - LOW and MEDIUM run, HIGH asks by voice unless confirmed`() {
+        assertEquals(LockedActionDecision.Run, decide(risk = IntentRiskLevel.LOW, locked = true, optIn = true))
+        assertEquals(LockedActionDecision.Run, decide(risk = IntentRiskLevel.MEDIUM, locked = true, optIn = true))
+        assertEquals(LockedActionDecision.AskByVoice, decide(risk = IntentRiskLevel.HIGH, locked = true, optIn = true))
         assertEquals(
-            LockedActionDecision.Run(readBack = true),
-            decide(intent = "add_reminder", risk = IntentRiskLevel.MEDIUM, locked = true, optIn = true),
-        )
-        assertEquals(
-            LockedActionDecision.AskByVoice,
-            decide(intent = "make_call", risk = IntentRiskLevel.HIGH, locked = true, optIn = true),
+            LockedActionDecision.Run,
+            decide(risk = IntentRiskLevel.HIGH, locked = true, optIn = true, confirmed = true),
         )
     }
 
     @Test
-    fun `locked with the setting on - HIGH runs only once confirmed`() {
+    fun `locked with the setting off - LOW and MEDIUM run, HIGH is refused even when confirmed`() {
+        assertEquals(LockedActionDecision.Run, decide(risk = IntentRiskLevel.LOW, locked = true, optIn = false))
+        assertEquals(LockedActionDecision.Run, decide(risk = IntentRiskLevel.MEDIUM, locked = true, optIn = false))
         assertEquals(
-            LockedActionDecision.Run(),
-            decide(intent = "make_call", risk = IntentRiskLevel.HIGH, locked = true, optIn = true, confirmed = true),
-        )
-    }
-
-    @Test
-    fun `locked with the setting off - LOW runs, MEDIUM saves run with read-back, HIGH is refused`() {
-        assertEquals(LockedActionDecision.Run(), decide(risk = IntentRiskLevel.LOW, locked = true, optIn = false))
-        assertEquals(
-            LockedActionDecision.Run(readBack = true),
-            decide(intent = "save_important_date", risk = IntentRiskLevel.MEDIUM, locked = true, optIn = false),
+            LockedActionDecision.Refuse(LockedActionPolicy.UNLOCK_TO_DO),
+            decide(risk = IntentRiskLevel.HIGH, locked = true, optIn = false),
         )
         assertEquals(
             LockedActionDecision.Refuse(LockedActionPolicy.UNLOCK_TO_DO),
-            decide(intent = "send_sms", risk = IntentRiskLevel.HIGH, locked = true, optIn = false),
+            decide(risk = IntentRiskLevel.HIGH, locked = true, optIn = false, confirmed = true),
         )
     }
 
     @Test
-    fun `a HIGH action with the setting off is refused even when confirmed`() {
-        assertEquals(
-            LockedActionDecision.Refuse(LockedActionPolicy.UNLOCK_TO_DO),
-            decide(intent = "make_call", risk = IntentRiskLevel.HIGH, locked = true, optIn = false, confirmed = true),
-        )
-    }
-
-    @Test
-    fun `personal reads are allowed with the setting on and refused with it off, at any risk`() {
+    fun `personal reads need the setting at any risk, and are refused with it off`() {
         for (intent in LockedActionPolicy.PERSONAL_READS) {
-            assertEquals(LockedActionDecision.Run(), decide(intent, IntentRiskLevel.LOW, locked = true, optIn = true))
-            assertEquals(
-                LockedActionDecision.Refuse(LockedActionPolicy.UNLOCK_TO_HEAR),
-                decide(intent, IntentRiskLevel.LOW, locked = true, optIn = false),
-            )
+            for (risk in IntentRiskLevel.entries) {
+                assertEquals(LockedActionDecision.Run, decide(intent, risk, locked = true, optIn = true), "$intent $risk on")
+                assertEquals(
+                    LockedActionDecision.Refuse(LockedActionPolicy.UNLOCK_TO_HEAR),
+                    decide(intent, risk, locked = true, optIn = false),
+                    "$intent $risk off",
+                )
+            }
         }
     }
 
     @Test
-    fun `the personal-read class is the calendar, memories, lists and saved dates`() {
+    fun `the personal-read class is the calendar, notes, memories and saved dates only`() {
         assertEquals(
-            setOf("read_calendar_events", "list_notes", "list_important_dates", "get_list_items", "search_memory"),
+            setOf("read_calendar_events", "list_notes", "list_important_dates", "search_memory", "forget_memory"),
             LockedActionPolicy.PERSONAL_READS,
         )
+        assertFalse("get_list_items" in LockedActionPolicy.PERSONAL_READS)
         assertFalse("list_timers" in LockedActionPolicy.PERSONAL_READS)
     }
 
     @Test
-    fun `the HIGH question names the person and asks for a yes`() {
-        assertEquals("Call Mum? Say yes to call.", LockedActionPolicy.questionFor("make_call", mapOf("contact" to "Mum")))
-        assertEquals("Call that person? Say yes to call.", LockedActionPolicy.questionFor("make_call", emptyMap()))
-        assertTrue(LockedActionPolicy.questionFor("send_sms", mapOf("contact" to "Sam")).endsWith("Say yes to send it."))
+    fun `personal context is allowed unless locked with the setting off`() {
+        assertTrue(LockedActionPolicy.personalReadsAllowed(locked = false, optIn = false))
+        assertTrue(LockedActionPolicy.personalReadsAllowed(locked = false, optIn = true))
+        assertTrue(LockedActionPolicy.personalReadsAllowed(locked = true, optIn = true))
+        assertFalse(LockedActionPolicy.personalReadsAllowed(locked = true, optIn = false))
     }
 
     @Test
-    fun `only a plain yes confirms - silence, no and anything else do not`() {
-        for (yes in listOf("yes", "Yes.", " yeah ", "yes please", "go ahead", "do it")) {
-            assertTrue(LockedActionPolicy.isYes(yes), yes)
-        }
-        for (other in listOf("", "   ", "no", "no thanks", "sure", "please", "wait", "yes but not Mum")) {
-            assertFalse(LockedActionPolicy.isYes(other), other)
-        }
+    fun `the HIGH question names the person and asks for a yes`() {
+        assertEquals(
+            "Call Mum? Say yes to call.",
+            LockedActionPolicy.questionFor("make_call", mapOf("contact" to "Mum")),
+        )
+        assertEquals("Call that person? Say yes to call.", LockedActionPolicy.questionFor("make_call", emptyMap()))
+        assertEquals("Forget that? Say yes to forget it.", LockedActionPolicy.questionFor("confirm_forget_memory", emptyMap()))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["yes", "Yes.", "yeah", "yep", "yup", "yes please", "go ahead", "do it", "confirm", "  YES! "])
+    fun `a yes word confirms`(text: String) {
+        assertTrue(LockedActionPolicy.isYes(text), text)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "no", "sure", "please", "not yet", "yes but wait", "yes to the other one", "maybe"])
+    fun `silence, no and anything else do not confirm`(text: String) {
+        assertFalse(LockedActionPolicy.isYes(text), text)
     }
 }

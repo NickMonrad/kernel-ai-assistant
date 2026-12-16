@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
@@ -2343,7 +2344,7 @@ class ActionsViewModel @Inject constructor(
             else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intentName) + params)
         }
         return if (skill != null) {
-            val skillResult = SkillOutcomeEvents.execute(skill, callParams, route)
+            val skillResult = LockedActionGate.outsideChat(SkillOutcomeEvents.execute(skill, callParams, route))
             if (shouldRequestPhonePermission(skillResult)) {
                 // Clear stale weather/contact/calendar states
                 pendingWeatherLocationAction = null
