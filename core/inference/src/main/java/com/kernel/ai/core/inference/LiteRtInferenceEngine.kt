@@ -3077,14 +3077,15 @@ class LiteRtInferenceEngine @Inject constructor(
         // Eligible on SoC and tier but under the RAM gate: the default precision is the gate, not the device.
         val ramGated = gpuPreferred == null &&
             BackendType.GPU.activationDataType(socManufacturer, tier, Long.MAX_VALUE) != null
-        val attempts = planEngineAttempts(config.backendType, availMem, gpuPreferred)
+        val float32MinAvailMem = float32MinAvailMemBytes(tier)
+        val attempts = planEngineAttempts(config.backendType, availMem, gpuPreferred, float32MinAvailMem)
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
         if (gpuSkipped) {
             Log.w(TAG, "Available memory ($memInfoMb MB) below GPU minimum " +
                 "(${MIN_AVAIL_MEM_FOR_GPU_BYTES / (1024 * 1024)} MB) — skipping GPU backend")
-        } else if (gpuPreferred != null && availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
+        } else if (gpuPreferred != null && availMem < float32MinAvailMem) {
             Log.w(TAG, "Available memory ($memInfoMb MB) below FLOAT32 GPU minimum " +
-                "(${(MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) / (1024 * 1024)} MB) — GPU uses default precision")
+                "(${float32MinAvailMem / (1024 * 1024)} MB) — GPU uses default precision")
         } else if (modelSize > 0 && availMem < modelSize) {
             Log.w(TAG, "Available memory ($memInfoMb MB) is less than model file " +
                 "size (${modelSize / (1024 * 1024)} MB) — GPU init may trigger OOM kill")
