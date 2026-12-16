@@ -83,6 +83,8 @@ class Asr4allVoiceInputControllerTest {
     @Volatile private var engineGate: CountDownLatch? = null
     /** Test-only: each read blocks on this latch. Holding it keeps a capture live; an unheld reader outruns the engine and reaches its 1 s silence endpoint (10 chunks) within microseconds. */
     @Volatile private var readGate: CountDownLatch? = null
+    /** Test-only: when true the recorder reports RECORDING and its stop() releases [readGate], so a held reader ends only via a supersede halt. */
+    @Volatile private var stopOpensReadGate = false
     private val engineEntered = CountDownLatch(1)
     /** Test-only: holds focus abandonment after it is entered, so a teardown can be parked mid-release. */
     @Volatile private var abandonGate: CountDownLatch? = null
@@ -161,6 +163,8 @@ class Asr4allVoiceInputControllerTest {
         return mockk(relaxed = true) {
             every { state } returns AudioRecord.STATE_INITIALIZED
             every { release() } answers { micReleases.incrementAndGet(); micReleasedSignal.release() }
+            every { recordingState } answers { if (stopOpensReadGate) AudioRecord.RECORDSTATE_RECORDING else AudioRecord.RECORDSTATE_STOPPED }
+            every { stop() } answers { if (stopOpensReadGate) readGate?.countDown() }
             every { read(any<ShortArray>(), any(), any()) } answers {
                 val buf = firstArg<ShortArray>()
                 val read = readCount.incrementAndGet()
@@ -488,6 +492,11 @@ class Asr4allVoiceInputControllerTest {
             Dispatchers.setMain(UnconfinedTestDispatcher())
             val gate = CountDownLatch(1)
             engineGate = gate
+            // #2664: hold the reader on readGate and make stop() its only release, so the mic is freed only by the
+            // supersede's halt — which sets discard first. The micReleasedSignal handshake therefore proves the
+            // supersede ran, and the stale start returns Cancelled at its attach check instead of racing the gate release.
+            stopOpensReadGate = true
+            readGate = CountDownLatch(1)
             val selectedEngine = MutableStateFlow(VoiceInputEngine.Asr4all)
             val preferences = mockk<VoiceInputPreferences>()
             every { preferences.selectedEngine } returns selectedEngine
@@ -497,11 +506,6 @@ class Asr4allVoiceInputControllerTest {
             every { native.events } returns emptyFlow()
             every { sherpa.events } returns emptyFlow()
             val asr = controller()
-            // #2664: signal when the old start reaches the post-load attach check. The cold load is gated, so
-            // the old start only reaches that check once the load returns; awaiting this before opening the
-            // gate removes the scheduling-order dependence that flipped Cancelled vs Started under CI load.
-            val attachCheckReached = CountDownLatch(1)
-            asr.beforeAttachCheckForTest = { attachCheckReached.countDown() }
             val selector = SelectableVoiceInputController(
                 voiceInputPreferences = preferences,
                 nativeAndroidVoiceInputController = native,
@@ -524,9 +528,6 @@ class Asr4allVoiceInputControllerTest {
 
                 selectedEngine.value = VoiceInputEngine.Asr4all
                 val replacementStart = async { selector.startListening(VoiceCaptureMode.Command) }
-                // The old start's gated load returns on the fake's 5 s bound; wait for it to reach the attach
-                // check (discard is already set by the supersede above) before releasing the gate.
-                assertTrue(attachCheckReached.await(10, TimeUnit.SECONDS), "the old start must reach the attach check")
                 gate.countDown()
 
                 assertTrue(oldStart.await() is VoiceInputStartResult.Cancelled)
@@ -538,7 +539,8 @@ class Asr4allVoiceInputControllerTest {
                 selector.cancelListening((replacement as VoiceInputStartResult.Started).captureSessionId)
                 asr.releaseEngine()
             } finally {
-                asr.beforeAttachCheckForTest = null
+                stopOpensReadGate = false
+                readGate = null
                 gate.countDown()
                 engineGate = null
                 Dispatchers.resetMain()

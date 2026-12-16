@@ -272,8 +272,6 @@ class Asr4allVoiceInputController internal constructor(
     internal var beforeCancelledStopJoinForTest: (() -> Unit)? = null
     /** Runs on the capture job between its final supersede check and its emit; lets a test supersede inside that window. */
     internal var beforeFinalEmitForTest: (() -> Unit)? = null
-    /** Runs on the caller just before the attach check after a load; lets a test observe the start parked there. */
-    internal var beforeAttachCheckForTest: (() -> Unit)? = null
 
     /** Weights on disk for the size to load now. */
     private suspend fun modelDownloaded(): Boolean = availableForTest?.invoke()
@@ -457,7 +455,6 @@ class Asr4allVoiceInputController internal constructor(
             // finalized by an explicit stop; a supersede discards in every case. The attach check and
             // the watchdog's claim share captureLock, so a deadline that already ended the session
             // stops a late load from attaching a consumer behind it.
-            beforeAttachCheckForTest?.invoke()
             val attached = synchronized(captureLock) {
                 if (discard.get() || stop.get()) {
                     false
