@@ -260,8 +260,8 @@ The frames are checked in this order. The first frame that matches owns the resu
 |---|---|---|---|---|
 | 1 | Paste | over 200 characters, checked on the **whole** input before any split (step 2) | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
 | 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb. Not negations: "don't forget", "don't let me forget", and a `politeQuestion` "can't you…". | Framed fall-through: `Negation` | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
-| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + X, where X (read as in frame 7) is unframed and its `set_alarm` or `set_timer` match starts at X's first token, is a direct request, like D3 (owner D7). "I need to tell Sarah to set an alarm for 6" is not. "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. Anything else → framed fall-through `Statement`, and nothing runs ("I need to cancel the alarm at some point"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
-| 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6) | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
+| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + X, where X (read as in frame 7) is a plain RegexMatch or NeedsSlot, not HIGH risk and not a cancel or stop, runs (owner D7, amended 17 Dec 2026); a `set_alarm` or `set_timer` match must start at X's first token, as a direct request, like D3. "I need to tell Sarah to set an alarm for 6" is not. "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. "I need to / have to / I've got to" + a plain command (RegexMatch or NeedsSlot, owner amendment 17 Dec 2026) runs, e.g. "I need to call mum", "I need to find a pharmacy", "I need to add milk to the shopping list". Only cancelling or stopping an alarm or timer stays a statement: "I need to cancel my 6am alarm", "I need to stop the timer" (owner amendment 17 Dec 2026). Anything else → framed fall-through `Statement`, and nothing runs ("I need to tell Sarah to set an alarm for 6"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
+| 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6). Owner amendment, 17 Dec 2026: "can I X" runs X under the rule set out under D6 below; every other head stays framed | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
 | 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X", plus the adjunct forms above | `add_reminder{item = X verbatim, time / day}`. X is never routed. **Reminder time:** from the frame (the adjunct, or "at T" in the head). A trailing time in X ("…to call mum at 5") is the reminder time, as today, **unless X is itself a clock command** (set or cancel an alarm, timer or reminder; X is read as in frame 7). That time belongs to X and never silently becomes the reminder time: the reminder asks (`NeedsSlot(time)`). | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567), `REMEMBER_CANCEL_TASK_RE` (#2614); #2615 |
 | 6 | Remember-that / note-that | "remember (that) S", "don't forget that S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
 | 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. The noun phrase never starts with "to" or "that" (those are frames 7 and 6). A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. A time, with or without a day ("don't forget the dentist at 3 tomorrow") → `add_reminder` (derived from D2 and D8, not separately ruled). Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
@@ -507,10 +507,44 @@ Answered, 13 Dec 2026:
 - **D5. "Tell Sarah to… / text mum that…" opens a deterministic, user-mediated SMS draft** (`ACTION_SENDTO`,
   `smsto:`). The body never runs. Confirmed 13 Dec.
 - **D6. Questions about acting ("should I…"): hand to the model,** with no command attached.
+  - **Owner amendment, 17 Dec 2026 ("can I…" only).** "can I X" runs X when all of these hold:
+    1. X is a plain `RegexMatch` or `NeedsSlot`, read from the payload after "can I" (regex only), as in D7. A clock
+       intent (`set_alarm`, `set_timer`) also needs a clock verb at X's first token.
+    2. The intent's contracted risk is not `HIGH` (the rule in D7 below).
+    3. Owner ruling, 17 Dec 2026: a cancel or stop of an alarm or timer runs like the bare command. "can I cancel my
+       alarm" gives the route of "cancel my alarm", including its slot question or confirmation when vague. This applies
+       only to "can I". Under "I need to", a cancel or stop stays a Statement (D7 is unchanged).
+    4. X holds no **capability marker**. The markers are: "from here", "on this", "on here", "on my phone",
+       "through / with / using Jandal", "through / with / using you", "through / with / using the app", "from the lock
+       screen", "while" before a clause ("while the…", "while I…", "while it…", "while you…", "while my…", and the other
+       subjects listed in the router; "for a while" is not a marker), "without …", "at once", "at the same time", "more than one". (Two or more things "at once"
+       is covered by "at once".)
+
+    Adverbs ("just", "also", "really", "still", "now", "ever", "even", "actually"), "please", "quickly" and "go ahead
+    and" may sit between "can I" and the command; they are stripped from the payload before it is read.
+
+    Otherwise it stays a framed `Question`. Examples that run: "can I set a timer for 5 minutes", "can I play some
+    music", "can I add eggs to the shopping list", "can I turn on the torch". Examples that stay a Question: "can I set
+    two timers at once", "can I set an alarm for 6 without it ringing", "can I set a timer from the lock screen", "can
+    I play music while the timer's running", "can I set alarms on this", "can I call mum" (HIGH), "can I text Sarah"
+    (HIGH). "can you…", "could you…" and "will you…" are polite requests and stay unchanged.
 
 - **D7. "I need to set an alarm for 7" sets the alarm** (asking "am or pm?"), as in D3. Only `set_alarm` and
   `set_timer` payloads count. "I need to cancel the alarm at some point" goes to the model, and nothing runs
   (frame 3).
+  - **Owner amendment, 17 Dec 2026 (answering the D7 question left open in #2671):** "I need to / have to / I've got
+    to X" runs when X is a plain command, a RegexMatch or a NeedsSlot, e.g. "I need to find a pharmacy" →
+    `find_nearby`, "I need to add milk to the shopping list" → `add_to_list`. Only destructive clock intents stay a
+    Statement: cancelling or stopping an alarm or timer (`cancel_alarm`, `cancel_timer`, `cancel_timer_named`). Frame 3
+    is updated to match. The "need to" head also takes adverbs ("I really need to", "I just gotta") and the gotta forms
+    ("I gotta", "I've gotta", "I've got to"), so the same rules apply to them.
+  - **Owner amendment, 17 Dec 2026 (HIGH risk, rule A).** A HIGH-risk intent never runs straight from "I need to / have
+    to / I've got to X", or from "can I X" (D6). The contracted risk is read from `IntentContractRegistry.riskLevel`,
+    not a hard-coded list. Today the HIGH intents are `make_call`, `send_sms`, `send_email` and
+    `remove_important_date`. Unknown intents default to LOW, so the rule only bites contracted HIGH intents. The turn
+    becomes a framed fall-through (`Statement` for D7, `Question` for "can I"). The model answers and offers, for example
+    "Want me to call Sarah now?", and nothing runs. A test checks that every HIGH contract is blocked in both frames,
+    and that the sample set matches the HIGH contracts, so a new HIGH intent needs a sample.
 - **D8. "Don't forget <noun phrase>"** (no "to" or "that"): a grocery-shaped item goes to the shopping list, a date
   becomes `save_important_date`, and anything else is a memory. A command never runs (frame 6b).
   - **Derived from D2 and D8, not separately ruled:** a timed noun phrase ("don't forget the dentist at 3
