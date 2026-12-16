@@ -4207,6 +4207,39 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `CRITICAL after a BackAndForth voice reply re-arms the mic once, for the notice's own speech`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("A short story for the walk home."),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+        every { voiceOutputController.stopAfterCurrentChunk() } returns true
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("A short story for the walk home."))
+        advanceUntilIdle()
+
+        io.mockk.clearMocks(voiceInputController, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true, exclusionRules = false)
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        // The drained chunk's stop must not re-arm the mic while the notice waits to speak (#2579 round 3).
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { voiceInputController.startListening(any()) }
+
+        // The notice's own speech ends: exactly one re-arm.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
     fun `CRITICAL after a voice reply whose speech stops at once still adds and speaks the notice`() = runTest(dispatcher) {
         speakingAfterGenerationSetup(drainReturns = false)
         streamedChunks.clear()

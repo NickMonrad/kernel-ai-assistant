@@ -852,7 +852,11 @@ class ChatViewModel @Inject constructor(
 
     private var pendingVoiceReply = false
 
-    /** True once this CRITICAL episode has finished its speech chunk, so the generation and speech paths do not both do it (#2579). */
+    /**
+     * True once this CRITICAL episode has finished its speech chunk, so the generation and speech paths do not both do it (#2579).
+     * A quick CRITICAL->SEVERE->CRITICAL can be merged by the tier StateFlow, so the flag may carry over between episodes;
+     * accepted as-is (the notice is still spoken once per handled episode).
+     */
     private var heatSpeechHandled = false
 
     init {
@@ -881,6 +885,12 @@ class ChatViewModel @Inject constructor(
         heatSpeechHandled = true
         val voiceTurn = awaitingVoicePlaybackCompletion && autoSpeakEnabled
         pendingVoiceReply = false
+        if (voiceTurn) {
+            // The notice's own speech owns completion and the single re-arm (#2579 round 3): the drained chunk's
+            // SpeakingStopped must not re-open the mic while the notice waits to speak. The hold stays until that stop.
+            awaitingVoicePlaybackCompletion = false
+            reopenMicAfterSpeech = false
+        }
         val draining = voiceOutputController.stopAfterCurrentChunk()
         val convId = conversationId ?: return
         launchThermalNotice(convId, voiceTurn, awaitPlayback = draining)
