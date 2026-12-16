@@ -2,6 +2,7 @@ package com.kernel.ai.core.inference
 
 import com.google.ai.edge.litertlm.ActivationDataType
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
+import com.kernel.ai.core.inference.hardware.HardwareTier
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -15,6 +16,33 @@ internal const val MIN_AVAIL_MEM_FOR_GPU_BYTES = 2L * 1024 * 1024 * 1024
  * by total RAM (see [FLOAT32_MIN_TOTAL_RAM_BYTES]), not by this margin.
  */
 internal const val FLOAT32_EXTRA_AVAIL_MEM_BYTES = 1_600L * 1024 * 1024
+
+/**
+ * MemAvailable needed before a FLOAT32 GPU init on a MID_RANGE phone (#968). It is the total
+ * availMem, not extra on top of the 2 GB floor. Evidence (S21, E-2B, Qualcomm): init saw about 3.2 GiB
+ * available, and FLOAT32 init with 5 turns (2 with the screen off) was not killed. The lowest
+ * MemAvailable was 1006 MiB at engine ready, and PSS was about 0.5-0.65 GB above the default precision.
+ * The FLAGSHIP gate ([float32MinAvailMemBytes]) is 3.6 GiB, which the S21 never reaches, so FLOAT32
+ * never engaged there. 2.8 GiB sits below the S21's measured 3.2 GiB, which still leaves about 1.0 GiB
+ * after FLOAT32 init. This is a measured threshold, not a theoretical one, so re-check it if
+ * MID_RANGE devices with less headroom show OOM kills. Source: #968.
+ * Revert: set this to `FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES` (3.6 GiB, the same as FLAGSHIP), which
+ * keeps FLOAT32 off the S21 class again.
+ */
+internal val MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES: Long = (2.8 * 1024 * 1024 * 1024).toLong()
+
+/** Total MemAvailable needed for a FLOAT32 GPU init on FLAGSHIP and other tiers. Unchanged. */
+internal val FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES: Long = MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES
+
+/**
+ * Total MemAvailable needed for a FLOAT32 GPU init on [tier] (#968). MID_RANGE uses
+ * [MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES]; every other tier keeps the FLAGSHIP value. Below it, the
+ * GPU runs at default precision, not on the CPU (see [planGpuAttempts]).
+ */
+internal fun float32MinAvailMemBytes(tier: HardwareTier): Long = when (tier) {
+    HardwareTier.MID_RANGE -> MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES
+    else -> FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES
+}
 
 /**
  * One engine-init attempt. [activation] null means the LiteRT default precision. [reason] is logged
@@ -48,10 +76,11 @@ internal fun planEngineAttempts(
     requested: BackendType,
     availMem: Long,
     gpuPreferred: ActivationDataType?,
+    float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
 ): List<EngineAttempt> {
     if (requested == BackendType.CPU) return listOf(EngineAttempt(BackendType.CPU, null, "requested"))
     val cpu = EngineAttempt(BackendType.CPU, null, "cpu fallback")
-    val gpu = planGpuAttempts(availMem, gpuPreferred)
+    val gpu = planGpuAttempts(availMem, gpuPreferred, float32MinAvailMem)
     // Below the absolute floor GPU is skipped, and NPU is skipped with it (unchanged behaviour).
     if (gpu.isEmpty()) return listOf(cpu)
     val npu = if (requested == BackendType.NPU) {
@@ -62,10 +91,19 @@ internal fun planEngineAttempts(
     return npu + gpu + cpu
 }
 
-internal fun planGpuAttempts(availMem: Long, gpuPreferred: ActivationDataType?): List<EngineAttempt> {
+/**
+ * GPU attempts for [availMem]. Below [float32MinAvailMem] the FLOAT32 attempt is dropped and the GPU
+ * runs at default precision (reason "float32 memory short"), not on the CPU. The CPU only comes after
+ * the GPU attempts fail (see [planEngineAttempts]).
+ */
+internal fun planGpuAttempts(
+    availMem: Long,
+    gpuPreferred: ActivationDataType?,
+    float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
+): List<EngineAttempt> {
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES) return emptyList()
     if (gpuPreferred == null) return listOf(EngineAttempt(BackendType.GPU, null, "default precision"))
-    if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
+    if (availMem < float32MinAvailMem) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
     }
     return listOf(

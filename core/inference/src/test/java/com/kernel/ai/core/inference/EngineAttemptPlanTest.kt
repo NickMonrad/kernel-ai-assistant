@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -158,17 +159,22 @@ class EngineAttemptPlanTest {
         assertEquals(EngineInitReason.NORMAL, gpuDefault.initReason(ramGated = false))
     }
 
+    private val mid2_8Gib = MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES
+    private val midGate = float32MinAvailMemBytes(HardwareTier.MID_RANGE)
+
     @Test
-    fun `S23U MemTotal plans FLOAT32 GPU first, a 7_2 GiB MID_RANGE phone plans default precision GPU`() {
+    fun `S23U MemTotal plans FLOAT32 GPU first, a 7_2 GiB MID_RANGE phone plans FLOAT32 GPU above its gate`() {
+        val midRam = (7.2 * 1024 * 1024 * 1024).toLong()
         val s23uAttempts = planEngineAttempts(
             BackendType.GPU,
             enoughForFloat32,
             BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, 11_309_736L * 1024),
         )
-        val belowGate = planEngineAttempts(
+        val midAttempts = planEngineAttempts(
             BackendType.GPU,
-            enoughForFloat32,
-            BackendType.GPU.activationDataType("qualcomm", HardwareTier.MID_RANGE, (7.2 * 1024 * 1024 * 1024).toLong()),
+            midGate,
+            BackendType.GPU.activationDataType("qualcomm", HardwareTier.MID_RANGE, midRam),
+            midGate,
         )
 
         assertEquals(
@@ -176,8 +182,75 @@ class EngineAttemptPlanTest {
             s23uAttempts.map { it.backend to it.activation },
         )
         assertEquals(
+            listOf(BackendType.GPU to ActivationDataType.FLOAT32, BackendType.GPU to null, BackendType.CPU to null),
+            midAttempts.map { it.backend to it.activation },
+        )
+    }
+
+    @Test
+    fun `MID_RANGE gate is 2_8 GiB of total MemAvailable, not 2_8 GiB on top of the 2 GB floor`() {
+        assertEquals((2.8 * gib).toLong(), MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES)
+        assertEquals(MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES, float32MinAvailMemBytes(HardwareTier.MID_RANGE))
+    }
+
+    @Test
+    fun `FLAGSHIP and LOW_POWER keep the 3_6 GiB FLOAT32 gate unchanged`() {
+        assertEquals(MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES, float32MinAvailMemBytes(HardwareTier.FLAGSHIP))
+        assertEquals(MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES, float32MinAvailMemBytes(HardwareTier.LOW_POWER))
+    }
+
+    @Test
+    fun `MID_RANGE gate passes at exactly 2_8 GiB and fails one byte below, FLOAT32 first`() {
+        val atGate = planGpuAttempts(mid2_8Gib, ActivationDataType.FLOAT32, mid2_8Gib)
+        assertEquals(
+            listOf(BackendType.GPU to ActivationDataType.FLOAT32, BackendType.GPU to null),
+            atGate.map { it.backend to it.activation },
+        )
+        assertEquals(listOf("float32", "default precision after float32 failure"), atGate.map { it.reason })
+
+        val justBelow = planGpuAttempts(mid2_8Gib - 1, ActivationDataType.FLOAT32, mid2_8Gib)
+        assertEquals(listOf(BackendType.GPU to null), justBelow.map { it.backend to it.activation })
+        assertEquals(listOf("float32 memory short"), justBelow.map { it.reason })
+    }
+
+    @Test
+    fun `MID_RANGE gate passes well above 2_8 GiB and fails well below it, including the S21 3_2 GiB at init`() {
+        val s21AtInit = (3.2 * gib).toLong()
+        assertEquals(
+            ActivationDataType.FLOAT32,
+            planGpuAttempts(s21AtInit, ActivationDataType.FLOAT32, mid2_8Gib).first().activation,
+        )
+        val twoPointFiveGib = (2.5 * gib).toLong()
+        assertNull(
+            planGpuAttempts(twoPointFiveGib, ActivationDataType.FLOAT32, mid2_8Gib).first().activation,
+        )
+    }
+
+    @Test
+    fun `MID_RANGE gate below 2_8 GiB runs the GPU at default precision, never on the CPU`() {
+        val attempts = planEngineAttempts(
+            BackendType.GPU,
+            mid2_8Gib - 1,
+            ActivationDataType.FLOAT32,
+            mid2_8Gib,
+        )
+        assertEquals(
             listOf(BackendType.GPU to null, BackendType.CPU to null),
-            belowGate.map { it.backend to it.activation },
+            attempts.map { it.backend to it.activation },
+        )
+        assertEquals(listOf("float32 memory short", "cpu fallback"), attempts.map { it.reason })
+    }
+
+    @Test
+    fun `MID_RANGE gate uses the MID_RANGE value, while FLAGSHIP at the same memory keeps default precision`() {
+        // 3.0 GiB clears the MID_RANGE gate (2.8) but not the FLAGSHIP gate (3.6).
+        val threeGib = 3L * gib
+        assertEquals(
+            ActivationDataType.FLOAT32,
+            planEngineAttempts(BackendType.GPU, threeGib, ActivationDataType.FLOAT32, midGate).first().activation,
+        )
+        assertNull(
+            planEngineAttempts(BackendType.GPU, threeGib, ActivationDataType.FLOAT32).first().activation,
         )
     }
 }
