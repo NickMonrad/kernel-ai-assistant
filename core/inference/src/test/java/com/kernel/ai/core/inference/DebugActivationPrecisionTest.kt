@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -12,6 +13,9 @@ import java.io.File
 /**
  * #968: debug-only GPU activation precision override. Release builds ignore the file; Auto keeps
  * [activationDataType] unchanged; the override is labelled `debug_override` in the attempt plan.
+ *
+ * Auto's FLOAT32 headroom check is the tier gate [float32MinAvailMemBytes] (3.2 GiB on MID_RANGE,
+ * 3.6 GiB otherwise). A forced FP32 override skips that gate; the 2 GiB absolute floor still applies.
  */
 class DebugActivationPrecisionTest {
 
@@ -47,10 +51,15 @@ class DebugActivationPrecisionTest {
     fun `Auto and no override keep the device's activation choice`() {
         val s23uDefault = BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, 11_309_736L * 1024)
         val s21Default = BackendType.GPU.activationDataType("samsung", HardwareTier.MID_RANGE, 7L * gib)
+        // LOW_POWER is not eligible on any SoC, so it keeps the LiteRT default.
+        val lowPowerDefault = BackendType.GPU.activationDataType("samsung", HardwareTier.LOW_POWER, 4L * gib)
         assertEquals(ActivationDataType.FLOAT32, resolveGpuActivation(null, s23uDefault))
         assertEquals(ActivationDataType.FLOAT32, resolveGpuActivation(DebugActivationPrecision.AUTO, s23uDefault))
-        assertNull(resolveGpuActivation(null, s21Default))
-        assertNull(resolveGpuActivation(DebugActivationPrecision.AUTO, s21Default))
+        assertEquals(ActivationDataType.FLOAT32, s21Default)
+        assertEquals(ActivationDataType.FLOAT32, resolveGpuActivation(null, s21Default))
+        assertEquals(ActivationDataType.FLOAT32, resolveGpuActivation(DebugActivationPrecision.AUTO, s21Default))
+        assertNull(lowPowerDefault)
+        assertNull(resolveGpuActivation(null, lowPowerDefault))
     }
 
     @Test
@@ -105,6 +114,34 @@ class DebugActivationPrecisionTest {
             "float32 memory short",
             planEngineAttempts(BackendType.GPU, justAboveFloor, ActivationDataType.FLOAT32).first().reason,
         )
+    }
+
+    @Test
+    fun `FP32 override on MID_RANGE plans FLOAT32 below the 3_2 GiB tier gate, Auto does not`() {
+        val midRangeGate = float32MinAvailMemBytes(HardwareTier.MID_RANGE)
+        assertEquals(MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES, midRangeGate)
+        val belowGate = 2 * gib + gib / 2 // 2.5 GiB: above the 2 GiB floor, below the 3.2 GiB MID_RANGE gate
+        assertTrue(belowGate >= MIN_AVAIL_MEM_FOR_GPU_BYTES && belowGate < midRangeGate)
+
+        val forced = planEngineAttempts(
+            BackendType.GPU,
+            belowGate,
+            resolveGpuActivation(DebugActivationPrecision.FP32, null),
+            float32MinAvailMem = midRangeGate,
+            debugOverride = true,
+        )
+        assertEquals(ActivationDataType.FLOAT32, forced.first().activation)
+        assertEquals("debug_override", forced.first().reason)
+
+        // Auto (no override) on the same device and memory keeps the memory-short fallback.
+        val auto = planEngineAttempts(
+            BackendType.GPU,
+            belowGate,
+            ActivationDataType.FLOAT32,
+            float32MinAvailMem = midRangeGate,
+        )
+        assertEquals("float32 memory short", auto.first().reason)
+        assertNull(auto.first().activation)
     }
 
     @Test

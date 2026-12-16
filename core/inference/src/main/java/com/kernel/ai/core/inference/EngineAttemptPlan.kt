@@ -2,6 +2,7 @@ package com.kernel.ai.core.inference
 
 import com.google.ai.edge.litertlm.ActivationDataType
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
+import com.kernel.ai.core.inference.hardware.HardwareTier
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -17,6 +18,39 @@ internal const val MIN_AVAIL_MEM_FOR_GPU_BYTES = 2L * 1024 * 1024 * 1024
 internal const val FLOAT32_EXTRA_AVAIL_MEM_BYTES = 1_600L * 1024 * 1024
 
 /**
+ * ActivityManager.availMem needed before a FLOAT32 GPU init on a MID_RANGE phone (#968). This is the
+ * same figure [getAvailableMemoryBytes] reads for the gate. It is not `/proc/meminfo` MemAvailable,
+ * which the READY event logs as `mem_before_mb`.
+ *
+ * Measured on the S21 (Exynos 2100, Mali, soc_manufacturer=Samsung, E-2B). Three cold launches (force-stop,
+ * relaunch, one typed turn) read availMem at engine init: 3,395 MiB, 3,970 MiB and 4,142 MiB. The
+ * lowest reading is 3.32 GiB, so the gate (3.2 GiB) leaves a measured margin of about 0.12 GiB
+ * (about 118 MiB) on the worst launch. The gate is the lowest reading minus 0.1 GiB, rounded down to
+ * 0.1 GiB, and never below 3.0 GiB. FLOAT32 init on that device was not killed in a 5-turn run
+ * (2 with the screen off). Source: #968.
+ *
+ * The FLAGSHIP gate ([float32MinAvailMemBytes]) stays at 3.6 GiB. Raising this value is a tighten,
+ * not a revert: it sends more launches to default precision (reason "float32 memory short").
+ * Revert the MID_RANGE rule itself by deleting the `HardwareTier.MID_RANGE` branch in
+ * `BackendType.activationDataType()`. Setting this constant to [FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES]
+ * only makes the gate stricter; it does not turn FLOAT32 off on MID_RANGE.
+ */
+internal val MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES: Long = (3.2 * 1024 * 1024 * 1024).toLong()
+
+/** Total availMem needed for a FLOAT32 GPU init on FLAGSHIP and other tiers. Unchanged. */
+internal val FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES: Long = MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES
+
+/**
+ * Total availMem needed for a FLOAT32 GPU init on [tier] (#968). MID_RANGE uses
+ * [MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES]; every other tier keeps the FLAGSHIP value. Below it, the
+ * GPU runs at default precision, not on the CPU (see [planGpuAttempts]).
+ */
+internal fun float32MinAvailMemBytes(tier: HardwareTier): Long = when (tier) {
+    HardwareTier.MID_RANGE -> MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES
+    else -> FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES
+}
+
+/**
  * One engine-init attempt. [activation] null means the LiteRT default precision. [reason] is logged
  * so the path that ran is visible in logcat.
  */
@@ -27,6 +61,8 @@ internal data class EngineAttempt(
 )
 
 /**
+ * A debug FP16 override reports NORMAL rather than RAM_GATE by design: it is a forced default, not a RAM decision.
+ *
  * Fixed [EngineInitReason] for the attempt that produced the engine (#2392). [ramGated] means the
  * default precision comes from the total-RAM gate ([FLOAT32_MIN_TOTAL_RAM_BYTES]), not from an SoC or tier choice.
  */
@@ -48,11 +84,12 @@ internal fun planEngineAttempts(
     requested: BackendType,
     availMem: Long,
     gpuPreferred: ActivationDataType?,
+    float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
     debugOverride: Boolean = false,
 ): List<EngineAttempt> {
     if (requested == BackendType.CPU) return listOf(EngineAttempt(BackendType.CPU, null, "requested"))
     val cpu = EngineAttempt(BackendType.CPU, null, "cpu fallback")
-    val gpu = planGpuAttempts(availMem, gpuPreferred, debugOverride)
+    val gpu = planGpuAttempts(availMem, gpuPreferred, float32MinAvailMem, debugOverride)
     // Below the absolute floor GPU is skipped, and NPU is skipped with it (unchanged behaviour).
     if (gpu.isEmpty()) return listOf(cpu)
     val npu = if (requested == BackendType.NPU) {
@@ -63,18 +100,23 @@ internal fun planEngineAttempts(
     return npu + gpu + cpu
 }
 
+/**
+ * GPU attempts for [availMem]. Below [float32MinAvailMem] the FLOAT32 attempt is dropped and the GPU
+ * runs at default precision (reason "float32 memory short"), not on the CPU. The CPU only comes after
+ * the GPU attempts fail (see [planEngineAttempts]). A debug override (#968) skips the tier gate, so
+ * forced FLOAT32 really runs below it; the absolute GPU floor and the fallback still apply.
+ */
 internal fun planGpuAttempts(
     availMem: Long,
     gpuPreferred: ActivationDataType?,
+    float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
     debugOverride: Boolean = false,
 ): List<EngineAttempt> {
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES) return emptyList()
     if (gpuPreferred == null) {
         return listOf(EngineAttempt(BackendType.GPU, null, if (debugOverride) "debug_override" else "default precision"))
     }
-    // A debug override (#968) skips the FLOAT32 headroom check so the forced precision really runs on
-    // a 7 GB phone. The absolute GPU floor above still applies, and a failed init falls back as usual.
-    if (!debugOverride && availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
+    if (!debugOverride && availMem < float32MinAvailMem) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
     }
     return listOf(

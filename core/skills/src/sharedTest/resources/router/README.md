@@ -89,8 +89,8 @@ against example rows the fixer writes into the tuned set; the fixer must not rea
 ## Pattern, slang and region tags
 
 `pattern:*` tags mark the real-world phrasing pattern a row exercises; a row can carry several. The JVM run prints
-the pass rate per pattern, split tuned vs hold-out. The full catalogue and expected behaviour come in a separate
-PR; the tags in use are:
+the pass rate per pattern, split tuned vs hold-out. The full catalogue and expected behaviour are in
+[router-patterns.md](../../../../../../docs/testing/router-patterns.md); the tags in use are:
 
 | Tag | Pattern |
 |---|---|

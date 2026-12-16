@@ -135,6 +135,62 @@ class VoiceReplyStreamTest {
     ) = Harness(sink, hooks, generation, unavailable)
 
     @Test
+    fun `finishing during playback plays the chunk already written and drops the rest`() = runBlocking {
+        // Heat at CRITICAL (#2579): the first chunk is held in its write, so the finish lands while it plays.
+        val sink = FakeSink()
+        sink.blockFirstWrite = CountDownLatch(1)
+        val h = harness(sink)
+        val appending = scope.launch { h.stream.append(longReply, isFinal = false) }
+        assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
+
+        assertTrue(h.stream.finishCurrentChunk())
+        sink.blockFirstWrite!!.countDown()
+        appending.join()
+        h.stream.awaitPlayback()
+
+        val track = sink.tracks.single()
+        assertEquals(listOf(1f), track.writes)
+        assertTrue(track.drained)
+        assertFalse(track.discarded)
+    }
+
+    @Test
+    fun `finishing a reply that never played returns false and plays nothing (M2)`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+
+        assertFalse(h.stream.finishCurrentChunk())
+        h.stream.awaitPlayback()
+
+        assertTrue(sink.tracks.isEmpty())
+    }
+
+    @Test
+    fun `a second finish of the same reply returns false (rs_finish_twice)`() = runBlocking {
+        val sink = FakeSink()
+        sink.blockFirstWrite = CountDownLatch(1)
+        val h = harness(sink)
+        val appending = scope.launch { h.stream.append(longReply, isFinal = false) }
+        assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
+
+        assertTrue(h.stream.finishCurrentChunk())
+        assertFalse(h.stream.finishCurrentChunk())
+        sink.blockFirstWrite!!.countDown()
+        appending.join()
+        h.stream.awaitPlayback()
+    }
+
+    @Test
+    fun `finishing a reply whose playback has already ended returns false (rs_finish_ignores_completed)`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+        h.stream.append(longReply, isFinal = true)
+        h.stream.awaitPlayback()
+
+        assertFalse(h.stream.finishCurrentChunk())
+    }
+
+    @Test
     fun `chunks play in order on one track and the track drains on the final append`() = runBlocking {
         val sink = FakeSink()
         val hooks = FakeHooks()
