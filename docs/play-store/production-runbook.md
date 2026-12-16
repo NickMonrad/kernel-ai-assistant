@@ -39,6 +39,10 @@ Do these in order. Do not skip a step.
    run summary is what you expect. Then rerun with `dry_run=false` only for the step you mean to take.
 3. **promote-beta.** Run `action=promote-beta` with the internal build's versionCode, after the owner's
    smoke test passes. The environment is `play-release`.
+   A 403 on the branch-policy read during this step means the job token lacks permission, not that the
+   environment is set up wrong. The check fails closed, so nothing is approved. The plan job already has
+   `actions: read`, the scope GitHub documents for the environment endpoints. Check that block before
+   changing the environment.
 4. **promote-production, first release only.** Run `action=promote-production`, `rollout=full`, with the
    beta build's versionCode. The `full` option is accepted only while production has no release. After
    that it is refused.
@@ -56,9 +60,10 @@ run is the first real test of that sign-in.
 
 Minimum wait at each step (**suggestion for the owner to confirm**):
 
-- Wait **24 to 48 hours** at 10% before raising to 50%.
-- Wait **24 to 48 hours** at 50% before completing to 100%.
-- Before each step, check vitals and `tester-feedback` (section 5). A step waits until both are quiet.
+Rule (owner decision): a step moves on only after **at least one quiet day**. A quiet day means no halt
+signal from section 4 in that day's vitals, and no open `tester-feedback` issue about the release.
+
+Guidance only: 24 to 48 hours at each step is a sensible default. It is not a fixed wait.
 
 Commands (dispatch from `main`, with the owner approving in `play-production`):
 
@@ -83,8 +88,8 @@ The pre-check in the workflow refuses a `rollout-raise` that lowers the fraction
 
 ## 4. Halt criteria
 
-Halt a rollout if any of these happens. The numbers come from Play's bad-behaviour thresholds for
-Android vitals. Check the current values in Play Console before you rely on them.
+Halt a rollout if any of these happens. The numbers are Google's published limits on the
+[Android vitals page](https://developer.android.com/topic/performance/vitals).
 
 | Signal | Play threshold (bad behaviour) | Source |
 |---|---|---|
@@ -92,13 +97,15 @@ Android vitals. Check the current values in Play Console before you rely on them
 | User-perceived crash rate, one device model | at least 8% of daily users | Play help, Android vitals |
 | User-perceived ANR rate, all devices | at least 0.47% of daily active users | Play help, Android vitals |
 | User-perceived ANR rate, one device model | at least 8% of daily active users | Play help, Android vitals |
-| Memory P90 (#2674) | Play memory requirement, from 15 Feb 2027. Check the exact limit in Play Console | check in Play Console |
-| DEX (#2675) | Play requirement, from 15 Feb 2027. Check the exact limit in Play Console | check in Play Console |
+| Memory usage, anonymous RSS + swap (#2674), apps, foreground / perceptible / background | 4 GB tier: 2.00 / 1.00 / 1.00 GB. 8 GB tier: 2.25 / 1.50 / 1.50 GB. 12 GB tier: 3.25 / 1.75 / 1.75 GB | developer.android.com vitals page |
+| DEX code optimisation (#2675), apps over 10 MB of DEX | at least 25% optimisation, obfuscation and shrinking | developer.android.com vitals page |
+
+Google says memory and DEX thresholds may affect store visibility from February 2027. Our planning date of 15 Feb 2027 comes from #2674.
 
 Notes:
 
-- Vitals report **Android 16 and later only**. Data for this app exists only after production has users.
-  Before production there is nothing to read.
+- The new memory metric reports Android 16 and later only (#2674). Crash and ANR rates cover all Android versions.
+  Vitals data for this app exists only after production has users. Before production there is nothing to read.
 - Memory is reported by RAM tier. Watch the 4 GB tier closely (#2674, with the LOW_POWER path from #2426).
 - Halt on any single threshold breach for the new release, even at 10%. Do not wait for it to get worse.
 - Do not halt for a single review. Halt for a pattern in vitals, or for a serious bug confirmed from
@@ -135,9 +142,10 @@ Rules:
   other builds (see the versioning section of [PLAY_RELEASE_BUILD.md](../PLAY_RELEASE_BUILD.md#versioning-convention)).
 - The fix goes through the **same path**: internal → owner smoke test → beta → production. The path does not
   change for hotfixes. It can happen on one day if the owner is free.
-- If the fix must go to all users at once, it is still a rollout to 100% (`rollout=full`) only when
-  production has no release. Otherwise start at 10% and raise.
-- Once the fix is in production with a higher code, Play offers it to users on the halted build.
+- Hotfixes are staged like every update (10% → 50% → 100%). `full` is only for the first production release.
+  To speed one up, run `rollout-complete` early, with owner approval.
+- Once the fix is in production with a higher code, Play offers it to users on the halted build as its
+  rollout reaches them.
 
 For what makes a hotfix urgent, see section 10.
 
@@ -192,7 +200,6 @@ For urgent hotfixes, halt first, then ship the fix (section 6). For anything els
 
 ## Open items to check in Play Console
 
-- Exact memory P90 and DEX limits from 15 Feb 2027 (#2674, #2675).
 - Whether Play allows a staged rollout on a first production release. This runbook assumes it does not, so the
   first release uses `full`.
 - Exact halt and resume labels in Play Console. They may change.

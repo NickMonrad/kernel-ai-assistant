@@ -343,7 +343,7 @@ Limits to know about:
 
 ##### Promote a release: one-time setup for `play-production`
 
-Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. GitHub creates an environment named in a job silently, with no protection rules, if it does not exist. So the **Validate promotion** job checks the approval environment before any approval is requested (`scripts/release/play_environment_check.sh`). It refuses unless the environment reads back as HTTP 200 with a required reviewer, `can_admins_bypass` false, and a deployment branch policy. A missing `play-production` therefore stops the run before anything else happens.
+Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. GitHub creates an environment named in a job silently, with no protection rules, if it does not exist. So the **Validate promotion** job checks the approval environment before any approval is requested (`scripts/release/play_environment_check.sh`). It refuses unless the environment reads back as HTTP 200 with a required reviewer, `can_admins_bypass` false, and custom branch policies naming exactly `main` (type `branch`). A missing `play-production` therefore stops the run before anything else happens.
 
 | Setting | Value |
 |---|---|
