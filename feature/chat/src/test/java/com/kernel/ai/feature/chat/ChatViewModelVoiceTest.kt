@@ -4797,8 +4797,9 @@ class ChatViewModelVoiceTest {
         val gate = CompletableDeferred<Unit>()
         every { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Token("The first sentence here is long enough to stand alone. "))
-            // The trailing text keeps the second sentence end inside the prefix, so the stream queues both chunks.
-            emit(GenerationResult.Token("The second sentence is long enough to stand on its own as a proper chunk here. "))
+            emit(GenerationResult.Token("The second sentence is long enough to stand on its own as a proper chunk here."))
+            // A third sentence keeps the second sentence end inside the prefix, so the stream queues both chunks.
+            emit(GenerationResult.Token(" The crowd laughed and asked for more."))
             gate.await()
             emit(GenerationResult.Complete(durationMs = 1L))
         }
