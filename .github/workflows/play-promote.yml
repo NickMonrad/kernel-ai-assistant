@@ -2,18 +2,19 @@ name: Play promote
 
 # Promotes an existing Play release between tracks without rebuilding or re-signing it:
 # internal -> beta, and beta -> production (with staged rollout control). Alpha is not on this path.
-# The same build moves through each track, so the versionCode must already be on the source track.
+# The same build moves through each track. A read-only pre-check reads Play's state and refuses a
+# versionCode that is not on the source track (gradle-play-publisher 4.1.1 does not check it).
 #
-# Credentials: only the Play service-account secret is needed (no signing material).
-# The job runs in `play-release` for promote-beta and in `play-production` (required reviewer)
-# for every production action, including halt. A dry run has no environment and no secrets.
+# Credentials: only the Play service-account secret. The job runs in `play-release` for promote-beta
+# and in `play-production` (required reviewer) for every production action, including halt. The
+# production account lives only in play-production. A dry run has no environment and no secrets.
 # Setup and the dispatch table: docs/PLAY_RELEASE_BUILD.md ("Promote a release").
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'What to do. promote-beta: internal -> beta. promote-production: beta -> production (staged or full). rollout-raise / rollout-complete / rollout-halt: change the production rollout.'
+        description: 'What to do. promote-beta: internal -> beta. promote-production: beta -> production (staged or full). rollout-raise / rollout-complete / rollout-halt: change the production rollout (also how to resume a halted rollout).'
         type: choice
         required: true
         default: promote-beta
@@ -29,7 +30,7 @@ on:
         required: true
         default: ''
       rollout:
-        description: 'promote-production only. staged (default): staged rollout at user_fraction, default 0.1. full: first production release straight to 100%.'
+        description: 'promote-production only. staged (default): staged rollout at user_fraction, default 0.1. full: 100% at once. Play may refuse a staged rollout on the first production release, so use full there.'
         type: choice
         required: false
         default: staged
@@ -50,11 +51,6 @@ on:
 permissions:
   contents: read
 
-# Shares the release group with play-release.yml, so a promotion never overlaps an upload.
-concurrency:
-  group: play-release
-  cancel-in-progress: false
-
 jobs:
   # Fails before any environment approval is requested, so a run from another ref never reaches the reviewer.
   check-ref:
@@ -70,7 +66,8 @@ jobs:
             exit 1
           fi
 
-  # No environment and no secrets. Runs the guard tests, then validates the request.
+  # No environment and no secrets. Runs the guard tests, validates the request, and cross-checks the
+  # environment the promote job will request against the script's own answer.
   plan:
     name: Validate promotion (${{ inputs.action }})
     needs: check-ref
@@ -83,12 +80,13 @@ jobs:
       promote_track: ${{ steps.plan.outputs.promote_track }}
       release_status: ${{ steps.plan.outputs.release_status }}
       user_fraction: ${{ steps.plan.outputs.user_fraction }}
+      version_code: ${{ steps.plan.outputs.version_code }}
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
 
-      - name: Test the step-order and versionCode guards
+      - name: Test the step-order, versionCode and pre-check guards
         run: bash scripts/release/test_play_promote_plan.sh
 
       - name: Validate the request
@@ -98,22 +96,33 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
           ROLLOUT: ${{ inputs.rollout }}
           USER_FRACTION: ${{ inputs.user_fraction }}
+          EXPECTED_ENV: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
         run: |
           set -euo pipefail
-          ARGS=("$ACTION" "$VERSION_CODE")
-          # Empty fraction stays a positional empty string so the rollout argument keeps its slot.
-          ARGS+=("$USER_FRACTION")
+          ARGS=("$ACTION" "$VERSION_CODE" "$USER_FRACTION")
           if [ "$ACTION" = "promote-production" ]; then
             ARGS+=("$ROLLOUT")
           fi
           bash scripts/release/play_promote_plan.sh "${ARGS[@]}" | tee plan.env
+          # The promote job's environment is written as an expression in this file. Fail here,
+          # before any approval, if the script and that expression disagree.
+          SCRIPT_ENV=$(sed -n 's/^environment=//p' plan.env)
+          if [ "$SCRIPT_ENV" != "$EXPECTED_ENV" ]; then
+            echo "::error::Environment mismatch: script says '$SCRIPT_ENV', workflow expects '$EXPECTED_ENV'. Refusing."
+            exit 1
+          fi
           cat plan.env >> "$GITHUB_OUTPUT"
 
       - name: Summary
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           ACTION: ${{ inputs.action }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          PLAN_FROM: ${{ steps.plan.outputs.from_track }}
+          PLAN_TO: ${{ steps.plan.outputs.promote_track }}
+          PLAN_STATUS: ${{ steps.plan.outputs.release_status }}
+          PLAN_FRACTION: ${{ steps.plan.outputs.user_fraction }}
+          PLAN_ENV: ${{ steps.plan.outputs.environment }}
+          PLAN_VERSION_CODE: ${{ steps.plan.outputs.version_code }}
         run: |
           {
             echo "## Play promotion plan"
@@ -121,34 +130,41 @@ jobs:
             echo "| Field | Value |"
             echo "|---|---|"
             echo "| Action | \`$ACTION\` |"
-            echo "| versionCode | \`$VERSION_CODE\` |"
-            echo "| From track | \`${{ steps.plan.outputs.from_track }}\` |"
-            echo "| Promote track | \`${{ steps.plan.outputs.promote_track }}\` |"
-            echo "| Release status | \`${{ steps.plan.outputs.release_status }}\` |"
-            echo "| User fraction | \`${{ steps.plan.outputs.user_fraction }}\` |"
-            echo "| Environment | \`${{ steps.plan.outputs.environment }}\` |"
+            echo "| versionCode | \`$PLAN_VERSION_CODE\` |"
+            echo "| From track | \`$PLAN_FROM\` |"
+            echo "| Promote track | \`$PLAN_TO\` |"
+            echo "| Release status | \`$PLAN_STATUS\` |"
+            echo "| User fraction | \`$PLAN_FRACTION\` |"
+            echo "| Environment | \`$PLAN_ENV\` |"
             echo
             if [ "$DRY_RUN" = "true" ]; then
               echo "**Dry run:** nothing was sent to Play. Re-run with dry_run unticked to promote."
             else
-              echo "The promote job runs next and waits for the \`${{ steps.plan.outputs.environment }}\` environment approval."
+              echo "The promote job runs next, and waits for the \`$PLAN_ENV\` environment approval. It then reads Play's state and refuses if the versionCode is not where this plan expects it."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Skipped for dry runs, so the environment gate and its secrets are never requested.
+  # Concurrency sits on this job only: check-ref and plan never queue behind a run waiting for approval.
   promote:
     name: Promote on Play (${{ inputs.action }})
     needs: plan
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
-    environment: ${{ needs.plan.outputs.environment }}
+    environment: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+    # Shares the release group with play-release.yml, so a promotion never overlaps an upload.
+    # cancel-in-progress is false: a run that is already promoting is never cut short. Cancel stale runs
+    # waiting for approval by hand; an urgent halt can always be done in Play Console.
+    concurrency:
+      group: play-release
+      cancel-in-progress: false
     permissions:
       contents: read
 
     steps:
       - name: Check required secret
         env:
-          DEPLOY_ENV: ${{ needs.plan.outputs.environment }}
+          DEPLOY_ENV: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
@@ -204,15 +220,35 @@ jobs:
           fi
           echo "CRED_DIR=$CRED_DIR" >> "$GITHUB_ENV"
 
+      # ── Read-only pre-check. Refuses before anything is changed. ─────
+      # Reads the source track (and production for promote-production) inside a Play edit it then deletes.
+      - name: Pre-check the versionCode against Play (read only)
+        env:
+          ACTION: ${{ inputs.action }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+          USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
+          ROLLOUT: ${{ inputs.rollout }}
+        run: |
+          set -euo pipefail
+          ARGS=("$ACTION" "$VERSION_CODE" "$USER_FRACTION")
+          if [ "$ACTION" = "promote-production" ]; then
+            ARGS+=("$ROLLOUT")
+          fi
+          bash scripts/release/play_promote_precheck.sh "${ARGS[@]}" "$CRED_DIR/play-service-account.json"
+
+      # Owner decision: promotion must not carry this checkout's next-build release notes into the
+      # release that already exists. Remove the directory so the promoted release keeps its notes.
+      - name: Keep the existing release notes (no notes from main)
+        run: rm -rf app/src/main/play/release-notes
+
       # ── The promotion itself: one Gradle task, no build of the bundle ──
-      # From/to tracks, status and fraction come only from the validated plan (play_promote_plan.sh).
       - name: Promote the release
         env:
           FROM_TRACK: ${{ needs.plan.outputs.from_track }}
           PROMOTE_TRACK: ${{ needs.plan.outputs.promote_track }}
           RELEASE_STATUS: ${{ needs.plan.outputs.release_status }}
           USER_FRACTION: ${{ needs.plan.outputs.user_fraction }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
         run: |
           set -euo pipefail
           FRACTION_ARGS=()
@@ -238,7 +274,7 @@ jobs:
         if: always()
         env:
           ACTION: ${{ inputs.action }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_CODE: ${{ needs.plan.outputs.version_code }}
           FROM_TRACK: ${{ needs.plan.outputs.from_track }}
           PROMOTE_TRACK: ${{ needs.plan.outputs.promote_track }}
           RELEASE_STATUS: ${{ needs.plan.outputs.release_status }}

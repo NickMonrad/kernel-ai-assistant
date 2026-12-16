@@ -128,6 +128,15 @@ gradle.taskGraph.whenReady {
             "Only :app:publishReleaseBundle is enabled for Play uploads; APK, metadata, internal-sharing, and promotion tasks are disabled."
         )
     }
+    // Defence in depth: promotion runs only from play-promote.yml on main in GitHub Actions. A local
+    // run with -PplayPromote=true cannot promote, even with credentials on the machine.
+    if (isPlayPromoteRequested &&
+        System.getenv("GITHUB_WORKFLOW_REF")?.contains("play-promote.yml@refs/heads/main") != true
+    ) {
+        throw org.gradle.api.GradleException(
+            "promoteReleaseArtifact runs only from play-promote.yml on main (GITHUB_WORKFLOW_REF). Local promotion is refused."
+        )
+    }
     if (isPlayPublishingRequested && !playServiceAccountFile.isFile) {
         throw org.gradle.api.GradleException(
             "Play publishing credentials are missing. Set -PplayServiceAccountFile=/absolute/path/to/service-account.json or PLAY_SERVICE_ACCOUNT_FILE, or place the JSON at ~/.local/share/jandal/play-publisher.json."
