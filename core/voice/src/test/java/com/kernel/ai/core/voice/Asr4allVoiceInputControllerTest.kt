@@ -482,6 +482,7 @@ class Asr4allVoiceInputControllerTest {
     }
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
     fun `deselection releases a cold mic immediately and stale release does not block reselection`() =
         runBlocking(Dispatchers.IO) {
             Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -496,6 +497,11 @@ class Asr4allVoiceInputControllerTest {
             every { native.events } returns emptyFlow()
             every { sherpa.events } returns emptyFlow()
             val asr = controller()
+            // #2664: signal when the old start reaches the post-load attach check. The cold load is gated, so
+            // the old start only reaches that check once the load returns; awaiting this before opening the
+            // gate removes the scheduling-order dependence that flipped Cancelled vs Started under CI load.
+            val attachCheckReached = CountDownLatch(1)
+            asr.beforeAttachCheckForTest = { attachCheckReached.countDown() }
             val selector = SelectableVoiceInputController(
                 voiceInputPreferences = preferences,
                 nativeAndroidVoiceInputController = native,
@@ -518,6 +524,9 @@ class Asr4allVoiceInputControllerTest {
 
                 selectedEngine.value = VoiceInputEngine.Asr4all
                 val replacementStart = async { selector.startListening(VoiceCaptureMode.Command) }
+                // The old start's gated load returns on the fake's 5 s bound; wait for it to reach the attach
+                // check (discard is already set by the supersede above) before releasing the gate.
+                assertTrue(attachCheckReached.await(10, TimeUnit.SECONDS), "the old start must reach the attach check")
                 gate.countDown()
 
                 assertTrue(oldStart.await() is VoiceInputStartResult.Cancelled)
@@ -529,6 +538,7 @@ class Asr4allVoiceInputControllerTest {
                 selector.cancelListening((replacement as VoiceInputStartResult.Started).captureSessionId)
                 asr.releaseEngine()
             } finally {
+                asr.beforeAttachCheckForTest = null
                 gate.countDown()
                 engineGate = null
                 Dispatchers.resetMain()
