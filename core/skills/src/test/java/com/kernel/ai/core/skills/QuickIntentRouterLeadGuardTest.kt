@@ -8,8 +8,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
 /**
- * #2632 coordinator rulings: (1) smart_home on/off never targets a timer, alarm or countdown, and the device never
- * starts with a command verb; (2) "don't forget" inputs keep the pre-#2632 lead rule until #2636.
+ * #2632 coordinator rulings: smart_home on/off never targets a timer, alarm or countdown, and the device never
+ * starts with a command verb. The "don't forget" frame is not guarded here: it is #2636's.
  */
 class QuickIntentRouterLeadGuardTest {
 

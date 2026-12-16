@@ -28,6 +28,13 @@ class RouterLeadsTest {
     }
 
     @Test
+    fun `ok, tena koe and curly g'day are leads`() {
+        assertEquals("set a timer for 4 minutes", RouterLeads.strip("ok, set a timer for 4 minutes").text)
+        assertEquals("set a timer for 4 minutes", RouterLeads.strip("tena koe, set a timer for 4 minutes").text)
+        assertEquals("set an alarm for 6", RouterLeads.strip("g\u2019day set an alarm for 6").text)
+    }
+
+    @Test
     fun `can't you lead is a polite question and keeps the command`() {
         val result = RouterLeads.strip("can't you just set an alarm for 7")
         assertEquals("set an alarm for 7", result.text)

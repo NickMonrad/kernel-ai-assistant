@@ -178,7 +178,7 @@ class QuickIntentRouter(
     internal fun stripWakeLead(input: String): String = stripAppNameLead(input)
 
     private val SMART_HOME_TIMER_DEVICE_RE = Regex("""\b(?:timers?|alarms?|countdowns?)\b""", RegexOption.IGNORE_CASE)
-    private val SMART_HOME_VERB_DEVICE_RE = Regex("""^(?:shut|turn|switch)\b""", RegexOption.IGNORE_CASE)
+    private val SMART_HOME_VERB_DEVICE_RE = Regex("""^(?:shut|turn|switch)\s+(?:on|off|the|my|a)\b""", RegexOption.IGNORE_CASE)
 
     private val IMPORTANT_DATE_ALIAS_RE = Regex(
         """(?:favourite|favorite|special)\s+(?:date|day)(?=\s+for\b|\s+\d|\s+[A-Za-z]{3,}\s+\d|\s*$)""",
@@ -5859,7 +5859,7 @@ class QuickIntentRouter(
     }
 
     fun route(input: String): RouteResult = try {
-        guardSmartHomeTarget(input, routeUnguarded(input))
+        guardSmartHomeTarget(input, routeWithValues(input))
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
@@ -5950,10 +5950,30 @@ class QuickIntentRouter(
         return result
     }
 
-    private fun routeUnguarded(input: String): RouteResult {
+    /**
+     * The intent comes from the matching copy (lead and trailing sign-off stripped). Free-text values come from the
+     * lead-stripped copy only (sign-offs kept), so a trailing word is never lost from a message, memory, item or
+     * contact. Sign-off removal from values is #2639's. Both copies must name the same intent.
+     */
+    private fun routeWithValues(input: String): RouteResult {
+        val matched = routeUnguarded(input)
+        val valueText = RouterLeads.strip(input).text
+        if (valueText == RouterLeads.stripTrailingSignOffs(valueText)) return matched
+        val valued = routeUnguarded(valueText, stripTrailing = false)
+        return when {
+            matched is RouteResult.RegexMatch && valued is RouteResult.RegexMatch &&
+                matched.intent.intentName == valued.intent.intentName -> valued
+            matched is RouteResult.NeedsSlot && valued is RouteResult.NeedsSlot &&
+                matched.intent.intentName == valued.intent.intentName -> valued
+            else -> matched
+        }
+    }
+
+    private fun routeUnguarded(input: String, stripTrailing: Boolean = true): RouteResult {
         // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
-        val trimmed = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(input).text)
+        val leadStripped = RouterLeads.strip(input)
+        val trimmed = if (stripTrailing) RouterLeads.stripTrailingSignOffs(leadStripped.text) else leadStripped.text
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
@@ -5964,7 +5984,9 @@ class QuickIntentRouter(
         }
         // #2566 — a negated command at the head of the input is never a command: the LLM answers the whole input.
         // Checked before RouterLeads strips the lead, which removes "can you" and "could you": "could you not set an alarm" is exempt.
-        if (NEGATED_COMMAND_HEAD_RE.containsMatchIn(stripWakeLead(input))) {
+        // Checked on the lead-stripped text, so "kia ora Jandal, don't cancel the alarm" is a negation too. A polite
+        // "can / could / would you" lead is exempt, as before: "could you not set an alarm" is not a negation.
+        if (!leadStripped.politeQuestion && NEGATED_COMMAND_HEAD_RE.containsMatchIn(leadStripped.text)) {
             return RouteResult.FallThrough(input = trimmed)
         }
         // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
