@@ -5953,13 +5953,7 @@ class QuickIntentRouter(
     private fun routeUnguarded(input: String): RouteResult {
         // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
-        val leadStripped = RouterLeads.strip(input).text
-        // Coordinator ruling (#2632): "don't forget" inputs keep the pre-#2632 lead rule; #2636 decides their frame.
-        val trimmed = if (RouterLeads.isForgetFrame(leadStripped)) {
-            RouterLeads.legacyStrip(input)
-        } else {
-            RouterLeads.stripTrailingSignOffs(leadStripped)
-        }
+        val trimmed = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(input).text)
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)

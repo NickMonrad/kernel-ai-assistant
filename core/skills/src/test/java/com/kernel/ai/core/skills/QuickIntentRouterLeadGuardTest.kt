@@ -37,13 +37,8 @@ class QuickIntentRouterLeadGuardTest {
     }
 
     @Test
-    fun `a polite don't forget input keeps the pre-2632 fall through`() {
-        assertTrue(router.route("kia ora Jandal, please don't forget to add eggs") is QuickIntentRouter.RouteResult.FallThrough)
-    }
-
-    @Test
-    fun `a don't let me forget frame is recognised by the lead rule`() {
-        assertTrue(RouterLeads.isForgetFrame(RouterLeads.strip("um, don't let me forget the bread").text))
-        assertFalse(RouterLeads.isForgetFrame(RouterLeads.strip("turn the lamp on").text))
+    fun `a polite don't forget input is stripped by the lead step and asks for the missing list`() {
+        val result = router.route("kia ora Jandal, please don't forget to add eggs")
+        assertEquals("add_to_list", (result as QuickIntentRouter.RouteResult.NeedsSlot).intent.intentName)
     }
 }

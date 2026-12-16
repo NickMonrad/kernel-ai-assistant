@@ -47,21 +47,6 @@ object RouterLeads {
     /** Words that bind a following sign-off to content ("for my mate", "for the cheers"). */
     private val BINDING_WORDS = setOf("my", "for", "the", "nah")
 
-    /** "don't forget" and "don't let me forget" frames stay on the pre-#2632 lead rule until #2636 decides them. */
-    private val FORGET_FRAME_RE = Regex("""^don['’]t\s+(?:let\s+me\s+)?forget\b""", RegexOption.IGNORE_CASE)
-
-    /** The lead rule as it was before #2632: one pass of the wake lead and the prefix words. */
-    private val LEGACY_PREFIX_RE = Regex(
-        """^(?:(?:i\s+)?(?:want|need|would\s+like)\s+to|can\s+you|could\s+you|please|hey(?:\s+jandal)?)[,\s]+""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /** True when [leadStripped] (the output of [strip]) starts a "don't forget" frame. */
-    fun isForgetFrame(leadStripped: String): Boolean = FORGET_FRAME_RE.containsMatchIn(leadStripped.trim())
-
-    /** The pre-#2632 lead rule, for "don't forget" inputs: wake lead, then one prefix pass. Changes no route. */
-    fun legacyStrip(input: String): String = LEGACY_PREFIX_RE.replace(stripWake(input), "")
-
     /** The app-name lead only. Public for feature/chat and the golden harness (#2551, #2574). */
     fun stripWake(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
 
