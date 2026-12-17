@@ -1,14 +1,14 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-17
-decided-by: pending owner decision on the delay (#2674; PR #2686)
+decided-by: owner, 17 Dec 2026, on the delay (10 s); #2674, PR #2686
 ---
 
 # On LOW_POWER devices, release the inference engine a fixed delay after the app goes to the background
 
 On LOW_POWER devices (the 4 GB tier) the app releases the inference engine once it has stayed in the background
 with the engine ready and idle for a fixed delay. FLAGSHIP and MID_RANGE devices keep the existing path: release
-only under memory pressure. This ADR records the choice and its cost. The delay value is still an owner decision.
+only under memory pressure. This ADR records the choice and its cost. The owner chose the delay on 17 Dec 2026 (10 s).
 
 ## Context
 
@@ -29,7 +29,7 @@ problem on the 4 GB tier, and the owner wants the background footprint under the
 - the engine is ready;
 - no reply is generating or speaking, and no voice turn holds the generation service.
 
-The release is timed only on LOW_POWER. The delay is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS`, currently 3 s.
+The release is timed only on LOW_POWER. The delay is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS`, 10 s (owner decision, see "Decision: the delay").
 A background period shorter than the delay does not release, so a quick app switch keeps the engine. If the engine
 comes back up while still backgrounded, it is released again after the same delay.
 
@@ -100,12 +100,13 @@ of `TTFT_STAGE`, measured from when the send was accepted. The engine-side figur
 - The PR's background-memory metric (anonymous RSS plus swap) was not re-measured for round 3. The earlier
   measurement stands.
 
-## Open decision: the delay
+## Decision: the delay
 
-The value is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 3_000L`. The owner has not chosen it. The open items are tracked in #2690. The value trades a
-quick-app-switch cost (a longer delay keeps the engine for brief switches) against how long the app stays over the
-limit (a longer delay keeps the footprint high for longer). Fill in the chosen value and its evidence here before
-this ADR is accepted.
+Owner decision, 17 Dec 2026: the delay is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 10_000L` (10 s).
+
+Reason: a reload costs about 4.5 s on return, and warm turns reuse no KV cache today (#2691). A 10 s delay avoids
+that reload on quick app switches, without long stretches over the 1 GB background limit. The trade-off is the one
+described under Context: a longer delay keeps the footprint high for longer.
 
 Note on the delay and warm turns: warm turns currently replay the history after the after-reply one-shot, so they
 reuse no KV cache. A longer delay therefore saves only the ~4.5 s engine reload on return, not a history replay.
@@ -117,4 +118,4 @@ Revisit the delay if #2691 is fixed, because then warm turns could reuse the cac
   delay boundary (`BackgroundEngineReleaseCoordinatorTest`).
 - Embedding and classifier models are not released by this path. Only the chat engine is.
 - The remaining acceptance for #2674 is tracked in #2690 (per-state regression check, Play vitals P90,
-  the Android 17 MemoryLimiter check, the bitmap audit, and the delay decision).
+  the Android 17 MemoryLimiter check, and the bitmap audit). The delay decision is made (see "Decision: the delay").

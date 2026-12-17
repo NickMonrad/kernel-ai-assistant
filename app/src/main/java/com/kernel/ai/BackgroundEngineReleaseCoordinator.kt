@@ -25,11 +25,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
- * #2674: how long the app must stay backgrounded before the LOW_POWER release fires. The owner chooses
- * the final value (ADR 0024, #2690). A longer delay keeps the engine through quick app switches but keeps
- * the background footprint over the 1 GB limit for longer.
+ * #2674: how long the app must stay backgrounded before the LOW_POWER release fires.
+ *
+ * Owner decision, 17 Dec 2026: 10 s (ADR 0024). A reload costs about 4.5 s, and warm turns reuse no KV
+ * cache today (#2691), so 10 s avoids reloads on quick app switches without long stretches over the
+ * 1 GB background limit. Revisit if #2691 is fixed.
  */
-internal const val LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 3_000L
+internal const val LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 10_000L
 
 /**
  * #2674: recheck cadence while a release is blocked by an active turn, speech or voice handoff, and the

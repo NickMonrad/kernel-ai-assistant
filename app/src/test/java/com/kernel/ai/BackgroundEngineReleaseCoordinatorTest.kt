@@ -138,7 +138,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.FLAGSHIP)
         try {
             h.foreground.value = false
-            advanceTimeBy(10_000) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
+            advanceTimeBy(2 * delayMs) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -150,7 +150,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.MID_RANGE)
         try {
             h.foreground.value = false
-            advanceTimeBy(10_000) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
+            advanceTimeBy(2 * delayMs) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -164,7 +164,7 @@ class BackgroundEngineReleaseCoordinatorTest {
             h.foreground.value = false
             advanceTimeBy(delayMs - 1_000)
             h.foreground.value = true
-            advanceTimeBy(10_000)
+            advanceTimeBy(2 * delayMs)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -239,7 +239,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.LOW_POWER, generating = generating)
         try {
             h.foreground.value = false
-            advanceTimeBy(10_000) // past the delay and several rechecks; still generating
+            advanceTimeBy(2 * delayMs) // past the delay and several rechecks; still generating
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
             generating.value = false
@@ -258,7 +258,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.LOW_POWER, speaking = speaking)
         try {
             h.foreground.value = false
-            advanceTimeBy(10_000)
+            advanceTimeBy(2 * delayMs)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
             speaking.value = false
@@ -279,7 +279,7 @@ class BackgroundEngineReleaseCoordinatorTest {
             val h = start(HardwareTier.LOW_POWER)
             try {
                 h.foreground.value = false
-                advanceTimeBy(10_000)
+                advanceTimeBy(2 * delayMs)
                 verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
                 every { InferenceGenerationService.isVoiceHandoffPending() } returns false
@@ -301,12 +301,12 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.LOW_POWER, generating = generating)
         try {
             h.foreground.value = false
-            advanceTimeBy(10_000)
+            advanceTimeBy(2 * delayMs)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
             h.foreground.value = true
             generating.value = false
-            advanceTimeBy(10_000)
+            advanceTimeBy(2 * delayMs)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -350,7 +350,7 @@ class BackgroundEngineReleaseCoordinatorTest {
             runCurrent()
             verify(exactly = 2) { h.engine.releaseForMemoryPressure() }
 
-            advanceTimeBy(10_000)
+            advanceTimeBy(2 * delayMs)
             verify(exactly = 2) { h.engine.releaseForMemoryPressure() } // released: no further attempts
         } finally {
             h.scope.cancel()
