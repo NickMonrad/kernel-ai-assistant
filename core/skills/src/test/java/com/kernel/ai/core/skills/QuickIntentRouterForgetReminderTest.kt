@@ -195,7 +195,6 @@ class QuickIntentRouterForgetReminderTest {
             strings = [
                 "don't forget that I'm allergic to nuts",
                 "remember that Sarah can't play on Saturdays",
-                "don't forget to buy milk",
             ],
         )
         fun `forgotten or remembered fact saves memory`(input: String) {

@@ -159,8 +159,8 @@ class QuickIntentRouterRemindCancelTest {
     }
 
     @Test
-    fun rememberToStopTheTimerSavesAMemoryLikeOtherRememberToTasks() {
-        assertEquals("save_memory", routedIntent("remember to stop the timer"))
+    fun rememberToStopTheTimerIsATodoItemAndNeverRuns() {
+        assertEquals("add_to_list", routedIntent("remember to stop the timer"))
         assertEquals("save_memory", routedIntent("remember that I need to stop the timer at 5"))
         assertEquals("save_memory", routedIntent("remember that I’m going to stop the timer at 5"))
     }
@@ -193,8 +193,8 @@ class QuickIntentRouterRemindCancelTest {
     }
 
     @Test
-    fun aBandPracticeTimerNameIsSavedNotCancelled() {
-        assertEquals("save_memory", routedIntent("remember to stop the band practice timer"))
+    fun aBandPracticeTimerNameIsATodoItemNotCancelled() {
+        assertEquals("add_to_list", routedIntent("remember to stop the band practice timer"))
     }
 
     @Test

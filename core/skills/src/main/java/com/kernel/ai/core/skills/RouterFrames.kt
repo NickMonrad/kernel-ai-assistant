@@ -8,7 +8,8 @@ import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 /**
  * ADR-0023 frames 2 to 4 (#2634): negation, statement and question. A clause that a frame owns is talked about, not
  * asked for, so the router never runs a command from it. The frame hands the turn to the model. Frame 5 (remind,
- * #2635) is below: its task is never run either, and the reminder takes it as an item.
+ * #2635) is below: its task is never run either, and the reminder takes it as an item. Frames 6 to 7 (remember, don't
+ * forget, #2636) hold their readers in the second half of this object; QuickIntentRouter applies them.
  *
  * Every check reads the lead-stripped clause. A leading adjunct (a time or a day: "tomorrow", "at 5pm", "on Friday",
  * "after lunch") may sit before the frame head, so the head is checked after it. The checks are regex only: a frame
@@ -238,6 +239,11 @@ internal object RouterFrames {
         "^(\\S.*?)\\s+(?:($REMIND_TRAIL_DAY)\\s+)?(?:at|by)\\s+($REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)\\s*[.!?]*$",
         RegexOption.IGNORE_CASE,
     )
+    /** A task that ends in a time and then a day: "the dentist at 3 tomorrow" (group 1 the task, 2 the time, 3 the day). */
+    private val REMIND_TIME_THEN_DAY_RE = Regex(
+        "^(\\S.*?)\\s+(?:at|by)\\s+($REMIND_CLOCK)\\s+($REMIND_DAY)\\s*[.!?]*$",
+        RegexOption.IGNORE_CASE,
+    )
     /** A task that ends in a day: "call mum tomorrow", "call mum on friday". */
     private val REMIND_TRAIL_DAY_RE = Regex("^(\\S.*?)\\s+($REMIND_TRAIL_DAY)\\s*[.!?]*$", RegexOption.IGNORE_CASE)
     private val REMIND_ON_PREFIX_RE = Regex("^on\\s+", RegexOption.IGNORE_CASE)
@@ -295,6 +301,12 @@ internal object RouterFrames {
             if (!REMIND_EXPLICIT_TIME_RE.containsMatchIn(time)) return null
             return RemindTail(it.groupValues[1], trailDay(it.groupValues[2]), time)
         }
+        // "the dentist at 3 tomorrow" (#2636 frame 6b): the time comes before the day, as in "at 3 tomorrow".
+        REMIND_TIME_THEN_DAY_RE.matchEntire(payload)?.let {
+            val time = it.groupValues[2]
+            if (!REMIND_EXPLICIT_TIME_RE.containsMatchIn(time)) return null
+            return RemindTail(it.groupValues[1], trailDay(it.groupValues[3]), time)
+        }
         REMIND_TRAIL_DAY_RE.matchEntire(payload)?.let {
             val item = it.groupValues[1]
             return if (REMIND_TRAIL_AT_CLOCK_RE.containsMatchIn(item)) null
@@ -323,4 +335,190 @@ internal object RouterFrames {
 
     /** Cancel and stop intents that a "I need to …" or "can I …" clause never runs (D7 amendment, 17 Dec 2026). */
     val CANCEL_INTENTS: Set<String> = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
+
+    // ── Frames 6, 6b and 7: remember, don't forget (ADR 0023, #2636) ───────────────────────────────────────────
+
+    /**
+     * Frame 6: "remember (that) S", "don't forget that S", "note that S", "keep in mind (that) S". S is stored verbatim.
+     * A lead that is not content ("this", "it", "to", "about", …) is not S: "remember this" and "remember to X" are
+     * other frames.
+     */
+    private val REMEMBER_THAT_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:remember(?:\s+that)?|(?:don't|do\s+not)\s+forget\s+that|note\s+that|keep\s+in\s+mind(?:\s+that)?)""" +
+            """\s+(?!(?:this|these|those|it|that|to|about|when|what|where|how|me|us|you|something|anything|everything|nothing)\b)(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Frame 6 content S, or null when [clause] is not a remember-that head. Verbatim, with its end punctuation removed. */
+    fun rememberThatContent(clause: String): String? =
+        REMEMBER_THAT_HEAD_RE.matchEntire(normalisedApostrophes(clause))?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')
+            ?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Frame 6b: "don't forget <noun phrase>" with no "to", "that" or "about". Group 1 is the noun phrase. A noun phrase
+     * that starts with "to" or "that" is frame 7 or 6, so it is not matched here.
+     */
+    private val DONT_FORGET_NOUN_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:don't|do\s+not)\s+forget\s+(?!(?:to|that|about|me|us|you|i|it|this)\b)(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Frame 6b: the noun phrase after "don't forget", or null when [clause] is not that head. */
+    fun dontForgetNoun(clause: String): String? =
+        DONT_FORGET_NOUN_HEAD_RE.matchEntire(normalisedApostrophes(clause))?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')
+            ?.takeIf { it.isNotEmpty() }
+
+    /** Frame 7: "remember to X" or "don't forget to X" (with a leading adjunct allowed). Group 1 is X. */
+    private val REMEMBER_TO_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A frame 7 clause: the time or day before the head (or null), and the task X. */
+    class RememberTo(val whenText: String?, val payload: String)
+
+    /** The frame 7 clause of [clause] (adjunct allowed), or null when no "remember to" / "don't forget to" head starts it. */
+    fun rememberTo(clause: String): RememberTo? {
+        val text = normalisedApostrophes(clause)
+        val adjunct = ADJUNCT_RE.find(text)?.takeIf { it.range.first == 0 }
+        val adjunctText = adjunct?.value?.trim()?.trimEnd(',')?.trim()
+        if (adjunct != null && (adjunctText == null || !REMIND_WHEN_WHOLE_RE.matches(adjunctText))) return null
+        val rest = if (adjunct != null) text.substring(adjunct.range.last + 1).trim() else text
+        val payload = REMEMBER_TO_HEAD_RE.matchEntire(rest)?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?') ?: return null
+        if (payload.isEmpty()) return null
+        return RememberTo(whenText = adjunctText, payload = payload)
+    }
+
+    /** A calendar task's first verb (frame 7 rule 1, owner ruling 17 Dec 2026): "put the dentist in my calendar", "add lunch…". */
+    private val CALENDAR_PAYLOAD_HEAD_RE = Regex(
+        """^(?:put|add|create|make|schedule|pop|block|set\s+up)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [payload] starts with a calendar verb, so a calendar match begins at its first token. */
+    fun startsWithCalendarVerb(payload: String): Boolean = CALENDAR_PAYLOAD_HEAD_RE.containsMatchIn(payload.trim())
+
+    /** A "remind me …" task (frame 5's shape, or a remind form frame 5 leaves to the older path): not a to-do item. */
+    private val REMIND_PAYLOAD_RE = Regex("""^remind\s+(?:me|us)\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [payload] starts with "remind me" or "remind us": frame 5's shape, which frame 7 never takes. */
+    fun isRemindPayload(payload: String): Boolean = REMIND_PAYLOAD_RE.containsMatchIn(payload.trim())
+
+    /** A message head in X ("tell Sarah to …", "text mum that …"): frame 9, not built yet, so the task never runs. */
+    private val MESSAGE_PAYLOAD_RE = Regex(
+        """^(?:tell|text|message|email|ask|sms)\s+(?!me\b|us\b|about\b)\S+(?:\s+\S+)?\s+(?:to|that|saying)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [payload] is a message request (frame 9): a framed-but-unbuilt frame, so the caller does not run it. */
+    fun isMessagePayload(payload: String): Boolean = MESSAGE_PAYLOAD_RE.containsMatchIn(payload.trim())
+
+    /**
+     * True when [payload] has a schedule of its own (a clock time, a day, a day part or an ordinal date), so it is a
+     * reminder. "at the shops" and "sit in the sun" are not schedules: the day reading is the trailing-day reading, which
+     * keeps a noun's "sun" as task text.
+     */
+    fun hasSchedule(payload: String): Boolean {
+        val tail = remindTail(payload)
+        return hasClockTime(payload) || tail?.day != null || tail?.time != null ||
+            REMIND_DAY_PART_RE.containsMatchIn(payload) || REMIND_ORDINAL_DATE_RE.containsMatchIn(payload)
+    }
+
+    private const val MONTH_NAME =
+        "(?:january|february|march|april|june|july|august|september|october|november|december)"
+
+    /**
+     * A named date or a birthday, anniversary or important date. These belong to the important-date rules, so frames 6 and 7
+     * leave them to the older path ("remember that Emily's birthday is 19 November" is save_important_date).
+     */
+    private val NAMED_DATE_RE = Regex(
+        """\b(?:birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b|\b$MONTH_NAME\b|\b\d{1,2}\s+may\b""" +
+            """|\b\d{4}-\d{2}-\d{2}\b|\bon\s+\d{1,2}\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [text] names a date or a birthday rule (see [NAMED_DATE_RE]). */
+    fun isNamedDate(text: String): Boolean = NAMED_DATE_RE.containsMatchIn(text)
+
+    /** A clock time in a noun phrase: "at 3", "at five", "by 5pm", "7:30 am", "noon". A day alone is not one (frame 6b). */
+    private val CLOCK_TIME_RE = Regex(
+        """\b(?:at|by)\s+(?:\d|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b)""" +
+            """|\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b|\b(?:noon|midnight)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [text] names a clock time (frame 6b: a timed noun phrase is a reminder). */
+    fun hasClockTime(text: String): Boolean = CLOCK_TIME_RE.containsMatchIn(text)
+
+    private val REMIND_ORDINAL_DATE_RE = Regex("""\b(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b|\bon\s+\d{1,2}\b""", RegexOption.IGNORE_CASE)
+
+    // Grocery check (ADR 0023 frame 7, #2613 and #2155): the exclusions are the #2613 lists, moved here unchanged except
+    // for two pattern fixes (possessive names and holiday food). "Mum's chutney" and "Easter eggs" are groceries, while
+    // "call mum", "with Sam" and "pick up the kids" are not.
+
+    /** A person or event word that makes an item not a grocery (#2613). Possessive "Mum's" or "Dad's" is an item, not a person. */
+    private val ITEM_NOT_LIST_RE = Regex(
+        """\b(?:reminders?|alarms?|timers?|notes?|calendar|appointments?|meetings?|events?|birthdays?|anniversar(?:y|ies)|parties|party""" +
+            """|christmas(?!\s+\S)|easter(?!\s+\S)""" +
+            """|(?:christmas|easter)\s+(?:party|parties|day|dinner|lunch|holidays?|presents?|gifts?|trip|tree|break|weekend|sales?|events?|celebrations?)""" +
+            """|today|tonight|tomorrow|yesterday|weekend|weeks?|days?|nights?|mornings?|afternoons?|evenings?|hours?|minutes?|mins?|seconds?|hrs?|months?|years?|trips?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?""" +
+            """|january|february|march|april|may|june|july|august|september|october|november|december|on|at|with|for|by|before|after|until|next|last|this|every|call|calls|ring|text|email|kids?|sam|am|pm)\b""" +
+            """|\b(?:mum|mom|dad)\b(?!['’]s\b)""" +
+            """|\d+\s*(?:am|pm|a\.m\.|p\.m\.|minutes?|mins?|hours?|hrs?|seconds?|days?|weeks?|months?|years?)\b|\d{1,2}:\d{2}|\b\d+(?:st|nd|rd|th)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "to …" inside an item ("eggs to the carpool", "milk to jam"): a destination, so the item is not a grocery item. */
+    private val ITEM_DESTINATION_RE = Regex("""\bto\s+\S""", RegexOption.IGNORE_CASE)
+
+    /** A negation inside the item ("don't", "never", "no" …) is not a grocery (#2613). */
+    private val ITEM_NEGATION_RE = Regex(
+        """\b(?:don['’]t|do\s+not|never|no|not|can['’]?t|won['’]?t|didn['’]?t|isn['’]?t|shouldn['’]?t)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The grocery verbs: "add", "buy", "pick up" and "grab" (not "get", which is "get the car serviced"). Group 1 is the item. */
+    private val GROCERY_TASK_RE = Regex("""^(?:add|buy|pick\s+up|grab)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+
+    /** An articles or possessive lead that is not part of the grocery item ("the milk" is "milk"). */
+    private val GROCERY_DETERMINER_RE = Regex("""^(?:the|a|an|some|my|your|our|of)\s+""", RegexOption.IGNORE_CASE)
+
+    /** The grocery item of an "add / buy / pick up / grab X" task, or null when X is not grocery-shaped. */
+    fun groceryItem(task: String): String? {
+        val item = addTaskItem(task) ?: return null
+        return groceryShape(item)
+    }
+
+    /** The item of an "add / buy / pick up / grab X" task, with any named list removed; null when the task is not one. */
+    fun addTaskItem(task: String): String? =
+        GROCERY_TASK_RE.matchEntire(withoutNamedList(task))?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')?.ifEmpty { null }
+
+    /** The grocery item of a bare noun phrase ("the milk"), or null when the phrase is not grocery-shaped (frame 6b). */
+    fun groceryNoun(phrase: String): String? = groceryShape(phrase.trim())
+
+    /** The item with its determiner removed, when no #2613 exclusion matches it. */
+    private fun groceryShape(item: String): String? {
+        if (item.isEmpty() || item.split(Regex("\\s+")).size > GROCERY_MAX_WORDS) return null
+        if (ITEM_NOT_LIST_RE.containsMatchIn(item) || ITEM_NEGATION_RE.containsMatchIn(item)) return null
+        // A destination in the item ("eggs to the carpool") is not a grocery list: only a named list may follow "to".
+        if (ITEM_DESTINATION_RE.containsMatchIn(item)) return null
+        // A second verb in the item ("milk and stop the timer") is not a grocery list, however it reads.
+        if (joinedToCommand(item)) return null
+        return item.replace(GROCERY_DETERMINER_RE, "").trim().ifEmpty { null }
+    }
+
+    /** A grocery item is a short list of items, so a long phrase is not one (the #2610 limit, raised to cover bulk adds). */
+    private const val GROCERY_MAX_WORDS = 8
+
+    /** The "list" that a task names ("add milk to the party list"): the list words, without "my" or "the"; null when none. */
+    private val NAMED_LIST_RE = Regex("""\s+to\s+(?:my|the)\s+((?:[\w'’-]+\s+)?list)$""", RegexOption.IGNORE_CASE)
+
+    /** The list a grocery or to-do task names, or null when the task names none. */
+    fun namedList(task: String): String? =
+        NAMED_LIST_RE.find(task.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() && it != "list" }
+
+    /** Removes the task's named-list phrase, so the item is what came before it. */
+    fun withoutNamedList(task: String): String = task.trim().replace(NAMED_LIST_RE, "").trim()
+
+    private fun normalisedApostrophes(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()
 }

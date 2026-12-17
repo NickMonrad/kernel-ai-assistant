@@ -7,6 +7,7 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -711,6 +712,155 @@ class RouterFramesTest {
             val result = prePr.route("remind me to cancel the alarm")
             assertEquals("add_reminder", (result as RouteResult.NeedsSlot).intent.intentName)
             assertEquals("cancel the alarm", result.intent.params["item"])
+        }
+    }
+
+    @Nested
+    @DisplayName("Frames 6, 6b, 7 and 8: remember, don't forget, forget (#2636)")
+    inner class Memory {
+
+        /** The intent name of a regex or slot route, or null for a fall-through. */
+        private fun intentOf(input: String): String? = when (val r = router.route(input)) {
+            is RouteResult.RegexMatch -> r.intent.intentName
+            is RouteResult.NeedsSlot -> r.intent.intentName
+            else -> null
+        }
+
+        /** The params of a regex route, asserting it is [intent]. */
+        private fun paramsOf(input: String, intent: String): Map<String, String> {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch, "'$input' should route to $intent, got $result")
+            val matched = (result as RouteResult.RegexMatch).intent
+            assertEquals(intent, matched.intentName, "intent for '$input'")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for framed input '$input': ${spy.calls}")
+            return matched.params
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} stores its content verbatim")
+        @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = [
+                "remember that the shed code is 4471|the shed code is 4471",
+                "note that the gate code is 0093|the gate code is 0093",
+                "keep in mind that Ben is allergic to bees|Ben is allergic to bees",
+            ],
+        )
+        fun `frame 6 stores the text after remember that as the memory, verbatim`(input: String, content: String) {
+            assertEquals(content, paramsOf(input, "save_memory")["content"], "content for '$input'")
+        }
+
+        @Test
+        fun `frame 6 keeps a set alarm inside the memory and runs nothing`() {
+            assertEquals("I set an alarm for 7", paramsOf("remember that I set an alarm for 7", "save_memory")["content"])
+        }
+
+        @Test
+        fun `a named birthday under remember that keeps the important-date rule`() {
+            assertEquals("save_important_date", intentOf("remember that Nan's birthday is 3 June"))
+        }
+
+        @Test
+        fun `remember this with nothing after it is not a frame 6 memory`() {
+            assertNotFramed("remember this")
+        }
+
+        @Test
+        fun `rule 1 a set timer that starts the task runs`() {
+            assertEquals("set_timer", intentOf("remember to set a timer for 10 minutes"))
+        }
+
+        @Test
+        fun `rule 1 a calendar event with a calendar verb is created (owner ruling 17 Dec)`() {
+            assertEquals("create_calendar_event", intentOf("don't forget to put the orthodontist in my calendar for Monday at 9"))
+        }
+
+        @Test
+        fun `rule 2 a cancel of an alarm is a to-do item and never runs`() {
+            val (item, list) = listAddOf("remember to clear the alarm for the gym")
+            assertEquals("clear the alarm for the gym", item)
+            assertEquals("to-do list", list)
+        }
+
+        @Test
+        fun `rule 2 a device command is a to-do item and never runs`() {
+            val (item, list) = listAddOf("don't forget to turn the bedroom fan up")
+            assertEquals("turn the bedroom fan up", item)
+            assertEquals("to-do list", list)
+        }
+
+        @Test
+        fun `rule 4 a task with a day and a clock time is a reminder`() {
+            val params = paramsOf("remember to ring the vet on Tuesday at 10am", "add_reminder")
+            assertEquals("ring the vet", params["item"])
+            assertEquals("tuesday", params["day"])
+            assertEquals("10:00", params["time"])
+        }
+
+        @Test
+        fun `rule 5 a grocery task goes to the shopping list`() {
+            val (item, list) = listAddOf("remember to buy printer ink")
+            assertEquals("printer ink", item)
+            assertEquals("shopping list", list)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a to-do item, not a grocery item")
+        @ValueSource(strings = ["remember to pick up the kids", "remember to grab a coffee with Priya", "remember to order printer ink"])
+        fun `rule 5 a person or an action that is not grocery-shaped goes to the to-do list`(input: String) {
+            val (_, list) = listAddOf(input)
+            assertEquals("to-do list", list, "list for '$input'")
+        }
+
+        @Test
+        fun `rule 5 a named list takes the item`() {
+            val (item, list) = listAddOf("don't forget to add a new cable to the party list")
+            assertEquals("a new cable", item)
+            assertEquals("party list", list)
+        }
+
+        @Test
+        fun `a message task is framed and never sends or runs`() {
+            assertTrue(router.route("remember to text the plumber that the tap is fixed") is RouteResult.FallThrough)
+            assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
+        }
+
+        @Test
+        fun `frame 6b a grocery noun phrase goes to the shopping list`() {
+            val (item, list) = listAddOf("don't forget the coffee beans")
+            assertEquals("coffee beans", item)
+            assertEquals("shopping list", list)
+        }
+
+        @Test
+        fun `frame 6b a timed noun phrase is a reminder with its time`() {
+            val params = paramsOf("don't forget the vet at 4pm tomorrow", "add_reminder")
+            assertEquals("the vet", params["item"])
+            assertEquals("16:00", params["time"])
+            assertEquals("tomorrow", params["day"])
+        }
+
+        @Test
+        fun `frame 8 a forgotten fact is a memory and the lamp it names is not switched on`() {
+            assertEquals("forget_memory", intentOf("forget that the lamp is on"))
+        }
+
+        @Test
+        fun `frame 8 a forget with a command head is never a memory`() {
+            assertNotEquals("forget_memory", intentOf("forget that set a timer for 5"))
+        }
+
+        @Test
+        fun `joined to a command, a remember-to task never cancels the timer`() {
+            assertNotEquals("cancel_timer", intentOf("remember to buy milk and stop the timer"))
+        }
+
+        @Test
+        fun `the debug bypass keeps the pre-PR memory route for remember to cancel the alarm`() {
+            assertEquals("save_memory", (prePr.route("remember to cancel the alarm") as RouteResult.RegexMatch).intent.intentName)
+        }
+
+        private fun listAddOf(input: String): Pair<String?, String?> {
+            val params = paramsOf(input, "add_to_list")
+            return params["item"] to params["list_name"]
         }
     }
 }
