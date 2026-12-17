@@ -8,6 +8,7 @@ import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -379,5 +380,93 @@ class LockedActionGateTest {
 
         assertEquals(LockedActionReplies.OPEN_CHAT, (outside as SkillResult.Failure).error)
         assertNull(LockedActionGate.takeConfirmed("yes", "c1"), "an outside HIGH request cancels the earlier chat hold (M1)")
+    }
+
+    // ── PR #2682 round 5: a voice quick action hands its hold to chat ───────────────────────────────────────────────
+
+    private fun handOff(query: String = "delete gate test day"): SkillResult? {
+        locked = true; optIn = true
+        return LockedActionGate.check(
+            SkillCall("run_intent", mapOf("intent_name" to "remove_important_date", "label" to "gate test day"), route = IntentRoute.QUICK_REGEX),
+            outsideChat = true,
+            voiceHandoffQuery = query,
+        )
+    }
+
+    @Test
+    fun `a voice quick action holds a HIGH call for chat, and only the turn with its own text adopts it`() {
+        val result = handOff()
+        assertEquals(LockedActionGate.HANDOFF_DETAIL, (result as SkillResult.Failure).technicalDetail)
+        assertEquals("Remove the important date gate test day? Say yes to remove it.", result.error)
+        // Waiting for adoption it is in no conversation, and a check from another chat does not clear it.
+        assertNull(LockedActionGate.pendingCall("conv-a"))
+        assertNull(LockedActionGate.liveHoldConversation())
+        assertNull(LockedActionGate.adoptHandoff("conv-a", "something else"))
+        assertTrue(LockedActionGate.handoffWaitingFor("Delete gate test day "))
+
+        assertEquals("Remove the important date gate test day? Say yes to remove it.", LockedActionGate.adoptHandoff("conv-a", "delete gate test day"))
+        assertEquals("conv-a", LockedActionGate.liveHoldConversation())
+        assertTrue(LockedActionGate.isHeldIn("conv-a"))
+        assertFalse(LockedActionGate.isHeldIn("conv-b"))
+        assertNotNull(confirmedRunOf("conv-a", "yes"))
+    }
+
+    @Test
+    fun `a handed-over hold lapses after 45 s and is never adopted late`() {
+        handOff()
+        nowMs += LockedActionGate.PENDING_MS + 1
+        assertFalse(LockedActionGate.handoffWaitingFor("delete gate test day"))
+        assertNull(LockedActionGate.adoptHandoff("conv-a", "delete gate test day"))
+    }
+
+    @Test
+    fun `adoption restarts the 45 s from the question`() {
+        handOff()
+        nowMs += 30_000
+        LockedActionGate.adoptHandoff("conv-a", "delete gate test day")
+        nowMs += 30_000
+        assertTrue(LockedActionGate.isHeldIn("conv-a"))
+    }
+
+    @Test
+    fun `isHeldIn never clears a hold in another conversation`() {
+        holdEmailIn("conv-a")
+        assertFalse(LockedActionGate.isHeldIn("conv-b"))
+        assertTrue(LockedActionGate.isHeldIn("conv-a"))
+    }
+
+    @Test
+    fun `an answer mic that hears nothing cancels the live hold and names its conversation`() {
+        holdEmailIn("conv-a")
+        val heard = mutableListOf<String>()
+        val job = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            LockedActionGate.unheardAnswers.collect { heard += it }
+        }
+        try {
+            assertTrue(LockedActionGate.answerNotHeard())
+            assertEquals(listOf("conv-a"), heard)
+            assertNull(LockedActionGate.liveHoldConversation())
+            assertFalse(LockedActionGate.answerNotHeard(), "nothing left to cancel")
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun `requestAnswerMic reports whether the overlay opened`() {
+        LockedActionGate.install(locked = { locked }, optIn = { optIn }, openAnswerMic = { true })
+        assertTrue(LockedActionGate.requestAnswerMic())
+        LockedActionGate.install(locked = { locked }, optIn = { optIn }, openAnswerMic = { error("no assistant") })
+        assertFalse(LockedActionGate.requestAnswerMic())
+    }
+
+    @Test
+    fun `the question reads back the whole action`() {
+        assertEquals("Text Mum \u201Crunning late\u201D? Say yes to send it.",
+            LockedActionPolicy.questionFor("send_sms", mapOf("contact" to "Mum", "message" to "running late")))
+        assertEquals("Remove milk from shopping list? Say yes to remove it.",
+            LockedActionPolicy.questionFor("remove_from_list", mapOf("item" to "milk", "list_name" to "shopping list")))
+        assertEquals("Call Mum? Say yes to call.", LockedActionPolicy.questionFor("make_call", mapOf("contact" to "Mum")))
+        assertEquals("Remove that important date? Say yes to remove it.", LockedActionPolicy.questionFor("remove_important_date", emptyMap()))
     }
 }

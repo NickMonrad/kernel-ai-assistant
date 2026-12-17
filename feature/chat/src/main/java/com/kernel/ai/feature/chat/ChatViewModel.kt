@@ -890,6 +890,18 @@ class ChatViewModel @Inject constructor(
     private var heatSpeechHandled = false
 
     init {
+        // #2673: the lock-screen answer mic heard nothing for this chat's held action, so it is cancelled: say so.
+        viewModelScope.launch {
+            LockedActionGate.unheardAnswers.collect { heldIn ->
+                if (heldIn == conversationId) {
+                    pendingVoiceReply = false
+                    endOpenQuestion(LockedActionReplies.CANCELLED)
+                }
+            }
+        }
+    }
+
+    init {
         // #2579: speech that plays after generation (Kokoro, Sherpa) is not covered by the generation collector. At CRITICAL it
         // finishes its chunk too. The tier flag resets when the heat falls, so each CRITICAL episode is handled once.
         viewModelScope.launch {
@@ -969,6 +981,9 @@ class ChatViewModel @Inject constructor(
      * path may reopen the mic (back-and-forth re-arm). Mirrors ActionsViewModel.backgroundPaused (#1918).
      */
     private var backgroundPaused = false
+
+    /** #2673: the reply now speaking is a held locked action's question; its end opens the lock-screen answer mic. */
+    private var answerMicAfterSpeech = false
 
     /** Set by Home (#1927) until the chat resumes: a voice initial query queued before Home is sent as text. */
     private var stoppedByHome = false
@@ -1446,12 +1461,19 @@ class ChatViewModel @Inject constructor(
                         }
                         val shouldHandleCompletion = awaitingVoicePlaybackCompletion
                         val reopenForSlotQuestion = reopenMicAfterSpeech
+                        val answerMicForHold = answerMicAfterSpeech
                         awaitingVoicePlaybackCompletion = false
                         releaseReplySpeechHold()
                         reopenMicAfterSpeech = false
+                        answerMicAfterSpeech = false
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
+                            // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
+                            answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
+                                _voiceMode.value = null
+                                LockedActionGate.requestAnswerMic()
+                            }
                             _voiceMode.value == VoiceMode.BackAndForth -> rearmVoiceInput()
                             // One-shot slot question: reopen the mic once (#2083). Other one-shot answers end here.
                             reopenForSlotQuestion && _voiceMode.value == VoiceMode.OneShot && !backgroundPaused -> rearmVoiceInput()
@@ -2804,7 +2826,7 @@ class ChatViewModel @Inject constructor(
      */
     private fun onSilentChatCapture(message: String, handedOff: Boolean) {
         // #2673: silence answers a held HIGH action's question with no, so it is cancelled and never re-asked.
-        if (LockedActionGate.cancelPending()) {
+        if (LockedActionGate.isHeldIn(conversationId) && LockedActionGate.cancelPending()) {
             endOpenQuestion(LockedActionReplies.CANCELLED)
             return
         }
@@ -3248,7 +3270,9 @@ class ChatViewModel @Inject constructor(
         replaceInputText(normalized)
         pendingQuickActionHoldSeq = quickActionHoldSeq
         val voiceHandoff = speakResponse && !stoppedByHome
-        handoffAckMayBePlaying = voiceHandoff && spokenResponsesEnabled
+        // #2673: a locked action's question or answer comes from Actions without a spoken acknowledgement to wait for.
+        val lockedHoldTurn = LockedActionGate.handoffWaitingFor(normalized) || LockedActionGate.isHeldIn(conversationId)
+        handoffAckMayBePlaying = voiceHandoff && spokenResponsesEnabled && !lockedHoldTurn
         sendMessage(if (voiceHandoff) SubmitMode.Voice else SubmitMode.Text)
         // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
@@ -3426,8 +3450,10 @@ class ChatViewModel @Inject constructor(
             var isToolQueryForTurn = false
             // #2673: a HIGH action held on a locked phone runs only on a spoken yes in this conversation. Anything
             // else cancels it. Answered before the independent-command reset below, so a failed reset cannot drop it (review 5).
+            // #2673: a handed-over or held locked action is asked or answered before the reset, routing or generation.
+            // Kept to one call here: sendMessage's coroutine is at the JVM method-size limit.
             LockedActionGate.beginTurn(convId)
-            if (answerHeldFirst(convId, text)) return@launch
+            if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
@@ -6380,8 +6406,10 @@ class ChatViewModel @Inject constructor(
             (
                 conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
                     pendingPlaceDidYouMean != null ||
-                    LockedActionGate.pendingCall(conversationId) != null
+                    LockedActionGate.isHeldIn(conversationId)
             )
+        // #2673: a held locked action's question, spoken on a locked phone, opens the lock-screen mic once for the answer.
+        answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId)
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
             if (handoffAckMayBePlaying) awaitHandoffAckStop()
@@ -6641,15 +6669,6 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * #2673: answers a held yes or no before any routing or generation. A hold lives only while the phone stays locked (see
-     * [LockedActionGate]): an unlock clears it, so a later "no" is an ordinary message. Returns true when answered here.
-     */
-    private suspend fun answerHeldFirst(convId: String, text: String): Boolean {
-        lockHoldDelivered = null
-        return LockedActionGate.pendingCall(convId) != null && answerHeldLockedAction(convId, text)
-    }
-
-    /**
      * #2673: a turn that ends in an error, a refused background start or a stop still shows and speaks the gate's text when
      * the gate held or refused something this turn. Returns true when it did, so the caller skips its generic failure text.
      */
@@ -6665,8 +6684,43 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * #2673: answers a turn while a HIGH action waits for a spoken yes. A yes runs it and replies, and returns true. Any
-     * other answer cancels it, and the turn carries on as a normal message (returns false).
+     * #2673, before the reset, routing or generation. A voice quick action's locked HIGH call held for this chat is adopted
+     * by the turn with the quick action's own text, which asks its question aloud. A held action is answered: yes runs it,
+     * no ends the turn with the cancel text, any other reply cancels it and carries on (returns false).
+     * A turn that ends here shows and saves the user's words, then releases the turn's service hold as the main path's
+     * finally does: kept to the speech when a voice reply is playing.
+     */
+    private suspend fun lockedHoldEndsTurn(convId: String, text: String, submitMode: SubmitMode, handoffSeq: Int): Boolean {
+        lockHoldDelivered = null
+        val question = LockedActionGate.adoptHandoff(convId, text)
+        val held = question == null && LockedActionGate.isHeldIn(convId)
+        if (question == null && !held) return false
+        if (held && !LockedActionPolicy.isYes(text) && !LockedActionPolicy.isNo(text)) {
+            // Not an answer: the hold is dropped and the turn carries on as a normal message.
+            LockedActionGate.cancelPending()
+            return false
+        }
+        val firstMessage = _messages.value.isEmpty()
+        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
+        conversationRepository.addMessage(convId, "user", text)
+        if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
+            val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
+            conversationRepository.renameConversation(convId, placeholder)
+            _conversationTitle.value = placeholder
+            titleIsPlaceholder = true
+        }
+        if (question != null) replyLockGateHold(convId, question) else answerHeldLockedAction(convId, text)
+        if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {
+            holdReplySpeech(handoffSeq)
+        } else {
+            InferenceGenerationService.endVoiceHandoff(handoffSeq)
+        }
+        return true
+    }
+
+    /**
+     * #2673: answers a held HIGH action with a yes (runs it and replies) or a clear no (cancels it with the cancel text).
+     * Returns true when the turn ends here; [lockedHoldEndsTurn] calls it only for a yes or a no.
      */
     private suspend fun answerHeldLockedAction(convId: String, text: String): Boolean {
         val confirmed = LockedActionGate.takeConfirmed(text, convId)
@@ -6674,7 +6728,6 @@ class ChatViewModel @Inject constructor(
             // Clears the hold even when the phone has since woken, so a stale hold cannot answer a later turn (#2673).
             LockedActionGate.cancelPending()
             appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
-            // A clear no ends the turn here. Any other reply clears the hold and carries on as a normal message (#2673).
             return LockedActionPolicy.isNo(text)
         }
         val heldSkill = skillRegistry.get(confirmed.skillName)

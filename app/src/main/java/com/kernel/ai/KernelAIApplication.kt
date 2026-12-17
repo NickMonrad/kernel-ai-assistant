@@ -197,6 +197,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
             blockedWhileLocked = {
                 GlobalScope.launch(Dispatchers.IO) { lockedActionPreferences.markBlockedWhileLocked() }
             },
+            // The answer to a held question is heard by the lock-screen voice overlay, opened through the assistant session.
+            openAnswerMic = { com.kernel.ai.assistant.JandalVoiceInteractionService.showLockedAnswerSession() },
         )
 
         // #2575: typed "how do you pronounce X" reads the TTS lexicon for te reo place names. The lexicon otherwise

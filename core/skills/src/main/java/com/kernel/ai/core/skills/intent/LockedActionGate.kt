@@ -5,6 +5,9 @@ import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.KernelAIToolSet
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /** What the lock-screen gate does with one action (#2673). */
 sealed interface LockedActionDecision {
@@ -68,15 +71,24 @@ object LockedActionPolicy {
         }
     }
 
-    /** The spoken question for a HIGH action, e.g. "Call Mum? Say yes to call." */
+    /**
+     * The spoken question for a HIGH action. It reads back the whole action, with the values a slot question filled in,
+     * e.g. "Text Mum "running late"? Say yes to send it." (#2673).
+     */
     fun questionFor(intentName: String, arguments: Map<String, String>): String {
-        val who = arguments["contact"]?.trim()?.takeIf { it.isNotEmpty() }
+        fun arg(vararg keys: String): String? =
+            keys.firstNotNullOfOrNull { key -> arguments[key]?.trim()?.takeIf { it.isNotEmpty() } }
+        val who = arg("contact") ?: "that person"
+        val message = arg("message", "body")?.let { " \u201C$it\u201D" }.orEmpty()
         return when (intentName) {
-            "make_call" -> "Call ${who ?: "that person"}? Say yes to call."
-            "send_sms" -> "Text ${who ?: "that person"}? Say yes to send it."
-            "send_email" -> "Email ${who ?: "that person"}? Say yes to send it."
-            "remove_important_date" -> "Remove that important date? Say yes to remove it."
-            "remove_from_list" -> "Remove that item from your list? Say yes to remove it."
+            "make_call" -> "Call $who? Say yes to call."
+            "send_sms" -> "Text $who$message? Say yes to send it."
+            "send_email" -> "Email $who${arg("subject")?.let { " about $it" }.orEmpty()}? Say yes to send it."
+            "remove_important_date" -> arg("label")?.let { "Remove the important date $it? Say yes to remove it." }
+                ?: "Remove that important date? Say yes to remove it."
+            "remove_from_list" -> arg("item")?.let { item ->
+                "Remove $item from ${arg("list_name") ?: "your list"}? Say yes to remove it."
+            } ?: "Remove that item from your list? Say yes to remove it."
             "confirm_forget_memory" -> "Forget that? Say yes to forget it."
             else -> "Say yes to go ahead."
         }
@@ -119,16 +131,34 @@ object LockedActionGate {
     @Volatile private var turnScope: String? = null
     @Volatile private var turnHold: String? = null
     @Volatile private var turnHeldHigh = false
+    /** The question asked for the held action, kept so a chat that adopts a quick-action hold can show it. */
+    @Volatile private var pendingQuestion: String? = null
+    /** The quick action text a hold handed to chat was asked for; only the chat turn with this text adopts it. */
+    @Volatile private var handoffQuery: String? = null
+    @Volatile private var answerMic: () -> Boolean = { false }
+    private val unheard = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /**
+     * Conversations whose held action the answer mic heard nothing for (silence, or the overlay closed). The hold is
+     * already cancelled; the chat says "Okay, I won't do that." (#2673).
+     */
+    val unheardAnswers: SharedFlow<String> = unheard.asSharedFlow()
     private val registry by lazy { IntentContractRegistry() }
 
     /** Milliseconds now. Tests replace it to check the lapse rule. */
     @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
 
     /** Wires the device state. [locked] is true for screen-off or keyguard-locked; [optIn] is the saved setting. */
-    fun install(locked: () -> Boolean, optIn: () -> Boolean, blockedWhileLocked: () -> Unit = {}) {
+    fun install(
+        locked: () -> Boolean,
+        optIn: () -> Boolean,
+        blockedWhileLocked: () -> Unit = {},
+        openAnswerMic: () -> Boolean = { false },
+    ) {
         lockedNow = locked
         optInNow = optIn
         onBlocked = blockedWhileLocked
+        answerMic = openAnswerMic
     }
 
     /** The device state the gate sees: true when the phone is locked or the screen is off. */
@@ -148,35 +178,105 @@ object LockedActionGate {
     fun turnHoldText(): String? = turnHold
 
     /**
-     * The held action when it can still be confirmed in [conversationId]: same conversation, phone still locked, not
-     * lapsed. Anything else clears it and returns null. The live check is the only way to read it.
+     * The held action when it can still be confirmed in [conversationId]: same conversation and not lapsed. A hold in
+     * another conversation, or a lapsed one, is cleared and null is returned. A hold a quick action handed to chat is
+     * not in any conversation until a chat adopts it ([adoptHandoff]), so it reads as null here without being cleared.
      */
     fun pendingCall(conversationId: String?): SkillCall? {
         val held = pending ?: return null
-        val live = conversationId != null &&
-            conversationId == pendingScope &&
-            clock() - pendingSince <= PENDING_MS
-        if (!live) {
-            pending = null
+        if (lapsed()) {
+            clearHold()
+            return null
+        }
+        if (pendingScope == HANDOFF_SCOPE) return null
+        if (conversationId == null || conversationId != pendingScope) {
+            clearHold()
             return null
         }
         return held
     }
 
+    /** True when a live hold waits in [conversationId]. Unlike [pendingCall] it never clears a hold. */
+    fun isHeldIn(conversationId: String?): Boolean = conversationId != null && liveHoldConversation() == conversationId
+
+    /** The conversation a live hold waits in, or null (none, lapsed, or not yet adopted by a chat). */
+    fun liveHoldConversation(): String? {
+        if (pending == null || lapsed()) return null
+        return pendingScope?.takeIf { it != HANDOFF_SCOPE }
+    }
+
+    /** True when a voice quick action handed over a live hold for a chat turn with [text] (see [adoptHandoff]). */
+    fun handoffWaitingFor(text: String): Boolean =
+        pending != null && pendingScope == HANDOFF_SCOPE && !lapsed() && normalise(text) == handoffQuery?.let(::normalise)
+
     /**
-     * Drops the waiting action. Returns true only when it was still live (not lapsed and confirmable). A lapsed or
-     * unlocked hold is cleared without counting as a cancel.
+     * A chat turn adopts the hold a voice quick action handed over (#2673): only the turn whose [text] is the quick
+     * action's own, while it has not lapsed. The hold moves to [conversationId] and its 45 s restart now, when the
+     * question is asked. Returns the question to show and speak, or null.
+     */
+    fun adoptHandoff(conversationId: String, text: String): String? {
+        if (pending == null || pendingScope != HANDOFF_SCOPE) return null
+        if (lapsed()) {
+            clearHold()
+            return null
+        }
+        if (normalise(text) != handoffQuery?.let(::normalise)) return null
+        pendingScope = conversationId
+        pendingSince = clock()
+        handoffQuery = null
+        turnScope = conversationId
+        turnHeldHigh = true
+        turnHold = pendingQuestion
+        JandalEvents.record("lock_gate", "handoff_adopted")
+        return pendingQuestion
+    }
+
+    /**
+     * Drops the waiting action. Returns true only when it was still live (not lapsed). A lapsed hold is cleared without
+     * counting as a cancel.
      */
     fun cancelPending(): Boolean {
-        val live = pendingCall(pendingScope) != null
-        pending = null
+        val live = pending != null && !lapsed()
+        clearHold()
         return live
     }
+
+    /**
+     * Opens the mic once for the answer to a held question while the phone is locked, through the lock-screen voice
+     * overlay. False when it could not open; the hold then waits for an answer in chat until it lapses.
+     */
+    fun requestAnswerMic(): Boolean {
+        val opened = runCatching { answerMic() }.getOrDefault(false)
+        JandalEvents.record("lock_gate", "answer_mic", "opened" to opened)
+        return opened
+    }
+
+    /**
+     * The answer mic heard nothing (silence, or the overlay was closed): silence means no. Cancels a live hold and tells
+     * its chat, which says "Okay, I won't do that.". True when a live hold was cancelled.
+     */
+    fun answerNotHeard(): Boolean {
+        val conversation = liveHoldConversation() ?: return false
+        clearHold()
+        JandalEvents.record("lock_gate", "answer_unheard")
+        unheard.tryEmit(conversation)
+        return true
+    }
+
+    private fun lapsed(): Boolean = clock() - pendingSince > PENDING_MS
+
+    private fun clearHold() {
+        pending = null
+        pendingQuestion = null
+        handoffQuery = null
+    }
+
+    private fun normalise(text: String): String = text.trim().lowercase()
 
     /** The waiting action when [text] is a yes in [conversationId]. It is cleared either way. */
     fun takeConfirmed(text: String, conversationId: String?): SkillCall? {
         val call = pendingCall(conversationId) ?: return null
-        pending = null
+        clearHold()
         return if (LockedActionPolicy.isYes(text)) call.copy(route = IntentRoute.CONFIRMATION) else null
     }
 
@@ -195,8 +295,12 @@ object LockedActionGate {
         else -> registry.riskLevel(intent)
     }
 
-    /** Null when the call may run. Otherwise the refusal, or the question that holds it until a yes. */
-    fun check(call: SkillCall, outsideChat: Boolean = false): SkillResult? {
+    /**
+     * Null when the call may run. Otherwise the refusal, or the question that holds it until a yes. A voice quick action
+     * passes [voiceHandoffQuery] (its own text): a HIGH call it makes is then held for the chat it hands over to, which
+     * asks the question and takes the spoken answer (see [adoptHandoff]). Other callers outside chat get [LockedActionReplies.OPEN_CHAT].
+     */
+    fun check(call: SkillCall, outsideChat: Boolean = false, voiceHandoffQuery: String? = null): SkillResult? {
         val intent = intentNameOf(call)
         val risk = riskOf(call, intent)
         val locked = lockedNow()
@@ -223,13 +327,24 @@ object LockedActionGate {
         return when (decision) {
             is LockedActionDecision.Run -> null
             is LockedActionDecision.AskByVoice -> {
+                val question = LockedActionPolicy.questionFor(intent ?: call.skillName, call.arguments)
+                if (outsideChat && voiceHandoffQuery != null) {
+                    // A voice quick action: held for the chat it hands over to. It replaces any older hold.
+                    clearHold()
+                    pending = call
+                    pendingQuestion = question
+                    pendingSince = clock()
+                    pendingScope = HANDOFF_SCOPE
+                    handoffQuery = voiceHandoffQuery
+                    return SkillResult.Failure(call.skillName, question, technicalDetail = HANDOFF_DETAIL)
+                }
                 if (outsideChat) {
                     // No chat to answer in: say so and hold nothing. An earlier chat hold must not survive to a later yes (M1).
                     cancelPending()
                     return SkillResult.Failure(call.skillName, LockedActionReplies.OPEN_CHAT, technicalDetail = "locked_voice_yes")
                 }
-                val question = LockedActionPolicy.questionFor(intent ?: call.skillName, call.arguments)
                 pending = call
+                pendingQuestion = question
                 pendingSince = clock()
                 pendingScope = turnScope
                 turnHeldHigh = true
@@ -260,15 +375,16 @@ object LockedActionGate {
         }
     }
 
-    /**
-     * For a caller outside chat (Actions tab, widget). It cannot take a spoken yes, so a hold it receives is cancelled
-     * at once and the user is pointed at chat. Nothing waits for a later chat turn.
-     */
-
     /** How long a held HIGH action waits for a yes. Past this it lapses: a late "yes" never runs it. */
     const val PENDING_MS = 45_000L
 
+    /** technicalDetail of a HIGH call a voice quick action handed to chat for its spoken yes. */
+    const val HANDOFF_DETAIL = "locked_handoff"
+
     private const val RUN_INTENT = "run_intent"
+
+    /** Scope of a hold a quick action handed to chat, before a chat adopts it. Never a conversation id. */
+    private const val HANDOFF_SCOPE = "\u0000quick_action_handoff"
 }
 
 /** Replies for a held or cancelled locked action. Plain words, like the other skill replies. */

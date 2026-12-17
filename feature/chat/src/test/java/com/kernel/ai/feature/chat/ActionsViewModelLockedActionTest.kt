@@ -1,0 +1,241 @@
+package com.kernel.ai.feature.chat
+
+import android.util.Log
+import com.kernel.ai.core.inference.InferenceGenerationService
+import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.memory.dao.QuickActionDao
+import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionReplies
+import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
+import com.kernel.ai.core.voice.SpeechStopCoordinator
+import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputController
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import com.kernel.ai.core.voice.VoiceNotice
+import com.kernel.ai.core.voice.VoiceOutputController
+import com.kernel.ai.core.voice.VoiceOutputEvent
+import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.VoiceOutputResult
+import com.kernel.ai.core.voice.VoiceOutputStreamingSession
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * #2673 (PR #2682): the voice quick action on a locked phone (wake word or side key overlay). A HIGH call is handed to
+ * chat, which asks the question aloud; the next voice command while it waits is its answer, sent to the conversation
+ * that asked. Slots are asked first and a slot answer never confirms.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ActionsViewModelLockedActionTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    private val quickIntentRouter: QuickIntentRouter = mockk(relaxed = true)
+    private val skillRegistry: SkillRegistry = mockk()
+    private val quickActionDao: QuickActionDao = mockk()
+    private val voiceInputController: VoiceInputController = mockk(relaxed = true)
+    private val voiceOutputController: VoiceOutputController = mockk(relaxed = true)
+    private val voiceOutputPreferences: VoiceOutputPreferences = mockk()
+    private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
+    private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
+
+    private val runs = mutableListOf<SkillCall>()
+    private val runIntent = object : Skill {
+        override val name = "run_intent"
+        override val description = "Run intent"
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult {
+            runs += call
+            return SkillResult.Success("done")
+        }
+    }
+
+    private var locked = true
+    private var optIn = true
+    private lateinit var viewModel: ActionsViewModel
+
+    @BeforeEach
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
+        locked = true
+        optIn = true
+        runs.clear()
+        LockedActionGate.install(locked = { locked }, optIn = { optIn })
+        LockedActionGate.beginTurn(null)
+        LockedActionGate.cancelPending()
+
+        every { quickActionDao.observeAll() } returns flowOf(emptyList<QuickActionEntity>())
+        coEvery { quickActionDao.insert(any()) } just Runs
+        every { skillRegistry.get(any()) } answers { if (firstArg<String>() == "run_intent") runIntent else null }
+        every { voiceInputController.events } returns voiceInputEvents
+        every { voiceInputController.notices } returns MutableSharedFlow<VoiceNotice>(replay = 1)
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = VoiceOutputResult.Spoken
+        }
+        coEvery { voiceOutputController.speak(any()) } returns VoiceOutputResult.Spoken
+        every { voiceOutputController.events } returns voiceOutputEvents
+        every { voiceOutputController.replyAccepted } returns MutableStateFlow(false)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(true)
+        every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
+        every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
+        every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+
+        viewModel = ActionsViewModel(
+            quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
+            skillRegistry = skillRegistry,
+            quickActionDao = quickActionDao,
+            speechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
+            voiceInputController = voiceInputController,
+            voiceOutputController = voiceOutputController,
+            voiceOutputPreferences = voiceOutputPreferences,
+            startListeningCuePlayer = mockk<StartListeningCuePlayer>(relaxed = true),
+            voiceInputPreferences = mockk(relaxed = true),
+            kokoroBackgroundWarmUp = mockk(relaxed = true),
+        )
+    }
+
+    @AfterEach
+    fun tearDown() {
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        LockedActionGate.cancelPending()
+        Dispatchers.resetMain()
+        unmockkStatic(Log::class)
+        unmockkObject(InferenceGenerationService.Companion)
+    }
+
+    private fun routeRemoval(text: String) {
+        every { quickIntentRouter.route(text) } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent("remove_important_date", mapOf("label" to "gate test day")),
+        )
+    }
+
+    @Test
+    fun `locked with the setting ON, a voice HIGH request is handed to chat for its spoken question, not refused (#2682 item 3)`() =
+        runTest(dispatcher) {
+            val events = mutableListOf<ActionsViewModel.UiEvent>()
+            backgroundScope.launch { viewModel.events.collect { events += it } }
+            routeRemoval("delete gate test day from my important dates")
+
+            viewModel.executeAction("delete gate test day from my important dates", InputMode.Voice, holdSeq = 7)
+            advanceUntilIdle()
+
+            assertTrue(runs.isEmpty(), "nothing runs before the spoken yes")
+            assertEquals(
+                listOf(ActionsViewModel.UiEvent.NavigateToChat("delete gate test day from my important dates", speakResponse = true, holdSeq = 7)),
+                events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+            )
+            assertTrue(LockedActionGate.handoffWaitingFor("delete gate test day from my important dates"))
+        }
+
+    @Test
+    fun `a typed Actions request for a HIGH action still says open chat and holds nothing`() = runTest(dispatcher) {
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+        routeRemoval("delete gate test day from my important dates")
+
+        viewModel.executeAction("delete gate test day from my important dates", InputMode.Text)
+        advanceUntilIdle()
+
+        assertTrue(runs.isEmpty())
+        assertTrue(events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().isEmpty())
+        assertFalse(LockedActionGate.handoffWaitingFor("delete gate test day from my important dates"))
+        io.mockk.coVerify {
+            quickActionDao.insert(match { it.resultText == LockedActionReplies.OPEN_CHAT })
+        }
+    }
+
+    @Test
+    fun `while a held action waits, the next voice command goes to the conversation that asked (#2682 item 2)`() =
+        runTest(dispatcher) {
+            LockedActionGate.beginTurn("conv-hold")
+            LockedActionGate.check(SkillCall("remove_important_date", mapOf("label" to "gate test day"), route = IntentRoute.LLM_TOOL))
+            assertTrue(LockedActionGate.isHeldIn("conv-hold"))
+            val events = mutableListOf<ActionsViewModel.UiEvent>()
+            backgroundScope.launch { viewModel.events.collect { events += it } }
+
+            viewModel.executeAction("no", InputMode.Voice, holdSeq = 9)
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(ActionsViewModel.UiEvent.NavigateToChat("no", speakResponse = true, holdSeq = 9, conversationId = "conv-hold")),
+                events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+            )
+            io.mockk.verify(exactly = 0) { quickIntentRouter.route("no") }
+            assertTrue(LockedActionGate.isHeldIn("conv-hold"), "the hold waits for that conversation to answer it")
+        }
+
+    @Test
+    fun `slots are asked first, the slot answer yes never confirms, and the question reads back the whole action (#2682 item 4)`() =
+        runTest(dispatcher) {
+            val events = mutableListOf<ActionsViewModel.UiEvent>()
+            backgroundScope.launch { viewModel.events.collect { events += it } }
+            every { quickIntentRouter.route("send a text to Mum") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Mum")),
+                missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to {contact}?"),
+            )
+
+            viewModel.executeAction("send a text to Mum", InputMode.Voice)
+            advanceUntilIdle()
+            // The slot question comes first: no gate question, nothing held, nothing run.
+            assertEquals("send_sms", viewModel.pendingSlot.value?.request?.intentName)
+            assertFalse(LockedActionGate.handoffWaitingFor("send a text to Mum"))
+
+            viewModel.onSlotReply("yes", InputMode.Voice)
+            advanceUntilIdle()
+
+            assertTrue(runs.isEmpty(), "a slot answer of yes must not confirm the send: runs=$runs")
+            assertEquals(
+                listOf(ActionsViewModel.UiEvent.NavigateToChat("send a text to Mum", speakResponse = true)),
+                events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+            )
+            io.mockk.coVerify {
+                quickActionDao.insert(match { it.resultText == "Text Mum “yes”? Say yes to send it." })
+            }
+            assertTrue(LockedActionGate.handoffWaitingFor("send a text to Mum"))
+        }
+}

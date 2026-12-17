@@ -19,13 +19,20 @@ object SkillOutcomeEvents {
         arguments: Map<String, String>,
         route: IntentRoute,
         outsideChat: Boolean = false,
-    ): SkillResult = execute(skill, SkillCall(skill.name, arguments, route = route), outsideChat)
+        voiceHandoffQuery: String? = null,
+    ): SkillResult = execute(skill, SkillCall(skill.name, arguments, route = route), outsideChat, voiceHandoffQuery)
 
     /** Runs [call] and records its outcome. Used by the Gemma native tool path with its token budget (#1870). */
-    suspend fun execute(skill: Skill, call: SkillCall, outsideChat: Boolean = false): SkillResult {
+    suspend fun execute(
+        skill: Skill,
+        call: SkillCall,
+        outsideChat: Boolean = false,
+        voiceHandoffQuery: String? = null,
+    ): SkillResult {
         // #2673: the one gate before any skill runs. A refused or held call never reaches skill.execute.
-        // An outside-chat caller (widget, Actions) cannot take a spoken yes and never writes the chat's hold.
-        val held = LockedActionGate.check(call, outsideChat)
+        // An outside-chat caller (widget, Actions) cannot take a spoken yes and never writes the chat's hold. A voice
+        // quick action ([voiceHandoffQuery]) hands a HIGH call to chat, which asks and takes the spoken answer.
+        val held = LockedActionGate.check(call, outsideChat, voiceHandoffQuery)
         return (held ?: skill.execute(call)).also { record(call, it) }
     }
 
