@@ -22,6 +22,7 @@ Run it, then feed its JSON to `scripts/import_router_test_phrases.py`, which mer
 """
 
 import argparse
+import bisect
 import fnmatch
 import json
 import os
@@ -492,10 +493,70 @@ class RawExpectation:
         self.forbidden = []
         self.frame = None
         self.kinds = set()
+        # True when the intent is read through a helper or a `when` that also accepts NeedsSlot: the source passes for
+        # RegexMatch or NeedsSlot, so the row is `intent_or_slot`, not `intent`.
+        self.lenient = False
 
 
-def read_body_assertions(body):
+def lenient_helper_names(src):
+    """Names of the file's functions whose body routes both RegexMatch and NeedsSlot (e.g. intentOf, routeToNote)."""
+    out = set()
+    for m in re.finditer(r'\bfun\s+(?:`[^`]+`|([A-Za-z_][A-Za-z0-9_]*))\s*\(', src):
+        name = m.group(1)
+        if not name:
+            continue
+        rest = src[m.end():m.end() + 1500]
+        cut = re.search(r'\n\s*(?:private\s+|internal\s+|override\s+)?(?:fun\s|@)', rest)
+        text = rest[:cut.start()] if cut else rest
+        if 'RegexMatch' in text and 'NeedsSlot' in text:
+            out.add(name)
+    return out
+
+
+def blank_lenient_whens(body):
+    """Blank (same length) every `when` block that has both a RegexMatch and a NeedsSlot branch.
+
+    Returns (text, names): the text, and the names bound to such a block (`val x = when (...) {...}`).
+    """
+    out = body
+    names = set()
+    for m in re.finditer(r'\bwhen\s*\(', body):
+        bo = body.find('{', m.end())
+        if bo == -1:
+            continue
+        bc = find_balanced(body, bo)
+        if bc == -1:
+            continue
+        block = body[bo:bc + 1]
+        if 'RegexMatch' in block and 'NeedsSlot' in block:
+            out = out[:bo] + ' ' * (bc + 1 - bo) + out[bc + 1:]
+            bind = re.search(r'\bval\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*$', body[:m.start()])
+            if bind:
+                names.add(bind.group(1))
+    return out, names
+
+
+CAST_RE = re.compile(r'\b(?:is|as\??)\s+(?:[A-Za-z_]\w*\.)*(NeedsSlot|RegexMatch|FallThrough|ClassifierMatch)\b')
+EITHER_RE = re.compile(r'RegexMatch\b[^;\n]*\|\|[^;\n]*NeedsSlot\b|NeedsSlot\b[^;\n]*\|\|[^;\n]*RegexMatch\b')
+
+
+def blank_calls(body, name):
+    """Blank (same length) every call to `name(...)`. Used for assertFalse: it asserts the opposite of its argument."""
+    out = body
+    for m in re.finditer(r'\b' + re.escape(name) + r'\s*\(', body):
+        po = m.end() - 1
+        pc = match_bracket(body, po, '(', ')')
+        if pc != -1:
+            out = out[:m.start()] + ' ' * (pc + 1 - m.start()) + out[pc + 1:]
+    return out
+
+
+def read_body_assertions(body, lenient_helpers=frozenset()):
     r = RawExpectation()
+    # `when` blocks that accept both results are read as lenient, so their NeedsSlot branch is not a strict kind.
+    body, lenient_vars = blank_lenient_whens(body)
+    if EITHER_RE.search(blank_calls(body, 'assertFalse')):
+        r.lenient = True
 
     for args in find_calls(body, 'assertInstanceOf'):
         a = split_top_args(args)
@@ -513,6 +574,11 @@ def read_body_assertions(body):
 
     if find_calls(body, 'assertFallThrough'):
         r.kinds.add('fallthrough')
+
+    # `assertTrue(x is NeedsSlot)`, `assertTrue(x is RegexMatch && ...)` and casts `x as NeedsSlot` (#2647 M2).
+    for m in CAST_RE.finditer(blank_calls(body, 'assertFalse')):
+        r.kinds.add({'NeedsSlot': 'needs_slot', 'RegexMatch': 'regex', 'FallThrough': 'fallthrough',
+                     'ClassifierMatch': 'classifier'}[m.group(1)])
 
     for args in find_calls(body, 'assertRegexMatch'):
         a = split_top_args(args)
@@ -549,6 +615,9 @@ def read_body_assertions(body):
             else:
                 r.intent = expected_src.strip()
                 r.intent_is_param = True
+            if (lenient_helpers and re.search(r'\b(?:' + '|'.join(map(re.escape, lenient_helpers)) + r')\s*\(', actual_src)) \
+                    or any(re.search(r'\b' + re.escape(v) + r'\b', actual_src) for v in lenient_vars):
+                r.lenient = True
         elif kind == 'slot' and lit is not None:
             r.slots[key] = lit
         elif kind == 'slot':
@@ -608,6 +677,13 @@ class Expectation:
 def build_expectation(r):
     e = Expectation()
     kinds = r.kinds
+    if r.lenient and r.intent is not None and not r.intent_is_param and r.missing is None:
+        # The source passes for RegexMatch or NeedsSlot (#2647 M1): the router may route the intent either way.
+        e.route = 'intent_or_slot'
+        e.intent = r.intent
+        e.slots = dict(r.slots)
+        e.confident = True
+        return e
     if 'needs_slot' in kinds:
         e.route = 'slot'
         e.intent = r.intent
@@ -878,6 +954,57 @@ def param_is_routed(body, param):
 # ── per-file extraction ───────────────────────────────────────────────────────────────────────────────────────────
 
 
+BIND_PREFIX_RE = re.compile(r'\b(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[\w.]*$')
+IDENT_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+
+
+def bound_result_var(body, pos):
+    """The variable a route() call's result is assigned to (`val x = morning.route(...)`), or None."""
+    line_start = body.rfind('\n', 0, pos) + 1
+    m = BIND_PREFIX_RE.search(body[line_start:pos])
+    return m.group(1) if m else None
+
+
+def derived_names(body, var):
+    """Names that hold a value derived from route result `var`: `val n = var as NeedsSlot`, `val n = (var as X)`."""
+    pat = r'\b(?:val|var)\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*\(?\s*' + re.escape(var) + r'\b'
+    return set(re.findall(pat, body))
+
+
+def attributed_segments(work, direct_calls):
+    """For a method with several route() calls: (phrase, assertion text) per call, each call owning its assertions.
+
+    Each call's segment runs from its own line to the next call's line. Within it, a line that names the variable
+    holding a call's result (or a value derived from it) belongs to that call only: a line naming another call's
+    result is left out (#2647 M2). A line that names no result variable is kept, as before.
+    """
+    lines = work.split('\n')
+    starts = []
+    off = 0
+    for line in lines:
+        starts.append(off)
+        off += len(line) + 1
+    call_line = [bisect.bisect_right(starts, pos) - 1 for _ph, pos in direct_calls]
+    owned_by = []
+    for _ph, pos in direct_calls:
+        var = bound_result_var(work, pos)
+        owned_by.append(({var} | derived_names(work, var)) if var else set())
+    all_names = set().union(*owned_by)
+    out = []
+    for i, (ph, _pos) in enumerate(direct_calls):
+        start = call_line[i]
+        end = call_line[i + 1] if i + 1 < len(direct_calls) else len(lines)
+        keep = []
+        for li in range(start, end):
+            names = set(IDENT_RE.findall(lines[li]))
+            if (names & all_names) and not (names & owned_by[i]):
+                keep.append('')
+            else:
+                keep.append(lines[li])
+        out.append((ph, '\n'.join(keep)))
+    return out
+
+
 def make_record(phrase, exp, clock, class_name, path, method_name):
     rec = {
         'phrase': phrase,
@@ -902,6 +1029,7 @@ def extract_file(path):
     skipped = []
     methods = extract_test_methods(src)
     helper_params = parse_helper_phrase_params(src)
+    lenient = lenient_helper_names(src)
 
     for method in methods:
         body = method['body']
@@ -919,14 +1047,14 @@ def extract_file(path):
         # direct call's phrase.
         work = body
         for phrases, block in extract_foreach_blocks(body, helper_params):
-            blk_exp = build_expectation(read_body_assertions(block))
+            blk_exp = build_expectation(read_body_assertions(block, lenient))
             for ph in phrases:
                 emit(ph, blk_exp)
             idx = work.find(block)
             if idx != -1:
                 work = work[:idx] + ' ' * len(block) + work[idx + len(block):]
 
-        exp = build_expectation(read_body_assertions(work))
+        exp = build_expectation(read_body_assertions(work, lenient))
 
         # candidate (phrase, extra_args) lists from parameterised sources
         phrase_rows = []  # list of list-of-cells; first cell is the phrase
@@ -961,9 +1089,8 @@ def extract_file(path):
         elif len(direct_calls) > 1:
             # Several route() calls in one method: split the body at each call site so each segment's assertions
             # bind to that call's phrase (a sequential-call test asserts a different result per call).
-            for i, (ph, pos) in enumerate(direct_calls):
-                end = direct_calls[i + 1][1] if i + 1 < len(direct_calls) else len(work)
-                emit(ph, build_expectation(read_body_assertions(work[pos:end])))
+            for ph, text in attributed_segments(work, direct_calls):
+                emit(ph, build_expectation(read_body_assertions(text, lenient)))
         elif direct_calls:
             emit(direct_calls[0][0], exp)
         elif helper_calls:

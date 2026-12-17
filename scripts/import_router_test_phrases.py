@@ -12,8 +12,12 @@ is re-sorted by `id`. Rules (docs/testing/router-golden-table.md, "Sources and s
   not merged: the first one in sorted class order is kept and the others are listed as conflicts in the report;
 - a phrase already in the table with the same (phrase, config) is not re-added; its existing row stands;
 - every new row is `review: seeded`, `status: pass`, `source: router-test:<Class>` (the first class, sorted);
-- hold-out: `round(0.2 * new rows)` new rows are tagged `holdout`, sampled with `random.Random(2631)` from the id-sorted
-  list (the seeded method in the doc). Existing rows are never re-sampled.
+- an `intent_or_slot` assertion (the source accepts RegexMatch or NeedsSlot) merged with an `intent` or `slot` assertion
+  for the same intent takes the stricter route;
+- hold-out (#2647 H1, L3): `router-test:*` rows are never held out. The router was tuned against them, and their phrases
+  are in plain text in the test sources. For every other source prefix, `round(0.2 * new rows)` of that prefix's new
+  rows are tagged `holdout`, sampled with a fresh `random.Random(2631)` from the id-sorted list of that prefix (the
+  seeded method in the doc). Existing rows are never re-sampled.
 
     python3 scripts/import_router_test_phrases.py --export build/router-test-export.json --write
     python3 scripts/import_router_test_phrases.py --export build/router-test-export.json          # dry run
@@ -62,8 +66,17 @@ def load_existing(path):
     return rows, raw
 
 
+# The source prefix whose rows are never held out (#2647 H1).
+NEVER_HOLDOUT = {"router-test"}
+
+
 def merge_expect(a, b):
     """Merge two expectations for one (phrase, config). Returns (merged, None) or (None, reason) on a contradiction."""
+    # A RegexMatch-only or NeedsSlot-only assertion narrows an intent_or_slot one (#2647 M1): keep the stricter route.
+    if a.get("route") == "intent_or_slot" and b.get("route") in ("intent", "slot"):
+        a = dict(a, route=b["route"])
+    elif b.get("route") == "intent_or_slot" and a.get("route") in ("intent", "slot"):
+        b = dict(b, route=a["route"])
     for key in ("route", "intent", "missing"):
         if key in a and key in b and a[key] != b[key]:
             return None, f"{key} {a[key]!r} vs {b[key]!r}"
@@ -186,18 +199,26 @@ def main(argv=None):
     new_rows = [r for r in new_rows if r["id"] not in excluded]
     print(f"excluded by id: {len(excluded)}")
 
-    # Hold-out: the seeded method from the doc, applied to the new rows only.
+    # Hold-out: the seeded method from the doc, applied per source prefix to the new rows only (#2647 L3).
+    # router-test rows are never held out (H1); a prefix with no new rows contributes nothing.
     new_rows.sort(key=lambda r: r["id"])
-    k = round(HOLDOUT_RATE * len(new_rows))
-    picked = set(r["id"] for r in random.Random(HOLDOUT_SEED).sample(new_rows, k))
-    for row in new_rows:
-        if row["id"] in picked:
-            row["tags"] = ["holdout"] + row["tags"]
+    holdout_by_prefix = collections.Counter()
+    for prefix in sorted({r["source"].split(":")[0] for r in new_rows}):
+        if prefix in NEVER_HOLDOUT:
+            continue
+        rows = [r for r in new_rows if r["source"].split(":")[0] == prefix]
+        k = round(HOLDOUT_RATE * len(rows))
+        picked = set(r["id"] for r in random.Random(HOLDOUT_SEED).sample(rows, k))
+        for row in rows:
+            if row["id"] in picked:
+                row["tags"] = ["holdout"] + row["tags"]
+                holdout_by_prefix[prefix] += 1
+    k = sum(holdout_by_prefix.values())
 
     print(f"export records: {len(records)}, phrase/config groups: {len(groups)}")
     print(f"already in table (kept): {already_in_table}")
     print(f"groups merged from several assertions: {merged_groups}")
-    print(f"new rows: {len(new_rows)}, hold-out tagged: {k}")
+    print(f"new rows: {len(new_rows)}, hold-out tagged: {k} {dict(sorted(holdout_by_prefix.items()))}")
     print(f"conflicts: {len(conflicts)}")
     for phrase, ckey, kept, other, why, existing_id in conflicts:
         if existing_id in holdout_ids:
