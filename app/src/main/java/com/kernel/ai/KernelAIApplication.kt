@@ -102,6 +102,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
     @Inject lateinit var thermalGovernor: ThermalGovernor
+    @Inject lateinit var backgroundEngineReleaseCoordinator: BackgroundEngineReleaseCoordinator
 
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)
@@ -322,6 +323,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
         )
+        // #2674: on LOW_POWER devices, release the inference engine promptly when the app leaves the
+        // foreground, so background anonymous RSS + swap stays under the 1 GB limit. No-op on other tiers.
+        backgroundEngineReleaseCoordinator.start()
         // Speed gate (#2370): the Sherpa speed measurement runs only while the app is in the foreground. The controller is built
         // on the first foreground change, so a process started for boot or the wake word does not build it.
         GlobalScope.launch(Dispatchers.Default) {
