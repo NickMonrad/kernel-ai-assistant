@@ -18,13 +18,13 @@ class RetryApologyTest {
 
     private fun at(hour: Int): LocalDateTime = day.atTime(hour, 0)
 
-    /** Asks the am/pm question: a bare hour on a day other than today. */
+    /** Asks the am/pm question: a bare hour on a day other than today, for an alarm (a reminder on a named day no longer asks, #2615). */
     private fun askMorningOrEvening() {
         manager.startSlotFill(
             conversation,
             PendingSlotRequest(
-                intentName = "add_reminder",
-                existingParams = mapOf("item" to "ring mum", "day" to "tomorrow"),
+                intentName = "set_alarm",
+                existingParams = mapOf("day" to "tomorrow"),
                 missingSlot = SlotSpec(name = "time", promptTemplate = "When?"),
             ),
         )
