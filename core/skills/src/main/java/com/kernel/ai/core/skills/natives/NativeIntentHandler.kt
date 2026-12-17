@@ -62,6 +62,7 @@ import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
+import java.text.Normalizer
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
@@ -2966,7 +2967,7 @@ class NativeIntentHandler @Inject constructor(
         return when (approximate.size) {
             0 -> importantDateNotFoundReply(label)
             1 -> SkillResult.DirectReply(
-                "Did you mean ${approximate.single()}? Say 'remove ${approximate.single()}' to remove it.",
+                "Did you mean ${approximate.single()}? Say 'remove ${approximate.single()} from important dates' to remove it.",
             )
             else -> importantDateAmbiguousReply(approximate)
         }
@@ -2984,14 +2985,16 @@ class NativeIntentHandler @Inject constructor(
     private fun importantDateNotFoundReply(label: String): SkillResult =
         SkillResult.DirectReply("I couldn't find a saved date called $label.")
 
-    /** #2689 MED-1: names every candidate so the user can repeat a full command. */
+    /** #2689 MED-1: names every candidate and gives the phrase that routes to remove_important_date. */
     private fun importantDateAmbiguousReply(labels: List<String>): SkillResult {
         val names = if (labels.size == 2) {
             "${labels[0]} and ${labels[1]}"
         } else {
             labels.dropLast(1).joinToString(", ") + " and " + labels.last()
         }
-        return SkillResult.DirectReply("I found $names. Which one should I remove?")
+        return SkillResult.DirectReply(
+            "I found $names. Which one should I remove? Say 'remove <label> from important dates' to remove it.",
+        )
     }
 
     /** Exact: the requested label, its self-label canonical form, and the stored label all compare equal
@@ -3005,9 +3008,15 @@ class NativeIntentHandler @Inject constructor(
         return dates.filter { importantDateMatchKey(it.label) in requestedKeys }
     }
 
-    /** Repository normalisation keeps non-Latin letters and macrons, so it never blanks a label. */
-    private fun importantDateMatchKey(raw: String): String =
-        ImportantDateRepository.normalizeLabel(stripImportantDateLabelFiller(raw))
+    /** Repository normalisation keeps non-Latin letters and macrons, so it never blanks a label. #2689 MED-2: the
+     * key also folds accents (NFD, combining marks dropped) and apostrophes on both sides, so "whanau day" equals
+     * "Whānau day" and "mums birthday" equals "Mum's birthday". Still an exact key, never a substring. */
+    private fun importantDateMatchKey(raw: String): String {
+        // Apostrophes go first, so "Mum's" and "mums" share a key (normalizeLabel only drops "'s" when present).
+        val withoutApostrophes = stripImportantDateLabelFiller(raw).replace(Regex("['\u2019]"), "")
+        val decomposed = Normalizer.normalize(ImportantDateRepository.normalizeLabel(withoutApostrophes), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{M}+"), "").replace(Regex("\\s+"), " ").trim()
+    }
 
     /** Approximate candidates for the "Did you mean" reply. Never used to delete (#2689). */
     private fun matchImportantDates(label: String, dates: List<ImportantDateEntity>): List<ImportantDateEntity> {
