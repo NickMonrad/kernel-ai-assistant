@@ -571,10 +571,17 @@ Answered, 13 Dec 2026:
   ("mum", "dad", "nana", "koro", "aunty", "boss", "plumber", "school", …), with "my" or "the" in front, or a name typed with
   a capital letter in the original input. A two-word name needs its second word capitalised ("Aunt Mary"). A phone number
   is a recipient. Assistant names (Siri, Alexa, Google, …) are never recipients. "Jandal" is not a message head.
+  Voice transcripts are lowercased, so a capital is not the only evidence of a name: after a bare "text / tell / ask", a
+  single lowercase word that is not a pronoun, greeting, assistant name or time noun is a recipient when the body starts
+  like a clause or a command ("text sarah I'm running late", "text liam running late"). The router never looks up contacts.
+  A two-word recipient splits only when the second word is capitalised ("text aunt mary I'm late" goes to the model). A
+  leading phone number is the recipient, and a keyword after it ("saying", "that", "to") is dropped.
 - **Frame 9, drafts.** A keyword head ("to / that / saying") with a recipient that parses drafts. A keyword head with a
   recipient that does not parse is a framed Message fall-through, and nothing runs. A bare "text / message <recipient>
   BODY" drafts when the recipient parses. A bare "tell / ask <recipient> BODY" drafts when the body starts like a clause
-  ("I'm", "we", "if", "when", a greeting, "dinner's …"); otherwise it is a framed Message fall-through.
+  ("I'm", "we", "if", "when", a greeting, "dinner's …"); otherwise it is a framed Message fall-through. A "tell / ask"
+  with one recipient word and a command body ("tell sarah cancel the alarm", "ask nikau turn off the lights") is framed,
+  never run and never null. A "text" head with a command body drafts ("text sam cancel my alarm").
 - **Frame 9, no draft.** A text head whose recipient does not parse ("text size bigger", "text the group chat") is an
   unframed fall-through, so the older path does not ask for a message. "text my boss" and "text me …" keep the older path.
 - **Frame 10b (list add).** An item that starts with a command verb is held verbatim. A bare "my list" or "the list" gives
@@ -582,9 +589,12 @@ Answered, 13 Dec 2026:
   list name and the creation name ("to-do list", "to-do").
 - **Frame 11 (conditional), subject.** The condition needs a subject: a pronoun or contraction ("it rains", "nobody's
   home"), a "the / my / your … noun", or a family word or capitalised name ("Sarah calls", "mum gets home"). A time noun
-  ("after lunch", "after work") is not a subject. "lock" and "unlock" are command heads.
-- **Frame 11, politeness.** "if / when / once you can, don't mind, want, like, get a chance, have a sec, are ready" and
-  the like are not conditions. The command stays with the older path, as on main, so it still runs. The polite phrase is
+  ("after lunch", "after work") is not a subject. "lock" and "unlock" are command heads. Any other single word followed by
+  a verb is a subject too, so a lowercase name counts ("if liam rings cancel the alarm", "when sarah gets home turn on
+  the lights"). "no one" and "no-one" are subjects ("if no one's home turn off the heater"). A false positive costs a
+  model turn; a false negative would run the action.
+- **Frame 11, politeness.** "if / when / once you can, don't mind, want, like, get a sec / chance / minute, are ready"
+  and the like are not conditions. "you" as subject is politeness unless the verb is an event ("you get home"). The command stays with the older path, as on main, so it still runs. The polite phrase is
   not stripped from the input (no RouterLeads change), because the older path already routes these commands.
 - **Frame 11, tail.** The tail form is "X if C" only. "when" and "once" tails are not conditionals, because "turn on DND
   when you can" is an idiom for "as soon as".

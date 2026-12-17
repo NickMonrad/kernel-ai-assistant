@@ -123,7 +123,7 @@ class RouterFramesMessageTest {
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
-    @ValueSource(strings = ["tell Sarah the bins are out", "tell Sarah about the meeting"])
+    @ValueSource(strings = ["tell Sarah cancel the alarm", "ask Nikau turn off the lights", "tell liam unlock the door", "tell sarah cancel the alarm"])
     fun `tell or ask to a recipient with a body that is not a clause is framed and runs nothing`(input: String) {
         assertFramed(input, FallThroughFrame.Message)
     }
@@ -149,6 +149,28 @@ class RouterFramesMessageTest {
     }
 
     @Test
+    fun `lowercase recipients with a clause body draft and never run the body`() {
+        assertDraft("text sarah I'm running late", "send_sms", mapOf("contact" to "sarah", "message" to "I'm running late"))
+        assertDraft("text liam running late", "send_sms", mapOf("contact" to "liam", "message" to "running late"))
+        assertDraft("text sam cancel my alarm", "send_sms", mapOf("contact" to "sam", "message" to "cancel my alarm"))
+        assertDraft("message sarah stop the timer", "send_sms", mapOf("contact" to "sarah", "message" to "stop the timer"))
+    }
+
+    @Test
+    fun `a lowercase two-word name is not split into a recipient`() {
+        val result = router.route("text aunt mary I'm late")
+        val drafted = (result as? RouteResult.RegexMatch)?.intent?.intentName == "send_sms" ||
+            (result as? RouteResult.NeedsSlot)?.intent?.intentName == "send_sms"
+        assertTrue(!drafted, "'text aunt mary' drafted to 'aunt': $result")
+        assertTrue(spy.calls.isEmpty())
+    }
+
+    @Test
+    fun `a text with a phone number drafts to the number`() {
+        assertDraft("text 021 555 1234 running late", "send_sms", mapOf("contact" to "021 555 1234", "message" to "running late"))
+    }
+
+    @Test
     fun `a text to a named person with a clause body drafts`() {
         assertDraft("text Sarah I'm running late", "send_sms", mapOf("contact" to "Sarah", "message" to "I'm running late"))
     }
@@ -160,10 +182,20 @@ class RouterFramesMessageTest {
         assertFramed("if nobody's home turn off the lights", FallThroughFrame.Conditional)
         assertFramed("turn off the lights if nobody's home", FallThroughFrame.Conditional)
         assertFramed("when dad arrives unlock the door", FallThroughFrame.Conditional)
+        assertFramed("if liam rings cancel the alarm", FallThroughFrame.Conditional)
+        assertFramed("when liam rings, cancel the alarm", FallThroughFrame.Conditional)
+        assertFramed("when sarah gets home turn on the lights", FallThroughFrame.Conditional)
+        assertFramed("if you get home, turn on the lights", FallThroughFrame.Conditional)
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
-    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights"])
+    @ValueSource(strings = ["if no one's home turn off the heater", "if no one is home turn off the heater", "turn off the heater if no one's home", "if no-one is home turn off the heater"])
+    fun `no one is a condition subject`(input: String) {
+        assertFramed(input, FallThroughFrame.Conditional)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights", "when you get a sec play some music", "if you get a sec set a timer for 5 minutes", "turn off the lights if you'd like"])
     fun `a polite if or when is not a condition and the command still runs as on main`(input: String) {
         val result = router.route(input)
         assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Conditional), "'$input' is framed: $result")
