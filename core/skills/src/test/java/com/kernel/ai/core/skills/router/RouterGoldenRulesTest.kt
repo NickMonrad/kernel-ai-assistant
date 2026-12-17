@@ -132,6 +132,28 @@ class RouterGoldenRulesTest {
         assertNull(RouterGolden.problem(kf, "expected intent set_timer, got $got", got))
     }
 
+    private val intentOrSlot = row(
+        """{"id":"t.ios","phrase":"make a note that buy milk","expect":{"route":"intent_or_slot","intent":"create_note","slots":{"content":"buy milk"}},"status":"pass","source":"router-test:QuickIntentRouterNoteTest","review":"seeded","tags":[]}""",
+    )
+
+    @Test
+    fun `intent_or_slot passes on a RegexMatch or a NeedsSlot of the intent`() {
+        val regex = RouteResult.RegexMatch(MatchedIntent("create_note", mapOf("content" to "buy milk")))
+        assertNull(RouterGolden.check(intentOrSlot, regex, emptyList()))
+        val slot = RouteResult.NeedsSlot(MatchedIntent("create_note", mapOf("content" to "buy milk")), SlotSpec("content", "What?"))
+        assertNull(RouterGolden.check(intentOrSlot, slot, emptyList()))
+    }
+
+    @Test
+    fun `intent_or_slot fails on a fall-through, a different intent, or a wrong slot value`() {
+        val fallthrough = RouterGolden.check(intentOrSlot, RouteResult.FallThrough("make a note that buy milk"), emptyList())
+        assertTrue(fallthrough!!.contains("as RegexMatch or NeedsSlot, got FallThrough"), fallthrough)
+        val other = RouteResult.RegexMatch(MatchedIntent("save_memory", mapOf("content" to "buy milk")))
+        assertTrue(RouterGolden.check(intentOrSlot, other, emptyList())!!.contains("expected intent create_note"))
+        val wrongValue = RouteResult.NeedsSlot(MatchedIntent("create_note", mapOf("content" to "bread")), SlotSpec("content", "What?"))
+        assertTrue(RouterGolden.check(intentOrSlot, wrongValue, emptyList())!!.contains("slot content=buy milk"))
+    }
+
     @Test
     fun `parse fails on an unknown expect key instead of ignoring it`() {
         val typo = addMilk.replace("\"route\":\"intent\"", "\"route\":\"intent\",\"forbiden\":[\"set_alarm\"]")

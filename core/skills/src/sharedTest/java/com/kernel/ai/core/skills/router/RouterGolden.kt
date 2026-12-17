@@ -62,7 +62,7 @@ object RouterGolden {
         "route", "intent", "slots", "missing", "forbidden", "allowed", "frame", "bestGuess", "clauses",
     )
 
-    private val ROUTE_KINDS = setOf("intent", "slot", "classifier", "fallthrough", "not", "clauses")
+    private val ROUTE_KINDS = setOf("intent", "intent_or_slot", "slot", "classifier", "fallthrough", "not", "clauses")
     private val FRAME_VERDICTS = setOf("Negation", "Statement", "Question", "Message", "Conditional", "UnsafeClauses")
 
     /** Spy classifier: never matches; records the argument of every [classify] call. */
@@ -237,6 +237,18 @@ object RouterGolden {
                 if (result !is RouteResult.RegexMatch || result.intent.intentName != expect.intent) {
                     "expected intent ${expect.intent}, got $got"
                 } else slotMismatch(expect.slots, result.intent.params, got)
+            }
+            // #2647 M1: the source accepts RegexMatch or NeedsSlot for this intent, so either result passes. The slots
+            // are checked on whichever result the router gave.
+            "intent_or_slot" -> {
+                val params = when (result) {
+                    is RouteResult.RegexMatch -> result.intent
+                    is RouteResult.NeedsSlot -> result.intent
+                    else -> null
+                }
+                if (params == null || params.intentName != expect.intent) {
+                    "expected intent ${expect.intent} as RegexMatch or NeedsSlot, got $got"
+                } else slotMismatch(expect.slots, params.params, got)
             }
             "slot" -> {
                 if (result !is RouteResult.NeedsSlot || result.intent.intentName != expect.intent) {
