@@ -370,7 +370,7 @@ class LockedActionGateTest {
     }
 
     @Test
-    fun `an outside-chat HIGH call holds nothing and leaves a chat hold alone (N7)`() {
+    fun `an outside-chat HIGH call holds nothing and cancels an earlier chat hold (N7, M1)`() {
         locked = true; optIn = true
         LockedActionGate.beginTurn("c1")
         holdEmailIn("c1")
