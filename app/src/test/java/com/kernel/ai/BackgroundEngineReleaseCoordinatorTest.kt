@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -33,10 +34,15 @@ class BackgroundEngineReleaseCoordinatorTest {
 
     /** A started coordinator plus the handles a test toggles and verifies. */
     private class Handle(
+        val coordinator: BackgroundEngineReleaseCoordinator,
         val engine: InferenceEngine,
         val foreground: MutableStateFlow<Boolean>,
+        val ready: MutableStateFlow<Boolean>,
+        val generating: MutableStateFlow<Boolean>,
         val scope: CoroutineScope,
     )
+
+    private val delayMs = LOW_POWER_BACKGROUND_RELEASE_DELAY_MS
 
     private fun profile(tier: HardwareTier) = HardwareProfile(
         tier = tier,
@@ -49,35 +55,47 @@ class BackgroundEngineReleaseCoordinatorTest {
     private fun detector(tier: HardwareTier): HardwareProfileDetector =
         mockk<HardwareProfileDetector>().also { every { it.profile } returns profile(tier) }
 
-    private fun engine(generating: MutableStateFlow<Boolean>): InferenceEngine =
-        mockk<InferenceEngine>(relaxed = true).also { every { it.isGenerating } returns generating }
+    /**
+     * Engine fake: a release clears [ready], as the real engine does, so a test can reload it by setting
+     * [ready] back to true.
+     */
+    private fun engine(ready: MutableStateFlow<Boolean>, generating: MutableStateFlow<Boolean>): InferenceEngine =
+        mockk<InferenceEngine>(relaxed = true).also {
+            every { it.isReady } returns ready
+            every { it.isGenerating } returns generating
+            every { it.releaseForMemoryPressure() } answers { ready.value = false }
+        }
 
     private fun speech(speaking: MutableStateFlow<Boolean>): SpeechStopCoordinator =
         mockk<SpeechStopCoordinator>(relaxed = true).also { every { it.isSpeaking } returns speaking }
 
     /**
      * Starts a coordinator on an explicit [StandardTestDispatcher] scope. [backgroundScope] is not
-     * usable here: kotlinx-coroutines-test's `advanceUntilIdle()` does not run its jobs.
+     * usable here: kotlinx-coroutines-test's `advanceUntilIdle()` does not run its jobs. Background states
+     * poll the voice handoff forever, so tests in those states advance virtual time explicitly and cancel
+     * the scope in `finally`.
      */
     private fun TestScope.start(
         tier: HardwareTier,
         generating: MutableStateFlow<Boolean> = MutableStateFlow(false),
         speaking: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ): Handle {
-        val engine = engine(generating)
+        val ready = MutableStateFlow(true)
+        val engine = engine(ready, generating)
         val coordinator = BackgroundEngineReleaseCoordinator(detector(tier), engine, speech(speaking))
         val foreground = MutableStateFlow(true)
         coordinator.foreground = foreground
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         coordinator.scope = scope
         coordinator.start()
-        return Handle(engine, foreground, scope)
+        return Handle(coordinator, engine, foreground, ready, generating, scope)
     }
 
     // ── Tier-dependent delay (#2674) ──────────────────────────────────────────
 
     @Test
     fun `LOW_POWER gets the prompt background release delay`() {
+        assertEquals(3_000L, LOW_POWER_BACKGROUND_RELEASE_DELAY_MS)
         assertEquals(LOW_POWER_BACKGROUND_RELEASE_DELAY_MS, lowPowerBackgroundReleaseDelayMs(HardwareTier.LOW_POWER))
     }
 
@@ -100,11 +118,17 @@ class BackgroundEngineReleaseCoordinatorTest {
     // ── Coordinator behaviour (#2674) ─────────────────────────────────────────
 
     @Test
-    fun `LOW_POWER releases the engine a few seconds after the app leaves the foreground`() = runTest {
+    fun `not released at delay minus 1 ms, released at delay`() = runTest {
         val h = start(HardwareTier.LOW_POWER)
         try {
+            runCurrent()
             h.foreground.value = false
-            advanceUntilIdle()
+            runCurrent()
+            advanceTimeBy(delayMs - 1)
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+            advanceTimeBy(1)
+            runCurrent()
             verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -140,10 +164,72 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.LOW_POWER)
         try {
             h.foreground.value = false
-            advanceTimeBy(LOW_POWER_BACKGROUND_RELEASE_DELAY_MS - 1_000)
+            advanceTimeBy(delayMs - 1_000)
             h.foreground.value = true
-            advanceUntilIdle()
+            advanceTimeBy(10_000)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `foreground return at the delay boundary does not release`() = runTest {
+        val h = start(HardwareTier.LOW_POWER)
+        try {
+            h.foreground.value = false
+            runCurrent()
+            advanceTimeBy(delayMs)
+            // The delay wakeup and the foreground change land at the same virtual instant. The live re-read
+            // must still see the foreground and skip the release, whichever runs first.
+            h.foreground.value = true
+            runCurrent()
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `background to foreground to background releases once, delay after the second change`() = runTest {
+        val h = start(HardwareTier.LOW_POWER)
+        try {
+            h.foreground.value = false
+            runCurrent()
+            advanceTimeBy(1_000)
+            h.foreground.value = true
+            runCurrent()
+            advanceTimeBy(1_000)
+            h.foreground.value = false
+            runCurrent()
+
+            advanceTimeBy(delayMs - 1)
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+            advanceTimeBy(1)
+            runCurrent()
+            verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `engine reloaded while still backgrounded is released again after the delay`() = runTest {
+        val h = start(HardwareTier.LOW_POWER)
+        try {
+            h.foreground.value = false
+            runCurrent()
+            advanceTimeBy(delayMs)
+            runCurrent()
+            verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+
+            // Something reloads the engine while the app stays in the background.
+            h.ready.value = true
+            runCurrent()
+            advanceTimeBy(delayMs)
+            runCurrent()
+            verify(exactly = 2) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
         }
@@ -159,7 +245,9 @@ class BackgroundEngineReleaseCoordinatorTest {
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
             generating.value = false
-            advanceUntilIdle()
+            runCurrent()
+            advanceTimeBy(delayMs)
+            runCurrent()
             verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -176,7 +264,9 @@ class BackgroundEngineReleaseCoordinatorTest {
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
             speaking.value = false
-            advanceUntilIdle()
+            runCurrent()
+            advanceTimeBy(delayMs)
+            runCurrent()
             verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -195,7 +285,9 @@ class BackgroundEngineReleaseCoordinatorTest {
                 verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
 
                 every { InferenceGenerationService.isVoiceHandoffPending() } returns false
-                advanceUntilIdle()
+                advanceTimeBy(BACKGROUND_RELEASE_RECHECK_MS) // the next handoff poll sees the hold end
+                advanceTimeBy(delayMs)
+                runCurrent()
                 verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
             } finally {
                 h.scope.cancel()
@@ -216,8 +308,23 @@ class BackgroundEngineReleaseCoordinatorTest {
 
             h.foreground.value = true
             generating.value = false
-            advanceUntilIdle()
+            advanceTimeBy(10_000)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a second start call does not start a second release loop`() = runTest {
+        val h = start(HardwareTier.LOW_POWER)
+        try {
+            h.coordinator.start()
+            h.foreground.value = false
+            runCurrent()
+            advanceTimeBy(delayMs)
+            runCurrent()
+            verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
         }

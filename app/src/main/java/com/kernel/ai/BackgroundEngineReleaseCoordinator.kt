@@ -7,14 +7,21 @@ import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.voice.SpeechStopCoordinator
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -52,23 +59,24 @@ internal fun backgroundReleaseBlocked(
 ): Boolean = isGenerating || isSpeaking || voiceTurnPending
 
 /**
- * #2674: releases the inference engine when the app leaves the foreground on LOW_POWER devices,
- * so background anonymous RSS + swap drops under the 1 GB limit within seconds instead of the
- * ~65 s the TRIM_MEMORY_BACKGROUND path takes.
+ * #2674: releases the inference engine on LOW_POWER devices once the app has stayed in the background
+ * with the engine ready and idle for [LOW_POWER_BACKGROUND_RELEASE_DELAY_MS], so background anonymous
+ * RSS + swap drops under the 1 GB limit within seconds instead of the ~65 s the TRIM_MEMORY_BACKGROUND
+ * path takes.
  *
- * The release reuses [InferenceEngine.releaseForMemoryPressure]: teardown runs on LlmDispatcher,
- * the call is a no-op while the engine is initialising or not ready, and it skips while the
- * generation mutex is held, so it never races [InferenceEngine.initialize] (serialised behind
- * initializationMutex). The engine reloads lazily on the next use via the existing eviction path
- * (ChatViewModel waits for the next ON_START, then re-initialises).
+ * The decision is a function of the current state, not of the foreground change alone: a release
+ * fires whenever the app is backgrounded, the engine is ready, and nothing is generating, speaking or
+ * handing off a voice turn, held for the delay. An engine that comes back up while still backgrounded
+ * is released again after the same delay.
  *
- * A release is deferred while a reply is generating or speaking, or a voice turn holds the
- * generation service ([InferenceGenerationService.isVoiceHandoffPending]); the coordinator
- * rechecks every [BACKGROUND_RELEASE_RECHECK_MS] until the app returns to the foreground or the
- * turn ends. Returning to the foreground cancels a pending release, and the release re-reads the
- * current foreground value immediately before firing: the recheck-then-release step has no
- * suspension point, so a cancellation racing it could otherwise release an engine the user just
- * returned to.
+ * The release reuses [InferenceEngine.releaseForMemoryPressure]: teardown runs on LlmDispatcher, the
+ * call is a no-op while the engine is initialising or not ready, and it skips while the generation
+ * mutex is held, so it never races [InferenceEngine.initialize] (serialised behind initializationMutex).
+ * The engine reloads lazily on the next use via the existing eviction path.
+ *
+ * Any change to the inputs restarts the wait (collectLatest), so returning to the foreground or starting
+ * a turn cancels a pending release. The live values are re-read after the delay and immediately before
+ * the release call, because a foreground return racing that step has no suspension point to cancel at.
  */
 @Singleton
 class BackgroundEngineReleaseCoordinator @Inject constructor(
@@ -82,36 +90,58 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
     /** Test seam: production wires a process-lifetime scope. */
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private var releaseJob: Job? = null
+    private val started = AtomicBoolean(false)
 
     fun start() {
+        // L4 (#2674): idempotent, so a second call cannot start a second collector.
+        if (!started.compareAndSet(false, true)) return
         scope.launch {
             val delayMs = lowPowerBackgroundReleaseDelayMs(hardwareProfileDetector.profile.tier)
                 ?: return@launch // FLAGSHIP and MID_RANGE keep the memory-pressure path only.
-            foreground.collect { appForeground ->
-                releaseJob?.cancel()
-                releaseJob = if (appForeground) {
-                    null
-                } else {
-                    launch {
-                        delay(delayMs)
-                        while (isBusy()) delay(BACKGROUND_RELEASE_RECHECK_MS)
-                        // Re-read the live value: a foreground return racing this step has no
-                        // suspension point to cancel at, so check the state, not just cancellation.
-                        if (foreground.value) return@launch
-                        Log.i(TAG, "LOW_POWER background: releasing inference engine (#2674)")
-                        inferenceEngine.releaseForMemoryPressure()
-                    }
+            combine(
+                foreground,
+                inferenceEngine.isReady,
+                inferenceEngine.isGenerating,
+                speechStopCoordinator.isSpeaking,
+                handoffPendingTicks(),
+            ) { _, _, _, _, _ -> isBackgroundReleasable() }
+                .distinctUntilChanged()
+                .collectLatest { releasable ->
+                    if (!releasable) return@collectLatest
+                    delay(delayMs)
+                    // Re-read the live state: nothing suspends between this check and the release call.
+                    if (!isBackgroundReleasable()) return@collectLatest
+                    Log.i(TAG, "LOW_POWER background: releasing inference engine (#2674)")
+                    inferenceEngine.releaseForMemoryPressure()
+                }
+        }
+    }
+
+    /** True when the app is backgrounded, the engine is ready, and no turn, speech or voice handoff is active. */
+    private fun isBackgroundReleasable(): Boolean = !foreground.value &&
+        inferenceEngine.isReady.value &&
+        !backgroundReleaseBlocked(
+            isGenerating = inferenceEngine.isGenerating.value,
+            isSpeaking = speechStopCoordinator.isSpeaking.value,
+            voiceTurnPending = InferenceGenerationService.isVoiceHandoffPending(),
+        )
+
+    /**
+     * The voice handoff has no flow, so it is polled every [BACKGROUND_RELEASE_RECHECK_MS] while the app is
+     * backgrounded. The ticks only re-evaluate the combined state; they do not restart the delay.
+     */
+    private fun handoffPendingTicks(): Flow<Boolean> = foreground.flatMapLatest { appForeground ->
+        if (appForeground) {
+            flowOf(false)
+        } else {
+            flow {
+                while (true) {
+                    emit(InferenceGenerationService.isVoiceHandoffPending())
+                    delay(BACKGROUND_RELEASE_RECHECK_MS)
                 }
             }
         }
     }
-
-    private fun isBusy(): Boolean = backgroundReleaseBlocked(
-        isGenerating = inferenceEngine.isGenerating.value,
-        isSpeaking = speechStopCoordinator.isSpeaking.value,
-        voiceTurnPending = InferenceGenerationService.isVoiceHandoffPending(),
-    )
 
     private companion object {
         const val TAG = "KernelAI"

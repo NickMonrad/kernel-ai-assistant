@@ -348,6 +348,13 @@ class KernelAIApplication : Application(), Configuration.Provider {
      * Deliberately excluded: TRIM_MEMORY_UI_HIDDEN (20), which fires the moment the user
      * switches to another app. Releasing here would wipe the KV cache and destroy conversation
      * context on every app switch — not a memory emergency, just a visibility change.
+     *
+     * LOW_POWER background release (#2674): this path is not the only background release. On LOW_POWER
+     * devices [BackgroundEngineReleaseCoordinator] releases the engine on its own timer once the app has
+     * been backgrounded with the engine ready and idle for LOW_POWER_BACKGROUND_RELEASE_DELAY_MS. It does
+     * not wait for BACKGROUND (40+). FLAGSHIP and MID_RANGE have no timer and rely on this path alone.
+     * Both paths call the same [InferenceEngine.releaseForMemoryPressure], which is a no-op when the
+     * engine is already released, so they can overlap safely.
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
