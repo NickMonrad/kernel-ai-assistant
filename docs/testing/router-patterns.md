@@ -159,15 +159,19 @@ hour.
 
 ### Expected router behaviour
 
-A word-form clock time with **no am/pm and no day-part** sets the `bare_time` slot and asks the `time_of_day` slot
-("Morning or evening?"). The router does not guess am/pm. With am/pm or a day-part, the time resolves directly. A
-day-part said with a day and no time is kept as `day_part` for the later time question. A bare hour is ambiguous, so
-asking am/pm is correct behaviour, not a failure.
+A word-form clock time with **no am/pm and no day-part** is read by the calendar's rule: 1 to 7 is pm, 8 to 11 is am,
+and 12 is noon. This applies to reminders with a named day and to reminders with no day. "Remind me tomorrow at 2" is
+14:00, "remind me on Friday at 9" is 09:00, "quarter to 1" is 12:45. With no day, a time that has already passed moves to
+tomorrow. An explicit am or pm always wins. A reminder with a bare hour is never asked about. Only "tonight at 1 to 4"
+and "this evening at 1 to 4" on another day still ask. set_alarm keeps its own question ("set an alarm for 6" asks
+for the time of day). A day-part said with a day and no time is kept as `day_part` for the later time question.
 
 ### Owner rulings
 
 - **16 Dec 2026:** *half \<hour\>* (for example *half four*) is a **valid clock idiom**, not a parse failure.
-- **16 Dec 2026:** asking **am/pm for a bare hour is correct** behaviour.
+- **16 Dec 2026:** asking **am/pm for a bare hour is correct** behaviour (for set_alarm and the cases above).
+- **17 Dec 2026 (#2615):** a reminder with a bare hour uses the **calendar's rule** (1 to 7 pm, 8 to 11 am, 12 noon),
+  with a named day or with no day. With no day, a passed time moves to tomorrow. Explicit am or pm wins.
 
 ### Pipeline step and issue
 

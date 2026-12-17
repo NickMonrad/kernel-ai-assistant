@@ -7,6 +7,7 @@ import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -89,7 +90,7 @@ class ReminderTimeFollowupsTest {
 
     @Test
     fun `at 7 to 8 is not a minute phrase so the bare hour rule applies`() {
-        assertScheduleAtClocks("at 7 to 8", "time", "time", listOf("07:00", "07:00", "19:00", "07:00"))
+        assertScheduleAtClocks("at 7 to 8", "time", "time", List(4) { "19:00" })
     }
 
     @Test
@@ -110,30 +111,30 @@ class ReminderTimeFollowupsTest {
     fun `spoken item with number words keeps them when the time is a spoken half past`() {
         assertScheduleAtClocks(
             "take two tablets at half past seven", "item", "time",
-            listOf("07:30", "07:30", "19:30", "07:30"),
+            List(4) { "19:30" },
         )
         val reply = parseReminderSlotReply("take two tablets at half past seven", "item", now = now("14:00"))
         assertEquals("take two tablets", reply.value)
     }
 
     @Test
-    fun `ten to eight is 7 50 and half seven is 7 30`() {
-        assertScheduleAtClocks("ten to eight", "time", "time", listOf("07:50", "07:50", "19:50", "07:50"))
-        assertScheduleAtClocks("half seven", "time", "time", listOf("07:30", "07:30", "19:30", "07:30"))
-        assertScheduleAtClocks("half past seven", "time", "time", listOf("07:30", "07:30", "19:30", "07:30"))
+    fun `ten to eight is 7 50 and half seven is 19 30 by the calendar rule`() {
+        assertScheduleAtClocks("ten to eight", "time", "time", List(4) { "07:50" })
+        assertScheduleAtClocks("half seven", "time", "time", List(4) { "19:30" })
+        assertScheduleAtClocks("half past seven", "time", "time", List(4) { "19:30" })
     }
 
     @Test
     fun `spoken minute words before past and to are read as clock minutes`() {
-        assertScheduleAtClocks("twenty five past seven", "time", "time", listOf("07:25", "07:25", "19:25", "07:25"))
-        assertScheduleAtClocks("twenty to eight", "time", "time", listOf("07:40", "07:40", "19:40", "07:40"))
+        assertScheduleAtClocks("twenty five past seven", "time", "time", List(4) { "19:25" })
+        assertScheduleAtClocks("twenty to eight", "time", "time", List(4) { "07:40" })
     }
 
     @Test
     fun `N to H with a minute of 21 or more is a minute step`() {
-        assertScheduleAtClocks("twenty one to eight", "time", "time", listOf("07:39", "07:39", "19:39", "07:39"))
-        assertScheduleAtClocks("twenty two to eight", "time", "time", listOf("07:38", "07:38", "19:38", "07:38"))
-        assertScheduleAtClocks("21 to 8", "time", "time", listOf("07:39", "07:39", "19:39", "07:39"))
+        assertScheduleAtClocks("twenty one to eight", "time", "time", List(4) { "07:39" })
+        assertScheduleAtClocks("twenty two to eight", "time", "time", List(4) { "07:38" })
+        assertScheduleAtClocks("21 to 8", "time", "time", List(4) { "07:39" })
         assertScheduleAtClocks("twenty one to eight pm", "time", "time", List(4) { "19:39" })
         assertScheduleAtClocks("21 to 8 pm", "time", "time", List(4) { "19:39" })
     }
@@ -146,8 +147,8 @@ class ReminderTimeFollowupsTest {
     }
 
     @Test
-    fun `quarter to 1 with no day is 00 45 or 12 45 by the next occurrence`() {
-        assertScheduleAtClocks("quarter to 1", "time", "time", listOf("00:45", "12:45", "00:45", "00:45"))
+    fun `quarter to 1 with no day is 12 45 by the calendar rule`() {
+        assertScheduleAtClocks("quarter to 1", "time", "time", List(4) { "12:45" })
     }
 
     @Test
@@ -211,15 +212,11 @@ class ReminderTimeFollowupsTest {
     }
 
     @Test
-    fun `quarter to 1 on another day asks morning or evening and evening is 12 45`() {
-        val asked = parseReminderSlotReply("quarter to 1 tomorrow", "time", now = now("14:00")).schedule
-        assertEquals("Morning or evening?", pendingTimeOfDaySlot(asked)?.promptTemplate)
-        val evening = parseReminderSlotReply("evening", TIME_OF_DAY_SLOT, asked, now("14:00")).schedule
-        assertEquals("12:45", evening["time"])
-        assertEquals("tomorrow", evening["day"])
-        val morning = parseReminderSlotReply("morning", TIME_OF_DAY_SLOT, asked, now("14:00")).schedule
-        assertEquals("00:45", morning["time"])
-        assertEquals("tomorrow", morning["day"])
+    fun `quarter to 1 on another day is 12 45 on the named day`() {
+        val schedule = parseReminderSlotReply("quarter to 1 tomorrow", "time", now = now("14:00")).schedule
+        assertEquals("12:45", schedule["time"])
+        assertEquals("tomorrow", schedule["day"])
+        assertNull(pendingTimeOfDaySlot(schedule))
     }
 
     @Test
@@ -278,8 +275,7 @@ class ReminderTimeFollowupsTest {
             )
             val result = manager.onUserReply("chat-$clock", "half past seven", now = now(clock))
             val params = assertInstanceOf(SlotFillResult.Completed::class.java, result, "at $clock").params
-            val expected = if (clock == "14:00") "19:30" else "07:30"
-            assertEquals(expected, params["time"], "at $clock")
+            assertEquals("19:30", params["time"], "at $clock")
             assertEquals("take two tablets", params["item"], "at $clock")
         }
     }
@@ -291,8 +287,8 @@ class ReminderTimeFollowupsTest {
             manager.startSlotFill(
                 conversation,
                 PendingSlotRequest(
-                    intentName = "add_reminder",
-                    existingParams = mapOf("item" to "ring mum", "day" to "tomorrow"),
+                    intentName = "set_alarm",
+                    existingParams = mapOf("day" to "tomorrow"),
                     missingSlot = SlotSpec(name = "time", promptTemplate = "When?"),
                 ),
             )

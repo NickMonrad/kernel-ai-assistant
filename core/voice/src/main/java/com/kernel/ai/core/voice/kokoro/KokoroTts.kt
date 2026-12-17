@@ -182,6 +182,14 @@ internal object KokoroTts {
     }
 
     /**
+     * Phoneme limit per chunk at [speed] (#2509). Predicted durations grow as speed drops, so a full-size chunk at 0.7x
+     * would exceed [MAX_DURATION_TICKS] and be squeezed back toward 1.0x. Chunks shrink by the same factor instead.
+     * Speeds above 1.0 keep the full limit.
+     */
+    fun phonemeLimitForSpeed(speed: Float): Int =
+        ((MAX_TOKENS - 2) * minOf(1f, speed)).toInt().coerceAtLeast(MIN_PARTITION_LIMIT)
+
+    /**
      * Splits [text] into chunks of at most [limit] UTF-16 units with a forward dynamic programme over candidate
      * breakpoints. Port of `partition` in textPartitioner.ts with `prioritizeInitialTtfa: true` (the lane default).
      */

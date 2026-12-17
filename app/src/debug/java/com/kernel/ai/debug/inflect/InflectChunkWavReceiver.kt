@@ -38,7 +38,8 @@ import org.json.JSONObject
  * replies are concatenated with no gap, and the JSON records every chunk's sample offsets.
  *
  * Extras: `paths` = `|`-separated absolute, app-readable text files, one reply each, rendered in order;
- * `label` = output name. Output: `files/inflect_chunk_wav/<label>.wav` and `<label>.json`; the result data is the
+ * `label` = output name; `speed` = optional float extra (default 1.0, clamped to 0.7-1.4, #2509) passed to synthesis.
+ * Output: `files/inflect_chunk_wav/<label>.wav` and `<label>.json`; the result data is the
  * JSON path. Explicit component only; the manifest entry requires DUMP (adb shell).
  */
 class InflectChunkWavReceiver : BroadcastReceiver() {
@@ -67,6 +68,8 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
             ?: error("paths extra required")
         val replyTexts = paths.map { File(it).readText().trim() }.filter(String::isNotEmpty)
         check(replyTexts.isNotEmpty()) { "no reply text" }
+        val requestedSpeed = intent.getFloatExtra(EXTRA_SPEED, DEFAULT_SPEED)
+        val speed = if (requestedSpeed.isNaN()) DEFAULT_SPEED else requestedSpeed.coerceIn(MIN_SPEED, MAX_SPEED)
 
         val prefs = EntryPointAccessors.fromApplication(context, InflectChunkWavEntryPoint::class.java)
             .voiceOutputPreferences()
@@ -108,7 +111,7 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
                     },
                     synthesize = { piece ->
                         runner.resetCancellation()
-                        runner.synthesize(piece.phonemes).waveform
+                        runner.synthesize(piece.phonemes, speed = speed).waveform
                     },
                     sink = recorder,
                     sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
@@ -131,10 +134,13 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
         }
 
         SampleWav.writeFile(wavFile, recorder.samples(), InflectMicroOnnxRunner.SAMPLE_RATE_HZ)
+        val audioMs = recorder.frames * 1000.0 / InflectMicroOnnxRunner.SAMPLE_RATE_HZ
+        Log.i(TAG, "inflect chunk wav speed=$speed audio_ms=${"%.1f".format(audioMs)} label=$label")
         val report = JSONObject()
             .put("schema", SCHEMA)
             .put("status", "ok")
             .put("label", label)
+            .put("speed", speed.toDouble())
             .put("sample_rate_hz", InflectMicroOnnxRunner.SAMPLE_RATE_HZ)
             .put("gain", gain.toDouble())
             .put("pitch", pitch.toDouble())
@@ -191,6 +197,10 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
         const val TAG = "KernelAI"
         const val EXTRA_PATHS = "paths"
         const val EXTRA_LABEL = "label"
+        const val EXTRA_SPEED = "speed"
+        const val DEFAULT_SPEED = 1.0f
+        const val MIN_SPEED = 0.7f
+        const val MAX_SPEED = 1.4f
         const val OUTPUT_DIRECTORY = "inflect_chunk_wav"
         const val ESPEAK_DATA_DIR = "espeak-ng-data"
         const val SCHEMA = "inflect-chunk-wav/1"

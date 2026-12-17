@@ -12,6 +12,7 @@ import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.kokoroSpeedCheckLogLine
 import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_SENTENCES
+import com.kernel.ai.core.voice.kokoro.KokoroEngine
 import com.kernel.ai.core.voice.kokoro.kokoroHasHeadroom
 import com.kernel.ai.core.voice.kokoro.measureKokoroSpeed
 import com.kernel.ai.core.voice.kokoro.readPeakMemoryMb
@@ -68,8 +69,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     @Volatile private var phonemizerWedged = false
     /** Model load budget (#2327). Production uses [NATIVE_LOAD_BUDGET_MS]; tests shorten it. */
     internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
-    /** Test seam: the reply synthesis watchdog budget for a chunk of [Int] phonemes. Production uses [nativeSynthesisBudgetMs]. */
-    internal var synthesisBudgetMs: (Int) -> Long = { nativeSynthesisBudgetMs(it) }
+    /** Test seam: the reply synthesis watchdog budget for a chunk of [Int] phonemes at a speech speed (#2509). Production uses [nativeSynthesisBudgetMs]. */
+    internal var synthesisBudgetMs: (Int, Float) -> Long = { phonemes, speed -> nativeSynthesisBudgetMs(phonemes, speed) }
     /** Test seam (#2327): production loads the ORT runner; tests substitute one whose load blocks. */
     internal var runnerFactory: (File) -> InflectMicroOnnxRunner = { InflectMicroOnnxRunner(it) }
     /** Test seam (#2501): the eSpeak phonemiser used by the load check and the priming synthesis. */
@@ -125,6 +126,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
             val generation = playbackGeneration.get()
             val gain = voiceOutputPreferences.voiceGain.first()
             val pitch = voiceOutputPreferences.voicePitch.first()
+            // The Settings speech speed (#2509) is shared with Kokoro; the speed check still measures at 1.0.
+            val speed = voiceOutputPreferences.kokoroSpeechSpeed.first()
             val preparation = synthesisLock.withLock { prepare() }
             val currentRunner = runner
             val dataDirectory = frontendDataDirectory
@@ -135,7 +138,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 else -> null
             }
             val prepared = if (unavailable == null && currentRunner != null && dataDirectory != null) {
-                PreparedSynthesis(currentRunner, dataDirectory)
+                PreparedSynthesis(currentRunner, dataDirectory, speed)
             } else {
                 null
             }
@@ -241,7 +244,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                     nativeSynthesisBudgetMs(phonemes.length),
                     onStuck = { abandonRunner(currentRunner) },
                     onLateResult = { currentRunner.close() },
-                ) { currentRunner.synthesize(phonemes) }.waveform.also { primedRunner = currentRunner }
+                ) { currentRunner.synthesize(phonemes, KokoroEngine.SPEED) }.waveform.also { primedRunner = currentRunner }
             },
             sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
             peakMemoryMb = ::readPeakMemoryMb,
@@ -263,7 +266,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
     }
 
     /** Returns null when the reply was superseded before or during synthesis. */
-    private suspend fun synthesizeChunk(prepared: PreparedSynthesis, phonemes: String, generation: Long): FloatArray? =
+    internal suspend fun synthesizeChunk(prepared: PreparedSynthesis, phonemes: String, generation: Long): FloatArray? =
         synthesisLock.withLock {
             if (!isCurrent(generation)) {
                 null
@@ -271,12 +274,15 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 prepared.runner.resetCancellation()
                 // stop() bumps the generation before cancelling, so a stop racing the reset is caught here.
                 if (!isCurrent(generation)) null else {
-                    withNativeSynthesisWatchdog(
+                    val waveform = withNativeSynthesisWatchdog(
                         "Inflect",
-                        synthesisBudgetMs(phonemes.length),
+                        synthesisBudgetMs(phonemes.length, prepared.speed),
                         onStuck = { abandonRunner(prepared.runner) },
                         onLateResult = { prepared.runner.close() },
-                    ) { prepared.runner.synthesize(phonemes) }.waveform.also { primedRunner = prepared.runner }
+                    ) { prepared.runner.synthesize(phonemes, speed = prepared.speed) }.waveform.also { primedRunner = prepared.runner }
+                    // Debug evidence for the speech speed (#2509): one line per chunk, matched by speed in logcat.
+                    Log.d(TAG, "Inflect chunk speed=${prepared.speed} audioMs=${waveform.size * 1000L / InflectMicroOnnxRunner.SAMPLE_RATE_HZ}")
+                    waveform
                 }
             }
         }
@@ -409,7 +415,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 nativeSynthesisBudgetMs(phonemes.length),
                 onStuck = { abandonRunner(loaded) },
                 onLateResult = { loaded.close() },
-            ) { loaded.synthesize(phonemes) }
+            ) { loaded.synthesize(phonemes, KokoroEngine.SPEED) }
             primedRunner = loaded
             Log.i(TAG, "Inflect priming done ms=${System.currentTimeMillis() - started}")
         }
@@ -469,4 +475,4 @@ internal fun primeShouldRun(
 ): Boolean = current === loaded && !runnerWedged && !phonemizerWedged
 
 /** Pairs a reply's runner with its eSpeak data directory; exists only once prepare() has succeeded. */
-private class PreparedSynthesis(val runner: InflectMicroOnnxRunner, val dataDirectory: File)
+internal class PreparedSynthesis(val runner: InflectMicroOnnxRunner, val dataDirectory: File, val speed: Float)

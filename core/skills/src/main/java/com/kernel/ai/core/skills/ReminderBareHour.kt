@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.intent.calendarDefaultHour
 import com.kernel.ai.core.skills.slot.SlotSpec
 import java.time.DayOfWeek
 import java.time.LocalDateTime
@@ -12,8 +13,10 @@ import java.util.Locale
  *
  * A clock hour 1 to 11 given with no am/pm and no day-part word ("7", "6:30", "7 o'clock", "six")
  * is ambiguous. Then: "tonight" / "this evening" makes it PM on that day (hours 5 to 11); hours 1 to 4
- * with "tonight" ask which; a day other than today asks "Morning or evening?"; no day means the
- * next occurrence. Hour 0, hour 12, 24-hour times, and any am/pm or day-part word keep their meaning.
+ * with "tonight" ask which. With no day or a named future day, the calendar's rule reads it (owner 17 Dec):
+ * 1 to 7 is pm, 8 to 11 am, 12 noon ("tomorrow at 2" is 14:00, "tomorrow at 9" is 09:00). With no day, a time that has
+ * already passed moves to tomorrow ("at 4" said at 5 pm is 16:00 tomorrow). Hour 0, hour 12, 24-hour
+ * times, and any am/pm or day-part word keep their meaning.
  * "tonight" with an explicit morning time ("6 in the morning", "7am") is the next occurrence of that clock time.
  * "quarter to 1" and "ten to eight" are bare hours too: the spoken hour (1, 8) is the one asked about.
  */
@@ -134,18 +137,14 @@ private fun toHourBare(match: MatchResult, parsed: Map<String, String>): BareHou
 }
 
 /**
- * The clock time a bare hour means. With an evening cue it is PM ("tonight at 7" is 19:00).
- * Without one it is the nearest future occurrence of the hour after [now]: today if still ahead,
- * otherwise tomorrow. A time equal to [now] counts as passed.
- *
- * The evening result is returned even when it is already past, so the caller can report that
- * rather than silently moving the reminder to tomorrow.
+ * The clock time of a bare hour with no evening cue, by the calendar's rule (owner 17 Dec): 1 to 7 is pm, 8 to 11 am and
+ * 12 noon. A "N to H" phrase reads its spoken hour H by that rule, then steps back by its minutes ("quarter to 1" is 12:45).
+ * With an evening cue it is pm ("tonight at 7" is 19:00).
  */
-internal fun resolveBareHour(bare: BareHour, evening: Boolean, now: LocalDateTime): LocalTime {
+internal fun resolveBareHour(bare: BareHour, evening: Boolean): LocalTime {
     if (evening) return LocalTime.of(bare.hour + 12, bare.minute)
-    val candidates = listOf(bare.hour, bare.hour + 12).map { LocalTime.of(it, bare.minute) }
-    val today = now.toLocalDate()
-    return candidates.filter { today.atTime(it).isAfter(now) }.minOrNull() ?: candidates.min()
+    val spokenClock = calendarDefaultHour(bare.spokenHour)
+    return LocalTime.of(if (bare.spoken != null) spokenClock - 1 else spokenClock, bare.minute)
 }
 
 /** The next time [hour]:[minute] reads after [now], as today or tomorrow. A time equal to [now] counts as passed. */
@@ -286,6 +285,7 @@ private fun bareHourParams(
 ): Map<String, String> {
     val bareTime = clockText(bare.hour, bare.minute)
     val pmTime = clockText(bare.hour + 12, bare.minute)
+    val calendar = resolveBareHour(bare, evening = false)
     // The question names the hour the user said: "quarter to 1" asks about 1, not 00:45.
     val spoken = bare.spoken?.let { mapOf(BARE_SPOKEN_PARAM to it) }.orEmpty()
     // A question about the hour, on the day it was given (or no day).
@@ -309,13 +309,15 @@ private fun bareHourParams(
             put("time", pmTime)
             if (day != null) put("day", day)
         }
-        // A day other than today: the hour could be morning or evening, so ask.
-        !sameDay -> askOnDay()
+        // A named future day: the calendar's rule reads the hour ("tomorrow at 9" is 09:00, "tomorrow at 2" is 14:00).
+        day != null && !sameDay -> mapOf("time" to clockText(calendar.hour, calendar.minute), "day" to day)
+        // No day: the calendar's time today, or tomorrow when it has already passed. An explicit "today" keeps its day,
+        // so a past time is still refused downstream.
         else -> {
-            val time = resolveBareHour(bare, evening = false, now = now)
+            val passed = day == null && !now.toLocalDate().atTime(calendar).isAfter(now)
             buildMap {
-                put("time", clockText(time.hour, time.minute))
-                if (day != null) put("day", day)
+                put("time", clockText(calendar.hour, calendar.minute))
+                if (passed) put("day", "tomorrow") else if (day != null) put("day", day)
             }
         }
     }

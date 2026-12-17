@@ -64,12 +64,12 @@ class QuickIntentReminderPhrasingDeviceTest {
     }
 
     @Test
-    fun tomorrowAtTenToTwelveKeepsTheTaskAndAsksMorningOrEvening() {
-        val needsSlot = askedSlot("remind me tomorrow at 10 to 12 to ring mum")
-        assertEquals("time_of_day", needsSlot.missingSlot.name)
-        assertEquals("ring mum", needsSlot.intent.params["item"])
-        assertEquals("tomorrow", needsSlot.intent.params["day"])
-        assertEquals("11:50", needsSlot.intent.params["bare_time"])
+    fun tomorrowAtTenToTwelveKeepsTheTaskAndTakesTheCalendarTime() {
+        // Named day, bare hour: the calendar rule reads the spoken hour 12 as noon, so 10 to 12 is 11:50 with no question (owner 17 Dec).
+        val params = regexParams("remind me tomorrow at 10 to 12 to ring mum", "add_reminder")
+        assertEquals("ring mum", params["item"])
+        assertEquals("tomorrow", params["day"])
+        assertEquals("11:50", params["time"])
     }
 
     @Test
@@ -82,14 +82,13 @@ class QuickIntentReminderPhrasingDeviceTest {
     }
 
     @Test
-    fun tomorrowAtTwoForTheNightShiftAsksMorningOrEvening() {
-        val needsSlot = askedSlot("remind me to ring mum tomorrow at 2 for the night shift")
-        assertEquals("time_of_day", needsSlot.missingSlot.name)
-        assertEquals("Morning or evening?", needsSlot.missingSlot.promptTemplate)
-        assertEquals("ring mum", needsSlot.intent.params["item"])
-        assertEquals("tomorrow", needsSlot.intent.params["day"])
-        assertEquals("02:00", needsSlot.intent.params["bare_time"])
-        assertNull(needsSlot.intent.params["day_part"])
+    fun tomorrowAtTwoForTheNightShiftIsTwoPmWithNoQuestion() {
+        // Named day, bare hour 2: the calendar rule gives 14:00 (owner 17 Dec). The night-shift label is not a day part.
+        val params = regexParams("remind me to ring mum tomorrow at 2 for the night shift", "add_reminder")
+        assertEquals("ring mum", params["item"])
+        assertEquals("tomorrow", params["day"])
+        assertEquals("14:00", params["time"])
+        assertNull(params["day_part"])
     }
 
     @Test
