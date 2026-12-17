@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * An [end] with no matching [begin] is ignored, so a stray call cannot make the count negative.
  */
-internal class EngineHoldCounter(private val onHoldEndedAfterSkip: () -> Unit) {
+internal class EngineHoldCounter(
+    private val onHoldEndedAfterSkip: () -> Unit,
+    private val onHoldEnded: (deferredRelease: Boolean) -> Unit = {},
+) {
     private val lock = Any()
     private var depth = 0
     private var releaseSkipped = false
@@ -26,19 +29,18 @@ internal class EngineHoldCounter(private val onHoldEndedAfterSkip: () -> Unit) {
     }
 
     fun end() {
-        val runDeferredRelease = synchronized(lock) {
+        val deferredRelease = synchronized(lock) {
             if (depth == 0) return // unpaired end: ignored
             depth--
             _isHeld.value = depth > 0
-            if (depth == 0 && releaseSkipped) {
-                releaseSkipped = false
-                true
-            } else {
-                false
-            }
+            if (depth > 0) return // not the last hold
+            val skipped = releaseSkipped
+            releaseSkipped = false
+            skipped
         }
-        // Outside the lock: the callback re-enters the engine, which may take its own locks.
-        if (runDeferredRelease) onHoldEndedAfterSkip()
+        // Outside the lock: the callbacks re-enter the engine, which may take its own locks.
+        onHoldEnded(deferredRelease)
+        if (deferredRelease) onHoldEndedAfterSkip()
     }
 
     /** Records that a release was refused because the engine is held. The next final [end] will retry it. */

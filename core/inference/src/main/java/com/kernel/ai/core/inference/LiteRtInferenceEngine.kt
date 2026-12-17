@@ -1014,7 +1014,12 @@ class LiteRtInferenceEngine @Inject constructor(
      * #2692: nesting count for a multi-call job's hold. The last end runs a release that was refused while held, so
      * it is not lost. Teardown runs in [releaseForMemoryPressure], on LlmDispatcher, as for any other release.
      */
-    private val engineHold = EngineHoldCounter(onHoldEndedAfterSkip = { releaseForMemoryPressure() })
+    private val engineHold = EngineHoldCounter(
+        onHoldEndedAfterSkip = { releaseForMemoryPressure() },
+        onHoldEnded = { deferredRelease ->
+            Log.i("KernelAI", "engine hold ended (deferred release: ${if (deferredRelease) "yes" else "no"})")
+        },
+    )
     override val isHeld: StateFlow<Boolean> get() = engineHold.isHeld
 
     override fun beginEngineHold() = engineHold.begin()
