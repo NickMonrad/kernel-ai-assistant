@@ -8,8 +8,9 @@ import java.io.File
 
 /**
  * #2695: hold-out golden rows must stay blind (router-patterns-blind-holdout). Walks the repo root and scans every
- * `.kt` file under any module's `src/test`, `src/androidTest` or `src/sharedTest` whose source calls the router
- * (mentions `QuickIntentRouter` or `route(`), whatever the file is named, failing if any string literal equals, or —
+ * `.kt` file under any module's `src/test`, `src/androidTest` or `src/sharedTest` whose path or file name contains
+ * `Router` or `QuickIntent`, or whose source calls the router (mentions `QuickIntentRouter` or `route(`), failing if
+ * any string literal equals, or —
  * for a hold-out phrase of at least [MIN_CONTAINMENT_WORDS] words — contains, the phrase of a hold-out row in
  * golden.jsonl. Comparison is normalised: lowercase, punctuation stripped, whitespace collapsed. The failure names
  * only row ids; no phrase is ever printed.
@@ -51,8 +52,9 @@ class RouterFramesHoldoutGuardTest {
 
     /**
      * Walks the repo root and collects every `.kt` file under a module's `src/test`, `src/androidTest` or
-     * `src/sharedTest` whose source calls the router, whatever the file is named. Build and VCS directories are
-     * skipped. Resolving the root from a marker removes any dependency on the working directory.
+     * `src/sharedTest` whose path or file name contains `Router` or `QuickIntent`, or whose source calls the router.
+     * Build and VCS directories are skipped. Resolving the root from a marker removes any dependency on the working
+     * directory.
      */
     private fun routerTestSources(): List<File> {
         val root = repoRoot()
@@ -66,7 +68,8 @@ class RouterFramesHoldoutGuardTest {
                     val inTestSource = rel.contains("/src/test/") ||
                         rel.contains("/src/androidTest/") ||
                         rel.contains("/src/sharedTest/")
-                    if (inTestSource && callsRouter(child)) out += child
+                    val named = rel.contains("Router") || rel.contains("QuickIntent")
+                    if (inTestSource && (named || callsRouter(child))) out += child
                 }
             }
         }
