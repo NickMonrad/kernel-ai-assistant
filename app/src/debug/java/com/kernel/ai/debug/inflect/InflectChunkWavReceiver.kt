@@ -108,7 +108,7 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
                     },
                     synthesize = { piece ->
                         runner.resetCancellation()
-                        runner.synthesize(piece.phonemes).waveform
+                        runner.synthesize(piece.phonemes, speed = 1.0f).waveform
                     },
                     sink = recorder,
                     sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,

@@ -77,7 +77,9 @@ class InflectMicroSpeedTest {
             waveformShape = longArrayOf(1, 4_800),
             synthesisMs = 1L,
         )
-        every { InflectPhonemizer.phonemize(any(), any()) } returns "həloʊ"
+        // Distinct phonemes for the warm-up prime ("Hello.") and the reply, so a reply chunk is told apart from the prime.
+        every { InflectPhonemizer.phonemize(any(), any()) } returns REPLY_PHONEMES
+        every { InflectPhonemizer.phonemize(PRIME_TEXT, any()) } returns PRIME_PHONEMES
         val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
             runnerFactory = { runner }
         }
@@ -88,8 +90,17 @@ class InflectMicroSpeedTest {
             reply.append("Hello there, this is a reply.", isFinal = true)
         }
 
-        verify(atLeast = 1) { runner.synthesize(any(), 1.3f, any(), any()) }
-        // The warm-up prime runs at the default speed (#2501); the reply itself never synthesises at 1.0.
-        verify(exactly = 1) { runner.synthesize(any(), 1.0f, any(), any()) }
+        // The reply's chunks are synthesised at the Settings speed.
+        verify(atLeast = 1) { runner.synthesize(REPLY_PHONEMES, 1.3f, any(), any()) }
+        // The warm-up prime runs once at the default speed (#2501) and is the only synthesis at 1.0.
+        verify(exactly = 1) { runner.synthesize(PRIME_PHONEMES, 1.0f, any(), any()) }
+        // A reply chunk at 1.0 would be caught here: the reply phonemes never reach the runner at the default speed.
+        verify(exactly = 0) { runner.synthesize(REPLY_PHONEMES, 1.0f, any(), any()) }
+    }
+
+    private companion object {
+        const val PRIME_TEXT = "Hello."
+        const val PRIME_PHONEMES = "pɹaɪm"
+        const val REPLY_PHONEMES = "həloʊ"
     }
 }

@@ -481,7 +481,7 @@ class VoiceOutputPreferences @Inject constructor(
         const val KOKORO_DEFAULT_SPEED = 1.0f
 
         internal fun resolveKokoroSpeed(stored: Float?): Float =
-            (stored ?: KOKORO_DEFAULT_SPEED).coerceIn(KOKORO_MIN_SPEED, KOKORO_MAX_SPEED)
+            (stored?.takeUnless { it.isNaN() } ?: KOKORO_DEFAULT_SPEED).coerceIn(KOKORO_MIN_SPEED, KOKORO_MAX_SPEED)
 
         /** Maps a non-release-visible voice to [CoriHigh] in release builds; otherwise passes through. */
         internal fun resolveReleaseBuildVoice(

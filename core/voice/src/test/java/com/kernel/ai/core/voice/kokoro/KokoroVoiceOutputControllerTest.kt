@@ -124,6 +124,8 @@ private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : Kokoro
     val synthesisCalls = AtomicInteger()
     /** The speed each chunk was synthesized at, in call order (#2509). */
     val speeds = CopyOnWriteArrayList<Float>()
+    /** The speed each [splitText] call received, in call order (#2509). */
+    val splitSpeeds = CopyOnWriteArrayList<Float>()
     val blockRelease = CountDownLatch(1)
     val blockEntered = CountDownLatch(1)
     val blockReturned = CountDownLatch(1)
@@ -143,6 +145,11 @@ private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : Kokoro
             initEntered.countDown()
             initRelease.await(5, TimeUnit.SECONDS)
         }
+    }
+
+    override fun splitText(phonemizerInput: String, speed: Float): List<String> {
+        splitSpeeds.add(speed)
+        return super.splitText(phonemizerInput, speed)
     }
 
     override fun synthesizeChunk(chunk: String, speed: Float): FloatArray {
@@ -236,11 +243,19 @@ class KokoroVoiceOutputControllerTest {
         every { voiceOutputPreferences.kokoroSpeechSpeed } returns flowOf(1.3f)
         val controller = controller(FakeSink())
 
-        val result = withTimeout(10_000) { controller.speak(VoiceSpeakRequest(text = "Hello there.")) }
+        val result = withTimeout(10_000) { controller.speak(VoiceSpeakRequest(text = "Hello there. How are you today?")) }
 
         assertEquals(VoiceOutputResult.Spoken, result)
-        // The first call is the warm-up prime at the default speed; the reply's own chunk comes after it.
-        assertEquals(1.3f, engines.single().speeds.last())
+        val engine = engines.single()
+        // Two sentences give two reply chunks after the warm-up prime, so the reply path is exercised more than once.
+        assertTrue(engine.speeds.size >= 3, "expected prime plus two reply chunks, got ${engine.speeds}")
+        assertTrue(engine.splitSpeeds.drop(1).isNotEmpty() && engine.splitSpeeds.drop(1).all { it == 1.3f }) {
+            "reply splitText speeds: ${engine.splitSpeeds}"
+        }
+        // The warm-up prime runs at the default speed and is the only chunk at 1.0; every reply chunk is at 1.3.
+        assertEquals(1.0f, engine.speeds.first())
+        assertEquals(1, engine.speeds.count { it == 1.0f })
+        assertTrue(engine.speeds.drop(1).all { it == 1.3f }) { "reply chunk speeds: ${engine.speeds}" }
     }
 
     @Test

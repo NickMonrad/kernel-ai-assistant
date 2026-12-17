@@ -63,6 +63,11 @@ class VoiceOutputPreferencesTest {
     }
 
     @Test
+    fun `resolveKokoroSpeed reads a NaN stored value as missing and uses 1_0 (#2509)`() {
+        assertEquals(1.0f, VoiceOutputPreferences.resolveKokoroSpeed(Float.NaN))
+    }
+
+    @Test
     fun `resolveForBuild keeps persisted Inflect on eligible release device`() {
         val inflectEligible = InflectMicroModelSpec.isReleaseEligible(
             supportedAbis = arrayOf("arm64-v8a"),

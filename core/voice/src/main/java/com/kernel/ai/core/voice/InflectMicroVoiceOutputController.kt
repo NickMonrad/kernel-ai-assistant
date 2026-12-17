@@ -12,6 +12,7 @@ import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.kokoroSpeedCheckLogLine
 import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_SENTENCES
+import com.kernel.ai.core.voice.kokoro.KokoroEngine
 import com.kernel.ai.core.voice.kokoro.kokoroHasHeadroom
 import com.kernel.ai.core.voice.kokoro.measureKokoroSpeed
 import com.kernel.ai.core.voice.kokoro.readPeakMemoryMb
@@ -243,7 +244,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                     nativeSynthesisBudgetMs(phonemes.length),
                     onStuck = { abandonRunner(currentRunner) },
                     onLateResult = { currentRunner.close() },
-                ) { currentRunner.synthesize(phonemes) }.waveform.also { primedRunner = currentRunner }
+                ) { currentRunner.synthesize(phonemes, KokoroEngine.SPEED) }.waveform.also { primedRunner = currentRunner }
             },
             sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
             peakMemoryMb = ::readPeakMemoryMb,
@@ -414,7 +415,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 nativeSynthesisBudgetMs(phonemes.length),
                 onStuck = { abandonRunner(loaded) },
                 onLateResult = { loaded.close() },
-            ) { loaded.synthesize(phonemes) }
+            ) { loaded.synthesize(phonemes, KokoroEngine.SPEED) }
             primedRunner = loaded
             Log.i(TAG, "Inflect priming done ms=${System.currentTimeMillis() - started}")
         }

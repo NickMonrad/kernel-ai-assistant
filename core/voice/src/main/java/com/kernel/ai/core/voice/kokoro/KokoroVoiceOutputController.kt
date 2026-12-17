@@ -229,12 +229,12 @@ class KokoroVoiceOutputController internal constructor(
             sentences = KOKORO_SPEED_TEST_SENTENCES,
             splitText = { sentence ->
                 withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                    loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
+                    loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour), KokoroEngine.SPEED)
                 }
             },
             synthesizeChunk = { chunk ->
                 withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                    loaded.synthesizeChunk(chunk)
+                    loaded.synthesizeChunk(chunk, KokoroEngine.SPEED)
                 }
             },
             sampleRate = KokoroTts.SAMPLE_RATE_HZ,
@@ -568,11 +568,11 @@ class KokoroVoiceOutputController internal constructor(
     private fun primeInference(loaded: KokoroEngine, voice: KokoroVoice): VoiceOutputResult {
         try {
             val chunks = withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(PRIME_TEXT.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                loaded.splitText(KokoroTextFrontend.phonemizerInput(PRIME_TEXT, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
+                loaded.splitText(KokoroTextFrontend.phonemizerInput(PRIME_TEXT, voice.locale, DateTimeDisplaySettings.current().twentyFourHour), KokoroEngine.SPEED)
             }
             val chunk = chunks.first()
             withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                loaded.synthesizeChunk(chunk)
+                loaded.synthesizeChunk(chunk, KokoroEngine.SPEED)
             }
         } catch (error: TimeoutException) {
             return VoiceOutputResult.Unavailable("Kokoro stopped responding during warm-up.")

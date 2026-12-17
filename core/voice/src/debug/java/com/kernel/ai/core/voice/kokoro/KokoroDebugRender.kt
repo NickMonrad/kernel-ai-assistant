@@ -57,11 +57,11 @@ object KokoroDebugRender {
                     isCurrent = { true },
                     unavailable = null,
                     chunker = { raw, _ ->
-                        val split = engine.splitText(KokoroTextFrontend.phonemizerInput(raw, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
+                        val split = engine.splitText(KokoroTextFrontend.phonemizerInput(raw, voice.locale, DateTimeDisplaySettings.current().twentyFourHour), KokoroEngine.SPEED)
                         chunks += split
                         split.asSequence()
                     },
-                    synthesize = { chunk -> engine.synthesizeChunk(chunk) },
+                    synthesize = { chunk -> engine.synthesizeChunk(chunk, KokoroEngine.SPEED) },
                     sink = sink,
                     sampleRate = SAMPLE_RATE_HZ,
                     hooks = NoHooks,

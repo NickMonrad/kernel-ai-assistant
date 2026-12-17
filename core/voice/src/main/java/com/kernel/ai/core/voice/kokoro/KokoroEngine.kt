@@ -56,7 +56,7 @@ internal open class KokoroEngine(
      * Phonemizes [phonemizerInput] (already normalised text) and partitions it within the duration token limit. [speed]
      * shrinks the chunks at slow speeds (#2509) so their durations stay under the tick cap; the speed check uses 1.0.
      */
-    fun splitText(phonemizerInput: String, speed: Float = SPEED): List<String> {
+    open fun splitText(phonemizerInput: String, speed: Float): List<String> {
         require(phonemizerInput.isNotBlank()) { "Kokoro input text is blank" }
         val phonemes = KokoroOovFallback.phonemize(
             phonemizer,
@@ -77,7 +77,7 @@ internal open class KokoroEngine(
      * Waveform for one chunk from [splitText], 24 kHz mono, with the chunk's trailing pause appended. [speed] scales
      * the predicted durations (Settings speech speed, #2509), clamped to the range in [VoiceOutputPreferences].
      */
-    open fun synthesizeChunk(chunk: String, speed: Float = SPEED): FloatArray {
+    open fun synthesizeChunk(chunk: String, speed: Float): FloatArray {
         val duration = checkNotNull(durationModel) { "Kokoro engine not initialized" }
         val synthesizer = checkNotNull(synthesizerModel) { "Kokoro engine not initialized" }
         val voice = checkNotNull(voice) { "Kokoro engine not initialized" }
