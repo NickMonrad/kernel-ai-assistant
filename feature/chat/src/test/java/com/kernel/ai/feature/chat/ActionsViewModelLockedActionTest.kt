@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
@@ -207,6 +208,25 @@ class ActionsViewModelLockedActionTest {
             )
             io.mockk.verify(exactly = 0) { quickIntentRouter.route("no") }
             assertTrue(LockedActionGate.isHeldIn("conv-hold"), "the hold waits for that conversation to answer it")
+        }
+
+    @Test
+    fun `an answer that runs before the Actions screen collects its events still reaches the asking conversation (S21, 17 Dec)`() =
+        runTest(dispatcher) {
+            LockedActionGate.beginTurn("conv-hold")
+            LockedActionGate.check(SkillCall("remove_important_date", mapOf("label" to "gate test day"), route = IntentRoute.LLM_TOOL))
+
+            // A quick action delivered to a stopped screen runs before ActionsScreen subscribes.
+            viewModel.executeAction("yes", InputMode.Voice, holdSeq = 3)
+            runCurrent()
+            val events = mutableListOf<ActionsViewModel.UiEvent>()
+            backgroundScope.launch { viewModel.events.collect { events += it } }
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(ActionsViewModel.UiEvent.NavigateToChat("yes", speakResponse = true, holdSeq = 3, conversationId = "conv-hold")),
+                events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+            )
         }
 
     @Test

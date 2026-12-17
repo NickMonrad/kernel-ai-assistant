@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -1841,7 +1842,7 @@ class ActionsViewModel @Inject constructor(
             LockedActionGate.liveHoldConversation()?.let { holdConversation ->
                 Log.d(TAG, "ActionsViewModel: answer to a held locked action → its conversation")
                 viewModelScope.launch {
-                    _events.emit(
+                    emitLockedNavigation(
                         UiEvent.NavigateToChat(normalizedQuery, speakResponse = true, holdSeq = holdSeq, conversationId = holdConversation),
                     )
                 }
@@ -2619,7 +2620,22 @@ class ActionsViewModel @Inject constructor(
      */
     private suspend fun handoffLockedQuestionToChat(query: String, entity: QuickActionEntity, holdSeq: Int) {
         quickActionDao.insert(entity)
-        _events.emit(UiEvent.NavigateToChat(query, speakResponse = true, holdSeq = holdSeq))
+        emitLockedNavigation(UiEvent.NavigateToChat(query, speakResponse = true, holdSeq = holdSeq))
+    }
+
+    /**
+     * #2673: a quick action sent to a stopped screen (screen off) can run before [ActionsScreen] starts collecting
+     * [events], and the shared flow drops an event nobody collects (S21, 17 Dec: the answer was lost). Wait for the
+     * collector; if none comes, release the voice hold.
+     */
+    private suspend fun emitLockedNavigation(event: UiEvent.NavigateToChat) {
+        val collected = withTimeoutOrNull(LOCKED_NAVIGATION_COLLECTOR_WAIT_MS) { _events.subscriptionCount.first { it > 0 } }
+        if (collected == null) {
+            Log.w(TAG, "ActionsViewModel: no screen collected the locked hand-off; releasing its hold")
+            InferenceGenerationService.endVoiceHandoff(event.holdSeq)
+            return
+        }
+        _events.emit(event)
     }
 
     private suspend fun handoffMealPlannerToChat(query: String, inputMode: InputMode, holdSeq: Int) {
@@ -3518,6 +3534,9 @@ class ActionsViewModel @Inject constructor(
     }
 
     private companion object {
+        /** #2673: how long a locked hand-off waits for the Actions screen to collect it (well inside the 45 s hold). */
+        const val LOCKED_NAVIGATION_COLLECTOR_WAIT_MS = 10_000L
+
         val VOICE_ADD_TO_LIST_WITHOUT_VERB = Regex(
             """^(.+?)\s+to\s+(?:(?:my|the)\s+)?(.+?)\s+list$""",
             RegexOption.IGNORE_CASE,
