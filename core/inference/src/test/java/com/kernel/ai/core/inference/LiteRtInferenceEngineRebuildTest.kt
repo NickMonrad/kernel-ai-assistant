@@ -284,6 +284,32 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
+    fun `a memory-pressure release refused during a multi-call job runs once when the job ends`() = runBlocking {
+        setReady()
+        val released = CompletableDeferred<Unit>()
+        every { Log.i(any<String>(), "Engine released due to memory pressure") } answers { released.complete(Unit); 0 }
+
+        inferenceEngine.beginEngineHold()
+        inferenceEngine.releaseForMemoryPressure()
+        assertTrue(inferenceEngine.isReady.value) // refused while held: still loaded
+
+        inferenceEngine.endEngineHold()
+        withTimeout(3_000) { released.await() }
+        assertFalse(inferenceEngine.isReady.value) // the deferred release ran when the last hold ended
+    }
+
+    @Test
+    fun `a hold that refused no release does not release the engine at its end`() = runBlocking {
+        setReady()
+
+        inferenceEngine.beginEngineHold()
+        inferenceEngine.endEngineHold()
+
+        assertTrue(inferenceEngine.isReady.value)
+        assertFalse(inferenceEngine.isHeld.value)
+    }
+
+    @Test
     fun `memory-pressure release advances the conversation epoch`() = runBlocking {
         setReady()
         val before = inferenceEngine.conversationEpoch.value

@@ -282,6 +282,10 @@ interface InferenceEngine {
      * timer after the app has been backgrounded with the engine ready and idle, instead of waiting for
      * TRIM_MEMORY_BACKGROUND. Both are no-ops when the engine is not ready, is generating, or holds the
      * generation mutex. Embedding and classifier models are not released by either caller.
+     *
+     * #2692: also a no-op while a multi-call job holds the engine ([beginEngineHold]). The refused release is
+     * remembered and runs when the last hold ends. Since API 34, Android no longer delivers TRIM_MEMORY_RUNNING_CRITICAL,
+     * so this path is effectively TRIM_MEMORY_BACKGROUND and the deferred retry matters only for that path.
      */
     fun releaseForMemoryPressure() { /* no-op default for test fakes */ }
 
@@ -299,6 +303,10 @@ interface InferenceEngine {
      */
     fun beginEngineHold()
 
-    /** #2692: end the hold taken by [beginEngineHold]. An unpaired call is ignored. */
+    /**
+     * #2692: end the hold taken by [beginEngineHold]. An unpaired call is ignored. When the last hold ends and a
+     * [releaseForMemoryPressure] was refused while held, that release runs now, once. A hold that refused nothing
+     * ends with no release.
+     */
     fun endEngineHold()
 }

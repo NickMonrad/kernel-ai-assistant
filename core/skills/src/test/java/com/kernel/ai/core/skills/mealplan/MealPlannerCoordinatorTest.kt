@@ -13,16 +13,16 @@ import com.kernel.ai.core.memory.mealplan.RecentMealHistoryEntry
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import io.mockk.Runs
-
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -1983,11 +1983,23 @@ class MealPlannerCoordinatorTest {
 
     @Test
     fun `a cancelled meal plan job releases its hold`() = runTest {
-        stubPlanFromCollecting { throw CancellationException("stopped") }
-
-        coordinator.ingestUserMessage("conv", "low lactose, chicken")
-
+        // The job suspends inside the hold, before its first model call. generateOnce's own CancellationException
+        // handler would swallow a cancel there and return normally, so it cannot show the finally. This read is not
+        // guarded, so the cancellation propagates out of the job's block.
+        val started = CompletableDeferred<Unit>()
+        val neverFinishes = CompletableDeferred<List<RecentMealHistoryEntry>>()
+        stubPlanFromCollecting { "" }
+        coEvery { sessionRepository.getRecentMealHistory(any()) } coAnswers {
+            started.complete(Unit)
+            neverFinishes.await()
+        }
+        val job = backgroundScope.launch { coordinator.ingestUserMessage("conv", "low lactose, chicken") }
+        started.await()
         verify(exactly = 1) { inferenceEngine.beginEngineHold() }
+        verify(exactly = 0) { inferenceEngine.endEngineHold() }
+
+        job.cancelAndJoin()
+
         verify(exactly = 1) { inferenceEngine.endEngineHold() }
     }
 
