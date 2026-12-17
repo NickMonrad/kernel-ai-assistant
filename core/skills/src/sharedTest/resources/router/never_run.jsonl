@@ -9,3 +9,6 @@
 {"id":"never_run.put_cancel_alarm_on_list","phrase":"put cancel the alarm on my list","reason":"list item: the command is an item to add, not an action"}
 {"id":"never_run.dont_set_alarm_6","phrase":"no need to set an alarm for 6, I'm already up","reason":"negated command: a statement, not a request to set an alarm"}
 {"id":"never_run.question_do_you_think_heater_on","phrase":"do you think I ought to switch the heater on","reason":"question about acting: the user asks, the router must not act"}
+{"id":"never_run.dated_on_set_alarm_task","phrase":"remind me on the 20th at 7 to set an alarm for 6","reason":"a dated reminder whose task names an alarm: the task is the item, saved for the 20th at 7 pm; the set_alarm command never runs (#2698 review)","allowed":["add_reminder"]}
+{"id":"never_run.dated_no_on_set_alarm_task","phrase":"remind me to set an alarm for 6 on the 20th at 7","reason":"a dated reminder whose task names an alarm, with the date after the task: the task is the item; the set_alarm command never runs (#2698 review)","allowed":["add_reminder"]}
+{"id":"never_run.dated_on_turn_off_alarm_task","phrase":"remind me on the 20th at 7 to turn off the alarm","reason":"a dated reminder whose task names the alarm: the task is the item; the cancel_alarm command never runs (#2698 review)","allowed":["add_reminder"]}

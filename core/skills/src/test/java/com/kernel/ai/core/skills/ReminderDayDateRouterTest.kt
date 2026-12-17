@@ -248,4 +248,81 @@ class ReminderDayDateRouterTest {
     fun `an unreadable month name keeps its date for the handler to ask`() {
         assertEquals("Sept 3rd", params(monday10, "remind me to pay rent on sept 3 at 9")["day"])
     }
+
+    /** Sun 1 Feb 2026 10:00: "friday the 13th" is a real Friday here (13 Feb 2026). */
+    private val feb1 = LocalDateTime.of(2026, 2, 1, 10, 0)
+    /** Mon 21 Dec 2026 10:00 is used for the rest. */
+
+    @Test
+    fun `dated on the 20th at 7 with an alarm task keeps the task as the item (not set_alarm)`() {
+        val p = params(monday10, "remind me on the 20th at 7 to set an alarm for 6")
+        assertEquals("set an alarm for 6", p["item"])
+        assertEquals("20th", p["day"])
+        assertEquals("19:00", p["time"])
+    }
+
+    @Test
+    fun `dated with the date after an alarm task keeps the task as the item (not set_alarm)`() {
+        val p = params(monday10, "remind me to set an alarm for 6 on the 20th at 7")
+        assertEquals("set an alarm for 6", p["item"])
+        assertEquals("20th", p["day"])
+        assertEquals("19:00", p["time"])
+    }
+
+    @Test
+    fun `dated on the 20th at 7 with a compound tail keeps the whole tail as the item`() {
+        val p = params(monday10, "remind me on the 20th at 7 to call mum and set an alarm for 6")
+        assertEquals("call mum and set an alarm for 6", p["item"])
+        assertEquals("20th", p["day"])
+        assertEquals("19:00", p["time"])
+    }
+
+    @Test
+    fun `dated at 7 on the 20th with a compound tail keeps the whole tail as the item`() {
+        val p = params(monday10, "remind me at 7 on the 20th to call mum and set an alarm for 6")
+        assertEquals("call mum and set an alarm for 6", p["item"])
+        assertEquals("20th", p["day"])
+        assertEquals("19:00", p["time"])
+    }
+
+    @Test
+    fun `friday the 13th of february in 2027 is a Saturday, so it asks and names the month`() {
+        assertEquals(
+            "The 13th of February is a Saturday. Did you mean Saturday the 13th of February, or Friday the 12th of February?",
+            conflictOf(monday10, "remind me to pay rent on friday the 13th of february at 9"),
+        )
+    }
+
+    @Test
+    fun `friday the 13th of february said in February 2026 agrees and saves`() {
+        val p = params(feb1, "remind me to pay rent on friday the 13th of february at 9")
+        assertEquals("pay rent", p["item"])
+        assertEquals("13th of February", p["day"])
+        assertEquals(null, p["day_conflict"])
+    }
+
+    @Test
+    fun `tuesday the 29th of february is a Tuesday in 2028, so it saves without asking`() {
+        val p = params(monday10, "remind me to pay rent on tuesday the 29th of february at 9")
+        assertEquals("pay rent", p["item"])
+        assertEquals("29th of February", p["day"])
+        assertEquals(null, p["day_conflict"])
+    }
+
+    @Test
+    fun `friday the 13th with no month is kept as the day when it is a real Friday`() {
+        val p = params(feb1, "remind me to pay rent on friday the 13th at 9")
+        assertEquals("pay rent", p["item"])
+        assertEquals("13th", p["day"])
+        assertEquals(null, p["day_conflict"])
+    }
+
+    @Test
+    fun `loosening guards keep plain numbers in the task`() {
+        assertEquals("pay 20 dollars", params(monday10, "remind me to pay 20 dollars at 5")["item"])
+        assertEquals("meet in room 20", params(monday10, "remind me to meet in room 20 at 5")["item"])
+        assertEquals("check channel 5", params(monday10, "remind me to check channel 5 at 6")["item"])
+        assertEquals("make 3 pies", params(monday10, "remind me to make 3 pies at 5")["item"])
+        assertEquals("watch the 2nd half", params(monday10, "remind me to watch the 2nd half at 7")["item"])
+    }
 }

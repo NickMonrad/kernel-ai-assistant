@@ -976,6 +976,71 @@ class QuickIntentRouter(
     )
 
     private val patterns: List<IntentPattern> = listOf(
+        // #2698: a dated reminder keeps its date. Each form reads a strict clock, so a compound request ("... at 7 and set an
+        // alarm for 6") is not one of these, and the remind frame reads it as before. A weekday that contradicts the date
+        // asks (DAY_CONFLICT_PARAM) and saves nothing.
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_ON_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[1], match.groupValues[2], match.groupValues[3], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_TO_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[3], match.groupValues[1], match.groupValues[2], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_SET_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[3].takeIf { it.isNotBlank() }, match.groupValues[1], match.groupValues[2], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_AT_ON_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[1], match.groupValues[3], match.groupValues[2], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_AT_TO_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[3], match.groupValues[2], match.groupValues[1], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_NO_ON_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[1], match.groupValues[2], match.groupValues[3], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_TWO_DAYS_RE,
+            paramExtractor = { match, input ->
+                val dayWord = match.groupValues[4]
+                buildMap {
+                    put("item", normalizeReminderItem(match.groupValues[1]))
+                    put("day", reminderDateToken(match.groupValues[2]))
+                    putAll(reminderTimeParams(match.groupValues[3], reminderDateToken(match.groupValues[2]), input))
+                    put(DAY_CONFLICT_PARAM, "You named two days, ${match.groupValues[2].trim()} and $dayWord. Which day did you mean?")
+                }
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
         // ── Flashlight ──
         // Pattern: "turn/switch on the torch" — verb + on + object
         IntentPattern(
@@ -1123,71 +1188,6 @@ class QuickIntentRouter(
                     put("item", normalizeReminderItem(match.groupValues[1]))
                     put("day", normalizeDayName(dayToken))
                     putAll(reminderTimeParams(timeWithDayPart(match.groupValues[4].trim(), match.groupValues[3]), dayToken, input))
-                }
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        // #2698: a dated reminder keeps its date. Each form reads a strict clock, so a compound request ("... at 7 and set an
-        // alarm for 6") is not one of these, and the remind frame reads it as before. A weekday that contradicts the date
-        // asks (DAY_CONFLICT_PARAM) and saves nothing.
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_ON_RE,
-            paramExtractor = { match, input ->
-                datedRemindParams(match.groupValues[1], match.groupValues[2], match.groupValues[3], input)
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_TO_RE,
-            paramExtractor = { match, input ->
-                datedRemindParams(match.groupValues[3], match.groupValues[1], match.groupValues[2], input)
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_SET_RE,
-            paramExtractor = { match, input ->
-                datedRemindParams(match.groupValues[3].takeIf { it.isNotBlank() }, match.groupValues[1], match.groupValues[2], input)
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_AT_ON_RE,
-            paramExtractor = { match, input ->
-                datedRemindParams(match.groupValues[1], match.groupValues[3], match.groupValues[2], input)
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_AT_TO_RE,
-            paramExtractor = { match, input ->
-                datedRemindParams(match.groupValues[3], match.groupValues[2], match.groupValues[1], input)
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_NO_ON_RE,
-            paramExtractor = { match, input ->
-                datedRemindParams(match.groupValues[1], match.groupValues[2], match.groupValues[3], input)
-            },
-            requiredSlots = slotContract("add_reminder"),
-        ),
-        IntentPattern(
-            intentName = "add_reminder",
-            regex = DATED_TWO_DAYS_RE,
-            paramExtractor = { match, input ->
-                val dayWord = match.groupValues[4]
-                buildMap {
-                    put("item", normalizeReminderItem(match.groupValues[1]))
-                    put("day", reminderDateToken(match.groupValues[2]))
-                    putAll(reminderTimeParams(match.groupValues[3], reminderDateToken(match.groupValues[2]), input))
-                    put(DAY_CONFLICT_PARAM, "You named two days, ${match.groupValues[2].trim()} and $dayWord. Which day did you mean?")
                 }
             },
             requiredSlots = slotContract("add_reminder"),
@@ -6121,7 +6121,11 @@ class QuickIntentRouter(
         val actualName = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
         val givenName = given.name.lowercase().replaceFirstChar { it.uppercase() }
         val dayNo = ordinalOf(date.dayOfMonth)
-        return "The $dayNo is a $actualName. Did you mean $actualName the $dayNo, or $givenName the ${ordinalOf(alt.dayOfMonth)}?"
+        // A month said with the date is named in the question, so "the 13th" and "the 13th of February" both read in full.
+        val hasMonth = Regex("""\b$REMIND_MONTH\b""", RegexOption.IGNORE_CASE).containsMatchIn(dateRaw)
+        fun monthOf(d: LocalDate) = if (hasMonth) " of " + d.month.name.lowercase().replaceFirstChar { it.uppercase() } else ""
+        return "The $dayNo${monthOf(date)} is a $actualName. Did you mean $actualName the $dayNo${monthOf(date)}, or " +
+            "$givenName the ${ordinalOf(alt.dayOfMonth)}${monthOf(alt)}?"
     }
 
     /**
@@ -7318,7 +7322,7 @@ class QuickIntentRouter(
          * "the 20 dollars" is not a date. Each form is one group, read by [reminderDateToken].
          */
         private const val REMIND_DATE =
-            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?|the\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)\\s+(?:of\\s+)?$REMIND_MONTH|(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|" +
+            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|the\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)\\s+(?:of\\s+)?$REMIND_MONTH|(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|" +
                 "$REMIND_MONTH\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?|christmas(?:\\s+day)?)"
 
         /** A clock the dated reminder forms accept: a digit clock with an optional am/pm, noon or midnight (#2698). */
@@ -7326,7 +7330,7 @@ class QuickIntentRouter(
 
         /** A date that needs no "on": an ordinal with its suffix, a day and month, a month and day, or christmas (#2698). */
         private const val DATE_STRICT =
-            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)|" +
+            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|" +
                 "the\\s+\\d{1,2}(?:st|nd|rd|th)|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|" +
                 "(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|$REMIND_MONTH\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)|christmas(?:\\s+day)?)"
 

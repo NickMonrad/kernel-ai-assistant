@@ -3883,12 +3883,25 @@ private fun recoverMalformedTime(input: String): String {
 }
 
 internal fun resolveRecurringDate(month: Int, day: Int, today: LocalDate, preferPast: Boolean = false): LocalDate {
-    val candidate = LocalDate.of(today.year, month, day)
+    val candidate = dateInYear(month, day, today.year)
     return if (preferPast) {
-        if (!candidate.isAfter(today)) candidate else LocalDate.of(today.year - 1, month, day)
+        if (!candidate.isAfter(today)) candidate else dateInYear(month, day, today.year - 1)
     } else {
-        if (!candidate.isBefore(today)) candidate else LocalDate.of(today.year + 1, month, day)
+        if (!candidate.isBefore(today)) candidate else dateInYear(month, day, today.year + 1)
     }
+}
+
+/**
+ * [month]/[day] in [year]. 29 February in a year that is not a leap year is the next leap year's 29 February (#2698), so
+ * a date said as "29 February" resolves instead of failing. Other impossible dates ("31 April") still throw.
+ */
+private fun dateInYear(month: Int, day: Int, year: Int): LocalDate {
+    if (month == 2 && day == 29 && !java.time.Year.isLeap(year.toLong())) {
+        var leap = year + 1
+        while (!java.time.Year.isLeap(leap.toLong())) leap++
+        return LocalDate.of(leap, 2, 29)
+    }
+    return LocalDate.of(year, month, day)
 }
 
 /**
