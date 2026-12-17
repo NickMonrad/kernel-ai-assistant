@@ -74,7 +74,7 @@ class LockedActionGateTest {
     }
 
     private fun confirmedRunOf(conversation: String, text: String): SkillCall? =
-        LockedActionGate.takeConfirmed(text, conversation)
+        LockedActionGate.takeConfirmed(text, conversation, LockedActionGate.askedHoldId())
 
     @Test
     fun `unlocked, every risk level runs and nothing is held`() {
@@ -379,7 +379,24 @@ class LockedActionGateTest {
         val outside = runOutside(FakeSkill("make_call"), mapOf("contact" to "Sam"))
 
         assertEquals(LockedActionReplies.OPEN_CHAT, (outside as SkillResult.Failure).error)
-        assertNull(LockedActionGate.takeConfirmed("yes", "c1"), "an outside HIGH request cancels the earlier chat hold (M1)")
+        assertNull(LockedActionGate.takeConfirmed("yes", "c1", LockedActionGate.askedHoldId()), "an outside HIGH request cancels the earlier chat hold (M1)")
+    }
+
+    @Test
+    fun `M-b, a second HIGH call while a hold is live is refused, the held call is unchanged and the yes runs it (round 7)`() {
+        holdEmailIn("c1")
+        // The next message in the same chat starts a new turn while the question still waits.
+        LockedActionGate.beginTurn("c1")
+
+        val second = FakeSkill("make_call")
+        val refused = run(second, mapOf("contact" to "Ann"))
+
+        val failure = refused as SkillResult.Failure
+        assertEquals("locked_refused", failure.technicalDetail)
+        assertEquals(LockedActionPolicy.ONE_AT_A_TIME, failure.error)
+        assertEquals(0, second.runs)
+        assertEquals("send_email", LockedActionGate.pendingCall("c1")?.skillName, "the held call must not be overwritten")
+        assertEquals("send_email", LockedActionGate.takeConfirmed("yes", "c1", LockedActionGate.askedHoldId())?.skillName)
     }
 
     // ── PR #2682 round 5: a voice quick action hands its hold to chat ───────────────────────────────────────────────

@@ -277,15 +277,15 @@ class VoiceCommandActivity : ComponentActivity() {
         startVoiceSession()
     }
 
-    /**
-     * `launchMode="singleTask"`: a second wake-word trigger while this activity is
-     * already running is delivered here, not to a fresh [onCreate]. Handle it identically.
-     */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_LOCKED_ANSWER, lockedAnswer)
     }
 
+    /**
+     * `launchMode="singleTask"`: a second wake-word trigger while this activity is
+     * already running is delivered here, not to a fresh [onCreate]. Handle it identically.
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

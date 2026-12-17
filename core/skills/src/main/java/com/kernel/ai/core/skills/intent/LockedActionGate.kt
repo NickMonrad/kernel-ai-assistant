@@ -8,6 +8,7 @@ import com.kernel.ai.core.skills.KernelAIToolSet
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What the lock-screen gate does with one action (#2673). */
 sealed interface LockedActionDecision {
@@ -136,6 +137,11 @@ object LockedActionGate {
     /** The quick action text a hold handed to chat was asked for; only the chat turn with this text adopts it. */
     @Volatile private var handoffQuery: String? = null
     @Volatile private var answerMic: () -> Boolean = { false }
+    /** #2682 round 7 (M-a): a number for each hold, new on every hold and every adopt. A lapse cancels only its own hold. */
+    private val holdSeq = AtomicInteger(0)
+    @Volatile private var activeHoldId = 0
+    /** The id of the hold last put to the user as a question (M-b). A refused call never sets it. */
+    @Volatile private var askedHoldId = 0
     private val unheard = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /**
@@ -196,6 +202,12 @@ object LockedActionGate {
         return held
     }
 
+    /** The id of the live hold, or 0 when none is live. Used to tie a lapse timer to its own hold. */
+    fun currentHoldId(): Int = if (pending != null && !lapsed()) activeHoldId else 0
+
+    /** The id of the hold last asked aloud or on screen. An answer passes it to [takeConfirmed] (M-b). */
+    fun askedHoldId(): Int = askedHoldId
+
     /** True when a live hold waits in [conversationId]. Unlike [pendingCall] it never clears a hold. */
     fun isHeldIn(conversationId: String?): Boolean = conversationId != null && liveHoldConversation() == conversationId
 
@@ -223,6 +235,8 @@ object LockedActionGate {
         if (normalise(text) != handoffQuery?.let(::normalise)) return null
         pendingScope = conversationId
         pendingSince = clock()
+        activeHoldId = holdSeq.incrementAndGet()
+        askedHoldId = activeHoldId
         handoffQuery = null
         turnScope = conversationId
         turnHeldHigh = true
@@ -270,8 +284,10 @@ object LockedActionGate {
      * #2673 (M4): the 45 s ran out with nobody answering (no answer mic opened). Cancels the hold still waiting in
      * [conversationId]. True when it was waiting, so the chat says the cancel text. A hold answered first is gone: false.
      */
-    fun cancelWaitingIn(conversationId: String?): Boolean {
+    fun cancelWaitingIn(conversationId: String?, holdId: Int): Boolean {
         if (conversationId == null || pending == null || pendingScope != conversationId) return false
+        // #2682 round 7 (M-a): a lapse timer cancels only the hold it was set for, never a later hold in the same chat.
+        if (holdId != activeHoldId) return false
         clearHold()
         JandalEvents.record("lock_gate", "answer_lapsed")
         return true
@@ -287,11 +303,15 @@ object LockedActionGate {
 
     private fun normalise(text: String): String = text.trim().lowercase()
 
-    /** The waiting action when [text] is a yes in [conversationId]. It is cleared either way. */
-    fun takeConfirmed(text: String, conversationId: String?): SkillCall? {
+    /**
+     * The waiting action when [text] is a yes in [conversationId]. It runs only when [askedId] is the hold that is still
+     * live, so a yes confirms the question that was put to the user (M-b). It is cleared either way.
+     */
+    fun takeConfirmed(text: String, conversationId: String?, askedId: Int): SkillCall? {
         val call = pendingCall(conversationId) ?: return null
+        val isAsked = askedId != 0 && askedId == activeHoldId && askedId == askedHoldId
         clearHold()
-        return if (LockedActionPolicy.isYes(text)) call.copy(route = IntentRoute.CONFIRMATION) else null
+        return if (isAsked && LockedActionPolicy.isYes(text)) call.copy(route = IntentRoute.CONFIRMATION) else null
     }
 
     /** The name the policy judges: the intent of a `run_intent` call, else the skill's own name. */
@@ -325,8 +345,10 @@ object LockedActionGate {
             optIn = optInNow(),
             confirmed = call.route == IntentRoute.CONFIRMATION,
         )
-        // A second HIGH action in one turn is refused, not held: the user answers the first one before the next.
-        val decision = if (!outsideChat && raw == LockedActionDecision.AskByVoice && turnHeldHigh) {
+        // A second HIGH action in one turn, or while a hold is still live, is refused, not held: the user answers the
+        // first one before the next. A refused call never overwrites the waiting one (M-b).
+        val liveHold = pending != null && !lapsed()
+        val decision = if (!outsideChat && raw == LockedActionDecision.AskByVoice && (turnHeldHigh || liveHold)) {
             LockedActionDecision.Refuse(LockedActionPolicy.ONE_AT_A_TIME)
         } else {
             raw
@@ -348,6 +370,7 @@ object LockedActionGate {
                     pending = call
                     pendingQuestion = question
                     pendingSince = clock()
+                    activeHoldId = holdSeq.incrementAndGet()
                     pendingScope = HANDOFF_SCOPE
                     handoffQuery = voiceHandoffQuery
                     return SkillResult.Failure(call.skillName, question, technicalDetail = HANDOFF_DETAIL)
@@ -360,6 +383,8 @@ object LockedActionGate {
                 pending = call
                 pendingQuestion = question
                 pendingSince = clock()
+                activeHoldId = holdSeq.incrementAndGet()
+                askedHoldId = activeHoldId
                 pendingScope = turnScope
                 turnHeldHigh = true
                 turnHold = question

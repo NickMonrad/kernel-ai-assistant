@@ -227,8 +227,8 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 /** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
 private const val HANDOFF_ACK_WAIT_MS = 6_000L
-/** #2673: set once a spoken answer to a live hold has been let past the duplicate-query check (M1). */
-private const val STATE_LOCKED_ANSWER_CONSUMED = "lockedAnswerConsumed"
+/** #2682 round 7 (H1): the initial query this nav entry last submitted. A replay of the same text is skipped. */
+private const val STATE_INITIAL_QUERY_USED = "initialQueryUsed"
 
 /** The error a silent re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
@@ -897,14 +897,21 @@ class ChatViewModel @Inject constructor(
      */
     private fun scheduleLockedAnswerLapse() {
         val convId = conversationId ?: return
-        viewModelScope.launch {
+        // #2682 round 7 (M-a): the timer belongs to the hold live now. A later hold or an answer replaces or cancels it.
+        val holdId = LockedActionGate.currentHoldId()
+        if (holdId == 0) return
+        lapseJob?.cancel()
+        lapseJob = viewModelScope.launch {
             delay(LockedActionGate.remainingHoldMs())
-            if (LockedActionGate.cancelWaitingIn(convId)) {
+            if (LockedActionGate.cancelWaitingIn(convId, holdId)) {
                 pendingVoiceReply = false
                 endOpenQuestion(LockedActionReplies.CANCELLED)
             }
         }
     }
+
+    /** The lapse timer of this chat's held question, cancelled when the hold is answered or replaced (#2682 round 7). */
+    private var lapseJob: Job? = null
 
     init {
         // #2673: the lock-screen answer mic heard nothing for this chat's held action, so it is cancelled: say so.
@@ -3265,16 +3272,18 @@ class ChatViewModel @Inject constructor(
             InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
             return
         }
+        // #2682 round 7 (H1): a nav entry's initial query runs once, on its first submit, for every route. A replay of the
+        // same query (rotation, Settings and back, keyguard orientation) stops here, so it can never answer a later hold.
+        if (savedStateHandle.get<String>(STATE_INITIAL_QUERY_USED) == normalized) {
+            InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
+            return
+        }
+        savedStateHandle[STATE_INITIAL_QUERY_USED] = normalized
         val alreadyPresent = _messages.value.any {
             it.role == ChatMessage.Role.USER && it.content.trim() == normalized
         }
         // #2673 (M1): a spoken answer to a live hold runs even when the chat already has the same words (an earlier "yes").
-        // Its consumed flag stops a re-entry of the same answer from running it twice.
-        if (!LockedActionGate.isHeldIn(conversationId)) savedStateHandle[STATE_LOCKED_ANSWER_CONSUMED] = null
-        val holdAnswer = LockedActionGate.isHeldIn(conversationId) &&
-            savedStateHandle.get<Boolean>(STATE_LOCKED_ANSWER_CONSUMED) != true
-        if (holdAnswer) savedStateHandle[STATE_LOCKED_ANSWER_CONSUMED] = true
-        if (alreadyPresent && !holdAnswer) {
+        if (alreadyPresent && !LockedActionGate.isHeldIn(conversationId)) {
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
             Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
@@ -3478,8 +3487,9 @@ class ChatViewModel @Inject constructor(
             // else cancels it. Answered before the independent-command reset below, so a failed reset cannot drop it (review 5).
             // #2673: a handed-over or held locked action is asked or answered before the reset, routing or generation.
             // Kept to one call here: sendMessage's coroutine is at the JVM method-size limit.
-            LockedActionGate.beginTurn(convId)
+            // #2682 round 7 (M-b): a hold answer is taken before beginTurn, so it never resets an in-flight turn's gate state.
             if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
+            LockedActionGate.beginTurn(convId)
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
@@ -6721,6 +6731,8 @@ class ChatViewModel @Inject constructor(
         val question = LockedActionGate.adoptHandoff(convId, text)
         val held = question == null && LockedActionGate.isHeldIn(convId)
         if (question == null && !held) return false
+        lapseJob?.cancel()
+        lapseJob = null
         if (held && !LockedActionPolicy.isYes(text) && !LockedActionPolicy.isNo(text)) {
             // Not an answer: the hold is dropped and the turn carries on as a normal message.
             LockedActionGate.cancelPending()
@@ -6749,7 +6761,7 @@ class ChatViewModel @Inject constructor(
      * Returns true when the turn ends here; [lockedHoldEndsTurn] calls it only for a yes or a no.
      */
     private suspend fun answerHeldLockedAction(convId: String, text: String): Boolean {
-        val confirmed = LockedActionGate.takeConfirmed(text, convId)
+        val confirmed = LockedActionGate.takeConfirmed(text, convId, LockedActionGate.askedHoldId())
         if (confirmed == null) {
             // Clears the hold even when the phone has since woken, so a stale hold cannot answer a later turn (#2673).
             LockedActionGate.cancelPending()
