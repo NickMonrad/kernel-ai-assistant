@@ -195,11 +195,30 @@ class RouterFramesMessageTest {
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
-    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights", "when you get a sec play some music", "if you get a sec set a timer for 5 minutes", "turn off the lights if you'd like"])
+    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights", "when you get a sec play some music", "if you get a sec set a timer for 5 minutes", "turn off the lights if you'd like", "if possible please turn on the lights", "when ready please set a timer for 5 minutes", "if possible could you turn on the lights", "if that's ok turn on the lights", "if you would turn on the lights", "if you please turn on the lights", "when you're able turn on the lights", "when you're done turn on the lights", "if it's not too much trouble turn on the lights"])
     fun `a polite if or when is not a condition and the command still runs as on main`(input: String) {
         val result = router.route(input)
         assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Conditional), "'$input' is framed: $result")
         assertEquals(describe(prePr.route(input)), describe(result), "outcome for '$input' must match the pre-PR router")
+    }
+
+    /** Classifier that never matches: a fall-through here is a fall-through to the model, not a classifier run. */
+    private val silentRouter: QuickIntentRouter by lazy {
+        QuickIntentRouter(classifier = object : IntentClassifier {
+            override fun classify(input: String): IntentClassifier.Classification? = null
+        })
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = [
+        "text reminders on", "text notifications on", "text alerts on", "message mode on",
+        "text now I'm running late", "text again I'm late", "message again running late", "text quickly I'm outside",
+        "text later cancel my alarm", "message back stop the timer",
+    ])
+    fun `adverbs and settings nouns are never recipients, so nothing drafts and nothing runs`(input: String) {
+        val result = silentRouter.route(input)
+        assertTrue(result is RouteResult.FallThrough, "'$input' should fall through to the model, got $result")
+        assertNull((result as RouteResult.FallThrough).bestGuess, "'$input' has a best guess")
     }
 
     @Test

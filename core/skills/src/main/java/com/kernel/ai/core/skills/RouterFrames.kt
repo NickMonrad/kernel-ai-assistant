@@ -655,7 +655,9 @@ internal object RouterFrames {
     /** Words that can start a clause but never name a person, even capitalised ("Hey", "I'm", "Nobody"). */
     private val NOT_A_NAME_RE = Regex(
         """^(?:i|i['’]\w+|me|us|we|you|he|she|they|it|this|that|there|nobody|someone|somebody|everyone|everybody|anyone|""" +
-            """hi|hey|hello|happy|good|thanks|thank|sorry|love|see|cheers|ok|okay|yes|no|just|if|when|once|the|a|an|my|your|our|their|his|her)$""",
+            """hi|hey|hello|happy|good|thanks|thank|sorry|love|see|cheers|ok|okay|yes|no|just|if|when|once|the|a|an|my|your|our|their|his|her|""" +
+            // Adverbs and settings nouns: "text now I'm late", "text reminders on", "message mode on" are not recipients.
+            """now|again|later|back|quickly|soon|still|on|off|reminders|notifications|alerts|mode|messages|size|font|volume|brightness)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -729,8 +731,11 @@ internal object RouterFrames {
     }
 
     /** A bare recipient needs a body that starts like a clause or a command; a capital letter alone is not enough. */
-    private fun bodyChecked(contact: String, body: String): BareRecipient? =
-        if (CLAUSE_START_RE.containsMatchIn(body) || ITEM_COMMAND_HEAD_RE.containsMatchIn(body)) BareRecipient(contact, body) else null
+    private fun bodyChecked(contact: String, body: String): BareRecipient? {
+        // A one-word "on" or "off" is a setting, never a clause ("text reminders on").
+        if (body.trim().lowercase().trimEnd('.', '!', '?') in setOf("on", "off")) return null
+        return if (CLAUSE_START_RE.containsMatchIn(body) || ITEM_COMMAND_HEAD_RE.containsMatchIn(body)) BareRecipient(contact, body) else null
+    }
 
     /**
      * The recipient of a head with no keyword, read as typed. A phone number is the recipient, with any keyword dropped. Otherwise:
@@ -892,7 +897,17 @@ internal object RouterFrames {
     private val POLITE_CONDITION_RE = Regex(
         """^(?:you|we|i)(?:\s+|['’](?:re|ve|d)\s+)(?:can\b|could\b|don['’]t\s+mind\b|do\s+not\s+mind\b|want\b|like\b|""" +
             """get\s+a\s+(?:sec|second|minute|moment|bit|chance)\b|have\s+(?:a\s+(?:sec|second|minute|moment|bit)|time)\b|""" +
-            """are\s+(?:ready|free|around|available)\b|ready\b|free\b|around\b)""",
+            """are\s+(?:ready|free|around|available)\b|ready\b|free\b|around\b|would\b|please\b|(?:are\s+)?able\b|done\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Politeness anywhere in the condition: "if possible please …", "when ready please …", "if possible could you …",
+     * "if that's ok …", "if it's not too much trouble …". Such a condition is not a condition, as on main.
+     */
+    private val POLITE_ANYWHERE_RE = Regex(
+        """\b(?:please|possible|could\s+you|can\s+you|would\s+you)\b|\bthat['’]s\s+(?:ok|okay|alright|fine)\b|""" +
+            """\bnot\s+too\s+much\s+trouble\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -903,7 +918,7 @@ internal object RouterFrames {
      */
     fun isConditionSubject(condition: String): Boolean {
         val trimmed = condition.trim()
-        if (POLITE_CONDITION_RE.containsMatchIn(trimmed)) return false
+        if (POLITE_CONDITION_RE.containsMatchIn(trimmed) || POLITE_ANYWHERE_RE.containsMatchIn(trimmed)) return false
         val words = trimmed.split(Regex("\\s+")).map { cleanWord(it) }.filter { it.isNotEmpty() }
         if (words.size < 2) return false
         val first = words[0]

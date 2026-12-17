@@ -582,6 +582,8 @@ Answered, 13 Dec 2026:
   ("I'm", "we", "if", "when", a greeting, "dinner's …"); otherwise it is a framed Message fall-through. A "tell / ask"
   with one recipient word and a command body ("tell sarah cancel the alarm", "ask nikau turn off the lights") is framed,
   never run and never null. A "text" head with a command body drafts ("text sam cancel my alarm").
+  Adverbs and settings nouns are never names ("now", "again", "later", "back", "quickly", "reminders", "mode", …), and a
+  one-word "on" or "off" body is not a clause: "text reminders on", "message again running late" fall through to the model.
 - **Frame 9, no draft.** A text head whose recipient does not parse ("text size bigger", "text the group chat") is an
   unframed fall-through, so the older path does not ask for a message. "text my boss" and "text me …" keep the older path.
 - **Frame 10b (list add).** An item that starts with a command verb is held verbatim. A bare "my list" or "the list" gives
@@ -594,7 +596,10 @@ Answered, 13 Dec 2026:
   the lights"). "no one" and "no-one" are subjects ("if no one's home turn off the heater"). A false positive costs a
   model turn; a false negative would run the action.
 - **Frame 11, politeness.** "if / when / once you can, don't mind, want, like, get a sec / chance / minute, are ready"
-  and the like are not conditions. "you" as subject is politeness unless the verb is an event ("you get home"). The command stays with the older path, as on main, so it still runs. The polite phrase is
+  and the like are not conditions. "you" as subject is politeness unless the verb is an event ("you get home").
+  Politeness can sit anywhere in the condition: "if possible please …", "when ready please …", "if possible could you …",
+  "if that's ok …", "if it's not too much trouble …" are not conditions, so the command runs as on main. "when that's done"
+  stays a condition. The command stays with the older path, as on main, so it still runs. The polite phrase is
   not stripped from the input (no RouterLeads change), because the older path already routes these commands.
 - **Frame 11, tail.** The tail form is "X if C" only. "when" and "once" tails are not conditionals, because "turn on DND
   when you can" is an idiom for "as soon as".
