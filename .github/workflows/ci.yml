@@ -74,7 +74,10 @@ jobs:
       pull-requests: read
 
     steps:
+      # fetch-depth 2 (#2706): the golden gate reads HEAD^1 (main's tip) from the PR merge commit.
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          fetch-depth: 2
 
       - name: Check required files exist
         run: |

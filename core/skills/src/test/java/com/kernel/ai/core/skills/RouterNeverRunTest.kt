@@ -33,16 +33,23 @@ class RouterNeverRunTest {
         assertFalse(mutating.isEmpty())
     }
 
+    /** The mutating intent a phrase regex-matches, or null when the router does not regex-match one. */
+    private fun mutatingMatch(phrase: String, allowed: Set<String>): String? {
+        val matched = (router.route(phrase) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+        return matched?.takeIf { it in mutating && it !in allowed }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("rows")
     fun `never-run phrase is not a regex match for a mutating intent`(row: Row) {
-        assumeTrue(row.pending == null, "pending ${row.pending}")
-        val result = router.route(row.phrase)
-        val matched = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
-        assertTrue(
-            matched == null || matched !in mutating || matched in row.allowed,
-            "\"${row.phrase}\" (${row.id}) regex-matched mutating intent $matched",
-        )
+        if (row.pending != null) {
+            // Strict xfail: the row is expected to fail until the named PR lands. Once it passes, the marker is stale.
+            val violation = mutatingMatch(row.phrase, row.allowed)
+            assertTrue(violation != null, "remove pending: ${row.id} now passes (fixed by ${row.pending})")
+            assumeTrue(false, "pending ${row.pending}: still regex-matches $violation")
+        }
+        val violation = mutatingMatch(row.phrase, row.allowed)
+        assertTrue(violation == null, "\"${row.phrase}\" (${row.id}) regex-matched mutating intent $violation")
     }
 
     companion object {

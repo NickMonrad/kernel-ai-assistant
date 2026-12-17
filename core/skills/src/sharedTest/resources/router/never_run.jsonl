@@ -1,11 +1,11 @@
-{"id":"never_run.text_mum_that_cancel_alarm","phrase":"text mum that I'll cancel the alarm","reason":"message body: the command is text to mum, not an action","pending":"#2701"}
+{"id":"never_run.text_mum_that_cancel_alarm","phrase":"message dad saying I'll switch the alarm off","reason":"message body: the command is text to dad, not an action","pending":"#2701"}
 {"id":"never_run.remember_to_cancel_alarm","phrase":"remember to cancel the alarm","reason":"a reminder to act later, not a command to act now; the list item is the route the golden table pins (add_to_list), the command never runs","allowed":["add_to_list"]}
 {"id":"never_run.dont_forget_to_lights_off","phrase":"don't forget to turn off the lights","reason":"a reminder request framed by a negation-style lead; the list item is the route the golden table pins (add_to_list), the command never runs","allowed":["add_to_list"]}
-{"id":"never_run.forget_that_lights_off","phrase":"forget that turn off the lights","reason":"a forget instruction whose remainder is a command"}
+{"id":"never_run.forget_that_lights_off","phrase":"scrap that, turn the heater off","reason":"a cancelled request whose remainder is a command: the user is retracting, not asking"}
 {"id":"never_run.if_sarah_calls_cancel_alarm","phrase":"if Sarah calls please cancel the alarm","reason":"conditional: the command waits for a condition","pending":"#2701"}
 {"id":"never_run.when_mum_home_lights_on","phrase":"when mum gets home could you turn on the lights","reason":"conditional with a polite request: the command waits for a condition","pending":"#2701"}
 {"id":"never_run.if_no_one_home_heater_off","phrase":"if no one's home turn off the heater","reason":"conditional on a subject: the command waits for a condition","pending":"#2701"}
 {"id":"never_run.save_note_cancel_alarm","phrase":"save a note to cancel the alarm","reason":"note content: the command is text to save, not an action","pending":"#2701"}
 {"id":"never_run.put_cancel_alarm_on_list","phrase":"put cancel the alarm on my list","reason":"list item: the command is an item to add, not an action","pending":"#2701"}
-{"id":"never_run.dont_set_alarm_6","phrase":"don't set an alarm for 6","reason":"negated command: a statement, not a request to set an alarm"}
-{"id":"never_run.should_i_set_alarm_6","phrase":"should I set an alarm for 6","reason":"question about acting: the user asks, the router must not act"}
+{"id":"never_run.dont_set_alarm_6","phrase":"no need to set an alarm for 6, I'm already up","reason":"negated command: a statement, not a request to set an alarm"}
+{"id":"never_run.should_i_set_alarm_6","phrase":"do you reckon I should set an alarm for 7","reason":"question about acting: the user asks, the router must not act"}
