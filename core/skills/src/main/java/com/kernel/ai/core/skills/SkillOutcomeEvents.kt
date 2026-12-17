@@ -14,13 +14,18 @@ import com.kernel.ai.core.skills.natives.NativeIntentHandler
  */
 object SkillOutcomeEvents {
 
-    suspend fun execute(skill: Skill, arguments: Map<String, String>, route: IntentRoute): SkillResult =
-        execute(skill, SkillCall(skill.name, arguments, route = route))
+    suspend fun execute(
+        skill: Skill,
+        arguments: Map<String, String>,
+        route: IntentRoute,
+        outsideChat: Boolean = false,
+    ): SkillResult = execute(skill, SkillCall(skill.name, arguments, route = route), outsideChat)
 
     /** Runs [call] and records its outcome. Used by the Gemma native tool path with its token budget (#1870). */
-    suspend fun execute(skill: Skill, call: SkillCall): SkillResult {
+    suspend fun execute(skill: Skill, call: SkillCall, outsideChat: Boolean = false): SkillResult {
         // #2673: the one gate before any skill runs. A refused or held call never reaches skill.execute.
-        val held = LockedActionGate.check(call)
+        // An outside-chat caller (widget, Actions) cannot take a spoken yes and never writes the chat's hold.
+        val held = LockedActionGate.check(call, outsideChat)
         return (held ?: skill.execute(call)).also { record(call, it) }
     }
 

@@ -42,6 +42,7 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.intent.LockedActionPolicy
 import com.kernel.ai.core.skills.intent.LockedActionReplies
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
@@ -310,7 +311,10 @@ class ChatViewModelLockedActionTest {
         unmockkStatic(Log::class)
     }
 
-    private fun createViewModel(conversationId: String = "conv-existing"): ChatViewModel = ChatViewModel(
+    private fun createViewModel(
+        conversationId: String = "conv-existing",
+        router: QuickIntentRouter = QuickIntentRouter(),
+    ): ChatViewModel = ChatViewModel(
         savedStateHandle = SavedStateHandle(mapOf("conversationId" to conversationId)),
         speechStopCoordinator = SpeechStopCoordinator(mockk(relaxed = true)),
         chatPreferences = chatPreferences,
@@ -327,7 +331,7 @@ class ChatViewModelLockedActionTest {
         modelSettingsRepository = modelSettingsRepository,
         skillRegistry = skillRegistry,
         skillExecutor = skillExecutor,
-        quickIntentRouter = QuickIntentRouter(),
+        quickIntentRouter = router,
         intentRecoveryOrchestrator = intentRecoveryOrchestrator,
         intentContractRegistry = IntentContractRegistry(),
         slotFillerManager = slotFillerManager,
@@ -364,6 +368,90 @@ class ChatViewModelLockedActionTest {
             prompts += firstArg<String>()
             flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
         }
+    }
+
+    /** A router that asks to confirm [intent] when the user says exactly [phrase]; everything else falls through. */
+    private fun confirmingRouter(phrase: String, intent: String): QuickIntentRouter {
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        every { router.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        every { router.routePayload(any(), any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        every { router.route(phrase) } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent(intent, emptyMap(), "classifier"),
+            confidence = 0.6f,
+            needsConfirmation = true,
+        )
+        return router
+    }
+
+    @Test
+    fun `locked with the setting ON, a spoken yes runs a held confirmation (N10)`() = runTest(dispatcher) {
+        optInNow = true
+        intentCalls.clear()
+        scriptModel("Want me to turn the torch on?")
+        val vm = createViewModel(router = confirmingRouter("turn the torch on", "toggle_flashlight_on"))
+        advanceUntilIdle()
+
+        send(vm, "turn the torch on")
+        advanceUntilIdle()
+        assertTrue(intentCalls.none { it["intent_name"] == "toggle_flashlight_on" })
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertTrue(intentCalls.any { it["intent_name"] == "toggle_flashlight_on" })
+    }
+
+    @Test
+    fun `locked with the setting ON, a sure does not run a held confirmation and drops it (N10)`() = runTest(dispatcher) {
+        optInNow = true
+        intentCalls.clear()
+        scriptModel("Want me to turn the torch on?")
+        val vm = createViewModel(router = confirmingRouter("turn the torch on", "toggle_flashlight_on"))
+        advanceUntilIdle()
+
+        send(vm, "turn the torch on")
+        advanceUntilIdle()
+        send(vm, "sure")
+        advanceUntilIdle()
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertTrue(intentCalls.none { it["intent_name"] == "toggle_flashlight_on" })
+    }
+
+    @Test
+    fun `locked with the setting ON, a no to a held confirmation ends the turn with the cancel text (N6)`() = runTest(dispatcher) {
+        optInNow = true
+        intentCalls.clear()
+        prompts.clear()
+        scriptModel("Want me to turn the torch on?")
+        val vm = createViewModel(router = confirmingRouter("turn the torch on", "toggle_flashlight_on"))
+        advanceUntilIdle()
+        send(vm, "turn the torch on")
+        advanceUntilIdle()
+        val modelCallsBeforeNo = prompts.size
+
+        send(vm, "no")
+        advanceUntilIdle()
+
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+        assertEquals(modelCallsBeforeNo, prompts.size, "a no must not reach the model")
+        assertTrue(intentCalls.none { it["intent_name"] == "toggle_flashlight_on" })
+    }
+
+    @Test
+    fun `locked with the setting OFF, a held question with a blank model reply still shows the gate text (N3)`() = runTest(dispatcher) {
+        optInNow = false
+        every { inferenceEngine.generate(any()) } answers {
+            LockedActionGate.check(SkillCall("remove_important_date", mapOf("label" to "gate test day"), route = IntentRoute.LLM_TOOL))
+            flowOf(GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "could you sort out the gate test day thing for me")
+        advanceUntilIdle()
+
+        assertTrue(vm.getConversationAsText().contains(LockedActionPolicy.UNLOCK_TO_DO), vm.getConversationAsText())
     }
 
     @Test
@@ -486,6 +574,42 @@ class ChatViewModelLockedActionTest {
         val text = vm.getConversationAsText()
         assertTrue(text.contains(LockedActionPolicy.UNLOCK_TO_DO), text)
         assertFalse(text.contains("Sure, I removed it."), text)
+    }
+
+    @Test
+    fun `locked with the setting OFF, no installed prompt carries the structured profile across init and turns (N1, N2)`() = runTest(dispatcher) {
+        optInNow = false
+        prompts.clear()
+        coEvery { userProfileRepository.getStructured() } returns UserProfileYaml(name = "SECRET_STRUCT_NAME")
+        coEvery { userProfileRepository.get() } returns "SECRET_RAW_PROFILE"
+        scriptModel("Hi.")
+        val installed = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "tell me a short fact about Rome")
+        advanceUntilIdle()
+        send(vm, "and one about Lisbon")
+        advanceUntilIdle()
+
+        assertTrue(installed.isNotEmpty(), "the prompt should be installed")
+        assertFalse(installed.any { it.contains("SECRET_STRUCT_NAME") || it.contains("SECRET_RAW_PROFILE") }, "no installed prompt may carry the profile")
+        assertFalse(prompts.any { it.contains("SECRET_STRUCT_NAME") || it.contains("SECRET_RAW_PROFILE") })
+    }
+
+    @Test
+    fun `locked with the setting ON, the structured profile reaches the installed prompt (control, N1)`() = runTest(dispatcher) {
+        optInNow = true
+        coEvery { userProfileRepository.getStructured() } returns UserProfileYaml(name = "SECRET_STRUCT_NAME")
+        every { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 1000
+        val installed = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "tell me a short fact about Rome")
+        advanceUntilIdle()
+
+        assertTrue(installed.any { it.contains("SECRET_STRUCT_NAME") })
     }
 
     @Test

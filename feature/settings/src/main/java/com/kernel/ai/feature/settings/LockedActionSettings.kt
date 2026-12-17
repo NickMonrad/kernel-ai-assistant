@@ -48,6 +48,8 @@ class LockedActionSettingsViewModel @Inject constructor(
     }
 
     fun turnOn() {
+        // Switched on only while the phone is unlocked, checked here as on the offer path (#2673).
+        if (LockedActionGate.isLockedNow()) return
         viewModelScope.launch {
             prefs.setOptIn(true)
             prefs.markExplained()

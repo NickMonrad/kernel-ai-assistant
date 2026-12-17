@@ -8,7 +8,6 @@ import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
-import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
@@ -96,7 +95,7 @@ class VoiceCommandHandler @Inject constructor(
         // #2233: a place offer left by an earlier turn must not prompt this command.
         placeQuestionOffers.take()
 
-        val skillResult = LockedActionGate.outsideChat(SkillOutcomeEvents.execute(skill, callParams, route))
+        val skillResult = SkillOutcomeEvents.execute(skill, callParams, route, outsideChat = true)
         // #2233: a geocoder-miss "Did you mean …?" needs the Actions slot sheet's mic (#2082); the widget opens no mic.
         if (placeQuestionOffers.take() != null) {
             Log.d(TAG, "VoiceCommandHandler: '$intentName' offered a place question → opening ActionsScreen")

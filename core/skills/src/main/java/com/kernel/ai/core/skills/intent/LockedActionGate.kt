@@ -83,7 +83,7 @@ object LockedActionPolicy {
 
     /** Words that count as a spoken yes. Deliberately narrow: "sure" and "please" alone do not confirm. */
     private val YES_WORDS = setOf("yes", "yeah", "yep", "yup", "yes please", "go ahead", "do it", "confirm")
-    private val NO_WORDS = setOf("no", "nope", "no thanks", "no thank you", "cancel", "stop", "don't", "dont")
+    private val NO_WORDS = setOf("no", "nope", "no thanks", "no thank you", "cancel", "don't", "dont")
 
     fun isYes(text: String): Boolean = text.trim().trimEnd('.', '!').lowercase() in YES_WORDS
 
@@ -193,7 +193,7 @@ object LockedActionGate {
     }
 
     /** Null when the call may run. Otherwise the refusal, or the question that holds it until a yes. */
-    fun check(call: SkillCall): SkillResult? {
+    fun check(call: SkillCall, outsideChat: Boolean = false): SkillResult? {
         val intent = intentNameOf(call)
         val risk = riskOf(call, intent)
         val locked = lockedNow()
@@ -205,7 +205,7 @@ object LockedActionGate {
             confirmed = call.route == IntentRoute.CONFIRMATION,
         )
         // A second HIGH action in one turn is refused, not held: the user answers the first one before the next.
-        val decision = if (raw == LockedActionDecision.AskByVoice && turnHeldHigh) {
+        val decision = if (!outsideChat && raw == LockedActionDecision.AskByVoice && turnHeldHigh) {
             LockedActionDecision.Refuse(LockedActionPolicy.ONE_AT_A_TIME)
         } else {
             raw
@@ -220,6 +220,10 @@ object LockedActionGate {
         return when (decision) {
             is LockedActionDecision.Run -> null
             is LockedActionDecision.AskByVoice -> {
+                if (outsideChat) {
+                    // No chat to answer in: say so and hold nothing (#2673).
+                    return SkillResult.Failure(call.skillName, LockedActionReplies.OPEN_CHAT, technicalDetail = "locked_voice_yes")
+                }
                 val question = LockedActionPolicy.questionFor(intent ?: call.skillName, call.arguments)
                 pending = call
                 pendingSince = clock()
@@ -233,7 +237,15 @@ object LockedActionGate {
                 )
             }
             is LockedActionDecision.Refuse -> {
-                turnHold = decision.message
+                // A second HIGH keeps the first question on screen and adds the one-at-a-time note (#2673).
+                if (!outsideChat) {
+                    val firstQuestion = turnHold
+                    turnHold = if (decision.message == LockedActionPolicy.ONE_AT_A_TIME && firstQuestion != null) {
+                        "$firstQuestion ${LockedActionPolicy.ONE_AT_A_TIME}"
+                    } else {
+                        decision.message
+                    }
+                }
                 onBlocked()
                 SkillResult.Failure(
                     skillName = call.skillName,
@@ -248,11 +260,6 @@ object LockedActionGate {
      * For a caller outside chat (Actions tab, widget). It cannot take a spoken yes, so a hold it receives is cancelled
      * at once and the user is pointed at chat. Nothing waits for a later chat turn.
      */
-    fun outsideChat(result: SkillResult): SkillResult {
-        if (result !is SkillResult.Failure || result.technicalDetail != "locked_voice_yes") return result
-        cancelPending()
-        return SkillResult.Failure(result.skillName, LockedActionReplies.OPEN_CHAT, technicalDetail = "locked_voice_yes")
-    }
 
     /** How long a held HIGH action waits for a yes. Past this it lapses: a late "yes" never runs it. */
     const val PENDING_MS = 45_000L

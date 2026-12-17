@@ -311,4 +311,41 @@ class LockedActionGateTest {
         assertEquals(1, skill.runs)
         assertTrue(blocked == 0)
     }
+
+    private fun runOutside(skill: Skill, args: Map<String, String> = emptyMap()) =
+        runBlocking { SkillOutcomeEvents.execute(skill, SkillCall(skill.name, args, route = IntentRoute.QUICK_REGEX), outsideChat = true) }
+
+    @Test
+    fun `a second HIGH keeps the first question on screen and adds the one-at-a-time note (N4)`() {
+        locked = true; optIn = true
+        LockedActionGate.beginTurn("c1")
+        run(FakeSkill("send_email"), mapOf("contact" to "Sam"))
+        val firstQuestion = LockedActionGate.turnHoldText()
+        assertNotNull(firstQuestion)
+
+        run(FakeSkill("make_call"), mapOf("contact" to "Sam"))
+
+        assertEquals("$firstQuestion ${LockedActionPolicy.ONE_AT_A_TIME}", LockedActionGate.turnHoldText())
+    }
+
+    @Test
+    fun `only a clear no is a no, and stop is not (N5)`() {
+        assertTrue(LockedActionPolicy.isNo("no"))
+        assertTrue(LockedActionPolicy.isNo("Nope."))
+        assertTrue(LockedActionPolicy.isNo("no thanks"))
+        assertFalse(LockedActionPolicy.isNo("stop"))
+        assertFalse(LockedActionPolicy.isNo("yes"))
+    }
+
+    @Test
+    fun `an outside-chat HIGH call holds nothing and leaves a chat hold alone (N7)`() {
+        locked = true; optIn = true
+        LockedActionGate.beginTurn("c1")
+        holdEmailIn("c1")
+
+        val outside = runOutside(FakeSkill("make_call"), mapOf("contact" to "Sam"))
+
+        assertEquals(LockedActionReplies.OPEN_CHAT, (outside as SkillResult.Failure).error)
+        assertNotNull(LockedActionGate.takeConfirmed("yes", "c1"), "the chat hold must survive an outside call")
+    }
 }

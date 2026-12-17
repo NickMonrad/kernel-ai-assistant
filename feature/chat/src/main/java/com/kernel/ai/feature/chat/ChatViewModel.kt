@@ -527,6 +527,11 @@ class ChatViewModel @Inject constructor(
                                 return FastPath.Handled
                             }
                             is SkillResult.Failure -> {
+                                // #2673: a refused confirmation shows the gate's text and never reaches the model.
+                                skillResult.lockGateHoldText()?.let { hold ->
+                                    replyLockGateHold(convId, hold)
+                                    return FastPath.Handled
+                                }
                                 showSettingsActionsFor(skillResult)
                                 appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 return FastPath.Handled
@@ -584,6 +589,11 @@ class ChatViewModel @Inject constructor(
                                 }
                             }
                             is SkillResult.Failure -> {
+                                // #2673: a refused confirmation shows the gate's text and never reaches the model.
+                                skillResult.lockGateHoldText()?.let { hold ->
+                                    replyLockGateHold(convId, hold)
+                                    return FastPath.Handled
+                                }
                                 if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(
@@ -1535,12 +1545,18 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Installs [prompt] in the engine and records whether it carries personal context (profile or history). #2673. */
+    private suspend fun installSystemPrompt(prompt: String, personal: Boolean = LockedActionGate.personalReadsAllowed()) {
+        inferenceEngine.updateSystemPrompt(prompt)
+        enginePromptPersonal = personal
+    }
+
     private suspend fun buildSystemPrompt(
         historyTurns: List<Pair<String, String>> = emptyList(),
         isFirstReply: Boolean = conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT },
         identityTier: IdentityTier = IdentityTier.FULL,
         includeCurrentDateTime: Boolean = true,
-        includeProfile: Boolean = true,
+        includeProfile: Boolean = LockedActionGate.personalReadsAllowed(),
     ): String {
         val profile = if (includeProfile) userProfileRepository.get() else ""
         val personaMode = jandalPersona.currentPersonaMode
@@ -1586,7 +1602,7 @@ class ChatViewModel @Inject constructor(
                 append("\n\n[Current date and time]\n$dateTime (ISO: $isoDate)")
             }
             // Skip the profile for minimal (Actions) tier to save tokens.
-            if (identityTier == IdentityTier.FULL) {
+            if (identityTier == IdentityTier.FULL && includeProfile) {
                 // Prefer structured YAML injection (compact, ~200 tokens) over raw text (~750 tokens).
                 val structured = userProfileRepository.getStructured()
                 // Budget against the engine's allocated window, not the saved row (which may sit above this phone's cap).
@@ -1873,7 +1889,7 @@ class ChatViewModel @Inject constructor(
             Log.d(TAG, "CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true")
             return
         }
-        inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+        installSystemPrompt(buildSystemPrompt())
         // The install rebuilds the native conversation without history. An empty chat has nothing to replay, so the
         // install is recorded; a chat with messages replays on its next turn (#1703, N5).
         if (_messages.value.isNotEmpty()) requestHistoryReplay("systemPromptInstall") else recordConversationEpoch()
@@ -1891,7 +1907,7 @@ class ChatViewModel @Inject constructor(
             if (deferPromptInstallToFirstTurn) {
                 installFullSystemPrompt()
             } else if (inferenceEngine.isReady.value) {
-                inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+                installSystemPrompt(buildSystemPrompt())
             } else {
                 inferenceEngine.resetConversation()
             }
@@ -2203,7 +2219,7 @@ class ChatViewModel @Inject constructor(
                         modelPath = modelPath,
                         systemPrompt = buildSystemPrompt(
                             includeCurrentDateTime = !safeModelTest,
-                            includeProfile = !safeModelTest,
+                            includeProfile = !safeModelTest && LockedActionGate.personalReadsAllowed(),
                         ),
                         maxTokens = settings.contextWindowSize,
                         temperature = settings.temperature,
@@ -2221,10 +2237,10 @@ class ChatViewModel @Inject constructor(
                     turnsSinceReset = 0
                     // Rebuild system prompt now that activeBackend is resolved (backend field
                     // was null during initialize()).
-                    inferenceEngine.updateSystemPrompt(
+                    installSystemPrompt(
                         buildSystemPrompt(
                             includeCurrentDateTime = !safeModelTest,
-                            includeProfile = !safeModelTest,
+                            includeProfile = !safeModelTest && LockedActionGate.personalReadsAllowed(),
                         ),
                     )
                     // A chat with no completed reply has no history to replay, so the install is recorded. The pending user
@@ -3695,6 +3711,12 @@ class ChatViewModel @Inject constructor(
             // #2584 — a "no" to a forget question keeps the memories with a fixed reply; the model never sees it.
             if (!safeRunIntentTest && keepForgetMemoryOnNegation(convId, text)) return@launch
             val pendingConfirmation = if (safeRunIntentTest) null else pendingConfirmationIntent
+            // #2673: on a locked phone a clear no to a held confirmation cancels it and ends the turn with the cancel text.
+            if (pendingConfirmation != null && LockedActionGate.isLockedNow() && LockedActionPolicy.isNo(text)) {
+                pendingConfirmationIntent = null
+                appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
+                return@launch
+            }
             if (pendingConfirmation != null && confirmsPendingIntent(pendingConfirmation, text)) {
                 isDeviceActionExchange = true
                 when (val outcome = runConfirmationFastPath(convId, text, pendingConfirmation, systemContext)) {
@@ -4633,8 +4655,7 @@ class ChatViewModel @Inject constructor(
                 logTurnStage("prompt_reset_start")
                 Log.i("KernelAI", "CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=$replayReason")
                 deferPromptInstallToFirstTurn = false
-                inferenceEngine.updateSystemPrompt(systemPromptWithHistory)
-                enginePromptPersonal = personalAllowed
+                installSystemPrompt(systemPromptWithHistory, personal = personalAllowed)
                 logTurnStage("prompt_reset_done")
                 if (isLoadSkillAbortProbeFollowUp) {
                     val probeReplayed = systemPromptWithHistory.contains(LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT)
@@ -4724,7 +4745,7 @@ class ChatViewModel @Inject constructor(
                     )
                     systemPromptForPrefill = minimalSystemPrompt
                     shouldMeasureToolDeclarations = true
-                    inferenceEngine.updateSystemPrompt(minimalSystemPrompt)
+                    installSystemPrompt(minimalSystemPrompt)
                     estimatedTokensUsed = estimateSystemAndToolPromptTokens(minimalSystemPrompt)
                     afterTurnReplayReason = "forcedMinimal"
                 } else if (estimatedTokensUsed == 0) {
@@ -5130,6 +5151,16 @@ class ChatViewModel @Inject constructor(
 
                       is GenerationResult.Complete -> {
                             generationResultReceived = true
+                            // #2673: a call the gate held or refused ends the turn with the gate's own text, before any blank or tool-chain guard.
+                            LockedActionGate.turnHoldText()?.let { hold ->
+                                // The streamed bubble holds the model's text, which the gate's reply replaces (#2673).
+                                _messages.update { msgs -> msgs.filterNot { it.id == assistantMsgId } }
+                                activeStreamingMsgId = null
+                                activeStreamingPersistenceDisabled = false
+                                activeStreamingContent = StringBuilder()
+                                replyLockGateHold(convId, hold)
+                                return@collect
+                            }
                             val shouldCalibrateToolDeclarations = shouldMeasureToolDeclarations
                             if (shouldCalibrateToolDeclarations) shouldMeasureToolDeclarations = false
                             // A reply that reached the window after streaming keeps its text and is flagged for the UI only; the next turn rebuilds (N9, F7).
@@ -5325,16 +5356,6 @@ class ChatViewModel @Inject constructor(
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
                                 tryExecuteToolCall(fullContent, turnGate)
                             } else null
-                            // #2673: a call the gate held or refused ends the turn with the gate's own text, not the model's reply.
-                            LockedActionGate.turnHoldText()?.let { hold ->
-                                // The streamed bubble holds the model's text, which the gate's reply replaces (#2673).
-                                _messages.update { msgs -> msgs.filterNot { it.id == assistantMsgId } }
-                                activeStreamingMsgId = null
-                                activeStreamingPersistenceDisabled = false
-                                activeStreamingContent = StringBuilder()
-                                replyLockGateHold(convId, hold)
-                                return@collect
-                            }
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -6743,7 +6764,7 @@ class ChatViewModel @Inject constructor(
                 forgetMemoryPending?.clear()
 
                 // 9. Rebuild system prompt now that backend + settings are resolved
-                inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+                installSystemPrompt(buildSystemPrompt())
                 // The chat is empty after the reset above, so nothing replays and the install is recorded (#1703, F5).
                 recordConversationEpoch()
 
