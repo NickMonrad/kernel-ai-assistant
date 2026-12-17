@@ -229,6 +229,8 @@ class NativeIntentHandlerTest {
 
     @BeforeEach
     fun setUp() {
+        // #2689: a relaxed mock would hand back a non-null entity; default to "no exact repository row".
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
         mockkStatic(Log::class)
         mockkStatic(Uri::class)
         mockkStatic(SystemClock::class)
@@ -4141,14 +4143,17 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `remove important date tolerates small label differences`() {
+    fun `remove important date asks instead of deleting on a small label difference`() {
         val stored = ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17)
         coEvery { importantDateRepository.getAll() } returns listOf(stored)
-        coEvery { importantDateRepository.deleteByLabel("Gate test day") } returns 1
 
         val result = handleIntent("remove_important_date", mapOf("label" to "Gate test days"))
 
-        assertEquals("Removed important date Gate test day.", (result as SkillResult.DirectReply).content)
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day' to remove it."),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
     }
 
     @Test
@@ -4172,10 +4177,104 @@ class NativeIntentHandlerTest {
         val result = handleIntent("remove_important_date", mapOf("label" to "birthday"))
 
         assertEquals(
-            SkillResult.DirectReply("I found more than one matching date. Which date did you mean?"),
+            SkillResult.DirectReply("I found mum's birthday and dad's birthday. Which one should I remove?"),
             result,
         )
         coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    private fun importantDateRow(label: String, month: Int = 6, day: Int = 3) = ImportantDateEntity(
+        label = label,
+        normalizedLabel = ImportantDateRepository.normalizeLabel(label),
+        month = month,
+        day = day,
+    )
+
+    private fun assertRemovalDoesNotDelete(stored: List<ImportantDateEntity>, requested: String): SkillResult {
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns stored
+        val result = handleIntent("remove_important_date", mapOf("label" to requested))
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+        assertFalse(
+            (result as SkillResult.DirectReply).content.startsWith("Removed important date"),
+            "Removal of '$requested' must not confirm a delete",
+        )
+        return result
+    }
+
+    @Test
+    fun `remove important date does not delete Dan's birthday when only Jordan's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Jordan's birthday")), "Dan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Jordan's birthday when only Dan's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Dan's birthday")), "Jordan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Mark's birthday when only Mary's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mary's birthday")), "Mark's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Dan's birthday when only Danielle's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Danielle's birthday")), "Dan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete the birthday when only Mum's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mum's birthday")), "the birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete day when only a birthday is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mum's birthday")), "day")
+    }
+
+    @Test
+    fun `remove important date deletes a Whanau day exact match`() {
+        val stored = importantDateRow("Whānau day", month = 2, day = 6)
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns listOf(stored)
+        coEvery { importantDateRepository.deleteByLabel("Whānau day") } returns 1
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Whānau day"))
+
+        assertEquals("Removed important date Whānau day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Whānau day") }
+    }
+
+    @Test
+    fun `remove important date deletes a non-Latin exact match`() {
+        val stored = importantDateRow("誕生日")
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns listOf(stored)
+        coEvery { importantDateRepository.deleteByLabel("誕生日") } returns 1
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "誕生日"))
+
+        assertEquals("Removed important date 誕生日.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("誕生日") }
+    }
+
+    @Test
+    fun `remove important date does not delete a fuzzy match and asks instead`() {
+        val result = assertRemovalDoesNotDelete(listOf(importantDateRow("Gate test day", month = 5, day = 17)), "Gate test days")
+
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day' to remove it."),
+            result,
+        )
+    }
+
+    @Test
+    fun `save important date keeps a capitalised Called label`() {
+        coEvery { importantDateRepository.save("Called to the Bar anniversary", 6, 3, null) } just Runs
+
+        handleIntent("save_important_date", mapOf("label" to "Called to the Bar anniversary", "date" to "3 June"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Called to the Bar anniversary", 6, 3, null) }
     }
 
     @Test
