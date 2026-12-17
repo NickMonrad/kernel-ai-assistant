@@ -565,6 +565,20 @@ Answered, 13 Dec 2026:
 - **Frames 6 and 7 leave named dates to the important-date rules.** "remember that Emily's birthday is 19 November" and
   "don't forget to add Dad's birthday on 5 May" keep `save_important_date`.
 
+**Amendments made in PR 5 (#2637, 17 Dec 2026):**
+
+- **Frame 9 (message).** "text / message <one-word name> BODY" drafts with no keyword, as the older path did. "tell" and
+  "ask" need "to", "that" or "saying" before the body. Without one, a "tell" or "ask" to a named person is a framed
+  Message fall-through, and nothing runs ("tell the plumber I'm running late"). A two-word name needs the keyword ("text
+  Aunt Mary …" is read with the keyword only). "tell me", "ask me", "ask us" and "ask Jandal" are never message heads.
+- **Frame 10b (list add).** Only an item that starts with a command verb is framed ("add cancel the alarm to my to-do
+  list"). Any other item keeps the older path, which reads quantities and pronouns ("add half a cup of sugar", "put that
+  on my list"). A list name is one or two words and never a determiner ("my list" is not a list).
+- **Frame 11 (conditional).** The tail form is "X if C" only. "when" and "once" tails are not conditionals, because
+  "turn on DND when you can" is an idiom for "as soon as you can". The head form covers "if / when / once / as soon as /
+  after C(,) X", with C needing a subject (a pronoun or "the / my …" noun, then a verb).
+- **Not built here:** the conditional's action X is not routed, so the verdict carries no `action` route field yet.
+
 Open for the owner: `clock.remember_wake_me_at_6` (ADR rule 1 and the golden row disagree on "wake me up at 6": alarm path with no am or pm question, or a bare-hour am or pm question).
 
 ## References

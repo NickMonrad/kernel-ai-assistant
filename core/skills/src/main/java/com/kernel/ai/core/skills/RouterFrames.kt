@@ -619,5 +619,170 @@ internal object RouterFrames {
     /** Removes the task's named-list phrase, so the item is what came before it. */
     fun withoutNamedList(task: String): String = task.trim().replace(NAMED_LIST_RE, "").trim()
 
+    // ── Frame 9: message (ADR 0023, #2637) ──────────────────────────────────────────────────────────────────────
+
+    /** Words that can never be a recipient's name. "tell me", "ask us" and "ask Jandal" are not message heads. */
+    private const val MESSAGE_NOT_NAME =
+        "to|that|saying|about|me|us|myself|you|jandal|it|this|a|an|the|some|someone|somebody|anyone|everyone|everybody|" +
+            "nobody|him|her|them|and|or|not|if|when|for|on|at|with|from|is|are|be|in|of|by|now|later|what|how|why|where|" +
+            "whether|who|my|your|our|their|his|i|we|he|she|they|there|just|also|please"
+
+    /** One word of a recipient: a name or a role word, never a function word (see [MESSAGE_NOT_NAME]). */
+    private const val MESSAGE_NAME = """(?!(?:$MESSAGE_NOT_NAME)\b)[a-z][a-z'’-]*"""
+
+    /** A recipient: "Sarah", "Aunt Mary", "mum", "my boss", "the plumber". */
+    private const val MESSAGE_CONTACT = """(?:(?:my|the)\s+)?$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?"""
+
+    /** A message head with a named recipient and "to / that / saying" then the body (group 1 verb, 2 contact, 3 body). */
+    private val MESSAGE_BODY_RE = Regex(
+        """^(text|sms|message|tell|ask|email)\s+($MESSAGE_CONTACT)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note)\s+)?""" +
+            """(?:to|that|saying)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A message head with no recipient named ("text someone saying hello"): the draft asks who (group 1 verb, 2 body). */
+    private val MESSAGE_NOBODY_RE = Regex(
+        """^(text|sms|message|tell|ask)\s+(?:someone|somebody|anyone|everyone)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg)\s+)?""" +
+            """(?:to|that|saying)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * "text / sms / message <one-word contact> <body>" with no "to / that / saying": a draft, as the older router did. A
+     * two-word contact needs a keyword, so "text Aunt Mary …" is read with the keyword only.
+     */
+    private val TEXT_BARE_BODY_RE = Regex(
+        """^(text|sms|message)\s+((?:(?:my|the)\s+)?$MESSAGE_NAME)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A recipient with "my" or "the" and a clause that starts with a subject: "tell the plumber I'm running late". */
+    private val MESSAGE_THE_CONTACT_FRAMED_RE = Regex(
+        """^(?:text|sms|message|tell|ask)\s+(?:my|the)\s+$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?\s+""" +
+            """(?:i|i['’]m|i['’]ll|i['’]ve|we|we['’]re|we['’]ll|you|you['’]re|he|she|they|it|it['’]s|there|is|are|will|has|""" +
+            """needs|can|can['’]t|won['’]t|was|were|have)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A recipient with a bare name and any clause after it: "tell Sarah good morning", "ask Mum what time she's coming". */
+    private val MESSAGE_BARE_CONTACT_FRAMED_RE = Regex(
+        """^(?:text|sms|message|tell|ask)\s+$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?\s+\S""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Frame 9 verdict for a message head. [Draft] is a user-mediated send_sms or send_email: the recipient (null when none
+     * is named) and the body, verbatim. [Framed] is a message head that names no draft: nothing runs, the model answers.
+     */
+    sealed interface MessageFrame {
+        data class Draft(val email: Boolean, val contact: String?, val body: String) : MessageFrame
+        data object Framed : MessageFrame
+    }
+
+    /**
+     * The frame 9 verdict of [clause], or null when no message head starts it. "tell me", "ask Jandal", "tell the time" and
+     * "email John about the meeting" are not message heads here (null), so the older path keeps them.
+     */
+    fun messageFrame(clause: String): MessageFrame? {
+        val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
+        MESSAGE_BODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(
+                email = match.groupValues[1].equals("email", ignoreCase = true),
+                contact = match.groupValues[2].trim(),
+                body = match.groupValues[3].trim(),
+            )
+        }
+        MESSAGE_NOBODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(email = false, contact = null, body = match.groupValues[2].trim())
+        }
+        TEXT_BARE_BODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(email = false, contact = match.groupValues[2].trim(), body = match.groupValues[3].trim())
+        }
+        if (MESSAGE_THE_CONTACT_FRAMED_RE.containsMatchIn(text) || MESSAGE_BARE_CONTACT_FRAMED_RE.containsMatchIn(text)) {
+            return MessageFrame.Framed
+        }
+        return null
+    }
+
+    // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
+
+    /** Frame 10a: "write down X", "save / make a note (to / that) X", "note to self X". Group 1 is X. */
+    private val NOTE_HEAD_RE = Regex(
+        """^(?:write\s+down|(?:save|make)\s+(?:a|an)\s+note(?:\s+(?:to|that|about))?|note\s+to\s+self(?:\s+(?:that|to))?)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A placeholder note ("write down anything"): no content to save, so the older path asks what to write. */
+    private val NOTE_PLACEHOLDER_RE = Regex(
+        """^(?:something|anything|everything|stuff|things?|it|this|that|one)\b[.!?\s]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Frame 10a: the note text X, verbatim, or null when [clause] is not a note head. X's command never runs. */
+    fun noteContent(clause: String): String? =
+        NOTE_HEAD_RE.matchEntire(normalisedApostrophes(clause).trimEnd('.', '!', '?'))?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() && !NOTE_PLACEHOLDER_RE.matches(it) }
+
+    /** Frame 10b: "add / put X to / on <list>". Group 1 is X, group 2 the list name (one or two words and "list"). */
+    private val ADD_TO_LIST_RE = Regex(
+        """^(?:add|put)\s+(\S.*?)\s+(?:to|on)\s+(?:(?:my|the|our)\s+)?""" +
+            """((?:(?!(?:my|the|our|a|an|this|that|these|those|your|some)\s)[\w'’-]+\s+){1,2}list)\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** An item that starts with a command head ("cancel the alarm", "stop the timer"): frame 10b keeps it verbatim. */
+    private val ITEM_COMMAND_HEAD_RE = Regex("""^(?:$COMMAND_HEAD)\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [item] starts with a command verb, so a list add with it is the frame 10b case (the command never runs). */
+    fun startsWithCommandHead(item: String): Boolean = ITEM_COMMAND_HEAD_RE.containsMatchIn(item.trim())
+
+    /** Frame 10b: the item and the list of a closed "add X to <list>" shape, or null when [clause] is not one. */
+    class ListAdd(val item: String, val list: String)
+
+    fun listAdd(clause: String): ListAdd? {
+        val match = ADD_TO_LIST_RE.matchEntire(normalisedApostrophes(clause)) ?: return null
+        return ListAdd(item = match.groupValues[1].trim(), list = match.groupValues[2].trim())
+    }
+
+    // ── Frame 11: conditional (ADR 0023, #2637) ─────────────────────────────────────────────────────────────────
+
+    /** The subject of a conditional clause: a pronoun or "the / my / your …" noun, then a verb. "when is my alarm" has none. */
+    private val CONDITION_SUBJECT_RE = Regex(
+        """^(?:(?:i|you|we|they|he|she|it|there)(?:['’][a-z]+)?|someone|somebody|nobody|everyone|(?:the|my|your|our|their|his|her)\s+\S+)\s+\S""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Frame 11, head first: "if / when / once / as soon as / after C(,) (then) X", X starts with a command head. */
+    private val CONDITIONAL_HEAD_RE = Regex(
+        """^(?:if|when|once|as\s+soon\s+as|after)\s+(\S.*?)(?:,\s*|\s+)(?:then,?\s+)?((?:$COMMAND_HEAD)\b.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Frame 11, tail: "X if C", X starts with a command head. "when" and "once" are not read here: "turn on DND when you can"
+     * is an idiom for "as soon as", not a condition (the frame-4 and DND rows pin it).
+     */
+    private val CONDITIONAL_TAIL_RE = Regex(
+        """^((?:$COMMAND_HEAD)\b.*?)\s+if\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A frame 11 conditional: the condition C and the action X, kept apart. X is never run. */
+    class Conditional(val condition: String, val action: String)
+
+    /** The frame 11 conditional of [clause], or null when it is not one ("when is my next alarm", "after lunch"). */
+    fun conditional(clause: String): Conditional? {
+        val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
+        CONDITIONAL_HEAD_RE.matchEntire(text)?.let { match ->
+            val condition = match.groupValues[1].trim()
+            if (CONDITION_SUBJECT_RE.containsMatchIn(condition)) return Conditional(condition, match.groupValues[2].trim())
+        }
+        CONDITIONAL_TAIL_RE.matchEntire(text)?.let { match ->
+            val condition = match.groupValues[2].trim()
+            if (CONDITION_SUBJECT_RE.containsMatchIn(condition)) return Conditional(condition, match.groupValues[1].trim())
+        }
+        return null
+    }
+
     private fun normalisedApostrophes(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()
 }

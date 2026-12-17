@@ -6081,6 +6081,52 @@ class QuickIntentRouter(
         return listAdd(payload, "to-do list")
     }
 
+    /**
+     * Frame 9 (ADR 0023, #2637): "text / message / tell / ask / email <contact> (that / to / saying) BODY" drafts a message.
+     * The draft is user-mediated (ACTION_SENDTO, the user presses send), and BODY is never routed, so "text mum that I'll
+     * cancel the alarm" never cancels an alarm. A head with no draft is a framed Message fall-through.
+     */
+    private fun messageFrameRoute(clause: String): RouteResult? {
+        return when (val frame = RouterFrames.messageFrame(clause) ?: return null) {
+            is RouterFrames.MessageFrame.Framed -> RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Message)
+            is RouterFrames.MessageFrame.Draft -> {
+                val intentName = if (frame.email) "send_email" else "send_sms"
+                val params = linkedMapOf<String, String>()
+                frame.contact?.let { params["contact"] = it }
+                params[if (frame.email) "body" else "message"] = frame.body
+                val intent = MatchedIntent(intentName = intentName, params = params)
+                val missing = missingRequiredSlot(slotContract(intentName), params)
+                if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+            }
+        }
+    }
+
+    /**
+     * Frames 10a and 10b (ADR 0023, #2637). 10a: "write down X", "save a note (to / that) X" and "note to self X" create a
+     * note with X verbatim. 10b: "add / put X to / on <list>" adds X to that list. Neither runs X, so "save a note to cancel
+     * the alarm" is a note. A joined command in X falls through unframed, as before the clause split (PR 6).
+     */
+    private fun noteOrListFrameRoute(clause: String): RouteResult? {
+        RouterFrames.noteContent(clause)?.let { content ->
+            return RouteResult.RegexMatch(MatchedIntent(intentName = "create_note", params = mapOf("content" to content)))
+        }
+        val parts = RouterFrames.listAdd(clause) ?: return null
+        // Only an item that starts with a command is framed here. Any other item (quantities, pronouns, "milk and play dough")
+        // keeps the older path.
+        if (!RouterFrames.startsWithCommandHead(parts.item)) return null
+        if (UNSAFE_LIST_NAME_RE.containsMatchIn(parts.list)) return null
+        return listAdd(parts.item, parts.list)
+    }
+
+    /**
+     * Frame 11 (ADR 0023, #2637): a conditional ("if it rains tomorrow set an alarm for 6") is a framed Conditional fall-through.
+     * Neither C nor X runs, and the model answers with no command attached (D4).
+     */
+    private fun conditionalFrameRoute(clause: String): RouteResult? {
+        RouterFrames.conditional(clause) ?: return null
+        return RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Conditional)
+    }
+
     /** A reminder route for [payload] by the existing reminder rules ("remind me to …", frame 5 and the reminder patterns). */
     private fun reminderRoute(payload: String, whenText: String?): RouteResult? {
         val clause = listOfNotNull(whenText, "remind me to $payload").joinToString(" ")
@@ -6179,6 +6225,9 @@ class QuickIntentRouter(
                 null -> {
                     remindFrameRoute(trimmed)?.let { return it }
                     memoryFrameRoute(trimmed)?.let { return it }
+                    messageFrameRoute(trimmed)?.let { return it }
+                    noteOrListFrameRoute(trimmed)?.let { return it }
+                    conditionalFrameRoute(trimmed)?.let { return it }
                 }
             }
         }
