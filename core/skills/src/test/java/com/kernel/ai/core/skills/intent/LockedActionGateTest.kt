@@ -134,9 +134,41 @@ class LockedActionGateTest {
     }
 
     @Test
-    fun `a yes after the phone is unlocked does not run it`() {
+    fun `after unlock, a yes in the same conversation runs the held call once`() {
+        val skill = holdEmailIn("c1")
+        locked = false
+        LockedActionGate.beginTurn("c1")
+        val confirmed = confirmedRunOf("c1", "yes")
+        assertNotNull(confirmed)
+        runBlocking { SkillOutcomeEvents.execute(skill, confirmed!!) }
+        assertEquals(1, skill.runs)
+        assertNull(confirmedRunOf("c1", "yes"))
+    }
+
+    @Test
+    fun `after unlock, a no in the same conversation cancels the held call`() {
+        val skill = holdEmailIn("c1")
+        locked = false
+        LockedActionGate.beginTurn("c1")
+        assertNull(confirmedRunOf("c1", "no"))
+        assertNull(LockedActionGate.pendingCall("c1"))
+        assertEquals(0, skill.runs)
+    }
+
+    @Test
+    fun `after unlock, a yes in another conversation does not run it`() {
+        val skill = holdEmailIn("c1")
+        locked = false
+        LockedActionGate.beginTurn("c2")
+        assertNull(confirmedRunOf("c2", "yes"))
+        assertEquals(0, skill.runs)
+    }
+
+    @Test
+    fun `after unlock, the hold still lapses after the window`() {
         holdEmailIn("c1")
         locked = false
+        nowMs += LockedActionGate.PENDING_MS + 1
         LockedActionGate.beginTurn("c1")
         assertNull(confirmedRunOf("c1", "yes"))
     }
@@ -221,13 +253,13 @@ class LockedActionGateTest {
     }
 
     @Test
-    fun `locked with the setting off, a list read and a MEDIUM save still run`() {
+    fun `locked with the setting off, a list read is refused and a MEDIUM save still runs`() {
         locked = true
         val list = FakeSkill("get_list_items")
         val save = FakeSkill("save_important_date")
-        assertFalse(run(list) is SkillResult.Failure)
+        assertTrue(run(list) is SkillResult.Failure)
         assertFalse(run(save) is SkillResult.Failure)
-        assertEquals(1, list.runs)
+        assertEquals(0, list.runs)
         assertEquals(1, save.runs)
     }
 

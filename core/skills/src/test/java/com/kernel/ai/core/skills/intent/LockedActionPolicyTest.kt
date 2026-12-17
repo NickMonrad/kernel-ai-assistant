@@ -66,12 +66,11 @@ class LockedActionPolicyTest {
     }
 
     @Test
-    fun `the personal-read class is the calendar, notes, memories and saved dates only`() {
+    fun `the personal-read class is the calendar, notes, lists, memories and saved dates`() {
         assertEquals(
-            setOf("read_calendar_events", "list_notes", "list_important_dates", "search_memory", "forget_memory"),
+            setOf("read_calendar_events", "list_notes", "get_list_items", "list_important_dates", "search_memory", "forget_memory"),
             LockedActionPolicy.PERSONAL_READS,
         )
-        assertFalse("get_list_items" in LockedActionPolicy.PERSONAL_READS)
         assertFalse("list_timers" in LockedActionPolicy.PERSONAL_READS)
     }
 

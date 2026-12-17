@@ -25,12 +25,13 @@ sealed interface LockedActionDecision {
 object LockedActionPolicy {
 
     /**
-     * Reads that give out personal data: calendar, memories, saved dates and notes. Gated like HIGH for speech.
-     * Notes are a personal read here: owner to confirm (see the PR body).
+     * Reads that give out personal data: calendar, memories, saved dates, notes and lists. Gated like HIGH for speech.
+     * Owner decision, 17 Dec: lists are personal reads too. Writes (adding to a list, saving a note) stay LOW.
      */
     val PERSONAL_READS: Set<String> = setOf(
         "read_calendar_events",
         "list_notes",
+        "get_list_items",
         "list_important_dates",
         "search_memory",
         "forget_memory",
@@ -97,10 +98,11 @@ object LockedActionPolicy {
  * The single choke point before a skill runs (#2673). [SkillOutcomeEvents.execute] calls [check] for every route: the
  * router, the confirmation path, the widget and the model's tool calls. A refused or asked action never runs.
  *
- * A held HIGH action belongs to one conversation: [beginTurn] names the conversation of each chat turn, and only a
- * yes in that conversation, while the phone is still locked, runs it. Any other reply, an unlock, or a lapse clears it.
- * The rule for "no" is the same: while the phone stays locked, a held "no" cancels it through [pendingCall]. An unlock
- * clears the hold first, so a "no" after an unlock is an ordinary message and goes through normally.
+ * A held HIGH action belongs to one conversation: [beginTurn] names the conversation of each chat turn. Only a yes in
+ * that conversation runs it, and a no or any other reply cancels it. The hold lapses after [PENDING_MS].
+ * Owner decision, 17 Dec: unlocking does NOT drop a held action. The user can unlock, read the question and then say
+ * yes (or no) in the same conversation; the same question stays in chat. A yes or no in a different conversation never
+ * runs it. A widget or Actions request for a HIGH action cancels it (see [cancelPending]).
  * Callers outside chat cancel a hold they receive at once, so it never waits for a chat turn.
  *
  * The lock state and the opt-in are read through [install], so unit tests set them directly. Until [install] runs the
@@ -153,7 +155,6 @@ object LockedActionGate {
         val held = pending ?: return null
         val live = conversationId != null &&
             conversationId == pendingScope &&
-            lockedNow() &&
             clock() - pendingSince <= PENDING_MS
         if (!live) {
             pending = null
