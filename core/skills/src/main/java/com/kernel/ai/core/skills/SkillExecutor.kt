@@ -40,7 +40,7 @@ class SkillExecutor @Inject constructor(
         }
 
         return try {
-            skill.execute(call).also { SkillOutcomeEvents.record(call, it) }
+            SkillOutcomeEvents.execute(skill, call)
         } catch (e: Exception) {
             SkillResult.Failure(call.skillName, e.message ?: "Unknown error")
         }

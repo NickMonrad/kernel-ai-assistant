@@ -5,4 +5,8 @@
     <string name="setup_wizard_exact_alarm_page_missing">Couldn\'t open Alarms &amp; reminders on this phone. Search Settings for it.</string>
     <string name="setup_wizard_usage_access_page_missing">Couldn\'t open Usage Access on this phone. Search Settings for Usage access.</string>
     <string name="setup_wizard_app_info_missing">Couldn\'t open App info. Open Settings, then Apps, then Jandal AI.</string>
+    <string name="locked_offer_title">Let Jandal act while your phone is locked?</string>
+    <string name="locked_offer_body">Jandal was asked to do something while your phone was locked, so it did not. You can let it do quick actions, reminders and read-backs with the phone locked. Calls, texts, emails and removing saved things still need a spoken yes first. You can change this in Settings at any time.</string>
+    <string name="locked_offer_turn_on">Turn on</string>
+    <string name="locked_offer_not_now">Not now</string>
 </resources>

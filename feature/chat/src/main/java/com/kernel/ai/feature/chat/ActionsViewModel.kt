@@ -47,6 +47,8 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
+import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
 import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
@@ -94,6 +96,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -194,6 +197,8 @@ class ActionsViewModel @Inject constructor(
             val speakResponse: Boolean,
             /** The quick action's voice hold, which the chat turn releases once it takes its own (#2000). */
             val holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
+            /** #2673: continue in this existing conversation (the one a locked action waits in); null opens a new chat. */
+            val conversationId: String? = null,
         ) : UiEvent
         /** Request CALL_PHONE permission via system dialog. */
         object RequestPhonePermission : UiEvent
@@ -278,6 +283,8 @@ class ActionsViewModel @Inject constructor(
         val entity: QuickActionEntity,
         val spokenSummary: String?,
         val fallThroughToModel: Boolean = false,
+        /** #2673: a HIGH call on a locked phone, held for the chat this voice quick action hands over to. */
+        val lockedHandoff: Boolean = false,
     )
 
     /**
@@ -1830,6 +1837,24 @@ class ActionsViewModel @Inject constructor(
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
+        // #2673: while a locked action waits for its spoken answer, the next voice command is that answer. It goes to the
+        // conversation that asked, so a yes there runs it and a no cancels it (the hold is scoped to that conversation).
+        if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
+            LockedActionGate.liveHoldConversation()?.let { holdConversation ->
+                if (LockedActionPolicy.isYes(normalizedQuery) || LockedActionPolicy.isNo(normalizedQuery)) {
+                    Log.d(TAG, "ActionsViewModel: answer to a held locked action → its conversation")
+                    viewModelScope.launch {
+                        emitLockedNavigation(
+                            UiEvent.NavigateToChat(normalizedQuery, speakResponse = true, holdSeq = holdSeq, conversationId = holdConversation),
+                        )
+                    }
+                    return
+                }
+                // #2673 (M3): any other command is not an answer. The hold is cancelled silently, logged, and the command runs here.
+                LockedActionGate.cancelPending()
+                Log.d(TAG, "ActionsViewModel: cancelled a held locked action; \"$normalizedQuery\" is not a yes or no")
+            }
+        }
         cancelPendingVoiceSpeech()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
@@ -2090,6 +2115,11 @@ class ActionsViewModel @Inject constructor(
                     inputMode = pending.inputMode,
                     route = IntentRoute.SLOT_FILL,
                 )
+                // #2673: slots first; the locked question comes last, in chat, and reads back the whole action.
+                if (result.lockedHandoff) {
+                    handoffLockedQuestionToChat(pending.originalQuery, result.entity, InferenceGenerationService.NO_HANDOFF)
+                    return@launch
+                }
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -2343,7 +2373,14 @@ class ActionsViewModel @Inject constructor(
             else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intentName) + params)
         }
         return if (skill != null) {
-            val skillResult = SkillOutcomeEvents.execute(skill, callParams, route)
+            // #2673: a voice quick action hands a locked HIGH call to chat, which speaks the question and takes the answer.
+            val skillResult = SkillOutcomeEvents.execute(
+                skill,
+                callParams,
+                route,
+                outsideChat = true,
+                voiceHandoffQuery = query.takeIf { inputMode == InputMode.Voice },
+            )
             if (shouldRequestPhonePermission(skillResult)) {
                 // Clear stale weather/contact/calendar states
                 pendingWeatherLocationAction = null
@@ -2493,6 +2530,7 @@ class ActionsViewModel @Inject constructor(
                     .copy(spokenSummary = spokenSummary.takeUnless { skillResult is SkillResult.Failure }),
                 spokenSummary = spokenSummary,
                 fallThroughToModel = (skillResult as? SkillResult.Failure)?.fallThroughToModel == true,
+                lockedHandoff = (skillResult as? SkillResult.Failure)?.technicalDetail == LockedActionGate.HANDOFF_DETAIL,
             )
         } else {
             Log.w(TAG, "ActionsViewModel: intent '$intentName' has no registered skill")
@@ -2543,6 +2581,10 @@ class ActionsViewModel @Inject constructor(
             handoffToChatForModel(query, inputMode, holdSeq)
             return true
         }
+        if (result.lockedHandoff) {
+            handoffLockedQuestionToChat(query, result.entity, holdSeq)
+            return true
+        }
         // #2230: a geocoder miss offers the closest place in place of the miss result.
         placeQuestionOffers?.take()?.let { offer ->
             offerPlaceMiss(query, offer.shapedAfter(query), inputMode)
@@ -2576,6 +2618,32 @@ class ActionsViewModel @Inject constructor(
         quickActionDao.insert(entity)
         speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_ACK_AUTO_SPEAK_OFF)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
+    }
+
+    /**
+     * #2673: a voice quick action's HIGH call on a locked phone. The gate holds it for the chat this opens; that chat asks
+     * the question aloud, opens the mic once for the answer, and keeps the hold if the phone is unlocked (same conversation).
+     */
+    private suspend fun handoffLockedQuestionToChat(query: String, entity: QuickActionEntity, holdSeq: Int) {
+        quickActionDao.insert(entity)
+        emitLockedNavigation(UiEvent.NavigateToChat(query, speakResponse = true, holdSeq = holdSeq))
+    }
+
+    /**
+     * #2673: a quick action sent to a stopped screen (screen off) can run before [ActionsScreen] starts collecting
+     * [events], and the shared flow drops an event nobody collects (S21, 17 Dec: the answer was lost). Wait for the
+     * collector; if none comes, release the voice hold.
+     */
+    private suspend fun emitLockedNavigation(event: UiEvent.NavigateToChat) {
+        val collected = withTimeoutOrNull(LOCKED_NAVIGATION_COLLECTOR_WAIT_MS) { _events.subscriptionCount.first { it > 0 } }
+        if (collected == null) {
+            // #2673 (L3): nothing collected the hand-off, so its hold is cancelled rather than left unadopted and silent.
+            LockedActionGate.cancelPending()
+            Log.w(TAG, "ActionsViewModel: no screen collected the locked hand-off; cancelled its hold and released it")
+            InferenceGenerationService.endVoiceHandoff(event.holdSeq)
+            return
+        }
+        _events.emit(event)
     }
 
     private suspend fun handoffMealPlannerToChat(query: String, inputMode: InputMode, holdSeq: Int) {
@@ -3474,6 +3542,9 @@ class ActionsViewModel @Inject constructor(
     }
 
     private companion object {
+        /** #2673: how long a locked hand-off waits for the Actions screen to collect it (well inside the 45 s hold). */
+        const val LOCKED_NAVIGATION_COLLECTOR_WAIT_MS = 10_000L
+
         val VOICE_ADD_TO_LIST_WITHOUT_VERB = Regex(
             """^(.+?)\s+to\s+(?:(?:my|the)\s+)?(.+?)\s+list$""",
             RegexOption.IGNORE_CASE,

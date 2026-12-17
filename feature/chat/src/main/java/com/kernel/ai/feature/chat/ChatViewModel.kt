@@ -94,6 +94,9 @@ import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
+import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
+import com.kernel.ai.core.skills.intent.LockedActionReplies
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
@@ -224,6 +227,8 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 /** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
 private const val HANDOFF_ACK_WAIT_MS = 6_000L
+/** #2682 round 7 (H1): the initial query this nav entry last submitted. A replay of the same text is skipped. */
+private const val STATE_INITIAL_QUERY_USED = "initialQueryUsed"
 
 /** The error a silent re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
@@ -478,6 +483,11 @@ class ChatViewModel @Inject constructor(
         initialSystemContext: String?,
     ): FastPath {
         var systemContext = initialSystemContext
+        // #2673: on a locked phone a confirmation runs only on a spoken yes. Any other reply drops the question.
+        if (LockedActionGate.isLockedNow() && !LockedActionPolicy.isYes(text)) {
+            pendingConfirmationIntent = null
+            return FastPath.Continue(initialSystemContext)
+        }
                 pendingConfirmationIntent = null
 
                 // P1 fix: recovery-origin confirmations carry pre-extracted params — execute
@@ -519,6 +529,11 @@ class ChatViewModel @Inject constructor(
                                 return FastPath.Handled
                             }
                             is SkillResult.Failure -> {
+                                // #2673: a refused confirmation shows the gate's text and never reaches the model.
+                                skillResult.lockGateHoldText()?.let { hold ->
+                                    replyLockGateHold(convId, hold)
+                                    return FastPath.Handled
+                                }
                                 showSettingsActionsFor(skillResult)
                                 appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 return FastPath.Handled
@@ -576,6 +591,11 @@ class ChatViewModel @Inject constructor(
                                 }
                             }
                             is SkillResult.Failure -> {
+                                // #2673: a refused confirmation shows the gate's text and never reaches the model.
+                                skillResult.lockGateHoldText()?.let { hold ->
+                                    replyLockGateHold(convId, hold)
+                                    return FastPath.Handled
+                                }
                                 if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(
@@ -770,6 +790,8 @@ class ChatViewModel @Inject constructor(
      * The first request since the last replay wins, so the logged cause is the root one (#1703).
      */
     private var historyReplayReason: String? = null
+    /** Whether the prompt last installed in the engine carries personal context (profile, history). #2673. */
+    private var enginePromptPersonal = true
 
     private val needsHistoryReplay: Boolean
         get() = historyReplayReason != null
@@ -780,6 +802,8 @@ class ChatViewModel @Inject constructor(
 
     /** Leaves voice mode after a failed reply, so a failure does not leave voice capture running (N10, #2410). */
     private fun exitVoiceModeAfterFailure() {
+        // A held question is being spoken on this failure path; stopping playback here would cut it off (review 1).
+        if (LockedActionGate.turnHoldText() != null) return
         _voiceMode.value = null
         pendingVoiceReply = false
         _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -867,6 +891,40 @@ class ChatViewModel @Inject constructor(
      */
     private var heatSpeechHandled = false
 
+    /**
+     * #2673 (M4): the answer mic did not open, so nothing listens. When the held action's 45 s runs out unanswered, the
+     * chat cancels it and says "Okay, I won't do that." An answer given before then clears the hold, so nothing is said.
+     */
+    private fun scheduleLockedAnswerLapse() {
+        val convId = conversationId ?: return
+        // #2682 round 7 (M-a): the timer belongs to the hold live now. A later hold or an answer replaces or cancels it.
+        val holdId = LockedActionGate.currentHoldId()
+        if (holdId == 0) return
+        lapseJob?.cancel()
+        lapseJob = viewModelScope.launch {
+            delay(LockedActionGate.remainingHoldMs())
+            if (LockedActionGate.cancelWaitingIn(convId, holdId)) {
+                pendingVoiceReply = false
+                endOpenQuestion(LockedActionReplies.CANCELLED)
+            }
+        }
+    }
+
+    /** The lapse timer of this chat's held question, cancelled when the hold is answered or replaced (#2682 round 7). */
+    private var lapseJob: Job? = null
+
+    init {
+        // #2673: the lock-screen answer mic heard nothing for this chat's held action, so it is cancelled: say so.
+        viewModelScope.launch {
+            LockedActionGate.unheardAnswers.collect { heldIn ->
+                if (heldIn == conversationId) {
+                    pendingVoiceReply = false
+                    endOpenQuestion(LockedActionReplies.CANCELLED)
+                }
+            }
+        }
+    }
+
     init {
         // #2579: speech that plays after generation (Kokoro, Sherpa) is not covered by the generation collector. At CRITICAL it
         // finishes its chunk too. The tier flag resets when the heat falls, so each CRITICAL episode is handled once.
@@ -947,6 +1005,9 @@ class ChatViewModel @Inject constructor(
      * path may reopen the mic (back-and-forth re-arm). Mirrors ActionsViewModel.backgroundPaused (#1918).
      */
     private var backgroundPaused = false
+
+    /** #2673: the reply now speaking is a held locked action's question; its end opens the lock-screen answer mic. */
+    private var answerMicAfterSpeech = false
 
     /** Set by Home (#1927) until the chat resumes: a voice initial query queued before Home is sent as text. */
     private var stoppedByHome = false
@@ -1424,12 +1485,19 @@ class ChatViewModel @Inject constructor(
                         }
                         val shouldHandleCompletion = awaitingVoicePlaybackCompletion
                         val reopenForSlotQuestion = reopenMicAfterSpeech
+                        val answerMicForHold = answerMicAfterSpeech
                         awaitingVoicePlaybackCompletion = false
                         releaseReplySpeechHold()
                         reopenMicAfterSpeech = false
+                        answerMicAfterSpeech = false
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
+                            // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
+                            answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
+                                _voiceMode.value = null
+                                if (!LockedActionGate.requestAnswerMic()) scheduleLockedAnswerLapse()
+                            }
                             _voiceMode.value == VoiceMode.BackAndForth -> rearmVoiceInput()
                             // One-shot slot question: reopen the mic once (#2083). Other one-shot answers end here.
                             reopenForSlotQuestion && _voiceMode.value == VoiceMode.OneShot && !backgroundPaused -> rearmVoiceInput()
@@ -1525,12 +1593,18 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Installs [prompt] in the engine and records whether it carries personal context (profile or history). #2673. */
+    private suspend fun installSystemPrompt(prompt: String, personal: Boolean) {
+        inferenceEngine.updateSystemPrompt(prompt)
+        enginePromptPersonal = personal
+    }
+
     private suspend fun buildSystemPrompt(
         historyTurns: List<Pair<String, String>> = emptyList(),
         isFirstReply: Boolean = conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT },
         identityTier: IdentityTier = IdentityTier.FULL,
         includeCurrentDateTime: Boolean = true,
-        includeProfile: Boolean = true,
+        includeProfile: Boolean = LockedActionGate.personalReadsAllowed(),
     ): String {
         val profile = if (includeProfile) userProfileRepository.get() else ""
         val personaMode = jandalPersona.currentPersonaMode
@@ -1576,7 +1650,7 @@ class ChatViewModel @Inject constructor(
                 append("\n\n[Current date and time]\n$dateTime (ISO: $isoDate)")
             }
             // Skip the profile for minimal (Actions) tier to save tokens.
-            if (identityTier == IdentityTier.FULL) {
+            if (identityTier == IdentityTier.FULL && includeProfile) {
                 // Prefer structured YAML injection (compact, ~200 tokens) over raw text (~750 tokens).
                 val structured = userProfileRepository.getStructured()
                 // Budget against the engine's allocated window, not the saved row (which may sit above this phone's cap).
@@ -1863,7 +1937,8 @@ class ChatViewModel @Inject constructor(
             Log.d(TAG, "CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true")
             return
         }
-        inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+        val personal = LockedActionGate.personalReadsAllowed()
+        installSystemPrompt(buildSystemPrompt(includeProfile = personal), personal = personal)
         // The install rebuilds the native conversation without history. An empty chat has nothing to replay, so the
         // install is recorded; a chat with messages replays on its next turn (#1703, N5).
         if (_messages.value.isNotEmpty()) requestHistoryReplay("systemPromptInstall") else recordConversationEpoch()
@@ -1881,7 +1956,8 @@ class ChatViewModel @Inject constructor(
             if (deferPromptInstallToFirstTurn) {
                 installFullSystemPrompt()
             } else if (inferenceEngine.isReady.value) {
-                inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+                val personal = LockedActionGate.personalReadsAllowed()
+                installSystemPrompt(buildSystemPrompt(includeProfile = personal), personal = personal)
             } else {
                 inferenceEngine.resetConversation()
             }
@@ -2193,7 +2269,7 @@ class ChatViewModel @Inject constructor(
                         modelPath = modelPath,
                         systemPrompt = buildSystemPrompt(
                             includeCurrentDateTime = !safeModelTest,
-                            includeProfile = !safeModelTest,
+                            includeProfile = !safeModelTest && LockedActionGate.personalReadsAllowed(),
                         ),
                         maxTokens = settings.contextWindowSize,
                         temperature = settings.temperature,
@@ -2211,11 +2287,13 @@ class ChatViewModel @Inject constructor(
                     turnsSinceReset = 0
                     // Rebuild system prompt now that activeBackend is resolved (backend field
                     // was null during initialize()).
-                    inferenceEngine.updateSystemPrompt(
+                    val personal = LockedActionGate.personalReadsAllowed()
+                    installSystemPrompt(
                         buildSystemPrompt(
                             includeCurrentDateTime = !safeModelTest,
-                            includeProfile = !safeModelTest,
+                            includeProfile = !safeModelTest && personal,
                         ),
+                        personal = !safeModelTest && personal,
                     )
                     // A chat with no completed reply has no history to replay, so the install is recorded. The pending user
                     // message does not count (#1703, F5).
@@ -2771,6 +2849,11 @@ class ChatViewModel @Inject constructor(
      * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
      */
     private fun onSilentChatCapture(message: String, handedOff: Boolean) {
+        // #2673: silence answers a held HIGH action's question with no, so it is cancelled and never re-asked.
+        if (LockedActionGate.isHeldIn(conversationId) && LockedActionGate.cancelPending()) {
+            endOpenQuestion(LockedActionReplies.CANCELLED)
+            return
+        }
         // #2413: a silent miss on an open question counts against its cap, the one typed misses use.
         // Past the cap the question ends quietly. A command gets one silent re-prompt (#2070).
         val slotId = conversationId?.takeIf { slotFillerManager.hasPendingFor(it) }
@@ -3189,10 +3272,18 @@ class ChatViewModel @Inject constructor(
             InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
             return
         }
+        // #2682 round 7 (H1): a nav entry's initial query runs once, on its first submit, for every route. A replay of the
+        // same query (rotation, Settings and back, keyguard orientation) stops here, so it can never answer a later hold.
+        if (savedStateHandle.get<String>(STATE_INITIAL_QUERY_USED) == normalized) {
+            InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
+            return
+        }
+        savedStateHandle[STATE_INITIAL_QUERY_USED] = normalized
         val alreadyPresent = _messages.value.any {
             it.role == ChatMessage.Role.USER && it.content.trim() == normalized
         }
-        if (alreadyPresent) {
+        // #2673 (M1): a spoken answer to a live hold runs even when the chat already has the same words (an earlier "yes").
+        if (alreadyPresent && !LockedActionGate.isHeldIn(conversationId)) {
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
             Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
@@ -3211,7 +3302,9 @@ class ChatViewModel @Inject constructor(
         replaceInputText(normalized)
         pendingQuickActionHoldSeq = quickActionHoldSeq
         val voiceHandoff = speakResponse && !stoppedByHome
-        handoffAckMayBePlaying = voiceHandoff && spokenResponsesEnabled
+        // #2673: a locked action's question or answer comes from Actions without a spoken acknowledgement to wait for.
+        val lockedHoldTurn = LockedActionGate.handoffWaitingFor(normalized) || LockedActionGate.isHeldIn(conversationId)
+        handoffAckMayBePlaying = voiceHandoff && spokenResponsesEnabled && !lockedHoldTurn
         sendMessage(if (voiceHandoff) SubmitMode.Voice else SubmitMode.Text)
         // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
@@ -3309,7 +3402,10 @@ class ChatViewModel @Inject constructor(
         }
 
         // Voice mode: if generating or loading, reset voice state and return (preserves original behaviour)
-        if (submitMode == SubmitMode.Voice && (inferenceEngine.isGenerating.value || _isLoadingModel.value)) {
+        // #2673 (M2): a yes or no to a live hold needs no engine, so it is answered while the engine is busy.
+        val holdAnswer = conversationId?.let { LockedActionGate.isHeldIn(it) } == true &&
+            (LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text))
+        if (submitMode == SubmitMode.Voice && !holdAnswer && (inferenceEngine.isGenerating.value || _isLoadingModel.value)) {
             _voiceMode.value = null
             pendingVoiceReply = false
             return
@@ -3387,6 +3483,13 @@ class ChatViewModel @Inject constructor(
             // #2437: the fetched Wikipedia result, shown only if Gemma fails to load.
             var wikipediaFallbackText: String? = null
             var isToolQueryForTurn = false
+            // #2673: a HIGH action held on a locked phone runs only on a spoken yes in this conversation. Anything
+            // else cancels it. Answered before the independent-command reset below, so a failed reset cannot drop it (review 5).
+            // #2673: a handed-over or held locked action is asked or answered before the reset, routing or generation.
+            // Kept to one call here: sendMessage's coroutine is at the JVM method-size limit.
+            // #2682 round 7 (M-b): a hold answer is taken before beginTurn, so it never resets an in-flight turn's gate state.
+            if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
+            LockedActionGate.beginTurn(convId)
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
@@ -3430,6 +3533,10 @@ class ChatViewModel @Inject constructor(
                     Log.d("KernelAI", "ADB_INTENT_TRACE commandId=$commandId conversation_reset=true")
                 }
             }
+            // #2673: locked with the setting off, personal context (memory, RAG, profile, stored values) stays out.
+            val personalAllowed = LockedActionGate.personalReadsAllowed()
+            // A locked turn with the setting off must not reuse a prompt that carries the profile or history.
+            if (personalAllowed != enginePromptPersonal) requestHistoryReplay("lockedContextGate")
             var isDeviceActionExchange = false
             // Actions-tab fallthroughs and safe debug probes temporarily use a MINIMAL prompt;
             // mark the next turn for replay so normal chat restores the full prompt safely.
@@ -3449,6 +3556,8 @@ class ChatViewModel @Inject constructor(
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
             suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
+                // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
+                if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
@@ -3672,6 +3781,12 @@ class ChatViewModel @Inject constructor(
             // #2584 — a "no" to a forget question keeps the memories with a fixed reply; the model never sees it.
             if (!safeRunIntentTest && keepForgetMemoryOnNegation(convId, text)) return@launch
             val pendingConfirmation = if (safeRunIntentTest) null else pendingConfirmationIntent
+            // #2673: on a locked phone a clear no to a held confirmation cancels it and ends the turn with the cancel text.
+            if (pendingConfirmation != null && LockedActionGate.isLockedNow() && LockedActionPolicy.isNo(text)) {
+                pendingConfirmationIntent = null
+                appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
+                return@launch
+            }
             if (pendingConfirmation != null && confirmsPendingIntent(pendingConfirmation, text)) {
                 isDeviceActionExchange = true
                 when (val outcome = runConfirmationFastPath(convId, text, pendingConfirmation, systemContext)) {
@@ -3764,26 +3879,15 @@ class ChatViewModel @Inject constructor(
 
             // #968: a question for one saved value is answered before the model runs, so the stored text reaches
             // the user exactly as saved (the model restated digits from injected memory and corrupted them).
-            val storedValueAnswer = if (!safeRunIntentTest && matchedIntent == null &&
-                !looksLikeToolQuery(text) && !containsExplicitToolActionVerb(text)
+            // #968 saved-value route (#2673: gated while locked with the setting off).
+            if (answerStoredValueTurn(
+                    convId = convId,
+                    text = text,
+                    eligible = !safeRunIntentTest && matchedIntent == null &&
+                        !looksLikeToolQuery(text) && !containsExplicitToolActionVerb(text),
+                    personalAllowed = personalAllowed,
+                )
             ) {
-                val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
-                StoredValueRecall.answer(
-                    stripPronounceLeads(text),
-                    coreMemories.map { it.content },
-                    userName = runCatching { userProfileRepository.getName() }.getOrNull(),
-                )
-            } else {
-                null
-            }
-            if (storedValueAnswer != null) {
-                pendingConfirmationIntent = null
-                Log.i("KernelAI", "StoredValueRoute: fired")
-                appendAssistantMessage(
-                    convId,
-                    "You saved: \u201C$storedValueAnswer\u201D",
-                    shouldIndex = false,
-                )
                 return@launch
             }
 
@@ -4200,6 +4304,7 @@ class ChatViewModel @Inject constructor(
                                 // #1313: deterministic regex-matched native routes are terminal even on
                                 // failure. Email failures are also terminal because retrying through E4B
                                 // can invoke an unrelated tool instead of showing the email limitation.
+                                skillResult.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return@launch }
                                 if (routeResult is QuickIntentRouter.RouteResult.RegexMatch ||
                                     skillResult.skillName == "send_email") {
                                     showSettingsActionsFor(skillResult)
@@ -4314,6 +4419,7 @@ class ChatViewModel @Inject constructor(
                             return@launch
                         }
                         is SkillResult.Failure -> {
+                            skillResult.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return@launch }
                             if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
                                 showSettingsActionsFor(skillResult)
                                 appendAssistantMessage(convId, skillResult.error, shouldIndex = false, spokenSummary = skillResult.error)
@@ -4325,27 +4431,17 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
-            // #1074: Deterministic local NZ answer — bypass inference/model init for known
-            // NZ/Māori terms when no explicit Wikipedia request or stronger app action exists.
-            // This must happen before Gemma init to avoid memory pressure on S23U with E-4B.
-            if (!safeRunIntentTest &&
-                !isLoadSkillAbortProbeFollowUp &&
-                !isPersonalMemoryRecall &&
-                explicitWikipediaQuery == null &&
-                matchedIntent == null
+            // #1074 deterministic local NZ answer (before Gemma init, see answerDeterministicNzTurn).
+            if (answerDeterministicNzTurn(
+                    convId = convId,
+                    text = text,
+                    indexText = turnGate?.handOffText ?: text,
+                    savedUserMsgId = savedUserMsgId,
+                    eligible = !safeRunIntentTest && !isLoadSkillAbortProbeFollowUp &&
+                        !isPersonalMemoryRecall && explicitWikipediaQuery == null && matchedIntent == null,
+                )
             ) {
-                val localReply = deterministicNzReply(text, jandalPersona.nzTruths)
-                if (localReply != null) {
-                    Log.d(TAG, "Deterministic NZ answer served locally")
-                    Log.d("KernelAI", "llm_tools_assistant_reply: len=${localReply.length}")
-                    if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_reply: ${localReply.take(1000).replace('\n', ' ')}")
-                    // Index user message — normally deferred to LLM Complete handler
-                    if (savedUserMsgId.isNotBlank()) {
-                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
-                    }
-                    appendAssistantMessage(convId, localReply)
-                    return@launch
-                }
+                return@launch
             }
             // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
             if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) return@launch
@@ -4437,7 +4533,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 else -> {
-                    effectiveRagContext = ragRepository.getRelevantContext(
+                    effectiveRagContext = if (!personalAllowed) "" else ragRepository.getRelevantContext(
                         query = (turnGate?.handOffText ?: text),
                         conversationId = convId,
                         maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
@@ -4570,7 +4666,7 @@ class ChatViewModel @Inject constructor(
                 // commands' history — the injected tool calls bias the model toward the
                 // previously used tool (#1190).
                 val allMessages = when {
-                    wasConversationReset || isPersonalMemoryRecall -> {
+                    wasConversationReset || isPersonalMemoryRecall || !personalAllowed -> {
                         if (isPersonalMemoryRecall) {
                             Log.d("KernelAI", "ADB_INTENT_TRACE commandId=$commandId personal_memory_history_skipped=true")
                         } else {
@@ -4605,7 +4701,7 @@ class ChatViewModel @Inject constructor(
                     isFirstReply = isFirstReply,
                     identityTier = effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
-                    includeProfile = !safeRunIntentTest,
+                    includeProfile = !safeRunIntentTest && personalAllowed,
                 )
                 val fixedPromptTokens = estimateSystemAndToolPromptTokens(baseSystemPrompt)
                 val replayBudget = ContextWindowManager.turnReplayBudget(
@@ -4622,14 +4718,14 @@ class ChatViewModel @Inject constructor(
                     isFirstReply = isFirstReply,
                     identityTier = effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
-                    includeProfile = !safeRunIntentTest,
+                    includeProfile = !safeRunIntentTest && personalAllowed,
                 )
                 systemPromptForPrefill = systemPromptWithHistory
                 shouldMeasureToolDeclarations = true
                 logTurnStage("prompt_reset_start")
                 Log.i("KernelAI", "CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=$replayReason")
                 deferPromptInstallToFirstTurn = false
-                inferenceEngine.updateSystemPrompt(systemPromptWithHistory)
+                installSystemPrompt(systemPromptWithHistory, personal = personalAllowed)
                 logTurnStage("prompt_reset_done")
                 if (isLoadSkillAbortProbeFollowUp) {
                     val probeReplayed = systemPromptWithHistory.contains(LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT)
@@ -4715,11 +4811,11 @@ class ChatViewModel @Inject constructor(
                         isFirstReply = isFirstReply,
                         identityTier = IdentityTier.MINIMAL,
                         includeCurrentDateTime = !safeRunIntentTest,
-                        includeProfile = !safeRunIntentTest,
+                        includeProfile = !safeRunIntentTest && personalAllowed,
                     )
                     systemPromptForPrefill = minimalSystemPrompt
                     shouldMeasureToolDeclarations = true
-                    inferenceEngine.updateSystemPrompt(minimalSystemPrompt)
+                    installSystemPrompt(minimalSystemPrompt, personal = personalAllowed)
                     estimatedTokensUsed = estimateSystemAndToolPromptTokens(minimalSystemPrompt)
                     afterTurnReplayReason = "forcedMinimal"
                 } else if (estimatedTokensUsed == 0) {
@@ -4727,7 +4823,7 @@ class ChatViewModel @Inject constructor(
                     // prompt in the baseline estimate instead of counting only message text.
                     systemPromptForPrefill = buildSystemPrompt(
                         includeCurrentDateTime = !safeRunIntentTest,
-                        includeProfile = !safeRunIntentTest,
+                        includeProfile = !safeRunIntentTest && personalAllowed,
                     )
                     shouldMeasureToolDeclarations = true
                     estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPromptForPrefill)
@@ -4768,7 +4864,7 @@ class ChatViewModel @Inject constructor(
                         isFirstReply = isFirstReply,
                         identityTier = effectiveIdentityTier,
                         includeCurrentDateTime = !safeRunIntentTest,
-                        includeProfile = !safeRunIntentTest,
+                        includeProfile = !safeRunIntentTest && personalAllowed,
                     ),
                 )
                 if (!fitsWindow() && priorMessages.isNotEmpty()) {
@@ -5140,6 +5236,12 @@ class ChatViewModel @Inject constructor(
                                 ?: preservedThinkingText
                             conversationTokens = conversationAfterPass(result.contextTokenCount, fullContent, thinking)
                             kernelAIToolSet.logToolSequence()
+                            // #2673: a held or refused call ends the turn with the gate's own text. Calibration, voice discard
+                            // and token accounting above still run first (review L2).
+                            LockedActionGate.turnHoldText()?.let { hold ->
+                                replyHeldInsteadOfStream(convId, assistantMsgId, hold)
+                                return@collect
+                            }
                             Log.d("KernelAI", "thinking_save: thinkingLen=${thinking?.length ?: 0}, contentLen=${fullContent.length}")
                             if (!kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
                                 (kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
@@ -5320,6 +5422,11 @@ class ChatViewModel @Inject constructor(
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
                                 tryExecuteToolCall(fullContent, turnGate)
                             } else null
+                            // A legacy text-form call that the gate held or refused, run just above (review L2).
+                            LockedActionGate.turnHoldText()?.let { hold ->
+                                replyHeldInsteadOfStream(convId, assistantMsgId, hold)
+                                return@collect
+                            }
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -5772,20 +5879,7 @@ class ChatViewModel @Inject constructor(
                     // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
                     exitVoiceModeAfterFailure()
                 } else {
-                    _voiceMode.value = null
-                    pendingVoiceReply = false
-                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                    stopVoicePlayback()
-                    _messages.update { msgs ->
-                        msgs.map { msg ->
-                            if (msg.id == assistantMsgId) {
-                                msg.copy(content = "Sorry, generation was cancelled.", isStreaming = false)
-                            } else msg
-                        }
-                    }
-                    activeStreamingMsgId = null
-                    activeStreamingPersistenceDisabled = false
-                    activeStreamingContent = StringBuilder()
+                    showCancelledReply(convId, assistantMsgId)
                 }
             } finally {
                 _isPreparingResponse.value = false
@@ -6345,7 +6439,13 @@ class ChatViewModel @Inject constructor(
         awaitingVoicePlaybackCompletion = true
         // A spoken slot question reopens a one-shot mic once it has played (#2083).
         reopenMicAfterSpeech = _voiceMode.value == VoiceMode.OneShot &&
-            (conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null)
+            (
+                conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
+                    pendingPlaceDidYouMean != null ||
+                    LockedActionGate.isHeldIn(conversationId)
+            )
+        // #2673: a held locked action's question, spoken on a locked phone, opens the lock-screen mic once for the answer.
+        answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId)
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
             if (handoffAckMayBePlaying) awaitHandoffAckStop()
@@ -6504,6 +6604,186 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The #968 saved-value route: a question for one saved value is answered before the model runs, so the stored text
+     * reaches the user exactly as saved. True when it answered the turn. Locked with the setting off, it only says
+     * "Unlock your phone to hear that." (#2673).
+     */
+    private suspend fun answerStoredValueTurn(
+        convId: String,
+        text: String,
+        eligible: Boolean,
+        personalAllowed: Boolean,
+    ): Boolean {
+        val storedValueAnswer = if (eligible) {
+            val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
+            StoredValueRecall.answer(
+                stripPronounceLeads(text),
+                coreMemories.map { it.content },
+                userName = runCatching { userProfileRepository.getName() }.getOrNull(),
+            )
+        } else {
+            null
+        } ?: return false
+        pendingConfirmationIntent = null
+        if (!personalAllowed) {
+            replyLockGateHold(convId, LockedActionPolicy.UNLOCK_TO_HEAR)
+            return true
+        }
+        Log.i("KernelAI", "StoredValueRoute: fired")
+        appendAssistantMessage(
+            convId,
+            "You saved: \u201C$storedValueAnswer\u201D",
+            shouldIndex = false,
+        )
+        return true
+    }
+
+    /**
+     * #1074: a known NZ/Māori term is answered locally, before Gemma loads, when no explicit Wikipedia request or
+     * stronger app action exists. True when it answered the turn.
+     */
+    private suspend fun answerDeterministicNzTurn(
+        convId: String,
+        text: String,
+        indexText: String,
+        savedUserMsgId: String,
+        eligible: Boolean,
+    ): Boolean {
+        if (!eligible) return false
+        val localReply = deterministicNzReply(text, jandalPersona.nzTruths) ?: return false
+        Log.d(TAG, "Deterministic NZ answer served locally")
+        Log.d("KernelAI", "llm_tools_assistant_reply: len=${localReply.length}")
+        if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_reply: ${localReply.take(1000).replace('\n', ' ')}")
+        // Index user message — normally deferred to LLM Complete handler
+        if (savedUserMsgId.isNotBlank()) {
+            ragRepository.indexMessage(savedUserMsgId, convId, indexText)
+        }
+        appendAssistantMessage(convId, localReply)
+        return true
+    }
+
+    /** Ends the turn with the lock screen's own reply, shown and spoken (#2673). */
+    /** A held turn shows the gate's text in place of the streamed model reply, and clears the streaming state (#2673). */
+    private suspend fun replyHeldInsteadOfStream(convId: String, streamedMsgId: String, hold: String) {
+        _messages.update { msgs -> msgs.filterNot { it.id == streamedMsgId } }
+        activeStreamingMsgId = null
+        activeStreamingPersistenceDisabled = false
+        activeStreamingContent = StringBuilder()
+        replyLockGateHold(convId, hold)
+    }
+
+    /** The gate text last shown this turn, so a turn that ends through a catch or finally does not show it twice (#2673). */
+    private var lockHoldDelivered: String? = null
+
+    private suspend fun replyLockGateHold(convId: String, hold: String) {
+        lockHoldDelivered = hold
+        appendAssistantMessage(convId, hold, shouldIndex = false, spokenSummary = hold)
+    }
+
+    /**
+     * A stopped reply: voice mode exits and the streamed bubble reads as cancelled (moved out of the send coroutine). A held
+     * turn that is stopped still shows the gate's text, delivered even though the coroutine is cancelling (#2673).
+     */
+    private suspend fun showCancelledReply(convId: String, assistantMsgId: String) {
+        // Delivered before the voice state clears: speech is decided by pendingVoiceReply (review 1).
+        if (withContext(NonCancellable) { deliverLockGateHoldIfPending(convId, assistantMsgId) }) return
+        _voiceMode.value = null
+        pendingVoiceReply = false
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        stopVoicePlayback()
+        _messages.update { msgs ->
+            msgs.map { msg ->
+                if (msg.id == assistantMsgId) {
+                    msg.copy(content = "Sorry, generation was cancelled.", isStreaming = false)
+                } else msg
+            }
+        }
+        activeStreamingMsgId = null
+        activeStreamingPersistenceDisabled = false
+        activeStreamingContent = StringBuilder()
+    }
+
+    /**
+     * #2673: a turn that ends in an error, a refused background start or a stop still shows and speaks the gate's text when
+     * the gate held or refused something this turn. Returns true when it did, so the caller skips its generic failure text.
+     */
+    private suspend fun deliverLockGateHoldIfPending(convId: String, streamedMsgId: String): Boolean {
+        val hold = LockedActionGate.turnHoldText() ?: return false
+        // A user Stop cancels the held action and shows no gate text (review 2).
+        if (activeTurnCancellationRequest.get()) {
+            LockedActionGate.cancelPending()
+            return false
+        }
+        if (hold != lockHoldDelivered) replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        return true
+    }
+
+    /**
+     * #2673, before the reset, routing or generation. A voice quick action's locked HIGH call held for this chat is adopted
+     * by the turn with the quick action's own text, which asks its question aloud. A held action is answered: yes runs it,
+     * no ends the turn with the cancel text, any other reply cancels it and carries on (returns false).
+     * A turn that ends here shows and saves the user's words, then releases the turn's service hold as the main path's
+     * finally does: kept to the speech when a voice reply is playing.
+     */
+    private suspend fun lockedHoldEndsTurn(convId: String, text: String, submitMode: SubmitMode, handoffSeq: Int): Boolean {
+        lockHoldDelivered = null
+        val question = LockedActionGate.adoptHandoff(convId, text)
+        val held = question == null && LockedActionGate.isHeldIn(convId)
+        if (question == null && !held) return false
+        lapseJob?.cancel()
+        lapseJob = null
+        if (held && !LockedActionPolicy.isYes(text) && !LockedActionPolicy.isNo(text)) {
+            // Not an answer: the hold is dropped and the turn carries on as a normal message.
+            LockedActionGate.cancelPending()
+            return false
+        }
+        val firstMessage = _messages.value.isEmpty()
+        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
+        conversationRepository.addMessage(convId, "user", text)
+        if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
+            val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
+            conversationRepository.renameConversation(convId, placeholder)
+            _conversationTitle.value = placeholder
+            titleIsPlaceholder = true
+        }
+        if (question != null) replyLockGateHold(convId, question) else answerHeldLockedAction(convId, text)
+        if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {
+            holdReplySpeech(handoffSeq)
+        } else {
+            InferenceGenerationService.endVoiceHandoff(handoffSeq)
+        }
+        return true
+    }
+
+    /**
+     * #2673: answers a held HIGH action with a yes (runs it and replies) or a clear no (cancels it with the cancel text).
+     * Returns true when the turn ends here; [lockedHoldEndsTurn] calls it only for a yes or a no.
+     */
+    private suspend fun answerHeldLockedAction(convId: String, text: String): Boolean {
+        val confirmed = LockedActionGate.takeConfirmed(text, convId, LockedActionGate.askedHoldId())
+        if (confirmed == null) {
+            // Clears the hold even when the phone has since woken, so a stale hold cannot answer a later turn (#2673).
+            LockedActionGate.cancelPending()
+            appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
+            return LockedActionPolicy.isNo(text)
+        }
+        val heldSkill = skillRegistry.get(confirmed.skillName)
+        val held = if (heldSkill == null) {
+            SkillResult.Failure(confirmed.skillName, LockedActionReplies.FAILED)
+        } else {
+            SkillOutcomeEvents.execute(heldSkill, confirmed)
+        }
+        val reply = when (held) {
+            is SkillResult.DirectReply -> held.content
+            is SkillResult.Success -> held.content
+            is SkillResult.Failure -> held.error
+            else -> LockedActionReplies.FAILED
+        }
+        appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        return true
+    }
+
     private fun spokenSummaryFrom(result: SkillResult): String? = when (result) {
         is SkillResult.DirectReply -> result.spokenSummary ?: result.presentation?.toSpokenSummary()
         is SkillResult.Success -> result.spokenSummary ?: result.presentation?.toSpokenSummary()
@@ -6659,7 +6939,8 @@ class ChatViewModel @Inject constructor(
                 forgetMemoryPending?.clear()
 
                 // 9. Rebuild system prompt now that backend + settings are resolved
-                inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+                val personal = LockedActionGate.personalReadsAllowed()
+                installSystemPrompt(buildSystemPrompt(includeProfile = personal), personal = personal)
                 // The chat is empty after the reset above, so nothing replays and the install is recorded (#1703, F5).
                 recordConversationEpoch()
 
@@ -7018,3 +7299,9 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
     placeDidYouMeanPending -> VoiceCaptureMode.Command
     else -> VoiceCaptureMode.Dictation
 }
+
+/** The gate's own text when [this] is a call the lock screen held or refused (#2673), else null. */
+internal fun SkillResult.lockGateHoldText(): String? =
+    (this as? SkillResult.Failure)
+        ?.takeIf { it.technicalDetail == "locked_refused" || it.technicalDetail == "locked_voice_yes" }
+        ?.error

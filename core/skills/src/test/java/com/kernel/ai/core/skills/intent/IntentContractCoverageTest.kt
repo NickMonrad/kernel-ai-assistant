@@ -28,10 +28,11 @@ class IntentContractCoverageTest {
     }
 
     @Test
-    fun `every contract mutates, because each one sets, adds, sends, calls or opens something`() {
-        for (name in registry.knownIntentNames) {
-            assertTrue(registry.mutates(name), name)
-        }
+    fun `reads do not mutate and actions do`() {
+        assertFalse(registry.mutates("get_timer_remaining"))
+        assertFalse(registry.mutates("read_calendar_events"))
+        assertTrue(registry.mutates("set_alarm"))
+        assertTrue(registry.mutates("remove_from_list"))
     }
 
     @Test
@@ -62,7 +63,8 @@ class IntentContractCoverageTest {
         assertEquals(IntentKind.CLOCK, registry.kindOf("cancel_timer"))
         assertTrue(registry.mutates("get_weather"))  // not read-only: run_intent get_weather opens a browser (H-M-a)
         assertEquals(IntentKind.INFO, registry.kindOf("get_weather"))
-        assertFalse(registry.knownIntentNames.contains("cancel_timer"))
+        // #2673: cancel_timer now has its own contract, and it carries the same flags as the map.
+        assertTrue(registry.knownIntentNames.contains("cancel_timer"))
     }
 
     @Test

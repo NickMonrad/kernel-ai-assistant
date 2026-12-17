@@ -29,6 +29,7 @@ import com.kernel.ai.core.memory.worker.MemoryEmbeddingWorker
 import com.kernel.ai.core.memory.worker.WORK_NAME_ARCHIVE_CLEANUP
 import com.kernel.ai.core.memory.worker.NextcloudSyncScheduler
 import com.kernel.ai.core.memory.worker.WORK_NAME_BACKFILL
+import com.kernel.ai.feature.chat.isScreenOffOrLocked
 import com.kernel.ai.feature.settings.installUncaughtExceptionCaptureIfDebuggable
 import com.kernel.ai.feature.settings.lastUncaughtExceptionRecordFile
 import dagger.hilt.android.HiltAndroidApp
@@ -92,6 +93,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var clockStopwatchNotificationCoordinator: ClockStopwatchNotificationCoordinator
     @Inject lateinit var nextcloudSyncScheduler: Provider<NextcloudSyncScheduler>
     @Inject lateinit var wakeWordPreferences: com.kernel.ai.core.voice.WakeWordPreferences
+    @Inject lateinit var lockedActionPreferences: com.kernel.ai.core.skills.intent.LockedActionPreferences
     @Inject lateinit var speechStopSessionManager: com.kernel.ai.speech.SpeechStopSessionManager
     @Inject lateinit var voiceDefaultsProvisioner: Provider<com.kernel.ai.core.voice.VoiceDefaultsProvisioner>
     @Inject lateinit var kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp
@@ -187,6 +189,17 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 prefs = getSharedPreferences(PROCESS_EXIT_PREFS_NAME, MODE_PRIVATE),
             )
         }
+
+        // #2673: the lock-screen gate reads the screen state and the opt-in before any skill runs.
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(
+            locked = { applicationContext.isScreenOffOrLocked() },
+            optIn = { lockedActionPreferences.cachedOptIn },
+            blockedWhileLocked = {
+                GlobalScope.launch(Dispatchers.IO) { lockedActionPreferences.markBlockedWhileLocked() }
+            },
+            // The answer to a held question is heard by the lock-screen voice overlay, opened through the assistant session.
+            openAnswerMic = { com.kernel.ai.assistant.JandalVoiceInteractionService.showLockedAnswerSession() },
+        )
 
         // #2575: typed "how do you pronounce X" reads the TTS lexicon for te reo place names. The lexicon otherwise
         // loads only when a voice engine loads, so load it here, off the main thread (idempotent).
