@@ -1,6 +1,8 @@
 package com.kernel.ai.feature.settings
 
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Switch
@@ -57,24 +59,47 @@ class LockedActionSettingsViewModel @Inject constructor(
     }
 }
 
-/** The Settings row and its dialogs: the one-time explanation on first turn-on, and the unlock refusal. */
+/** The Settings row for the lock-screen opt-in, wired to its view model. */
 @Composable
 fun LockedActionSettingsItem(viewModel: LockedActionSettingsViewModel = hiltViewModel()) {
     val enabled by viewModel.optIn.collectAsStateWithLifecycle()
+    LockedActionSettingsRow(
+        enabled = enabled,
+        isLocked = viewModel::isLocked,
+        needsExplanation = viewModel::needsExplanation,
+        onTurnOn = viewModel::turnOn,
+        onTurnOff = viewModel::turnOff,
+    )
+}
+
+/**
+ * The row and its dialogs, without a view model. One toggle for the whole row: the switch has no handler of its own, so a
+ * tap or a switch change is one action. Turning on asks for the one-time explanation first, and is refused while locked.
+ */
+@Composable
+internal fun LockedActionSettingsRow(
+    enabled: Boolean,
+    isLocked: () -> Boolean,
+    needsExplanation: () -> Boolean,
+    onTurnOn: () -> Unit,
+    onTurnOff: () -> Unit,
+) {
     var showExplain by remember { mutableStateOf(false) }
     var showUnlock by remember { mutableStateOf(false) }
 
-    // One toggle for the whole row: the switch has no handler of its own, so a tap or a switch change is one action.
     val onValueChange: (Boolean) -> Unit = { wanted ->
         when {
-            !wanted -> viewModel.turnOff()
-            viewModel.isLocked() -> showUnlock = true
-            viewModel.needsExplanation() -> showExplain = true
-            else -> viewModel.turnOn()
+            !wanted -> onTurnOff()
+            isLocked() -> showUnlock = true
+            needsExplanation() -> showExplain = true
+            else -> onTurnOn()
         }
     }
     ListItem(
-        modifier = Modifier.fillMaxWidth().toggleable(value = enabled, role = Role.Switch, onValueChange = onValueChange),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onValueChange),
         headlineContent = { Text(stringResource(R.string.locked_action_title)) },
         supportingContent = {
             Text(
@@ -94,7 +119,7 @@ fun LockedActionSettingsItem(viewModel: LockedActionSettingsViewModel = hiltView
             dismissLabel = stringResource(R.string.locked_action_cancel),
             onConfirm = {
                 showExplain = false
-                viewModel.turnOn()
+                onTurnOn()
             },
             onDismiss = { showExplain = false },
         )

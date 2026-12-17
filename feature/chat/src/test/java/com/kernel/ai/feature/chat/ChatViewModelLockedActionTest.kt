@@ -75,9 +75,12 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.kernel.ai.core.inference.BackgroundStartRefusedException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -362,6 +365,8 @@ class ChatViewModelLockedActionTest {
     }
 
     private val prompts = mutableListOf<String>()
+
+    private val HELD_QUESTION = "Remove that important date? Say yes to remove it."
 
     private fun scriptModel(reply: String) {
         every { inferenceEngine.generate(any()) } answers {
@@ -652,5 +657,52 @@ class ChatViewModelLockedActionTest {
         advanceUntilIdle()
 
         assertTrue(vm.getConversationAsText().contains("Remove that important date? Say yes to remove it."), vm.getConversationAsText())
+    }
+
+    /**
+     * #2673: the model path holds a removal and the generation then ends in [end]. The held question must be shown
+     * exactly once and the model must not run again (every terminal outcome delivers the gate text).
+     */
+    private fun TestScope.heldQuestionThenGenerationEnds(end: () -> kotlinx.coroutines.flow.Flow<GenerationResult>) {
+        optInNow = true
+        prompts.clear()
+        every { inferenceEngine.generate(any()) } answers {
+            prompts += firstArg<String>()
+            if (prompts.size == 1) {
+                LockedActionGate.check(SkillCall("remove_important_date", mapOf("label" to "gate test day"), route = IntentRoute.LLM_TOOL))
+            }
+            end()
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "could you sort out the gate test day thing for me")
+        advanceUntilIdle()
+
+        val text = vm.getConversationAsText()
+        assertEquals(1, Regex(Regex.escape(HELD_QUESTION)).findAll(text).count(), text)
+        assertEquals(1, prompts.size, "the model is asked once and the gate's text ends the turn")
+    }
+
+    @Test
+    fun `locked, a held question then a generation error still shows the question once (#2673)`() = runTest(dispatcher) {
+        heldQuestionThenGenerationEnds { flow { throw IllegalStateException("generation failed") } }
+    }
+
+    @Test
+    fun `locked, a held question then a refused background start still shows the question once (#2673)`() = runTest(dispatcher) {
+        heldQuestionThenGenerationEnds { flow { throw BackgroundStartRefusedException() } }
+    }
+
+    @Test
+    fun `locked, a held question then a stop still shows the question once (#2673)`() = runTest(dispatcher) {
+        heldQuestionThenGenerationEnds { flow { throw CancellationException("stop") } }
+    }
+
+    @Test
+    fun `locked, a held question then a complete reply still shows the question once (#2673)`() = runTest(dispatcher) {
+        heldQuestionThenGenerationEnds {
+            flowOf(GenerationResult.Token("Sure, I removed it."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
+        }
     }
 }

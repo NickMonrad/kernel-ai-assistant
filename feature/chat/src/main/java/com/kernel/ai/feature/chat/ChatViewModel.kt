@@ -3468,7 +3468,7 @@ class ChatViewModel @Inject constructor(
             // #2673: a HIGH action held on a locked phone runs only on a spoken yes in this conversation. Anything
             // else cancels it. The turn's hold record starts empty here, before any route runs.
             LockedActionGate.beginTurn(convId)
-            if (LockedActionGate.pendingCall(convId) != null && answerHeldLockedAction(convId, text)) return@launch
+            if (answerHeldFirst(convId, text)) return@launch
             // #2673: locked with the setting off, personal context (memory, RAG, profile, stored values) stays out.
             val personalAllowed = LockedActionGate.personalReadsAllowed()
             // A locked turn with the setting off must not reuse a prompt that carries the profile or history.
@@ -3492,6 +3492,8 @@ class ChatViewModel @Inject constructor(
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
             suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
+                // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
+                if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
@@ -5813,20 +5815,7 @@ class ChatViewModel @Inject constructor(
                     // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
                     exitVoiceModeAfterFailure()
                 } else {
-                    _voiceMode.value = null
-                    pendingVoiceReply = false
-                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                    stopVoicePlayback()
-                    _messages.update { msgs ->
-                        msgs.map { msg ->
-                            if (msg.id == assistantMsgId) {
-                                msg.copy(content = "Sorry, generation was cancelled.", isStreaming = false)
-                            } else msg
-                        }
-                    }
-                    activeStreamingMsgId = null
-                    activeStreamingPersistenceDisabled = false
-                    activeStreamingContent = StringBuilder()
+                    showCancelledReply(convId, assistantMsgId)
                 }
             } finally {
                 _isPreparingResponse.value = false
@@ -6592,8 +6581,56 @@ class ChatViewModel @Inject constructor(
         replyLockGateHold(convId, hold)
     }
 
+    /** The gate text last shown this turn, so a turn that ends through a catch or finally does not show it twice (#2673). */
+    private var lockHoldDelivered: String? = null
+
     private suspend fun replyLockGateHold(convId: String, hold: String) {
+        lockHoldDelivered = hold
         appendAssistantMessage(convId, hold, shouldIndex = false, spokenSummary = hold)
+    }
+
+    /**
+     * A stopped reply: voice mode exits and the streamed bubble reads as cancelled (moved out of the send coroutine). A held
+     * turn that is stopped still shows the gate's text, delivered even though the coroutine is cancelling (#2673).
+     */
+    private suspend fun showCancelledReply(convId: String, assistantMsgId: String) {
+        _voiceMode.value = null
+        pendingVoiceReply = false
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        stopVoicePlayback()
+        _messages.update { msgs ->
+            msgs.map { msg ->
+                if (msg.id == assistantMsgId) {
+                    msg.copy(content = "Sorry, generation was cancelled.", isStreaming = false)
+                } else msg
+            }
+        }
+        activeStreamingMsgId = null
+        activeStreamingPersistenceDisabled = false
+        activeStreamingContent = StringBuilder()
+        withContext(NonCancellable) { deliverLockGateHoldIfPending(convId, assistantMsgId) }
+    }
+
+    /**
+     * #2673: answers a held yes or no before any routing or generation. A held yes waits for a locked phone, but a clear no
+     * only cancels, so it is answered on a woken phone too. Returns true when the turn was answered here.
+     */
+    private suspend fun answerHeldFirst(convId: String, text: String): Boolean {
+        lockHoldDelivered = null
+        val due = LockedActionGate.pendingCall(convId) != null ||
+            (LockedActionPolicy.isNo(text) && LockedActionGate.hasLiveHoldForNo(convId))
+        return due && answerHeldLockedAction(convId, text)
+    }
+
+    /**
+     * #2673: a turn that ends in an error, a refused background start or a stop still shows and speaks the gate's text when
+     * the gate held or refused something this turn. Returns true when it did, so the caller skips its generic failure text.
+     */
+    private suspend fun deliverLockGateHoldIfPending(convId: String, streamedMsgId: String): Boolean {
+        val hold = LockedActionGate.turnHoldText() ?: return false
+        if (hold == lockHoldDelivered) return false
+        replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        return true
     }
 
     /**
@@ -6603,6 +6640,8 @@ class ChatViewModel @Inject constructor(
     private suspend fun answerHeldLockedAction(convId: String, text: String): Boolean {
         val confirmed = LockedActionGate.takeConfirmed(text, convId)
         if (confirmed == null) {
+            // Clears the hold even when the phone has since woken, so a stale hold cannot answer a later turn (#2673).
+            LockedActionGate.cancelPending()
             appendAssistantMessage(convId, LockedActionReplies.CANCELLED, shouldIndex = false)
             // A clear no ends the turn here. Any other reply clears the hold and carries on as a normal message (#2673).
             return LockedActionPolicy.isNo(text)

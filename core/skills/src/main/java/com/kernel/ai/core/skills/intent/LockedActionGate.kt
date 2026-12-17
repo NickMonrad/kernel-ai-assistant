@@ -161,6 +161,17 @@ object LockedActionGate {
     }
 
     /**
+     * True when a hold in [conversationId] is still waiting and has not lapsed, whether or not the phone is locked now. A clear
+     * no only cancels it and runs nothing, so it needs no lock (#2673). A yes still needs [pendingCall].
+     */
+    fun hasLiveHoldForNo(conversationId: String?): Boolean {
+        val live = pending != null && conversationId != null && conversationId == pendingScope &&
+            clock() - pendingSince <= PENDING_MS
+        if (!live) pending = null
+        return live
+    }
+
+    /**
      * Drops the waiting action. Returns true only when it was still live (not lapsed and confirmable). A lapsed or
      * unlocked hold is cleared without counting as a cancel.
      */
