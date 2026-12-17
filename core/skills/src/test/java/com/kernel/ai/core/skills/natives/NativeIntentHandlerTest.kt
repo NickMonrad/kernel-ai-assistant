@@ -229,6 +229,8 @@ class NativeIntentHandlerTest {
 
     @BeforeEach
     fun setUp() {
+        // #2689: a relaxed mock would hand back a non-null entity; default to "no exact repository row".
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
         mockkStatic(Log::class)
         mockkStatic(Uri::class)
         mockkStatic(SystemClock::class)
@@ -4087,7 +4089,7 @@ class NativeIntentHandlerTest {
         )
         val stored = ImportantDateEntity(label = "Nick's birthday", normalizedLabel = "nick birthday", month = 4, day = 3)
         coEvery { profileRepository.getName() } returns "Nick"
-        coEvery { importantDateRepository.findByLabel("Nick's birthday") } returns stored
+        coEvery { importantDateRepository.getAll() } returns listOf(stored)
         coEvery { importantDateRepository.deleteByLabel("Nick's birthday") } returns 1
 
         val result = runBlocking {
@@ -4096,7 +4098,6 @@ class NativeIntentHandlerTest {
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
         assertEquals("Removed important date Nick's birthday.", reply.content)
-        coVerify(exactly = 1) { importantDateRepository.findByLabel("Nick's birthday") }
         coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Nick's birthday") }
     }
 
@@ -4119,29 +4120,275 @@ class NativeIntentHandlerTest {
     @Test
     fun `remove important date deletes by label`() {
         val stored = ImportantDateEntity(label = "mum's birthday", normalizedLabel = "mum birthday", month = 3, day = 15)
-        coEvery { importantDateRepository.findByLabel("mum's birthday") } returns stored
-        coEvery { importantDateRepository.deleteByLabel("mum's birthday") } returns 1
+        seedInMemoryImportantDates(stored)
 
         val result = handleIntent("remove_important_date", mapOf("label" to "mum's birthday"))
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals("Removed important date mum's birthday.", (result as SkillResult.DirectReply).content)
-        coVerify(exactly = 1) { importantDateRepository.findByLabel("mum's birthday") }
         coVerify(exactly = 1) { importantDateRepository.deleteByLabel("mum's birthday") }
+    }
+
+    @Test
+    fun `remove important date matches case-insensitively`() {
+        val stored = ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "gate TEST day"))
+
+        assertEquals("Removed important date Gate test day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Gate test day") }
+    }
+
+    @Test
+    fun `remove important date asks instead of deleting on a small label difference`() {
+        val stored = ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Gate test days"))
+
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day from important dates' to remove it."),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    @Test
+    fun `remove important date matches legacy label stored with called filler`() {
+        val stored = ImportantDateEntity(label = "called Gate test day", normalizedLabel = "called gate test day", month = 5, day = 17)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Gate test day"))
+
+        assertEquals("Removed important date called Gate test day.", (result as SkillResult.DirectReply).content)
+    }
+
+    @Test
+    fun `remove important date asks which when more than one date matches`() {
+        seedInMemoryImportantDates(
+            ImportantDateEntity(label = "mum's birthday", normalizedLabel = "mum birthday", month = 3, day = 15),
+            ImportantDateEntity(label = "dad's birthday", normalizedLabel = "dad birthday", month = 6, day = 2),
+        )
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "birthday"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "I found mum's birthday and dad's birthday. Which one should I remove? Say, for example, 'remove mum's birthday from important dates'.",
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    private fun importantDateRow(label: String, month: Int = 6, day: Int = 3) = ImportantDateEntity(
+        label = label,
+        normalizedLabel = ImportantDateRepository.normalizeLabel(label),
+        month = month,
+        day = day,
+    )
+
+    /** LOW-2: seeds the in-memory repository stub, so remove tests go through the production lookup order. */
+    private fun seedInMemoryImportantDates(vararg rows: ImportantDateEntity): MutableMap<String, ImportantDateEntity> {
+        val dates = stubInMemoryImportantDates()
+        rows.forEach { dates[ImportantDateRepository.normalizeLabel(it.label)] = it }
+        return dates
+    }
+
+    private fun assertRemovalDoesNotDelete(stored: List<ImportantDateEntity>, requested: String): SkillResult {
+        val dates = seedInMemoryImportantDates(*stored.toTypedArray())
+        val result = handleIntent("remove_important_date", mapOf("label" to requested))
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+        assertEquals(stored.size, dates.size, "No stored date may be removed for '$requested'")
+        assertFalse(
+            (result as SkillResult.DirectReply).content.startsWith("Removed important date"),
+            "Removal of '$requested' must not confirm a delete",
+        )
+        return result
+    }
+
+    @Test
+    fun `remove important date does not delete Dan's birthday when only Jordan's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Jordan's birthday")), "Dan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Jordan's birthday when only Dan's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Dan's birthday")), "Jordan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Mark's birthday when only Mary's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mary's birthday")), "Mark's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Dan's birthday when only Danielle's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Danielle's birthday")), "Dan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete the birthday when only Mum's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mum's birthday")), "the birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete day when only a birthday is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mum's birthday")), "day")
+    }
+
+    @Test
+    fun `remove important date deletes a Whanau day exact match`() {
+        val stored = importantDateRow("Whānau day", month = 2, day = 6)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Whānau day"))
+
+        assertEquals("Removed important date Whānau day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Whānau day") }
+    }
+
+    @Test
+    fun `remove important date deletes a non-Latin exact match`() {
+        val stored = importantDateRow("誕生日")
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "誕生日"))
+
+        assertEquals("Removed important date 誕生日.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("誕生日") }
+    }
+
+    @Test
+    fun `remove important date does not delete a fuzzy match and asks instead`() {
+        val result = assertRemovalDoesNotDelete(listOf(importantDateRow("Gate test day", month = 5, day = 17)), "Gate test days")
+
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day from important dates' to remove it."),
+            result,
+        )
+    }
+
+    @Test
+    fun `remove important date suggested phrase routes back to remove`() {
+        seedInMemoryImportantDates(importantDateRow("Gate test day", month = 5, day = 17))
+
+        val reply = handleIntent("remove_important_date", mapOf("label" to "Gate test days"))
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day from important dates' to remove it."),
+            reply,
+        )
+
+        val route = com.kernel.ai.core.skills.QuickIntentRouter().route("remove Gate test day from important dates")
+        val match = assertInstanceOf(
+            com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            route,
+        )
+        assertEquals("remove_important_date", match.intent.intentName)
+        assertEquals("Gate test day", match.intent.params["label"])
+    }
+
+    @Test
+    fun `remove important date accent-folded label deletes whanau day exactly`() {
+        val dates = seedInMemoryImportantDates(importantDateRow("Whānau day", month = 2, day = 6))
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "whanau day"))
+
+        assertEquals("Removed important date Whānau day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Whānau day") }
+        assertTrue(dates.isEmpty())
+    }
+
+    @Test
+    fun `remove important date apostrophe-free label deletes possessive birthday exactly`() {
+        val dates = seedInMemoryImportantDates(importantDateRow("Mum's birthday", month = 3, day = 15))
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "mums birthday"))
+
+        assertEquals("Removed important date Mum's birthday.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Mum's birthday") }
+        assertTrue(dates.isEmpty())
+    }
+
+    @Test
+    fun `remove important date does not delete dans birthday when only Jordan's is saved after folding`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Jordan's birthday")), "dans birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Mum's birthday when only Mums' anniversary is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mums' anniversary")), "Mum's birthday")
+    }
+
+    @Test
+    fun `save important date keeps a capitalised Called label`() {
+        coEvery { importantDateRepository.save("Called to the Bar anniversary", 6, 3, null) } just Runs
+
+        handleIntent("save_important_date", mapOf("label" to "Called to the Bar anniversary", "date" to "3 June"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Called to the Bar anniversary", 6, 3, null) }
     }
 
     @Test
     fun `remove important date does not claim success when delete fails`() {
         val stored = ImportantDateEntity(label = "mum's birthday", normalizedLabel = "mum birthday", month = 3, day = 15)
-        coEvery { importantDateRepository.findByLabel("mum's birthday") } returns stored
+        coEvery { importantDateRepository.getAll() } returns listOf(stored)
         coEvery { importantDateRepository.deleteByLabel("mum's birthday") } returns 0
 
         val result = handleIntent("remove_important_date", mapOf("label" to "mum's birthday"))
 
         assertEquals(
-            SkillResult.DirectReply("I couldn't find an important date named mum's birthday."),
+            SkillResult.DirectReply("I couldn't find a saved date called mum's birthday."),
             result,
         )
+    }
+
+    @Test
+    fun `remove important date reports no match without deleting`() {
+        seedInMemoryImportantDates(
+            ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17),
+        )
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "car registration"))
+
+        assertEquals(
+            SkillResult.DirectReply("I couldn't find a saved date called car registration."),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    @Test
+    fun `save important date strips called filler from the label`() {
+        coEvery { importantDateRepository.save("Gate test day", 5, 17, null) } just Runs
+
+        val result = handleIntent("save_important_date", mapOf("label" to "called Gate test day", "date" to "17 May"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        assertEquals(
+            "I'll remember Gate test day as ${dayMonth(5, 17)}.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { importantDateRepository.save("Gate test day", 5, 17, null) }
+    }
+
+    @Test
+    fun `save important date strips named filler from the label`() {
+        coEvery { importantDateRepository.save("Gate test day", 5, 17, null) } just Runs
+
+        val result = handleIntent("save_important_date", mapOf("label" to "named Gate test day", "date" to "17 May"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Gate test day", 5, 17, null) }
+    }
+
+    @Test
+    fun `save important date strips that-is-called filler from the label`() {
+        coEvery { importantDateRepository.save("Gate test day", 5, 17, null) } just Runs
+
+        val result = handleIntent("save_important_date", mapOf("label" to "that is called Gate test day", "date" to "17 May"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Gate test day", 5, 17, null) }
     }
 
     @Test

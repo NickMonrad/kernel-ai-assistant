@@ -36,6 +36,7 @@ import com.kernel.ai.core.memory.clock.SchedulingWarning
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.dao.ListItemDao
 import com.kernel.ai.core.memory.dao.ListNameDao
+import com.kernel.ai.core.memory.entity.ImportantDateEntity
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
@@ -61,6 +62,7 @@ import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
+import java.text.Normalizer
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
@@ -318,6 +320,12 @@ class NativeIntentHandler @Inject constructor(
     private fun normalizeIntentName(raw: String): String = normalizeRegisteredIntentName(raw)
 
     companion object {
+        /** #2689: lowercase filler prefixes the label slot can capture ("called Gate test day"). Case-sensitive on
+         * purpose so a capitalised label survives. ICU-compatible: no lookbehind, no JVM-only flags. */
+        private val IMPORTANT_DATE_LABEL_FILLER_PREFIX = Regex(
+            "^(?:(?:that|which|it)\\s+(?:is|was)\\s+)?(?:called|named|known\\s+as|dubbed)\\s+",
+        )
+
         private val INTENT_ALIASES = mapOf(
             "get_list" to "get_list_items",
         )
@@ -2841,7 +2849,10 @@ class NativeIntentHandler @Inject constructor(
                 "Could not parse date '$rawDate' — use a date like '15 March' or '22 June 2018'.",
             )
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
-        val storedLabel = resolveStoredImportantDateLabel(label, userName)
+        // #2684: the router's label slot can capture filler prefixes ("called Gate test day");
+        // strip them so the stored label matches later removals.
+        val cleanedLabel = stripImportantDateLabelFiller(label)
+        val storedLabel = resolveStoredImportantDateLabel(cleanedLabel, userName)
         runBlocking {
             importantDateRepository.save(
                 label = storedLabel,
@@ -2852,11 +2863,26 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val displayDate = formatImportantDate(parsed.month, parsed.day, parsed.year)
-        val confirmation = buildImportantDateConfirmation(label, storedLabel, displayDate)
+        val confirmation = buildImportantDateConfirmation(cleanedLabel, storedLabel, displayDate)
         return SkillResult.DirectReply(
             confirmation,
             spokenSummary = confirmation,
         )
+    }
+
+    /**
+     * Strips lowercase filler prefixes only (#2689 LOW-1): a capitalised "Called to the Bar anniversary"
+     * is a real label and survives. ICU-compatible: no lookbehind, no JVM-only flags.
+     */
+    private fun stripImportantDateLabelFiller(label: String): String {
+        val trimmed = label.trim()
+        var cleaned = trimmed
+        var previous: String
+        do {
+            previous = cleaned
+            cleaned = IMPORTANT_DATE_LABEL_FILLER_PREFIX.replace(cleaned, "").trim()
+        } while (cleaned != previous && cleaned.isNotBlank())
+        return cleaned.ifBlank { trimmed }
     }
 
     private fun canonicalSelfImportantDateLabel(label: String): String? =
@@ -2913,23 +2939,129 @@ class NativeIntentHandler @Inject constructor(
         )
     }
 
+    /**
+     * #2689: deletes only on an exact match (case-insensitive, after filler stripping and self-label
+     * canonicalisation). Anything looser asks "Did you mean ...?" or names the candidates and never deletes.
+     */
     private fun removeImportantDate(params: Map<String, String>): SkillResult {
         val label = params["label"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("remove_important_date", "No label specified")
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
-        val candidateLabels = importantDateLabelCandidates(label, userName)
-        val removedLabel = runBlocking {
-            candidateLabels.firstNotNullOfOrNull { candidate ->
-                val existing = importantDateRepository.findByLabel(candidate) ?: return@firstNotNullOfOrNull null
-                val deleted = importantDateRepository.deleteByLabel(candidate)
-                existing.label.takeIf { deleted > 0 }
+        val dates = runBlocking { importantDateRepository.getAll() }
+
+        // Exact repository lookup first, so non-Latin labels and macrons delete exactly (MED-2).
+        val repositoryMatch = runBlocking {
+            importantDateLabelCandidates(label, userName).firstNotNullOfOrNull { importantDateRepository.findByLabel(it) }
+        }
+        val exactMatches = repositoryMatch?.let { listOf(it) } ?: matchExactImportantDates(label, userName, dates)
+        if (exactMatches.isNotEmpty()) {
+            return if (exactMatches.size == 1) {
+                deleteImportantDate(label, exactMatches.single())
+            } else {
+                importantDateAmbiguousReply(exactMatches.map { it.label })
             }
         }
-        return if (removedLabel != null) {
-            SkillResult.DirectReply("Removed important date $removedLabel.")
-        } else {
-            SkillResult.DirectReply("I couldn't find an important date named ${label.trim()}.")
+
+        // Approximate hits never delete. They ask.
+        val approximate = matchImportantDates(label, dates).map { it.label }.distinct()
+        return when (approximate.size) {
+            0 -> importantDateNotFoundReply(label)
+            1 -> SkillResult.DirectReply(
+                "Did you mean ${approximate.single()}? Say 'remove ${approximate.single()} from important dates' to remove it.",
+            )
+            else -> importantDateAmbiguousReply(approximate)
         }
+    }
+
+    private fun deleteImportantDate(requested: String, match: ImportantDateEntity): SkillResult {
+        val deleted = runBlocking { importantDateRepository.deleteByLabel(match.label) }
+        return if (deleted > 0) {
+            SkillResult.DirectReply("Removed important date ${match.label}.")
+        } else {
+            importantDateNotFoundReply(requested)
+        }
+    }
+
+    private fun importantDateNotFoundReply(label: String): SkillResult =
+        SkillResult.DirectReply("I couldn't find a saved date called $label.")
+
+    /** #2689 MED-1: names every candidate and gives a real, routable example phrase (no placeholder). */
+    private fun importantDateAmbiguousReply(labels: List<String>): SkillResult {
+        val names = if (labels.size == 2) {
+            "${labels[0]} and ${labels[1]}"
+        } else {
+            labels.dropLast(1).joinToString(", ") + " and " + labels.last()
+        }
+        return SkillResult.DirectReply(
+            "I found $names. Which one should I remove? Say, for example, 'remove ${labels.first()} from important dates'.",
+        )
+    }
+
+    /** Exact: the requested label, its self-label canonical form, and the stored label all compare equal
+     * after filler stripping and repository normalisation. Case-insensitive; no substrings. */
+    private fun matchExactImportantDates(
+        label: String,
+        userName: String?,
+        dates: List<ImportantDateEntity>,
+    ): List<ImportantDateEntity> {
+        val requestedKeys = importantDateLabelCandidates(label, userName).mapTo(mutableSetOf(), ::importantDateMatchKey)
+        return dates.filter { importantDateMatchKey(it.label) in requestedKeys }
+    }
+
+    /** Repository normalisation keeps non-Latin letters and macrons, so it never blanks a label. #2689 MED-2: the
+     * key also folds accents (NFD, combining marks dropped) and apostrophes on both sides, so "whanau day" equals
+     * "Whānau day" and "mums birthday" equals "Mum's birthday". Still an exact key, never a substring. */
+    private fun importantDateMatchKey(raw: String): String {
+        // Apostrophes go first, so "Mum's" and "mums" share a key (normalizeLabel only drops "'s" when present).
+        val withoutApostrophes = stripImportantDateLabelFiller(raw).replace(Regex("['\u2019]"), "")
+        val decomposed = Normalizer.normalize(ImportantDateRepository.normalizeLabel(withoutApostrophes), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{M}+"), "").replace(Regex("\\s+"), " ").trim()
+    }
+
+    /** Approximate candidates for the "Did you mean" reply. Never used to delete (#2689). */
+    private fun matchImportantDates(label: String, dates: List<ImportantDateEntity>): List<ImportantDateEntity> {
+        val requestedKey = importantDateMatchKey(label)
+        if (requestedKey.isBlank()) return emptyList()
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        return dates.filter { scoreImportantDateMatch(requestedKey, requestedTokens, it.label) != null }
+    }
+
+    /** Approximate score for one stored label, or null. Whole tokens only: "dan" never matches "jordan". */
+    private fun scoreImportantDateMatch(
+        requestedKey: String,
+        requestedTokens: List<String>,
+        storedLabel: String,
+    ): Int? {
+        val storedKey = importantDateMatchKey(storedLabel)
+        if (storedKey.isBlank()) return null
+        val storedTokens = storedKey.split(" ").filter { it.isNotBlank() }
+        return when {
+            requestedTokens.all { it in storedTokens } || storedTokens.all { it in requestedTokens } -> 300
+            scoreFuzzyContactTokens(requestedTokens, storedTokens) != null -> 200
+            isImportantDateTypoMatch(storedKey, requestedKey) -> 200
+            else -> null
+        }
+    }
+
+    /** Tolerates a single small typo in one token ("gate test days" vs "gate test day") without
+     * conflating genuinely different labels ("mum's" vs "dad's"). */
+    private fun isImportantDateTypoMatch(storedKey: String, requestedKey: String): Boolean {
+        val storedTokens = storedKey.split(" ").filter { it.isNotBlank() }
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        if (storedTokens.size != requestedTokens.size) return false
+        var differences = 0
+        for ((storedToken, requestedToken) in storedTokens.zip(requestedTokens)) {
+            if (storedToken == requestedToken) continue
+            differences += 1
+            if (differences > 1 || !isImportantDateTypoPair(storedToken, requestedToken)) return false
+        }
+        return differences == 1
+    }
+
+    /** #2689: no prefix rule. A four-letter one-edit pair ("mark"/"mary") is only an approximate hit, never a delete. */
+    private fun isImportantDateTypoPair(left: String, right: String): Boolean {
+        if (left.length < 3 || right.length < 3) return false
+        return left.take(2) == right.take(2) && levenshteinDistance(left, right) <= 2
     }
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
