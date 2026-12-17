@@ -90,6 +90,15 @@ Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touc
 - `navigation-ui` → "Navigation / UI": navigation graph, settings flows, dialogs and sheets, back stack, layout or theme
 - `wallpaper-theme` → "Wallpaper / theme": wallpaper picker, save/restore/delete, dynamic colour, dark mode, theme persistence
 
+## Fix rounds
+
+A fix brief goes to the agent that owns the PR (see "Model rule" above; fixes go to Haiku, not the Opus reviewer). It must include:
+- the reviewer's findings, with their probes;
+- "test what your fix loosens": run the probes that the fix could over-match, not only the new ones;
+- "re-run all earlier rounds' probes".
+
+Re-reviews after round 1 check the fix diff plus the earlier probes, not the whole PR again. The probe rules are in `quality-rules.md`.
+
 ## Legacy: OMP agents through Paseo
 
 Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo stop <id>`, `paseo archive <id>`). Smaller work now starts new Paseo agents on the local Qwen4 model first (see "Use workers"). For Claude-model OMP agents, use `paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main --new-branch <branch> --mode full --title "<title>" --no-wait "<brief>"`. For reviews, use `--provider omp/anthropic/claude-opus-5-5 --thinking high --worktree-mode checkout-pr --pr-number <N>`. Tell OMP agents to poll in waits of 300 s or less: in practice an OMP agent that waits about 10 minutes without output fails with "OMP provider idle deadline exceeded". A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
