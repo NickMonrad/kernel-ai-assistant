@@ -6,6 +6,8 @@ import com.kernel.ai.core.voice.PronunciationLexicon.Engine
 import com.kernel.ai.core.voice.PronunciationLexicon.Entry
 import com.kernel.ai.core.voice.kokoro.KokoroTextFrontend
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -466,7 +468,17 @@ class PronunciationLexiconTest {
         val entries = PronunciationLexicon.parse(shippedAsset())
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
-            pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou"),
+            pipedSplit.keys + setOf(
+                "Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
+                // #2274 round-2 picks: Piper and Kokoro entries for the same word.
+                "mōrena", "haere", "mai", "nau", "puku", "mā", "wā", "hāngī", "hapū",
+                // #2274 round-3 to round-6 picks and the #2498 phrase entries: Piper and Kokoro entries for one word.
+                "tēnā kōrua", "tēnā koutou", "ata mārie", "pō mārie", "ka kite anō", "haere rā", "e noho rā", "ka pai",
+                "mā te wā", "kia kaha", "kaitiaki", "whenua", "tamariki", "kōrero", "tautoko", "waiata", "haka", "marae",
+                "iwi", "tapu", "koha", "kaupapa",
+                // #2558: Piper and Kokoro entries for the Te Anau phrase.
+                "te anau",
+            ),
             several.keys,
         )
         several.forEach { (word, group) ->
@@ -582,15 +594,25 @@ class PronunciationLexiconTest {
     }
 
     @Test
-    fun `phonemes must be non-blank, one word, with no spaces`() {
+    fun `phonemes must be non-blank and have one token for each word`() {
         val bad = listOf(
             """{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"  "}]}""",
             """{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"ʤˈænd əl"}]}""",
             """{"entries":[{"word":"Te Awamutu","say":"Tee Ah","phonemes":"tˈi"}]}""",
+            """{"entries":[{"word":"tēnā koutou","say":"te-nah koh-toh","phonemes":"tˈenɑː"}]}""",
+            """{"entries":[{"word":"tēnā koutou","say":"te-nah koh-toh","phonemes":"tˈenɑː kˌOtˈO kˈO"}]}""",
         )
         bad.forEach { json ->
             assertThrows(IllegalArgumentException::class.java) { PronunciationLexicon.parse(json) }
         }
+    }
+
+    @Test
+    fun `a phrase takes one phoneme token for each of its words, kept in order with single spaces`() {
+        val entry = PronunciationLexicon.parse(
+            """{"entries":[{"word":"tēnā  koutou","say":"te-nah koh-toh","phonemes":"tˈenɑː   kˌOtˈO","accent":"us"}]}""",
+        ).single()
+        assertEquals("tˈenɑː kˌOtˈO", entry.phonemes)
     }
 
     @Test
@@ -807,5 +829,412 @@ class PronunciationLexiconTest {
         val text = "Tēnā koutou, tēnā koutou, tēnā koutou katoa."
         assertEquals(text, kokoroUs(text))
         assertEquals(text, kokoroGb(text))
+    }
+
+    /** #2274 round-2 owner picks, Kokoro: word, accent and the exact IPA chosen. Heart is us, Emma is gb. */
+    private val roundTwoKokoroPicks = listOf(
+        Triple("mōrena", Accent.US, "mOɾˈɛnɐ"),
+        Triple("mōrena", Accent.GB, "mQɾˈɛnɐ"),
+        Triple("nau", Accent.US, "nˈW"),
+        Triple("nau", Accent.GB, "nˈW"),
+        Triple("mai", Accent.US, "mˈI"),
+        Triple("mai", Accent.GB, "mˈI"),
+        Triple("haere", Accent.US, "hˈIɾɛ"),
+        Triple("haere", Accent.GB, "hˈIɾɛ"),
+        Triple("anō", Accent.US, "ˈɐnO"),
+        Triple("kaitiaki", Accent.US, "kˌItɪˈɐkɪ"),
+        Triple("puku", Accent.US, "pˈʊkʊ"),
+        Triple("puku", Accent.GB, "pˈʊkʊ"),
+        Triple("hāngī", Accent.US, "hˈɑːŋi"),
+        Triple("hapū", Accent.US, "hˈɐpu"),
+        Triple("mā", Accent.US, "mˈɑː"),
+        Triple("mā", Accent.GB, "mˈɑː"),
+        Triple("wā", Accent.US, "wˈɑː"),
+        Triple("wā", Accent.GB, "wˈɑː"),
+        Triple("noho", Accent.GB, "nˈɔhɔ"),
+    )
+
+    /** #2274 round-2 owner picks, Piper (Cori): the respelling for each changed word or phrase. */
+    private val roundTwoPiperPicks = listOf(
+        "tēnā kōrua" to "tay-nah kaw-doo-uh",
+        "mōrena" to "maw-reh-nuh",
+        "ata mārie" to "uh-tuh mah-dih-eh",
+        "pō mārie" to "paw mah-dih-eh",
+        "ka kite anō" to "kuh kih-teh uh-naw",
+        "mā te wā" to "mah teh wah",
+        "waiata" to "weye-uh-tuh",
+        "haka" to "huh-kuh",
+        "hāngī" to "hah-ngee",
+        "hapū" to "huh-poo",
+        "koha" to "koh-huh",
+    )
+
+    @Test
+    fun `round-two Piper picks respell each changed word or phrase for Cori, macrons or not`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        roundTwoPiperPicks.forEach { (word, say) ->
+            for (written in listOf(word, withoutMacrons(word))) {
+                assertEquals(say, piper(written), "Piper: $written")
+            }
+        }
+        assertEquals("tay-nah kaw-doo-uh, how are you both?", piper("tēnā kōrua, how are you both?"))
+        assertEquals("uh-tuh mah-dih-eh", piper("ata mārie"))
+        assertEquals("paw mah-dih-eh", piper("pō mārie"))
+        assertEquals("kuh kih-teh uh-naw", piper("ka kite anō"))
+        assertEquals("mah teh wah", piper("mā te wā"))
+    }
+
+    @Test
+    fun `round-two phrases leave Marie Curie and PO Box unchanged for Cori`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Marie Curie", piper("Marie Curie"))
+        assertEquals("marie curie", piper("marie curie"))
+        assertEquals("PO Box", piper("PO Box"))
+        assertEquals("Po box", piper("Po box"))
+    }
+
+    @Test
+    fun `round-two Piper picks leave the words Cori keeps as they were`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        // "ka" and "rā" are not respelled alone: their phrase entries are the only Piper changes.
+        // "ka pai" has no Cori pick in any round, so it stays as written.
+        assertEquals("ka pai", piper("ka pai"))
+        assertEquals("te-nah koh-toh", piper("tēnā koutou"))
+        assertEquals("te-nah kweh", piper("tēnā koe"))
+        // Round 3-6 picks now change these Cori words; kōrero has no pick, so it stays.
+        assertEquals("tah-mah-ree-kee kye-tee-ah-kee fen-oo-ah", piper("tamariki kaitiaki whenua"))
+        assertEquals("koh-pah-puh toe-tor-kor kōrero", piper("kaupapa tautoko kōrero"))
+    }
+
+    @Test
+    fun `round-two Kokoro picks give the exact phonemes for Heart and Emma, macrons or not`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        roundTwoKokoroPicks.forEach { (word, accent, phonemes) ->
+            for (written in listOf(word, withoutMacrons(word))) {
+                assertEquals(phonemes, PronunciationLexicon.phonemesFor(written, Engine.KOKORO, accent), "$written $accent")
+            }
+        }
+    }
+
+    @Test
+    fun `round-two Kokoro phonemes keep their word in the text and never reach Piper`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Mōrena, Sam.", kokoroUs("Mōrena, Sam."))
+        assertEquals("Mōrena, Sam.", kokoroGb("Mōrena, Sam."))
+        assertEquals("maw-reh-nuh, Sam.", piper("Mōrena, Sam."))
+        assertEquals(null, PronunciationLexicon.phonemesFor("mōrena", Engine.PIPER, null))
+    }
+
+    @Test
+    fun `round-two Kokoro picks apply to their accent only`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        // Kaitiaki and Kite are Heart picks; Emma kept her shipped behaviour (no entry).
+        assertEquals(null, PronunciationLexicon.phonemesFor("kaitiaki", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("kite", Engine.KOKORO, Accent.GB))
+        // Heart's waiata, haka and koha picks came in rounds 3-6; Emma kept her shipped behaviour for them.
+        assertEquals("wˈɑɪɑːtɑː", PronunciationLexicon.phonemesFor("waiata", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("waiata", Engine.KOKORO, Accent.GB))
+        assertEquals("hˈɑːkə", PronunciationLexicon.phonemesFor("haka", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("haka", Engine.KOKORO, Accent.GB))
+        assertEquals("kˈoːhɑː", PronunciationLexicon.phonemesFor("koha", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("koha", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `round-two Kokoro picks leave the words Heart and Emma keep, and the unpicked tokens, unchanged`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        // "ka" (Heart, W13 blank) and "rā" (Heart, W11 none) are held: no Heart entry.
+        assertEquals(null, PronunciationLexicon.phonemesFor("ka", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("rā", Engine.KOKORO, Accent.US))
+        // "kite" (Heart) has no word entry: it would break the English word. It is spoken only inside "ka kite anō" (#2498).
+        assertEquals(null, PronunciationLexicon.phonemesFor("kite", Engine.KOKORO, Accent.US))
+        assertEquals("kite", kokoroUs("kite"))
+        // "te" and "e" are held: a single-letter or article entry would also hit "Te Kuiti" and "e-mail".
+        assertEquals(null, PronunciationLexicon.phonemesFor("te", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("te", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("e", Engine.KOKORO, Accent.GB))
+        assertEquals("e-mail, Te Kuiti", kokoroGb("e-mail, Te Kuiti"))
+        assertEquals("ka pai", kokoroUs("ka pai"))
+        assertEquals("rā", kokoroUs("rā"))
+        // Koutou is held for Heart and Emma: W04 (kia ora koutou) keeps its shipped phonemes.
+        assertEquals("kˈOtO", PronunciationLexicon.phonemesFor("koutou", Engine.KOKORO, Accent.US))
+        assertEquals("kˈQtQ", PronunciationLexicon.phonemesFor("koutou", Engine.KOKORO, Accent.GB))
+        // Kia ora keeps its shipped respelling; the koutou phonemes keep the word in the text.
+        assertEquals("Kee-ora koutou", kokoroUs("kia ora koutou"))
+        assertEquals("Kee-ora koutou", kokoroGb("kia ora koutou"))
+    }
+
+    @Test
+    fun `short all-capitals acronyms are never respelled, for any engine`() {
+        install("ma" to "mah", "wa" to "wah", "ra" to "dah", "po" to "paw", "ata" to "uh-tuh")
+        val acronyms = "MA WA RA PO Box ATA"
+        assertEquals(acronyms, piper(acronyms))
+        assertEquals(acronyms, kokoroUs(acronyms))
+        assertEquals(acronyms, kokoroGb(acronyms))
+        assertEquals(null, PronunciationLexicon.phonemesFor("MA", Engine.KOKORO, Accent.US))
+        // Ordinary case still matches: lower case, and a capital first letter.
+        assertEquals("mah wah dah paw uh-tuh", piper("ma wa ra po ata"))
+        assertEquals("mah", piper("Ma"))
+    }
+
+    @Test
+    fun `shipped asset keeps mā and wā matching in lower case and with a capital first letter`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("mˈɑː", PronunciationLexicon.phonemesFor("mā", Engine.KOKORO, Accent.US))
+        assertEquals("mˈɑː", PronunciationLexicon.phonemesFor("Mā", Engine.KOKORO, Accent.US))
+        assertEquals("wˈɑː", PronunciationLexicon.phonemesFor("wā", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("MA", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("WA", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("RA", Engine.KOKORO, Accent.GB))
+        assertEquals("MA WA RA", kokoroGb("MA WA RA"))
+        assertEquals("mā te wā", kokoroUs("mā te wā"))
+    }
+
+    /** #2274 round-3 to round-6 owner picks for Cori (Piper): the respelling for each word or phrase. */
+    private val laterRoundPiperPicks = listOf(
+        "haere rā" to "hye-reh-rah",
+        "nau mai haere mai" to "noh-my-high-ree-my",
+        "e noho rā" to "yeh-noh-hor-rah",
+        "kaitiaki" to "kye-tee-ah-kee",
+        "whenua" to "fen-oo-ah",
+        "tamariki" to "tah-mah-ree-kee",
+        "puku" to "pook-yoo",
+        "tautoko" to "toe-tor-kor",
+        "marae" to "muh-ry",
+        "iwi" to "ee-wee",
+        "tapu" to "tahh-pu",
+        "kaupapa" to "koh-pah-puh",
+        "kia kaha" to "kee-uh kaha",
+    )
+
+    /**
+     * #2274 round-3 to round-6 owner picks for Kokoro, and the phrase entries they need (#2498): Heart is us,
+     * Emma is gb. Phrase phonemes are one token per word, in order.
+     */
+    private val laterRoundKokoroPicks = listOf(
+        Triple("tēnā kōrua", Accent.US, "tˈɛnɑː kˈoːɾuɐ"),
+        Triple("tēnā kōrua", Accent.GB, "tˈɛnɑː kˈoːɾuɐ"),
+        Triple("tēnā koutou", Accent.US, "tˈenɑː kˌOtˈO"),
+        Triple("tēnā koutou", Accent.GB, "tˈenɑː kˌQtˈQ"),
+        Triple("ata mārie", Accent.US, "ˈɐtɐ mˈɑːɾiːeɪ"),
+        Triple("ata mārie", Accent.GB, "ˈɐtɐ mˈɑːɾiːeɪ"),
+        Triple("pō mārie", Accent.US, "pˈoː mˈɑːɾiːeɪ"),
+        Triple("pō mārie", Accent.GB, "pˈoː mˈɑːɾiːeɪ"),
+        Triple("ka kite anō", Accent.US, "kˈɐ kˈɪtɛ ˈɐnO"),
+        Triple("ka kite anō", Accent.GB, "kˈɑː kˈiːtɛ ɑːnˈoː"),
+        Triple("haere rā", Accent.US, "hˈIɾɛ ɾˈɑː"),
+        Triple("haere rā", Accent.GB, "_ ɾˈɑː"),
+        Triple("e noho rā", Accent.US, "ˈɛ nˈɔhɔ ɾˈɑː"),
+        Triple("e noho rā", Accent.GB, "ˈɛ nˈɔhɔ ɾˈɑː"),
+        Triple("ka pai", Accent.US, "kˈɑː pˈɑːɪ"),
+        Triple("ka pai", Accent.GB, "kˈɑː pɑːɪ"),
+        Triple("mā te wā", Accent.US, "mˈɑː tˈɛ wˈɑː"),
+        Triple("mā te wā", Accent.GB, "mˈɑː tˈɛ wˈɑː"),
+        Triple("whenua", Accent.US, "fˈɛnʊə"),
+        Triple("tamariki", Accent.US, "tˌʌməɹˈiːki"),
+        Triple("kōrero", Accent.US, "kˈoːɾɛɾoː"),
+        Triple("kōrero", Accent.GB, "kˈoɾɛɾoː"),
+        Triple("tautoko", Accent.US, "tˈoːtɔkoː"),
+        Triple("tautoko", Accent.GB, "tˈɑːʊtɔːkoː"),
+        Triple("waiata", Accent.US, "wˈɑɪɑːtɑː"),
+        Triple("haka", Accent.US, "hˈɑːkə"),
+        Triple("marae", Accent.US, "məɹˈI"),
+        Triple("iwi", Accent.US, "ˈiːwi"),
+        Triple("tapu", Accent.US, "tˈɑːpuː"),
+        Triple("koha", Accent.US, "kˈoːhɑː"),
+        Triple("kaupapa", Accent.US, "kˈoːpɑpɑ"),
+        Triple("kaupapa", Accent.GB, "kˈoːpɑːpɐ"),
+        Triple("kia kaha", Accent.US, "kˈiːɐ _"),
+        Triple("kia kaha", Accent.GB, "kˈiːə _"),
+    )
+
+    @Test
+    fun `round three to six Piper picks resolve for Cori, macrons or not`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        laterRoundPiperPicks.forEach { (word, say) ->
+            for (written in listOf(word, withoutMacrons(word))) {
+                assertEquals(say, piper(written), "Piper: $written")
+            }
+        }
+    }
+
+    @Test
+    fun `round three to six Kokoro picks resolve for Heart and Emma, macrons or not`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        laterRoundKokoroPicks.forEach { (word, accent, phonemes) ->
+            for (written in listOf(word, withoutMacrons(word))) {
+                assertEquals(phonemes, kokoroPhonemes(written, accent), "$written $accent")
+            }
+        }
+    }
+
+    @Test
+    fun `a phrase's phonemes apply to its accent only, and kia ora koutou keeps the koutou it always had`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals(null, PronunciationLexicon.phonemesFor("tēnā koutou", Engine.KOKORO, null))
+        assertEquals(null, PronunciationLexicon.phonemesFor("tēnā koutou", Engine.PIPER, null))
+        assertEquals("kˈOtO", PronunciationLexicon.phonemesFor("koutou", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("kia ora koutou", Engine.KOKORO, Accent.US))
+        assertEquals("Kee-ora koutou", kokoroUs("kia ora koutou"))
+    }
+
+    @Test
+    fun `a phrase with phonemes beats the word it starts with, and the run covers the phrase only`() {
+        PronunciationLexicon.install(
+            listOf(
+                phonemeEntry("tēnā", "te-nah", "tˈenɑː", accent = Accent.US),
+                phonemeEntry("tēnā koutou", "te-nah koh-toh", "tˈenɑː kˌOtˈO", accent = Accent.US),
+            ),
+        )
+        assertEquals("tˈenɑː", PronunciationLexicon.phonemesFor("tēnā", Engine.KOKORO, Accent.US))
+        assertEquals("tˈenɑː kˌOtˈO", kokoroPhonemes("tēnā koutou", Accent.US))
+        assertEquals(
+            listOf(PronunciationLexicon.PhonemeRun(8, 19, listOf("tˈenɑː", "kˌOtˈO"))),
+            PronunciationLexicon.phonemeRuns("Kia ora tēnā koutou, Sam", Engine.KOKORO, Accent.US),
+        )
+        // A lone tēnā takes its word entry, and no phrase run.
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("tēnā, Sam", Engine.KOKORO, Accent.US))
+    }
+
+    @Test
+    fun `a Piper phrase beats the word it starts with, and the word still applies elsewhere`() {
+        install("tēnā" to "te-nah", "tēnā koutou" to "te-nah koh-toh")
+        assertEquals("te-nah koh-toh, Sam", piper("tēnā koutou, Sam"))
+        assertEquals("te-nah kōrua", piper("tēnā kōrua"))
+    }
+
+    @Test
+    fun `kia kaha takes the round-3 kia pick, Kokoro keeps its own kaha, and other kia phrases are unchanged`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("kee-uh kaha, keep going", piper("kia kaha, keep going"))
+        assertEquals("kˈiːɐ _", kokoroPhonemes("kia kaha", Accent.US))
+        assertEquals("Kia kaha, Sam", kokoroUs("Kia kaha, Sam"))
+        assertEquals(
+            listOf(PronunciationLexicon.PhonemeRun(0, 8, listOf("kˈiːɐ", PronunciationLexicon.KEEP_PHONEME))),
+            PronunciationLexicon.phonemeRuns("Kia kaha, Sam", Engine.KOKORO, Accent.US),
+        )
+        assertEquals("Kee-ora", piper("Kia ora"))
+        assertEquals("kia orana", piper("kia orana"))
+    }
+
+    @Test
+    fun `the keep token is allowed in a phrase only, and its word takes no phonemes from the entry`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse("""{"entries":[{"word":"kia","say":"kee-uh","phonemes":"_"}]}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse("""{"entries":[{"word":"kia kaha","say":"kee-uh kaha","phonemes":"kˈiːɐ ?"}]}""")
+        }
+        val entry = PronunciationLexicon.parse(
+            """{"entries":[{"word":"kia kaha","say":"kee-uh kaha","phonemes":"kˈiːɐ _"}]}""",
+        ).single()
+        assertEquals("kˈiːɐ _", entry.phonemes)
+    }
+
+    /**
+     * Kokoro phonemes for [written] in [accent]: a word's come from [PronunciationLexicon.phonemesFor], a phrase's from
+     * its run, one token per word (#2498). Phrases have no single phoneme string, so phonemesFor returns null for them.
+     */
+    private fun kokoroPhonemes(written: String, accent: Accent): String? =
+        if (written.any { it.isWhitespace() || Character.isSpaceChar(it) }) {
+            PronunciationLexicon.phonemeRuns(written, Engine.KOKORO, accent).singleOrNull()?.phonemes?.joinToString(" ")
+        } else {
+            PronunciationLexicon.phonemesFor(written, Engine.KOKORO, accent)
+        }
+
+    @Test
+    fun `phonemesFor returns null for a phrase, however its words are spaced`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals(null, PronunciationLexicon.phonemesFor("tēnā koutou", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("tēnā koutou", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("kia kaha", Engine.KOKORO, Accent.US))
+        assertEquals("tˈenɑː kˌOtˈO", kokoroPhonemes("tēnā koutou", Accent.US))
+    }
+
+    @Test
+    fun `a no-break space between the words of a phrase still matches the phrase`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("noh-my-high-ree-my now", piper("nau mai haere mai now"))
+    }
+
+    @Test
+    fun `nau mai with a comma matches the written form Nau mai, haere mai`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("noh-my, high-ree-my now", piper("Nau mai, haere mai now"))
+        assertEquals("noh-my-high-ree-my now", piper("nau mai haere mai now"))
+    }
+
+    @Test
+    fun `bare ra is not respelled for Emma, and haere ra keeps its gb sound`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("ra", kokoroGb("ra"))
+        assertEquals("Ra", kokoroGb("Ra"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("ra", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("rā", Engine.KOKORO, Accent.GB))
+        // Emma's haere rā: haere keeps its gb word entry, and rā comes from the phrase.
+        assertEquals("_ ɾˈɑː", kokoroPhonemes("haere rā", Accent.GB))
+        assertEquals("hˈIɾɛ", PronunciationLexicon.phonemesFor("haere", Engine.KOKORO, Accent.GB))
+        assertEquals("haere rā", kokoroGb("haere rā"))
+    }
+
+    @Test
+    fun `te anau takes the owner pick for Cori and both Kokoro voices, as a phrase`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Welcome to tee ar-no.", piper("Welcome to Te Anau."))
+        assertEquals("tee ar-no", piper("te anau"))
+        assertEquals("tˈiː ˈɑːnO", kokoroPhonemes("te anau", Accent.US))
+        assertEquals("tˈiː ˈɑːnQ", kokoroPhonemes("Te Anau", Accent.GB))
+        assertEquals(
+            listOf(PronunciationLexicon.PhonemeRun(11, 18, listOf("tˈiː", "ˈɑːnO"))),
+            PronunciationLexicon.phonemeRuns("Welcome to Te Anau.", Engine.KOKORO, Accent.US),
+        )
+        assertEquals("Welcome to Te Anau.", kokoroUs("Welcome to Te Anau."))
+    }
+
+    @Test
+    fun `bare te and other Te place names are unchanged by the te anau phrase`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("te", piper("te"))
+        assertEquals("Te reo", piper("Te reo"))
+        assertEquals("Te reo", kokoroUs("Te reo"))
+        assertEquals("Te Anaum", piper("Te Anaum"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("te", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te reo", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Anaum", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `Te Awamutu stays unchanged by the te anau entries`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Tee Ah-wa-moo-too", piper("Te Awamutu"))
+        assertEquals("Tee Ah-wah-moo-too", kokoroGb("Te Awamutu"))
+        assertEquals("Tee Ah-wah-moo-too", kokoroUs("Te Awamutu"))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `ensureLoaded from the app context fills the spoken-word lookup that text routing reads`() {
+        PronunciationLexicon.unloadForTest()
+        val assets = mockk<android.content.res.AssetManager>()
+        every { assets.open(PronunciationLexicon.ASSET_NAME) } answers {
+            File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").inputStream()
+        }
+        val context = mockk<android.content.Context>()
+        every { context.assets } returns assets
+        PronunciationWords.ensureLoaded(context)
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals("Aotearoa", PronunciationWords.spokenWordFor("AOTEAROA"))
+        assertEquals(null, PronunciationWords.spokenWordFor("Jandal ever"))
+    }
+
+    @Test
+    fun `spoken word lookup returns the lexicon spelling ignoring case, macrons and spacing`() {
+        install("Tauranga" to "Tow-ran-ga", "Whakatāne" to "Fah-kah-tah-nay")
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals("Whakatāne", PronunciationWords.spokenWordFor("whakatane"))
+        assertEquals("Whakatāne", PronunciationWords.spokenWordFor("  Whakatāne  "))
+        assertEquals(null, PronunciationWords.spokenWordFor("Hamilton"))
+        assertEquals(null, PronunciationWords.spokenWordFor(""))
     }
 }

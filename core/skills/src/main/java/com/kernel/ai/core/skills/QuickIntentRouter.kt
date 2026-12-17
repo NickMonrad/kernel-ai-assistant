@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import android.util.Log
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
@@ -15,6 +16,7 @@ import com.kernel.ai.core.skills.natives.UnitConversionEvaluator
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.ExtractionResult
 import com.kernel.ai.core.skills.intent.IntentContract
+import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
 internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
@@ -84,7 +86,15 @@ class QuickIntentRouter(
     private val similarityThreshold: Float = 0.85f,
     private val intentContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry? = null,
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
+    /** Debug-only bypass of the frame steps (ADR-0023 migration; see [RouterFrames.bypassEnabled]). Default off. */
+    private val frameBypass: () -> Boolean = { false },
 ) {
+
+    /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
+    private fun calendarClock(): java.time.Clock {
+        val zone = java.time.ZoneId.systemDefault()
+        return java.time.Clock.fixed(clock().atZone(zone).toInstant(), zone)
+    }
 
     /**
      * Day and time params for a reminder time phrase (#2132), resolved by [reminderScheduleParams].
@@ -125,12 +135,28 @@ class QuickIntentRouter(
             val needsConfirmation: Boolean,
         ) : RouteResult()
 
-        /** No match — fall through to E4B. */
+        /**
+         * No match — fall through to E4B.
+         *
+         * A frame that hands the turn to the model sets [frame] (ADR 0023, PR 2a). A framed fall-through never has a
+         * [bestGuess]. The caller then makes it a non-tool turn and refuses mutating tool calls (see FramedTurnGate).
+         * [handOff] is the text the model receives in place of [input] (null means [input]). [handOffNote] says in plain
+         * words what already ran or is waiting. [framedIntents] are the intents that the framed payloads read to; a tool
+         * call to one of them is refused for the turn.
+         */
         data class FallThrough(
             val input: String,
             val bestGuess: MatchedIntent? = null,
             val bestConfidence: Float = 0f,
-        ) : RouteResult()
+            val frame: FallThroughFrame? = null,
+            val handOff: String? = null,
+            val handOffNote: String? = null,
+            val framedIntents: Set<String> = emptySet(),
+        ) : RouteResult() {
+            init {
+                require(frame == null || bestGuess == null) { "a framed fall-through has no best guess" }
+            }
+        }
 
         /**
          * Regex matched but a required parameter is absent — pause execution and ask the user
@@ -147,6 +173,15 @@ class QuickIntentRouter(
         val params: Map<String, String>,
         val source: String = "regex",
     )
+
+    /**
+     * The frame verdict of a framed fall-through (ADR 0023, "Framed fall-through"). The names match the golden table's
+     * `frame` values.
+     */
+    enum class FallThroughFrame { Negation, Statement, Question, Message, Conditional, UnsafeClauses }
+
+    /** What a routed text is (ADR 0023, "Re-routing a payload"). */
+    enum class PayloadKind { UserTurn, PreviousTurn, MemoryContent }
 
 
     interface IntentClassifier {
@@ -167,12 +202,11 @@ class QuickIntentRouter(
 
     // ── Intent prefix normalisation ───────────────────────────────────────────
 
-    /** Strips common conversational prefixes before pattern matching so that
-     *  "I want to turn on the torch" matches the same regex as "turn on the torch". */
-    private val INTENT_PREFIX_RE = Regex(
-        """^(?:(?:i\s+)?(?:want|need|would\s+like)\s+to|can\s+you|could\s+you|please|hey(?:\s+jandal)?)[,\s]+""",
-        RegexOption.IGNORE_CASE,
-    )
+    /** #2551 — [input] without its leading app-name lead. Internal so the JVM tests can pin the rule directly. */
+    internal fun stripWakeLead(input: String): String = stripAppNameLead(input)
+
+    private val SMART_HOME_TIMER_DEVICE_RE = Regex("""\b(?:timers?|alarms?|countdowns?)\b""", RegexOption.IGNORE_CASE)
+    private val SMART_HOME_VERB_DEVICE_RE = Regex("""^(?:shut|turn|switch)\s+(?:on|off|the|my|a)\b""", RegexOption.IGNORE_CASE)
 
     private val IMPORTANT_DATE_ALIAS_RE = Regex(
         """(?:favourite|favorite|special)\s+(?:date|day)(?=\s+for\b|\s+\d|\s+[A-Za-z]{3,}\s+\d|\s*$)""",
@@ -223,6 +257,91 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #2567 — "don't forget to remind me to X", "remember to remind me to X" and "don't let me forget to X" are reminders.
+    // The regex path reads them as "remind me to X" so the reminder patterns take the task and the time. "don't forget
+    // to buy milk" has no remind-me head, so it stays a memory. A forgotten wake-up or get-up reads as the plain form
+    // does, so it falls through like "remind me to wake up at 6".
+    private val FORGET_TO_REMIND_RE = Regex(
+        """^((?:please\s+)?)(?:(?:don't|do not)\s+(?:let\s+me\s+)?forget|remember)\s+to\s+(remind\s+me\b.*)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LET_ME_FORGET_RE = Regex(
+        """^((?:please\s+)?)(?:don't|do not)\s+let\s+me\s+forget\s+(?:to|about)\s+(.+)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_TASK_PREFIX_RE = Regex("""^remind\s+me\s+(?:to\s+|about\s+)?""", RegexOption.IGNORE_CASE)
+
+    // #2567 — a cancel, remove, delete, stop or turn-off of an alarm or timer is never rewritten into a reminder.
+    private val CANCEL_ALARM_OR_TIMER_TASK_RE = Regex(
+        """^(?:cancel|remove|delete|stop|turn\s+off|switch\s+off|clear|dismiss)\b.*\b(?:alarms?|timers?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // #2582 — a remind-me whose task stops, cancels, clears, dismisses, deletes or switches off an alarm or timer
+    // ("remind me to cancel the alarm for 7", "remember to remind me to stop the timer"). The reminder patterns would
+    // take the task as a reminder and the cancel patterns would stop a running timer, so the whole input falls through
+    // to the model. Checked before every rule, so no alarm, timer or reminder pattern can claim it.
+    private val REMIND_CANCEL_TASK_RE = Regex(
+        """^(?:(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+)?remind\s+(?:me|us)\b.*\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2607 — the same guard for the "set a reminder to", "remember to" and "remember that" leads: "set a reminder to
+    // cancel the alarm for 7" and "remember to stop the timer" never run an alarm or timer command. "remember …" still
+    // reaches its save_memory pattern, the same as any other "remember to X".
+    private val REMEMBER_CANCEL_TASK_RE = Regex(
+        // The stop verb must act directly on the alarm or timer: between the verb and the noun there is no comma, no
+        // full stop, no semicolon and no "and" ("remember to clear the table and set a timer" is not a stop). A split
+        // form ("switch the timer off", "turn the alarm off") puts the noun before "off", so it has its own branch.
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:(?:set|add|create|make)\s+(?:me\s+)?(?:an?\s+)?reminders?\b|remember\s+(?:to|that)\b).*?(?:(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b|(?:turn|switch)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b(?:(?!\band\b)[^,;.])*?\boff\b|(?:turn|switch)\s+(?:[^\s,;.]+\s+){1,3}?off\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_CANCEL_BLOCKED_INTENTS =
+        setOf("set_alarm", "cancel_alarm", "cancel_timer", "cancel_timer_named", "set_timer")
+
+    /** #2567 — the regex-path rewrite of a forgotten reminder; any other text is returned unchanged. */
+    private fun forgetToReminderRewrite(text: String): String {
+        // #2582 — a remind-me cancel task is rewritten too: the remind-cancel guard keeps its cancel patterns from claiming it.
+        FORGET_TO_REMIND_RE.matchEntire(text)?.let {
+            return it.groupValues[1] + it.groupValues[2]
+        }
+        LET_ME_FORGET_RE.matchEntire(text)?.let {
+            val task = it.groupValues[2]
+            return if (isAlarmOrTimerCancel(task)) text else it.groupValues[1] + "remind me to " + task
+        }
+        return text
+    }
+
+    // #2610 — "don't forget to add milk" and "don't forget to add milk to my|the (shopping) list" are list adds (owner,
+    // 13 Dec). Rewritten to the plain "add X to my|the … list" form so the existing add_to_list patterns route it. Only
+    // "add" is covered: "buy", "get" and other "don't forget …" phrases stay memory saves. A short grocery-style item only:
+    // 1 to 3 words, no reminder/alarm/timer/note/calendar word, no date, time, duration or weekday cue, no person or
+    // "with"/"for" phrase, no negation. Anything else stays unchanged and takes its usual route.
+    private val FORGET_TO_ADD_RE = Regex(
+        """^(?:please\s+)?(?:don['’]t|do\s+not)\s+forget\s+to\s+add\s+((?:(?!\s+to\s).)+?)(?:\s+to\s+((?:my|the)\s+(?:[\w'’-]+\s+)?list))?\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADD_ITEM_NOT_LIST_RE = Regex(
+        """\b(?:reminders?|alarms?|timers?|notes?|calendar|appointments?|meetings?|events?|birthdays?|anniversar(?:y|ies)|parties|party|christmas|easter|today|tonight|tomorrow|yesterday|weekend|weeks?|days?|nights?|mornings?|afternoons?|evenings?|hours?|minutes?|mins?|seconds?|hrs?|months?|years?|trips?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|january|february|march|april|may|june|july|august|september|october|november|december|on|at|with|for|by|before|after|until|next|last|this|every|call|calls|ring|text|email|kids?|mum|mom|dad|sam|am|pm)\b|\d+\s*(?:am|pm|a\.m\.|p\.m\.|minutes?|mins?|hours?|hrs?|seconds?|days?|weeks?|months?|years?)\b|\d{1,2}:\d{2}|\b\d+(?:st|nd|rd|th)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NEGATION_IN_ITEM_RE = Regex(
+        """\b(?:don['’]t|do\s+not|never|no|not|can['’]?t|won['’]?t|didn['’]?t|isn['’]?t|shouldn['’]?t)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADD_ITEM_MAX_WORDS = 3
+
+    private fun forgetToAddRewrite(text: String): String {
+        val match = FORGET_TO_ADD_RE.matchEntire(text) ?: return text
+        val item = match.groupValues[1].trim()
+        if (item.isEmpty() || item.split(Regex("\\s+")).size > ADD_ITEM_MAX_WORDS) return text
+        if (ADD_ITEM_NOT_LIST_RE.containsMatchIn(item) || NEGATION_IN_ITEM_RE.containsMatchIn(item)) return text
+        val list = match.groupValues[2].takeIf { it.isNotEmpty() } ?: "my list"
+        return "add $item to $list"
+    }
+
+    private fun isAlarmOrTimerCancel(task: String): Boolean =
+        CANCEL_ALARM_OR_TIMER_TASK_RE.containsMatchIn(task.replace(REMIND_TASK_PREFIX_RE, ""))
+
     // #982 — "Add 111 over 70 to the blood pressure lost" -> "...list".
     // Scoped to the regex path only; classifier and LLM fall-through still see
     // the trimmed original, so chat copy ("I lost my keys") is untouched.
@@ -272,6 +391,18 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
+    // #2488 — dictated-list shapes. The lead-in is optional ("ok, so here is my ..."); modifiers are dropped from a list name.
+    private val DICTATED_LEAD =
+        """$WAKE_NAME_LEAD(?:(?:ok|okay|so|right|alright)[,\s]++){0,3}(?:(?:here(?:'s|\s++is)|this\s++is|these\s++are)\s++)?my\s++"""
+    private val DICTATED_ITEM_MAX_WORDS = 4
+    private val DICTATED_CLAUSE_WORDS = setOf(
+        "i", "i'm", "i've", "i'd", "i'll", "im", "ive", "but", "so", "because", "want", "need", "am", "is", "are",
+        "was", "were", "you", "what", "do", "does", "think", "should", "could", "would", "we", "they",
+    )
+    private val DICTATED_LIST_MODIFIERS = setOf("new", "updated", "full", "complete", "final", "latest", "current", "whole", "revised")
+
+    /** #2488 — "my <up to 3 words> list is ..." is a list sentence, whatever follows "is" (the memory pattern must not take it). */
+    private val MY_LIST_IS_RE = Regex("""^my\s+(?:\S+\s+){0,3}list\s+(?:is|are)\b""", RegexOption.IGNORE_CASE)
 
     // #2455 — a long input is a pasted text, not a command. Above this length the regex stage keeps only the intents
     // whose payload is legitimately long (a reminder, SMS/email body, note, memory, list items), and only when one
@@ -299,7 +430,7 @@ class QuickIntentRouter(
     private val PODCAST_RATE_REJECT: (MatchResult) -> Boolean =
         { m -> m.groupValues[2].isNotEmpty() && !podcastRateInRange(m.groupValues[2]) }
     // Optional lead shared by the removal patterns: fillers ("um", "so", "okay"), "can you", "please".
-    private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"""
+    private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s++){0,3}(?:(?:can|could|would|will)\s++you\s++)?(?:please\s++)?"""
     // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
     private val REMOVAL_LEAD_RE = Regex("""${REMOVAL_LEAD}(?:remove|delete)\b""", RegexOption.IGNORE_CASE)
     private val REMOVAL_BLOCKED_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
@@ -373,7 +504,11 @@ class QuickIntentRouter(
         """\b(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)\b""",
         RegexOption.IGNORE_CASE,
     )
+    /** Clock intents (frame 3 D7, frame 4 "can I"): they run only with a clock verb at the payload's first token. */
+    private val CLOCK_REQUEST_INTENTS = setOf("set_alarm", "set_timer")
     private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
+
+    // #2566 moved to RouterFrames.NEGATED_COMMAND_HEAD_RE (frame 2, #2634).
 
     private val DOTTED_MERIDIEM_RE = Regex("""\b([ap])\.m\b\.?""", RegexOption.IGNORE_CASE)
 
@@ -1575,10 +1710,23 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|put|book)\s+(?!(?:calendar\s+)?voice\s+memo\b)(?!note\b)(.{3,60}?)\s+(?:to|in|on|into)\s+(?:the\s+|my\s+)?calendar\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
+
+        // "add dentist tonight at 3" / "add dentist this evening at 3", without "to my calendar" (#2521). The same
+        // calendar handling asks "3am or 3pm?" for the bare hour. List, reminder, alarm, timer and note phrasing is
+        // excluded, and so is anything that does not end on the time.
+        IntentPattern(
+            intentName = "create_calendar_event",
+            regex = Regex(
+                """^(?:add|create|schedule|book)\s+(?!.*\b(?:list|lists|to[\s-]*dos?|tasks?|playlist|memos?|reminders?|alarms?|timers?|notes?|important\s+date)\b)(?!(?:an?\s+)?(?:calendar\s+)?voice\s+memo\b)[^\d]{3,60}?(?:\s+for\s+\d{1,2})?\s+(?:tonight|this\s+evening)\s+at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.))?\s*[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
+            requiredSlots = slotContract("create_calendar_event"),
+        ),
 
         // ── Calendar read ──
         // "what's on my calendar [today/tomorrow/this week]", "what do I have next week", "when is my next dentist appointment"
@@ -1615,7 +1763,7 @@ class QuickIntentRouter(
                 """^(?:a\s+|an\s+)?(?:calendar\s+)?(?:appointment|meeting|event|session|booking)\b(?=.*\b(?:today|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.?m\.?|p\.?m\.?))\b).*$""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1624,7 +1772,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a\s+|an\s+)?(?!(?:calendar\s+)?voice\s+memo\b)(?:calendar\s+)?(?:event|appointment|meeting|entry|invite|session|booking|class|lesson|training|assembly|gathering|get.?together|party|celebration)\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1633,7 +1781,7 @@ class QuickIntentRouter(
                 """(?:set\s+up|schedule)\s+(?:a\s+|an\s+)?(?:meeting|appointment|event|session|booking)\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1642,7 +1790,7 @@ class QuickIntentRouter(
                 """block\s+(?:out\s+)?(?:time\s+)?(?:on\s+(?:my\s+)?calendar\b|(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon|evening)\b|tomorrow\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         IntentPattern(
@@ -1651,7 +1799,7 @@ class QuickIntentRouter(
                 """put\s+.{3,40}\s+(?:in|on|into)\s+(?:my\s+)?calendar\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         // "invite Sarah to my Friday dinner" / "invite John and Sarah to the team meeting"
@@ -1661,7 +1809,7 @@ class QuickIntentRouter(
                 """^invite\s+.+\s+to\s+(?:my\s+|the\s+|a\s+|an\s+)?.{3,}""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
@@ -1673,7 +1821,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|book|put)\s+(?:a\s+|an\s+)?(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?|(?:dentist|gym|school|dental|hair|haircut|massage|doctor|eye|therapy|soccer|football|basketball|cricket|tennis|swim|swimming|physical|surgery|consultation|interview|wedding|party|date|playdate|play\s+date|movie|film|concert|show|dinner|lunch|breakfast|brunch|coffee|drinks)\s+(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?(?:\s+(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))?|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))))""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
         // "set a dental appointment" / "book a hair appointment" — requires article "a/an" so
@@ -1684,7 +1832,7 @@ class QuickIntentRouter(
                 """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a|an)\s+(?!(?:calendar\s+)?voice\s+memo\b)(?!note\b)(?:\S+\s+){1,4}?(?:appointment|meeting|event|session|booking)\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, raw -> extractCalendarHints(raw) },
+            paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
             requiredSlots = slotContract("create_calendar_event"),
         ),
 
@@ -4054,7 +4202,7 @@ class QuickIntentRouter(
         ),
         // "I'm looking for a cafe" — assumed nearby. Marked isFallback so non-location queries
         // like "I'm looking for my car keys" can fall through to the classifier / E4B first.
-        // Note: "I need to" is stripped by INTENT_PREFIX_RE before pattern matching, so
+        // Note: "I need to" is stripped by RouterLeads before pattern matching, so
         // "I need to find a gas station" arrives as "find a gas station" — caught by the
         // isFallback catch-all below. "I'm looking for" is NOT stripped.
         IntentPattern(
@@ -4067,7 +4215,7 @@ class QuickIntentRouter(
             isFallback = true,
         ),
         // "find a gas station" / "find an ATM" — catch-all after prefix strip (e.g. "I need to
-        // find a gas station" → "find a gas station" after INTENT_PREFIX_RE strips "I need to").
+        // find a gas station" → "find a gas station" after RouterLeads strips "I need to").
         // Requires article "a/an" to avoid stealing bare "find my way to X" phrases.
         // Negative lookahead blocks navigation nouns so "find a route/way/path to X" can
         // fall through to the navigate_to classifier.
@@ -4272,6 +4420,21 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }
+        ),
+        // #2447: "when's King's Birthday this year" / "when is Matariki next year". Only the NZ public holidays with
+        // an offline date rule route here; other "this year" questions still fall to the model.
+        IntentPattern(
+            intentName = "get_date_diff",
+            regex = Regex(
+                """when(?:\s+is|'s|’s)\s+(?:the\s+)?(king['’]?s\s+birthday|queen['’]?s\s+birthday|labou?r\s+day|matariki)\s+(this|next)\s+year\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf(
+                    "target_date" to cleanTargetDate(match.groupValues[1]),
+                    "year" to match.groupValues[2].lowercase(),
+                )
+            },
         ),
         // "when is ANZAC Day" / "when is Easter"  (not "when is X this year" — that falls to E4B)
         // #2436: general questions ("when's the best time to visit") are blocked by WHEN_GENERAL_QUESTION_START.
@@ -4718,6 +4881,33 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_to_list"),
         ),
+        // #2488 — "here is my list: apples, bread, eggs" / "here is my shopping list: milk, eggs" / "my grocery list is milk, eggs
+        // and bread" are dictated items for a list, never a memory. No list named → ask which list (list_name slot).
+        // Every part must look like an item (DICTATED_ITEM_MAX_WORDS, no clause words), or the input falls through.
+        // Captures are linear: the items run to the end and are trimmed in Kotlin (no lazy-then-anchor backtracking).
+        IntentPattern(
+            intentName = "add_to_list",
+            regex = Regex(
+                """^$DICTATED_LEAD(?:([^\s:,.?!][^:,.?!]{0,39}?)\s++)?list\s*+[:,]\s*+([^?\s][^?]*)$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ -> dictatedListParams(match.groupValues[1], match.groupValues[2]) },
+            requiredSlots = slotContract("add_to_list"),
+            reject = { match -> !dictatedItemsLookLikeItems(dictatedItems(match.groupValues[2])) },
+        ),
+        // The "is" form needs a comma, so "my list is on the fridge" or "my list is long and boring" fall through.
+        IntentPattern(
+            intentName = "add_to_list",
+            regex = Regex(
+                """^$DICTATED_LEAD(?:([^\s:,.?!][^:,.?!]{0,39}?)\s++)?list\s++(?:is|are)(?::|\s)\s*+([^?\s][^?]*)$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ -> dictatedListParams(match.groupValues[1], match.groupValues[2]) },
+            requiredSlots = slotContract("add_to_list"),
+            reject = { match ->
+                !match.groupValues[2].contains(',') || !dictatedItemsLookLikeItems(dictatedItems(match.groupValues[2]))
+            },
+        ),
         // "create a list" / "make a new list" / "start my list" / "add a list" → ask for the list name
         IntentPattern(
             intentName = "create_list",
@@ -4739,6 +4929,8 @@ class QuickIntentRouter(
             paramExtractor = { match, _ -> mapOf("list_name" to match.groupValues[1].trim()) },
             requiredSlots = slotContract("create_list"),
         ),
+        // #2536: "add eggs to the list tonight at 3" is an add with no list name, not a list called "eggs to the". The
+        // guard looks only at the text before the first "list", so "packing list for the trip to the beach" still matches.
         // "create a groceries list" / "make a new shopping list" / "add a shopping list"
         // "make a new list called holiday packing" / "create a list called groceries"
         IntentPattern(
@@ -4753,7 +4945,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_list",
             regex = Regex(
-                """(?:create|make|start|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:my\s+)?(?!(?:it|that|this|them|to)\b)(?!.*\s+to\s+my\b)(?!list\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:create|make|start|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:my\s+)?(?!(?:it|that|this|them|to)\b)(?!(?:(?!\blist\b).)*\s+to\s+(?:my|the)\b)(?!list\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -4765,7 +4957,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_list",
             regex = Regex(
-                """(?:create|make|start|add)\s+(?:a\s+|an\s+|my\s+)?(?!(?:it|that|this|them|to)\b)(?!.*\s+to\s+my\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:create|make|start|add)\s+(?:a\s+|an\s+|my\s+)?(?!(?:it|that|this|them|to)\b)(?!(?:(?!\blist\b).)*\s+to\s+(?:my|the)\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -5041,7 +5233,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_memory",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remember\s+(?:that\s+)?[:\-–]?\s*(?!(?:this|that|it)\b)(\S.+)""",
+                """^$WAKE_NAME_LEAD(?:(?:can|could|would)\s+you\s+|please\s+)?remember\s+(?:that\s+)?[:\-–]?\s*(?!(?:this|that|it)\b)(\S.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("content" to match.groupValues[1].trim()) },
@@ -5071,6 +5263,10 @@ class QuickIntentRouter(
                 mapOf("content" to raw.trim())
             },
             requiredSlots = slotContract("save_memory"),
+            // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
+            reject = { match ->
+                match.groupValues[1].trim().endsWith("list", ignoreCase = true) || MY_LIST_IS_RE.containsMatchIn(match.value)
+            },
         ),
         // ── Notes ──
         // Pattern: bare "make a note" / "take a note" / "save a note" — no content → create_note slot-fill.
@@ -5384,6 +5580,37 @@ class QuickIntentRouter(
         return null
     }
 
+    /**
+     * #2488 — params for a dictated list. "item" carries the joined items so the add_to_list contract is met; "items" is the
+     * JSON array the native handler adds in one go. The list name is absent when the user did not name one, or named only
+     * with modifiers ("new", "updated", "full", ...).
+     */
+    private fun dictatedListParams(name: String, rawItems: String): Map<String, String> {
+        val items = dictatedItems(rawItems)
+        if (items.isEmpty()) return emptyMap()
+        val params = mutableMapOf(
+            "item" to items.joinToString(", "),
+            "items" to items.joinToString(",", "[", "]") { item ->
+                "\"" + item.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            },
+        )
+        dictatedListName(name)?.let { params.putAll(listNameWithDescriptor(it, "list")) }
+        return params
+    }
+
+    private fun dictatedItems(raw: String): List<String> = AnaphoricListAddResolver.splitItems(raw.trim())
+
+    /** Every comma part is a short item: at most [DICTATED_ITEM_MAX_WORDS] words and no clause word ("I'm stressed", "so much"). */
+    private fun dictatedItemsLookLikeItems(items: List<String>): Boolean = items.isNotEmpty() && items.all { item ->
+        val words = item.split(Regex("\\s+")).map { it.lowercase().trim(' ', '.', ',', '!', '?') }.filter { it.isNotEmpty() }
+        words.size in 1..DICTATED_ITEM_MAX_WORDS && words.none { it in DICTATED_CLAUSE_WORDS }
+    }
+
+    private fun dictatedListName(raw: String): String? = raw.split(Regex("\\s+"))
+        .filter { it.isNotBlank() && it.lowercase() !in DICTATED_LIST_MODIFIERS }
+        .joinToString(" ")
+        .takeIf { it.isNotEmpty() }
+
     private fun listNameWithDescriptor(name: String, descriptor: String): Map<String, String> {
         val base = name.trim()
         return mapOf(
@@ -5444,7 +5671,14 @@ class QuickIntentRouter(
             // regardless of which pattern matched.
             val params =
                 if (pattern.intentName == "get_weather") normalizeWeatherParams(trimmed, extracted) else extracted
-            val missingSlot = missingRequiredSlot(pattern.requiredSlots, params)
+            val missingSlot = missingRequiredSlot(pattern.requiredSlots, params)?.let { slot ->
+                // #2488 — several dictated items: ask "them", not "it".
+                if (slot.name == "list_name" && params.containsKey("items") && params["item"]?.contains(", ") == true) {
+                    slot.copy(promptTemplate = "Which list should I add them to?")
+                } else {
+                    slot
+                }
+            }
             val intent = MatchedIntent(
                 intentName = pattern.intentName,
                 params = params,
@@ -5643,15 +5877,215 @@ class QuickIntentRouter(
         else -> null
     }
 
-    fun route(input: String): RouteResult {
-        val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
+    /**
+     * Routes [text] for [kind]. Only [PayloadKind.UserTurn] is a fresh request. The other kinds are payloads that are read
+     * and never run as a request: the previous turn (anaphoric save) and the content being saved. They still route as
+     * [route] does until the ADR 0023 frame and clause steps narrow what each kind runs. Callers name their kind so that
+     * narrowing needs no caller change.
+     */
+    fun routePayload(text: String, kind: PayloadKind): RouteResult = when (kind) {
+        PayloadKind.UserTurn, PayloadKind.PreviousTurn, PayloadKind.MemoryContent -> route(text)
+    }
+
+    fun route(input: String): RouteResult = try {
+        guardSmartHomeTarget(input, routeWithValues(input))
+    } catch (_: StackOverflowError) {
+        // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
+        // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
+        Log.w("QuickIntentRouter", "route: StackOverflowError, falling through (len=${input.length})")
+        RouteResult.FallThrough(input = input.trim())
+    }
+
+    // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
+    // forget_memory intent finds it and asks for a yes before anything is deleted. A lead of "don't", "I" or "it" never
+    // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Birthdays and
+    // important dates keep their removal rules.
+    // #2582 — "forget what I said about the timer" is explicit memory phrasing too.
+    private val EXPLICIT_MEMORY_ABOUT_RE = Regex("""\b(?:the\s+memory\s+about|what\s+i\s+said\s+about)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_MEMORY_RE = Regex(
+        """^(?:kia\s+ora[,]?\s+)?(?:jandal[,]?\s+)?(?:forget\s+(?:that|what\s+i\s+said\s+about|everything\s+i\s+(?:told|said)\s+(?:you\s+)?about)|(?:forget|remove|delete|erase)\s+the\s+memory\s+about)\s+(\S.*?)\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
+    // memory request: it falls through to the normal routing, as before. Verbs and connectors are checked at the start
+    // and after "and"/"then", so "I live in Auckland and set an alarm" is vetoed too.
+    private val FORGET_COMMAND_VERBS =
+        "set|setting|play|add|remind|call|text|send|open|turn|start|stop|cancel|create|book|schedule|navigate|take|show|tell|" +
+            "what|whats|how|when|where|why|who|remember|note|save|delete|remove|find|check|read|dial|message|launch|" +
+            "switch|enable|disable|toggle|convert|calculate|translate|search"
+    private val FORGET_CONNECTOR_START_RE = Regex("""^(?:and|or|then|but)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_COMMAND_START_RE = Regex("""^(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_AND_COMMAND_RE = Regex("""(?:\b(?:and|then|but)|[,;])\s+(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_CONVERSATIONAL_RE = Regex(
+        """^(?:one|ones|idea|question|answer|day|thing|that|this|it|last|never\s*mind|i\s+asked|i\s+said|i\s+told)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "forget that song / list / event …" names a thing, not a saved memory: it falls through as before.
+    private val FORGET_GENERIC_OBJECT_RE = Regex(
+        """^(?:(?:last|first)\s+)?(?:songs?|events?|lists?|things?|ones?|stuff|bits?|parts?|questions?|ideas?|appointments?|calendar\s+events?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORGET_RULE_OBJECT_RE = Regex(
+        """\b(?:birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "forget that alarm at 7", "forget that my timer", "forget that reminder about mum" name a clock or reminder, not a
+    // memory. A remainder that states a fact ("my reminder app is Todoist") is a memory and is not vetoed.
+    private val FORGET_RULE_START_RE = Regex(
+        """^(?:(?:my|the|that|this)\s+)?(?:alarms?|timers?|reminders?)\b(?!.*\b(?:is|are|was|were|called|named)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "I want a timer for 5 minutes" is a request that falls through to the timer command, not a memory.
+    private val FORGET_FIRST_PERSON_REQUEST_RE = Regex(
+        """^(?:i\s+(?:want|need)|i(?:\s+would|'?d|’d)\s+like)\s+(?:(?:a|an|to\s+set\s+(?:a|an)|to)\s+)?(?:alarms?|timers?|reminders?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "I play tennis", "my dog is called Max": a first-person remainder is a statement about the user, even when a
+    // command pattern would match part of it, so the command check below does not apply.
+    private val FORGET_FIRST_PERSON_RE = Regex("""^(?:i|my|me|we|our)\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [query] (the phrase after "forget that …") must not become a forget_memory request. */
+    private fun forgetMemoryQueryVetoed(query: String, explicitMemory: Boolean): Boolean {
+        if (ForgetMemoryMatcher.tokens(query).isEmpty()) return true
+        if (FORGET_CONNECTOR_START_RE.containsMatchIn(query)) return true
+        if (FORGET_COMMAND_START_RE.containsMatchIn(query)) return true
+        if (FORGET_AND_COMMAND_RE.containsMatchIn(query)) return true
+        if (FORGET_CONVERSATIONAL_RE.containsMatchIn(query)) return true
+        if (FORGET_RULE_OBJECT_RE.containsMatchIn(query)) return true
+        // "delete the memory about the alarm" names a memory outright, so the clock and reminder checks do not apply.
+        if (!explicitMemory && FORGET_RULE_START_RE.containsMatchIn(query.trim())) return true
+        if (!explicitMemory && FORGET_FIRST_PERSON_REQUEST_RE.containsMatchIn(query.trim())) return true
+        if (FORGET_GENERIC_OBJECT_RE.containsMatchIn(query.trim())) return true
+        // A remainder that is itself a regex command ("play some music", "what's the weather") is a command, not a memory.
+        if (FORGET_FIRST_PERSON_RE.containsMatchIn(query)) return false
+        val asCommand = routeUnguarded(query)
+        return asCommand is RouteResult.RegexMatch && asCommand.intent.intentName != "forget_memory"
+    }
+
+    /**
+     * Coordinator ruling (#2632): smart_home_on/off never takes a device that names a timer, alarm or countdown, and
+     * the device never begins with a command verb ("shut the timer off" would otherwise turn off a device called
+     * "the timer"). Such a match falls through, as it did before the lead step.
+     */
+    private fun guardSmartHomeTarget(input: String, result: RouteResult): RouteResult {
+        if (result !is RouteResult.RegexMatch) return result
+        val name = result.intent.intentName
+        if (name != "smart_home_off" && name != "smart_home_on") return result
+        val device = result.intent.params["device"]?.trim().orEmpty()
+        if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(device) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(device)) {
+            return RouteResult.FallThrough(input = input.trim())
+        }
+        return result
+    }
+
+    /**
+     * Routes the lead-stripped copy first, sign-offs kept, so a trailing word that is content ("play the album Sorry")
+     * keeps its intent and values. Only when that copy gives no command (fall-through, or a non-slot result) is the
+     * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
+     */
+    private fun routeWithValues(input: String): RouteResult {
+        val valued = routeUnguarded(RouterLeads.strip(input).text, stripTrailing = false)
+        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return valued
+        return routeUnguarded(input)
+    }
+
+    /** The contracted risk of [intentName] (LOW when unknown), from the injected registry or the default one. */
+    private fun riskOf(intentName: String): IntentRiskLevel =
+        (intentContractRegistry ?: defaultContractRegistry).riskLevel(intentName)
+
+    private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {
+        com.kernel.ai.core.skills.intent.IntentContractRegistry()
+    }
+
+    /**
+     * Frame 4 "can I X" (owner amendment 17 Dec 2026): the regex read of [payload] when it runs. Null when a capability
+     * marker is present, the intent is HIGH or cancel/stop of an alarm or timer, or a clock intent lacks a leading clock verb.
+     */
+    private fun canIRun(payload: String): RouteResult? {
+        if (RouterFrames.hasCapabilityMarker(payload)) return null
+        // L1: guarded as route() guards it, so a smart-home target stays a fall-through here and the frame keeps it.
+        val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
+        val intent = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent ?: return null
+        // Owner ruling 17 Dec 2026: "can I cancel / stop my alarm or timer" runs like the bare command, so cancel intents are
+        // not excluded here. HIGH risk still is.
+        if (riskOf(intent.intentName) == IntentRiskLevel.HIGH) return null
+        if (intent.intentName in CLOCK_REQUEST_INTENTS && !RouterFrames.startsWithClockVerb(payload)) return null
+        return read
+    }
+
+    private fun routeUnguarded(
+        input: String,
+        stripTrailing: Boolean = true,
+        regexOnly: Boolean = false,
+        politeTail: Boolean = false,
+    ): RouteResult {
+        // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
+        // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
+        val leadStripped = RouterLeads.strip(input)
+        val trimmed = if (stripTrailing) RouterLeads.stripTrailingSignOffs(leadStripped.text) else leadStripped.text
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
         }
+        // ADR-0023 frames 2 to 4 (#2634). A clause that a frame owns is talked about, so it never runs a command and the
+        // classifier never sees it. Checked on the lead-stripped text, so "kia ora Jandal, don't cancel the alarm" is a
+        // negation too. A polite "can / could / would you" lead is exempt from negation, as before.
+        // Frame 3 (D7): "I need to set an alarm for 7" is a direct request when the clause after it is a set_alarm or
+        // set_timer payload. The clause is read regex only, so the payload never reaches the classifier.
+        if (frameBypass()) {
+            // Debug bypass (#2671 F3): the pre-PR path. Main's negation check, then "I need to" is stripped and the payload
+            // is routed as main routed it (lead, then the full pipeline, classifier included). A payload after "I need to"
+            // is polite (politeTail), so main's negation check is skipped for it, as main skipped it.
+            if (!politeTail && !leadStripped.politeQuestion && RouterFrames.negatedHead(leadStripped.text)) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            RouterFrames.needToPayload(leadStripped.text)?.let { payload ->
+                return routeUnguarded(payload, stripTrailing = stripTrailing, politeTail = true)
+            }
+        } else {
+            RouterFrames.needToRemainder(leadStripped.text)?.let { payload ->
+                // H2: a joined command after "I need to" runs nothing framed; it falls through unframed (pre-PR).
+                if (RouterFrames.joinedToCommand(payload)) return RouteResult.FallThrough(input = trimmed)
+                // L1: the frame read goes through the same device guard as route(), so "I need to turn the alarm off" is
+                // guarded to a fall-through and stays framed (Statement) instead of escaping the frame.
+                val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
+                val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
+                    ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
+                        (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))
+                // D7 (owner ruling 17 Dec 2026): "I need to / have to / got to X" runs a plain command; only cancelling or
+                // stopping an alarm or timer stays a Statement (RouterFrames.CANCEL_INTENTS). Owner amendment, 17 Dec 2026:
+                // a HIGH-risk intent never runs from this frame (the model answers and offers).
+                val other = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent
+                // A clock intent runs only with a clock verb at the payload's start (clockRequest); it is not a plain command.
+                val plainCommand = other != null && other.intentName !in RouterFrames.CANCEL_INTENTS &&
+                    other.intentName !in CLOCK_REQUEST_INTENTS && riskOf(other.intentName) != IntentRiskLevel.HIGH
+                return if (clockRequest || plainCommand) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
+            }
+            when (val verdict = RouterFrames.verdictOf(leadStripped.text, leadStripped.politeQuestion)) {
+                is RouterFrames.Verdict.Framed -> {
+                    // Frame 4, owner amendment 17 Dec 2026: "can I X" runs X when X is a plain, non-HIGH command with no
+                    // capability marker. Otherwise it stays a framed Question.
+                    if (verdict.frame == FallThroughFrame.Question) {
+                        RouterFrames.canIPayload(leadStripped.text)?.let { payload -> canIRun(payload)?.let { return it } }
+                    }
+                    return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
+                }
+                RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
+                null -> Unit
+            }
+        }
         // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
         if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
+        }
+        // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
+        FORGET_MEMORY_RE.matchEntire(trimmed)?.let { match ->
+            val query = match.groupValues[1].trim()
+            val explicitMemory = EXPLICIT_MEMORY_ABOUT_RE.containsMatchIn(trimmed)
+            if (!forgetMemoryQueryVetoed(query, explicitMemory)) {
+                return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+            }
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
@@ -5703,6 +6137,8 @@ class QuickIntentRouter(
         val listTailFixed = LIST_NAME_TAIL_MISHEAR_RE.replace(arithmeticNormalized) { match ->
             match.groupValues[1].takeIf { it.equals("list", ignoreCase = true) } ?: "list"
         }
+        // #2610 — one string for the forgotten-add rewrite and for the negated-list veto exemption below.
+        val forgetAddRewritten = forgetToAddRewrite(listTailFixed)
 
 
         // Written-out fractional cooking quantities are rewritten to decimals (regex-only, like
@@ -5710,7 +6146,7 @@ class QuickIntentRouter(
         // Numeric slash fractions ("2/3 of a cup", "1 1/2 cups") are handled too, since STT often
         // transcribes spoken fractions as glyphs.
         val fractionNormalized = normalizeNumericCookingFractions(
-            normalizeWrittenCookingFractions(normalizeAndFractions(listTailFixed)),
+            normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(forgetAddRewritten))),
         )
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
@@ -5725,13 +6161,19 @@ class QuickIntentRouter(
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
         val longInput = trimmed.length > LONG_INPUT_CHARS
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
-        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized)
+        // #2610 — a rewritten "don't forget to add X" is a list add, not a negated list mention.
+        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized) &&
+            forgetAddRewritten == listTailFixed
         // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
         // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
         val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(regexNormalized)
         // #2217 — an alarm cancel that names a time is matched by the handler, before any list or set pattern can claim it.
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
-        if (!longInput) alarmCancelByTime(alarmText, trimmed)?.let { return it }
+        // #2582 — a remind-me about stopping an alarm or timer keeps only its reminder patterns: no cancel or set claims it.
+        // Checked on the normalised text so a curly apostrophe ("Don’t forget to …") matches the same as a straight one.
+        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized) ||
+            REMEMBER_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
+        if (!longInput && !remindCancel) alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
         val alarmCancelWord = alarmCancelClause(alarmText) != null
         val cancelRequest = removalRequest || alarmCancelWord
@@ -5747,20 +6189,24 @@ class QuickIntentRouter(
             !it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
                 !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
                 !(cancelRequest && it.intentName in REMOVAL_BLOCKED_INTENTS) &&
+                !(remindCancel && it.intentName in REMIND_CANCEL_BLOCKED_INTENTS) &&
                 (!longInput || it.intentName in LONG_INPUT_INTENTS)
         }
         // #2455 — catch-all fallbacks never claim a long input: they are the patterns that matched prose.
         val fallbackPatterns = if (longInput) emptyList() else patterns.filter {
             it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
-                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
+                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
+                !(remindCancel && it.intentName in REMIND_CANCEL_BLOCKED_INTENTS)
         }
 
         tryMatchPatterns(fractionNormalized, specificPatterns, trimmed, wholeInputOnly = longInput)?.let { return it }
         tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
+        // #2582 — a remind-me about stopping an alarm or timer that no reminder pattern took goes to the model, unclassified.
+        if (remindCancel) return RouteResult.FallThrough(input = trimmed)
 
 
         // Stage 2: BERT-tiny classifier (if available). #2455 — skipped for a long input, see LONG_INPUT_CHARS.
-        (if (longInput) null else classifier)?.let { cls ->
+        (if (longInput || regexOnly) null else classifier)?.let { cls ->
             val result = cls.classify(trimmed)
             // #1455 — same daypart guard as Stage 1: never let the classifier claim a
             // get_weather answer for wording the weather skill cannot represent.
@@ -6010,6 +6456,41 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+        /**
+         * #2574 — [input] without its leading app-name lead. Public so feature:chat strips the same lead before its
+         * deterministic replies (pronunciation, NZ terms) that the router never sees. The rule lives in [RouterLeads].
+         */
+        fun stripAppNameLead(input: String): String = RouterLeads.stripWake(input)
+
+        /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
+        private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""
+
+        private val REMEMBER_COMMAND_RE = Regex(
+            """^$WAKE_NAME_LEAD(?:(?:can|could|would)\s+you\s+|please\s+)?remember\b""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * #2543 — true when [input] is a "remember ..." command, with or without a wake word or name in front. Such a message
+         * is a new save_memory command, never the answer to an open "Which list?" question.
+         */
+        fun isRememberCommand(input: String): Boolean = REMEMBER_COMMAND_RE.containsMatchIn(input.trim())
+
+        private val CLAUSE_VERB_RE = Regex("""\s(?:is|are)\s""", RegexOption.IGNORE_CASE)
+
+        /**
+         * #2543 — a remember command that is a save_memory sentence: it has a clause ("is" or "are") or more than three words
+         * after "remember". "Remember the milk" is short, so it is read as a list name when a list question is open.
+         */
+        fun isRememberSaveClause(input: String): Boolean {
+            val text = input.trim()
+            if (!isRememberCommand(text)) return false
+            val words = text.split(Regex("\\s+")).map { it.lowercase().trim(',', '.', '!', '?', ':') }
+            val rememberAt = words.indexOfFirst { it == "remember" }
+            val wordsAfter = if (rememberAt < 0) 0 else words.size - rememberAt - 1
+            return CLAUSE_VERB_RE.containsMatchIn(text) || wordsAfter > 3
+        }
+
         private val TRAILING_ALARM_LABEL_REGEX = Regex(
             """\bfor\s+(.+?)(?=\s+(?:at|on|by|from|for|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|$)""",
             RegexOption.IGNORE_CASE,
@@ -6090,6 +6571,8 @@ class QuickIntentRouter(
          * See issue #620 for full rationale.
          */
         val FAST_PATH_INTENTS = setOf(
+            // Forget memory: the yes to a forget_memory question; the skill holds the memory it deletes (#2581)
+            "confirm_forget_memory",
             // Flashlight
             "toggle_flashlight_on", "toggle_flashlight_off",
             // Do Not Disturb
@@ -6179,6 +6662,8 @@ class QuickIntentRouter(
                 capability = "",
                 requiredSlots = emptyMap(),
                 riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.CLOCK,
             )
             when (val result = extractor.extract(raw, dummyContract, clock)) {
                 is ExtractionResult.Extracted -> params.putAll(result.params)
@@ -6556,9 +7041,8 @@ class QuickIntentRouter(
          * Handles: "today", "tomorrow", "next monday" … "next sunday".
          * Returns null if the string cannot be resolved.
          */
-        internal fun resolveDate(input: String): String? {
+        internal fun resolveDate(input: String, today: LocalDate = LocalDate.now()): String? {
             val normalized = input.lowercase().trim()
-            val today = LocalDate.now()
             return when (normalized) {
                 "today" -> today.format(DateTimeFormatter.ISO_LOCAL_DATE)
                 "tomorrow" -> today.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)

@@ -9,6 +9,15 @@ data class ChatMessage(
     val toolCall: ToolCallInfo? = null,
     /** Set on a reply cut at the context window. UI only: never persisted, indexed or spoken (#1703). */
     val contextLimitNotice: Boolean = false,
+    /** Set on a reply cut after its text went silent (#2595). UI only: never persisted, indexed, replayed or spoken. */
+    val interruptedNotice: Boolean = false,
+    /** UI only (#2530): shows "View profile" under the intro chat's saved confirmation. Never persisted. */
+    val profileAction: Boolean = false,
+    /**
+     * The text the engine replays for this user message, when it differs from [content]. A framed turn stores its
+     * hand-off text and note here, not the full message (ADR 0023, PR 2a). Not persisted: a restored chat replays [content].
+     */
+    val engineContent: String? = null,
 ) {
     enum class Role { USER, ASSISTANT }
 }

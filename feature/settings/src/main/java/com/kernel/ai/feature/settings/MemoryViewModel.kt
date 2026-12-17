@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.settings
 
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.EmbeddingEngine
@@ -12,6 +13,7 @@ import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -82,6 +84,10 @@ class MemoryViewModel @Inject constructor(
     private val _dialogState = MutableStateFlow(
         Triple(/* isAddDialogOpen */ false, /* addDialogText */ "", /* showClearConfirmation */ false)
     )
+    /** Dispatcher for embedding work; replaced by the test scheduler in unit tests. */
+    @VisibleForTesting
+    internal var embeddingDispatcher: CoroutineDispatcher = Dispatchers.Default
+
     private val _isSubmitting = MutableStateFlow(false)
     private val _pendingDeleteId = MutableStateFlow<String?>(null)
     private val _pendingDeleteEpisodicId = MutableStateFlow<String?>(null)
@@ -263,7 +269,7 @@ class MemoryViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
-                val vector = withContext(Dispatchers.Default) {
+                val vector = withContext(embeddingDispatcher) {
                     embeddingEngine.embedDocument(text)
                 }.takeIf { it.isNotEmpty() } ?: run {
                     Log.w("KernelAI", "addCoreMemory: embedding engine not ready, aborting")
@@ -456,7 +462,7 @@ class MemoryViewModel @Inject constructor(
     fun saveCoreMemoryEdit(id: String, newContent: String) {
         viewModelScope.launch {
             try {
-                val newVector = withContext(Dispatchers.Default) {
+                val newVector = withContext(embeddingDispatcher) {
                     embeddingEngine.embedDocument(newContent)
                 }
                 if (newVector.isEmpty()) {
@@ -476,7 +482,7 @@ class MemoryViewModel @Inject constructor(
         viewModelScope.launch {
             _isSubmitting.value = true
             try {
-                val embedding = withContext(Dispatchers.Default) {
+                val embedding = withContext(embeddingDispatcher) {
                     embeddingEngine.embedDocument(newContent)
                 }
                 if (embedding.isEmpty()) {

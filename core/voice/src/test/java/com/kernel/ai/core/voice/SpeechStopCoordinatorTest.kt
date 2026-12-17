@@ -64,6 +64,13 @@ class SpeechStopCoordinatorTest {
     }
 
     @Test
+    fun `the Kokoro memory notice does not clear an active speech session`() {
+        coordinator.onEvent(VoiceOutputEvent.SpeakingStarted("reply"))
+        coordinator.onEvent(VoiceOutputEvent.KokoroMemoryFallback)
+        assertTrue(coordinator.isSpeaking.value)
+    }
+
+    @Test
     fun `speaking stopped from the engine clears the session`() {
         coordinator.onEvent(VoiceOutputEvent.SpeakingStarted("reply"))
         coordinator.onEvent(VoiceOutputEvent.SpeakingStopped)

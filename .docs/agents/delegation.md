@@ -6,18 +6,20 @@ How a coordinating session in this repo hands a self-contained task to a separat
 
 This guide covers how to delegate. For when, follow `.omp/AGENTS.md`, "Agent working model". In addition, the owner has asked that a coordinating session working with them directly (for example, Claude Code acting as an orchestrator) hand self-contained changes (an issue, a fix, a PR) to subagents rather than doing them inline, so the coordinating conversation stays focused. Quick reads, single edits, and decisions the owner still has to make are not delegated.
 
-OMP or Codex sessions that coordinate work have no `Agent` tool. They use their own task tool (OMP: the `task` rule in `.omp/AGENTS.md`) and keep the same model split.
+OMP or Codex sessions that coordinate work have no `Agent` tool. They use their own task tool (OMP: the `task` rule in `.omp/AGENTS.md`) and follow the same worker and review rules.
 
-## Use Claude Code subagents
+## Use workers
 
-New work uses Claude Code's own subagents (the `Agent` tool), not OMP agents through Paseo. The owner decided this on 10 Dec 2026: OMP added a lot of token overhead for the same work, and the owner follows sessions from Claude Code on mobile.
+Pick the worker per .omp/AGENTS.md, "Usage rules (agents and reviews)" (owner, 16 Dec 2026).
+
+### Claude Code subagents
 
 **Model rule (owner's standing instruction).** Always pass `model` explicitly. Without it, a subagent gets its agent definition's model or a configured default, and otherwise the coordinator's model.
 
 | Work | `model` | Notes |
 |---|---|---|
-| Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (Claude Haiku 5.5) | The default for nearly all delegated work. |
-| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (Claude Opus 5.5) | Reviews are read-only. Fixes from a review go back to a Haiku agent, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
+| Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (Claude Haiku 5.5) | The default for Claude Code subagent work. |
+| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (Claude Opus 5.5) | Reviews are read-only. Fixes from a review go back to the agent that owns the PR, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
 
 Never use Haiku 4.5 or older. Never use Fable for subagents unless the owner asks.
 Don't use `subagent_type: "fork"` for delegated work: a fork ignores `model` and runs on the coordinator's model.
@@ -47,6 +49,7 @@ The agent knows only what the brief says. Include:
 5. Devices: the device lock, battery and heat limits, stay-awake setting and install rules from `.docs/agents/risk-based-evidence-policy.md`, pasted into the brief.
 6. Secrets: never read, print or copy `keystore.properties`, the upload keystore or the Play service-account key.
 7. Scope boundaries: what the agent must not touch.
+   Also: make only the changes the issue asks for. List any other change (an added guard, check, caveat, fallback, scope, or wording in user-facing or legal text) under "Unrequested changes" in the PR body, or leave it out. Never add one silently, and never drop a change the work needs. Not unrequested: tests, imports, migrations and doc updates the change needs, or anything `.omp/AGENTS.md` or the review checklist requires.
 8. Commit and push at each milestone, and keep the PR body current (see Running and steering).
 9. End the brief with: Do not merge — wait for review.
 
@@ -65,13 +68,14 @@ Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. 
 Report three axes separately:
 1. Standards: apply .docs/agents/review-checklist.md and each matching section of .docs/agents/review-gates.md.
 2. Spec: check the diff against the linked issue's acceptance criteria and, on re-review, against each previous finding.
+   Then list every change the issue (or, with no issue, the stated goal) did not ask for (added guards, checks, caveats, fallbacks, wording in user-facing or legal text, wider scope), and say whether the PR body names it; on re-review, only in commits after the previous sha. An unrequested change the PR body does not name is a High finding. Not unrequested: tests, imports, migrations and doc updates the change needs, or anything `.omp/AGENTS.md` or the review checklist requires.
 3. Failure modes: for each risk above, say how it fails in production, on real devices, and with real install sources (Play, adb install -r, sideload).
 
 Output, in this order:
 **Verdict:** merge | fix first | don't merge
 **Findings:** ranked Critical > High > Medium > Low; each with file:line, the problem and the exact fix.
 **Standards:** per-item results.
-**Spec:** per-criterion results.
+**Spec:** per-criterion results, then unrequested changes (each: file:line, named in the PR body yes/no).
 **Failure modes:** per-risk results.
 **Not verified:** what you could not check, and why.
 
@@ -88,7 +92,7 @@ Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touc
 
 ## Legacy: OMP agents through Paseo
 
-Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo stop <id>`, `paseo archive <id>`). Don't start new OMP agents unless the owner asks. When you do, use `paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main --new-branch <branch> --mode full --title "<title>" --no-wait "<brief>"`. For reviews, use `--provider omp/anthropic/claude-opus-5-5 --thinking high --worktree-mode checkout-pr --pr-number <N>`. Tell OMP agents to poll in waits of 300 s or less: in practice an OMP agent that waits about 10 minutes without output fails with "OMP provider idle deadline exceeded". A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
+Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo stop <id>`, `paseo archive <id>`). Smaller work now starts new Paseo agents on the local Qwen4 model first (see "Use workers"). For Claude-model OMP agents, use `paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main --new-branch <branch> --mode full --title "<title>" --no-wait "<brief>"`. For reviews, use `--provider omp/anthropic/claude-opus-5-5 --thinking high --worktree-mode checkout-pr --pr-number <N>`. Tell OMP agents to poll in waits of 300 s or less: in practice an OMP agent that waits about 10 minutes without output fails with "OMP provider idle deadline exceeded". A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
 
 ## After merge: clean up
 

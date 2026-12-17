@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -93,13 +94,17 @@ class SelectableVoiceInputControllerTest {
         Dispatchers.resetMain()
     }
 
-    private fun controller(glossary: SttGlossary = SttGlossary.fromJson("""{"entries":[]}""")) = SelectableVoiceInputController(
+    private fun controller(
+        glossary: SttGlossary = SttGlossary.fromJson("""{"entries":[]}"""),
+        greetingMatchGate: GreetingMatchGate = GreetingMatchGate(),
+    ) = SelectableVoiceInputController(
         voiceInputPreferences = voiceInputPreferences,
         nativeAndroidVoiceInputController = nativeAndroidVoiceInputController,
         sherpaOnnxVoiceInputController = sherpaOnnxVoiceInputController,
         asr4allVoiceInputController = asr4allVoiceInputController,
         androidNativeRecognitionSupport = recognitionSupport,
         sttGlossary = glossary,
+        greetingMatchGate = greetingMatchGate,
     )
 
     private fun selectEngine(engine: VoiceInputEngine) {
@@ -1650,5 +1655,63 @@ class SelectableVoiceInputControllerTest {
         assertTrue(seen.contains(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "todang", 1L)))
         assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "kyotogendo", 1L)))
         assertTrue(seen.contains(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, 1L)))
+    }
+
+    /** Starts one capture in [mode], emits [events] on the native path and returns every event delivered. */
+    private suspend fun TestScope.deliveredTranscripts(
+        mode: VoiceCaptureMode,
+        greetingMatchGate: GreetingMatchGate,
+        event: (VoiceCaptureMode) -> VoiceInputEvent,
+    ): List<VoiceInputEvent> {
+        val selected = MutableStateFlow(VoiceInputEngine.AndroidNative)
+        every { voiceInputPreferences.selectedEngine } returns selected
+        coEvery { nativeAndroidVoiceInputController.startListening(any(), any(), any(), any()) } coAnswers {
+            thirdArg<(Long) -> Unit>().invoke(1L)
+            VoiceInputStartResult.Started(1L)
+        }
+        val c = controller(greetingMatchGate = greetingMatchGate)
+        val seen = mutableListOf<VoiceInputEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { c.events.collect { seen += it } }
+        advanceUntilIdle()
+
+        assertEquals(VoiceInputStartResult.Started(1L), c.startListening(mode))
+        nativeEvents.emit(VoiceInputEvent.ListeningStarted(mode, 1L))
+        nativeEvents.emit(event(mode))
+        advanceUntilIdle()
+        return seen
+    }
+
+    @Test
+    fun `a partial transcript never gets the greeting matcher`() = runTest {
+        val seen = deliveredTranscripts(VoiceCaptureMode.Command, GreetingMatchGate()) {
+            VoiceInputEvent.PartialTranscript(it, "tena koe", 1L)
+        }
+        assertTrue(seen.contains(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "tena koe", 1L)))
+    }
+
+    @Test
+    fun `a SlotReply final keeps a name unchanged`() = runTest {
+        val seen = deliveredTranscripts(VoiceCaptureMode.SlotReply, GreetingMatchGate()) {
+            VoiceInputEvent.Transcript(it, "tena koe", 1L)
+        }
+        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "tena koe", 1L)))
+    }
+
+    @Test
+    fun `a Command final keeps a name unchanged while a question is pending`() = runTest {
+        val gate = GreetingMatchGate()
+        gate.register(this) { true }
+        val seen = deliveredTranscripts(VoiceCaptureMode.Command, gate) {
+            VoiceInputEvent.Transcript(it, "tena koe", 1L)
+        }
+        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "tena koe", 1L)))
+    }
+
+    @Test
+    fun `a plain Command final is corrected by the greeting matcher`() = runTest {
+        val seen = deliveredTranscripts(VoiceCaptureMode.Command, GreetingMatchGate()) {
+            VoiceInputEvent.Transcript(it, "Hey Jandal tena koe", 1L)
+        }
+        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Hey Jandal tēnā koe", 1L)))
     }
 }

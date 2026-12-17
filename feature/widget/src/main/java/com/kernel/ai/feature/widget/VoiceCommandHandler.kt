@@ -33,7 +33,7 @@ class VoiceCommandHandler @Inject constructor(
         when (val result = quickIntentRouter.route(transcript)) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
-                if (result.intent.intentName == "start_meal_planner") {
+                if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {
                     navigator.navigateToChat(context, transcript)
                 } else {
                     executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX)
@@ -95,7 +95,7 @@ class VoiceCommandHandler @Inject constructor(
         // #2233: a place offer left by an earlier turn must not prompt this command.
         placeQuestionOffers.take()
 
-        val skillResult = SkillOutcomeEvents.execute(skill, callParams, route)
+        val skillResult = SkillOutcomeEvents.execute(skill, callParams, route, outsideChat = true)
         // #2233: a geocoder-miss "Did you mean …?" needs the Actions slot sheet's mic (#2082); the widget opens no mic.
         if (placeQuestionOffers.take() != null) {
             Log.d(TAG, "VoiceCommandHandler: '$intentName' offered a place question → opening ActionsScreen")

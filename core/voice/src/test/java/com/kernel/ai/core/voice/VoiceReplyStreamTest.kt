@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -99,6 +99,8 @@ class VoiceReplyStreamTest {
         unavailable: VoiceOutputResult.Unavailable? = null,
     ) {
         val synthCalls = AtomicInteger()
+        /** Completes when the third synthesis starts: the event the tests wait for, instead of polling the counter. */
+        val thirdSynthesis = CompletableDeferred<Unit>()
         var synthesizer: suspend (String) -> Float = { synthCalls.get().toFloat() }
         var phonemizer: (String) -> String = { it }
         val myGeneration = generation.incrementAndGet()
@@ -112,7 +114,7 @@ class VoiceReplyStreamTest {
                 InflectMicroTextFrontend.speechPieces(text, false, onSkip) { phonemizer(it) }
             },
             synthesize = { piece ->
-                synthCalls.incrementAndGet()
+                if (synthCalls.incrementAndGet() == 3) thirdSynthesis.complete(Unit)
                 val index = synthesizer(piece.phonemes)
                 FloatArray(1000) { index }
             },
@@ -131,6 +133,62 @@ class VoiceReplyStreamTest {
         generation: AtomicLong = AtomicLong(0),
         unavailable: VoiceOutputResult.Unavailable? = null,
     ) = Harness(sink, hooks, generation, unavailable)
+
+    @Test
+    fun `finishing during playback plays the chunk already written and drops the rest`() = runBlocking {
+        // Heat at CRITICAL (#2579): the first chunk is held in its write, so the finish lands while it plays.
+        val sink = FakeSink()
+        sink.blockFirstWrite = CountDownLatch(1)
+        val h = harness(sink)
+        val appending = scope.launch { h.stream.append(longReply, isFinal = false) }
+        assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
+
+        assertTrue(h.stream.finishCurrentChunk())
+        sink.blockFirstWrite!!.countDown()
+        appending.join()
+        h.stream.awaitPlayback()
+
+        val track = sink.tracks.single()
+        assertEquals(listOf(1f), track.writes)
+        assertTrue(track.drained)
+        assertFalse(track.discarded)
+    }
+
+    @Test
+    fun `finishing a reply that never played returns false and plays nothing (M2)`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+
+        assertFalse(h.stream.finishCurrentChunk())
+        h.stream.awaitPlayback()
+
+        assertTrue(sink.tracks.isEmpty())
+    }
+
+    @Test
+    fun `a second finish of the same reply returns false (rs_finish_twice)`() = runBlocking {
+        val sink = FakeSink()
+        sink.blockFirstWrite = CountDownLatch(1)
+        val h = harness(sink)
+        val appending = scope.launch { h.stream.append(longReply, isFinal = false) }
+        assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
+
+        assertTrue(h.stream.finishCurrentChunk())
+        assertFalse(h.stream.finishCurrentChunk())
+        sink.blockFirstWrite!!.countDown()
+        appending.join()
+        h.stream.awaitPlayback()
+    }
+
+    @Test
+    fun `finishing a reply whose playback has already ended returns false (rs_finish_ignores_completed)`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+        h.stream.append(longReply, isFinal = true)
+        h.stream.awaitPlayback()
+
+        assertFalse(h.stream.finishCurrentChunk())
+    }
 
     @Test
     fun `chunks play in order on one track and the track drains on the final append`() = runBlocking {
@@ -219,10 +277,8 @@ class VoiceReplyStreamTest {
         // Wait until the track is open and chunk 1 is blocked in write. Aborting before open is a valid silent path
         // (see VoiceReplyStream playback loop), so this test must not race the consumer's open.
         assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
-        // Chunk 2 sits in the one-slot channel, chunk 3 is blocked in send.
-        withTimeout(5_000) {
-            while (h.synthCalls.get() < 3) delay(1)
-        }
+        // Chunk 2 sits in the one-slot channel; chunk 3 is synthesizing or blocked in send.
+        withTimeout(5_000) { h.thirdSynthesis.await() }
         val synthesizedBeforeStop = h.synthCalls.get()
 
         generation.incrementAndGet()
@@ -407,10 +463,16 @@ class VoiceReplyStreamTest {
         val sink = FakeSink().apply { blockFirstWrite = CountDownLatch(1) }
         val h = harness(sink, FakeHooks(), generation)
 
-        val producer = launch(Dispatchers.Default) { h.stream.append(longReply, isFinal = true) }
-        withTimeout(5_000) {
-            while (h.synthCalls.get() < 3) delay(1)
+        // Chunk 3 is held in synthesis until the caller cancels. Held in send instead, it could still reach the channel:
+        // a send that is cancelled while blocked can deliver its element (seen under load, #2490).
+        h.synthesizer = {
+            val index = h.synthCalls.get()
+            if (index == 3) awaitCancellation()
+            index.toFloat()
         }
+
+        val producer = launch(Dispatchers.Default) { h.stream.append(longReply, isFinal = true) }
+        withTimeout(5_000) { h.thirdSynthesis.await() }
 
         producer.cancel()
         h.stream.cancel()

@@ -1,0 +1,115 @@
+package com.kernel.ai.core.skills
+
+/**
+ * ADR-0023 step 1 (#2632): the lead step. It strips the app-name lead, greetings, fillers and polite words from the
+ * front of the input, and trailing filler and sign-offs from its end (#2652, `pattern:signoff`). Shared by the
+ * router's `route()` and by feature/chat, so every caller strips the same words.
+ */
+object RouterLeads {
+
+    /** [text] with its leads removed. [politeQuestion] is true when a "can / could / would you" or "can't you" lead was removed. */
+    data class Result(val text: String, val politeQuestion: Boolean)
+
+    /** #2551 — the app-name lead ("Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "jandal "). A bare "list" after the name is not a lead. */
+    private val WAKE_LEAD_RE = Regex(
+        """^(?:hey[,\s]++)?jandal(?:,\s*+|\s++(?!list\b))""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val GREETING_RE = Regex(
+        """^(?:kia\s+ora|m[oō]+rena|t[eē]n[aā]\s+koe|hello|hi|g['’]?day|gidday)(?:,\s*|\s+)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val FILLER_RE = Regex("""^(?:um|ok|so|right)(?:,\s*|\s+)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "I want to" and "I'd like to" are politeness. "I need to", "I have to" and "I've got to" are not leads: they go to
+     * frame 3 (ADR-0023, D7), where the payload runs unless it is a cancel or stop of an alarm or timer, or a HIGH intent.
+     */
+    private val POLITE_RE = Regex(
+        """^(?:please|hey(?:\s+jandal)?|(?:i\s+)?want\s+to|i\s+would\s+like\s+to|i['’]d\s+like\s+to|(?:can|could|would)\s+you|(?:can['’]?t|couldn['’]?t|won['’]?t)\s+you(?:\s+just)?)(?:,\s*|\s+)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val POLITE_QUESTION_LEAD_RE = Regex(
+        """^(?:can|could|would|can['’]?t|couldn['’]?t|won['’]?t)\s+you""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Trailing sign-offs, fillers and tag endings, at the end of the text, followed only by punctuation. The
+     * multi-word forms come first so the leftmost match takes the whole phrase ("cheers mate").
+     */
+    private val TRAILING_SIGN_OFF_RE = Regex(
+        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|sweet\s+as|no\s+worries|all\s+good|ka\s+pai|or\s+what|chur|cheers|ta|eh|yeah|mate|thanks|sorry|bro|cuz|aye|kapai|please|um|then)[\s,.!?;]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val WHITESPACE_RE = Regex("""\s+""")
+
+    /**
+     * A sign-off word that follows one of these is content, not a sign-off: "for my mate", "my dog is called Mate",
+     * "play thanks", "turn on Mate", "I said sorry". The guard keeps the word in the matching copy as well.
+     */
+    private val BINDING_WORDS = setOf(
+        "my", "for", "the", "nah", "is", "was", "are", "am", "be", "called", "named", "say", "says", "said", "saying",
+        "call", "ring", "phone", "text", "play", "to", "a", "an", "of", "with", "and", "your", "his", "her", "our",
+        "their", "i'm", "i’m",
+    )
+
+    /** "turn on Mate" and "turn off Mate": the word after on/off is bound when a turn verb precedes it. */
+    private val TURN_TOGGLE_WORDS = setOf("on", "off")
+
+    /** Inside a message body, nothing trailing is a sign-off: "send a message saying thanks", "tell Sam sorry". */
+    private val MESSAGE_BODY_RE = Regex("""\b(?:saying|says|say|message|tell)\b""", RegexOption.IGNORE_CASE)
+
+    /** The app-name lead only. Public for feature/chat and the golden harness (#2551, #2574). */
+    fun stripWake(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
+
+    /**
+     * Bounded so a long run of lead words ("ok ok ok ...") cannot turn into a command: 16 steps is far more than real
+     * speech needs.
+     */
+    private const val MAX_LEAD_STEPS = 16
+
+    /** The lead step: wake lead, then greetings, fillers and polite words, looping until nothing more is removed. */
+    fun strip(input: String): Result {
+        var current = stripWake(input)
+        var polite = false
+        for (step in 0 until MAX_LEAD_STEPS) {
+            val match = listOf(GREETING_RE, FILLER_RE, POLITE_RE)
+                .firstNotNullOfOrNull { regex -> regex.find(current) }
+                ?: break
+            val rest = current.substring(match.value.length).trim()
+            // A lead on its own is not stripped to nothing: the text falls through to the model as typed.
+            if (rest.isEmpty()) break
+            if (POLITE_QUESTION_LEAD_RE.containsMatchIn(match.value)) polite = true
+            current = stripWake(rest)
+        }
+        return Result(text = current, politeQuestion = polite)
+    }
+
+    /**
+     * Removes trailing sign-offs and fillers, repeatedly ("ta, cheers" takes two passes). A word bound by one of
+     * [BINDING_WORDS], or inside a message body, is content and is kept. Text with no sign-off is returned unchanged,
+     * punctuation included ("p.m." and a closing "?" stay). If stripping would leave nothing, [text] is returned
+     * unchanged, so a bare "ta" still reaches the router.
+     */
+    fun stripTrailingSignOffs(text: String): String {
+        var current = text
+        while (true) {
+            val match = TRAILING_SIGN_OFF_RE.find(current) ?: break
+            val before = current.substring(0, match.range.first)
+            if (MESSAGE_BODY_RE.containsMatchIn(before)) break
+            val words = before.trim().split(WHITESPACE_RE).filter { it.isNotEmpty() }.map { it.trimEnd(',', ';').lowercase() }
+            val previous = words.lastOrNull().orEmpty()
+            if (previous in BINDING_WORDS) break
+            if (previous in TURN_TOGGLE_WORDS && words.getOrNull(words.size - 2) == "turn") break
+            val next = before.trimEnd(' ', '\t', ',', ';')
+            if (next.isBlank()) break
+            current = next
+        }
+        return current
+    }
+}

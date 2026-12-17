@@ -10,6 +10,7 @@ import com.kernel.ai.core.inference.download.localFile
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
+import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoicePcmSink
 import com.kernel.ai.core.voice.VoicePcmTrack
 import com.kernel.ai.core.voice.VoiceSpeakRequest
@@ -130,8 +131,18 @@ private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : Kokoro
     @Volatile
     var blockFromCall = Int.MAX_VALUE
 
+    /** When set, [initialize] blocks until [initRelease] is counted down, to hold a reply in its warm-up. */
+    @Volatile
+    var blockInitialize = false
+    val initEntered = CountDownLatch(1)
+    val initRelease = CountDownLatch(1)
+
     override fun initialize(voiceFile: File) {
         initializations.incrementAndGet()
+        if (blockInitialize) {
+            initEntered.countDown()
+            initRelease.await(5, TimeUnit.SECONDS)
+        }
     }
 
     override fun synthesizeChunk(chunk: String, speed: Float): FloatArray {
@@ -244,6 +255,44 @@ class KokoroVoiceOutputControllerTest {
     }
 
     @Test
+    fun `a reply warm-up with the engine already loaded skips the memory gate`() = runBlocking {
+        val controller = controller(FakeSink())
+        assertEquals(VoiceOutputResult.Spoken, withTimeout(10_000) { controller.warmUpForReply() })
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+
+        val second = withTimeout(10_000) { controller.warmUpForReply() }
+
+        assertEquals(VoiceOutputResult.Spoken, second)
+        assertTrue(controller.isLoadedFor(KokoroVoice.EMMA))
+        assertEquals(1, engines.single().initializations.get())
+        verify(exactly = 1) { memoryGate.snapshot() }
+    }
+
+    @Test
+    fun `warmUpIfHeadroom with the engine already loaded skips the headroom check`() = runBlocking {
+        val controller = controller(FakeSink())
+        assertEquals(VoiceOutputResult.Spoken, withTimeout(10_000) { controller.warmUpForReply() })
+        every { memoryGate.hasHeadroom(any()) } returns false
+
+        val second = withTimeout(10_000) { controller.warmUpIfHeadroom() }
+
+        assertEquals(VoiceOutputResult.Spoken, second)
+        assertEquals(1, engines.single().initializations.get())
+        verify(exactly = 0) { memoryGate.hasHeadroom(any()) }
+    }
+
+    @Test
+    fun `stopAfterCurrentChunk with no Kokoro audio started stops the reply and returns false (kk_no_stop_when_silent)`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) // no append: nothing is audible yet
+        val silencedBefore = sink.silenceCalls.get()
+
+        assertFalse(controller.stopAfterCurrentChunk())
+        assertEquals(silencedBefore + 1, sink.silenceCalls.get(), "a silent reply must still be stopped")
+    }
+
+    @Test
     fun `stop silences the reply that is playing, discards its track, and releases focus`() = runBlocking {
         val sink = FakeSink()
         val controller = controller(sink)
@@ -281,6 +330,100 @@ class KokoroVoiceOutputControllerTest {
         assertEquals(1L, sink.opened.count, "a track opened after stop")
         verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
         assertFalse(controller.wedged.value)
+    }
+
+    @Test
+    fun `stop racing the next chunk writes no further audio and synthesizes no further chunk`() = runBlocking {
+        val sink = FakeSink()
+        val enginePublished = CompletableDeferred<FakeEngine>()
+        val controller = controller(sink).apply {
+            phonemizerFactory = { LongPhonemizer() }
+            engineFactory = { phonemizer ->
+                FakeEngine(phonemizer, modelsDir).also {
+                    // Call 1 is the prime, call 2 the first chunk (it plays), call 3 the second chunk, held in flight.
+                    it.blockFromCall = 3
+                    engines += it
+                    enginePublished.complete(it)
+                }
+            }
+        }
+        val caller = launch(Dispatchers.Default) { controller.speak(VoiceSpeakRequest(text = "One. Two. Three. Four.")) }
+        val engine = withTimeout(5_000) { enginePublished.await() }
+        assertTrue(sink.firstWrite.await(5, TimeUnit.SECONDS), "the first chunk was not queued before the stop")
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the second chunk did not reach synthesis")
+        val writesAtStop = sink.writes.get()
+
+        controller.stop()
+        engine.blockRelease.countDown()
+        withTimeout(5_000) { caller.join() }
+
+        assertEquals(3, engine.synthesisCalls.get(), "a chunk was synthesized after the stop")
+        assertEquals(writesAtStop, sink.writes.get(), "audio was written after the stop")
+        assertFalse(controller.wedged.value)
+    }
+
+    @Test
+    fun `stop during a reply's warm-up keeps the reply silent, opens no track and requests no focus`() = runBlocking {
+        val sink = FakeSink()
+        val enginePublished = CompletableDeferred<FakeEngine>()
+        val controller = controller(sink).apply {
+            engineFactory = { phonemizer ->
+                FakeEngine(phonemizer, modelsDir).also {
+                    it.blockInitialize = true
+                    engines += it
+                    enginePublished.complete(it)
+                }
+            }
+        }
+        val opened = CompletableDeferred<VoiceOutputStreamingSession>()
+        val opening = launch(Dispatchers.Default) {
+            opened.complete(controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")))
+        }
+        val engine = withTimeout(5_000) { enginePublished.await() }
+        assertTrue(engine.initEntered.await(5, TimeUnit.SECONDS), "the engine did not reach its warm-up")
+
+        controller.stop()
+        engine.initRelease.countDown()
+        withTimeout(5_000) { opening.join() }
+        val reply = opened.await() as KokoroReplySession
+        withTimeout(5_000) { reply.append("Hello there.", isFinal = true); reply.awaitPlayback() }
+
+        assertEquals(1L, sink.opened.count, "a track opened for a reply stopped during warm-up")
+        assertEquals(0, sink.writes.get(), "audio was written for a reply stopped during warm-up")
+        verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+    }
+
+    @Test
+    fun `a new reply supersedes the old one mid-chunk and the old reply writes nothing further`() = runBlocking {
+        val sink = FakeSink()
+        val enginePublished = CompletableDeferred<FakeEngine>()
+        val controller = controller(sink).apply {
+            phonemizerFactory = { LongPhonemizer() }
+            engineFactory = { phonemizer ->
+                FakeEngine(phonemizer, modelsDir).also {
+                    // Call 1 is the prime, call 2 the old reply's first chunk (it plays), call 3 its second, held in flight.
+                    it.blockFromCall = 3
+                    engines += it
+                    enginePublished.complete(it)
+                }
+            }
+        }
+        val oldReply = controller.openStreamingSession(VoiceSpeakRequest(text = "One. Two. Three. Four.")) as KokoroReplySession
+        val engine = withTimeout(5_000) { enginePublished.await() }
+        val appending = launch(Dispatchers.Default) { oldReply.append("One. Two. Three. Four.", isFinal = true) }
+        assertTrue(sink.firstWrite.await(5, TimeUnit.SECONDS), "the old reply's first chunk was not queued")
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the old reply's second chunk did not reach synthesis")
+        val writesBeforeNewReply = sink.writes.get()
+
+        // The new open stops the old reply at once (stop() silences the sink), then waits for the old chunk in flight
+        // on synthesisLock. Release the chunk only after that silence is recorded, so the order does not depend on timing.
+        val silencedBefore = sink.silenceCalls.get()
+        val opening = launch(Dispatchers.Default) { controller.openStreamingSession(VoiceSpeakRequest(text = "Other.")) }
+        withTimeout(5_000) { while (sink.silenceCalls.get() == silencedBefore) delay(10) }
+        engine.blockRelease.countDown()
+        withTimeout(5_000) { opening.join(); appending.join(); oldReply.awaitPlayback() }
+
+        assertEquals(writesBeforeNewReply, sink.writes.get(), "the superseded reply wrote audio after the new reply opened")
     }
 
     @Test

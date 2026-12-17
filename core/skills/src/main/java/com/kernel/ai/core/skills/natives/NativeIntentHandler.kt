@@ -36,6 +36,7 @@ import com.kernel.ai.core.memory.clock.SchedulingWarning
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.dao.ListItemDao
 import com.kernel.ai.core.memory.dao.ListNameDao
+import com.kernel.ai.core.memory.entity.ImportantDateEntity
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
@@ -48,18 +49,20 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
-import com.kernel.ai.core.skills.bareHourIn
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.ImportantDateRecovery
+import com.kernel.ai.core.skills.intent.CalendarHour
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
+import java.text.Normalizer
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
@@ -151,6 +154,8 @@ interface ClockAlertController {
  *   list_important_dates    — Lists taught recurring personal dates — returns DirectReply
  *   remove_important_date   — Deletes a taught recurring personal date (params: label) — returns DirectReply
  *   save_memory             — Saves content to long-term core memory (params: content)
+ *   forget_memory           — Finds the saved memory that best matches the phrase and asks for a yes; deletes nothing (params: query)
+ *   confirm_forget_memory   — Deletes the memories the last forget_memory question held, after a yes (params: memory_ids; chat only)
  *   set_brightness          — Sets screen brightness (params: value?, direction?, is_percent?)
  */
 @Singleton
@@ -176,6 +181,8 @@ class NativeIntentHandler @Inject constructor(
     /** Clock for "today", "tomorrow" and the past-time check. Injected so tests fix the date and DST is instant-based. */
     private val clock: Clock = Clock.systemDefaultZone(),
     private val listMutations: ListMutationRepository? = null,
+    /** #2581 — the memory a forget_memory question is waiting on; confirm_forget_memory deletes it. */
+    private val forgetMemoryPending: ForgetMemoryPending = ForgetMemoryPending(),
 ) {
 
 
@@ -257,6 +264,8 @@ class NativeIntentHandler @Inject constructor(
                 "list_important_dates" -> listImportantDates()
                 "remove_important_date" -> removeImportantDate(params)
                 "save_memory" -> saveMemory(params)
+                "forget_memory" -> forgetMemory(params)
+                "confirm_forget_memory" -> confirmForgetMemory(params)
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)
@@ -311,6 +320,12 @@ class NativeIntentHandler @Inject constructor(
     private fun normalizeIntentName(raw: String): String = normalizeRegisteredIntentName(raw)
 
     companion object {
+        /** #2689: lowercase filler prefixes the label slot can capture ("called Gate test day"). Case-sensitive on
+         * purpose so a capitalised label survives. ICU-compatible: no lookbehind, no JVM-only flags. */
+        private val IMPORTANT_DATE_LABEL_FILLER_PREFIX = Regex(
+            "^(?:(?:that|which|it)\\s+(?:is|was)\\s+)?(?:called|named|known\\s+as|dubbed)\\s+",
+        )
+
         private val INTENT_ALIASES = mapOf(
             "get_list" to "get_list_items",
         )
@@ -366,6 +381,7 @@ class NativeIntentHandler @Inject constructor(
         }
 
         internal val KNOWN_INTENTS = setOf(
+            "forget_memory", "confirm_forget_memory",
             "toggle_flashlight_on", "toggle_flashlight_off",
             "send_email", "send_sms", "make_call",
             "set_alarm", "cancel_alarm",
@@ -948,7 +964,7 @@ class NativeIntentHandler @Inject constructor(
         // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
         val reply = readCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr, clock)
-        val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
+        val timeStr = explicitTimeStr
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
             ?: reply.time
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
@@ -960,12 +976,22 @@ class NativeIntentHandler @Inject constructor(
             ?: return SkillResult.Failure("run_intent", "title is required for create_calendar_event.")
         val dateStr = params["date"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("run_intent", "date is required (YYYY-MM-DD) for create_calendar_event.")
+        // "tonight at 3" from the extractor: the hour is asked for, so nothing is inserted (#2510).
+        if (params[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true") {
+            return SkillResult.Failure("run_intent", "Is that am or pm? Say the time with am or pm, or in 24-hour form.")
+        }
         val (date, timeStr) = resolveCalendarSchedule(
             dateStr = dateStr,
-            explicitTimeStr = params["time"],
+            explicitTimeStr = calendarModelTime(params["time"], params["raw_query"]),
         ) ?: return SkillResult.Failure(
             "run_intent",
-            "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'.",
+            if (isPastCalendarDateReply(dateStr, clock)) {
+                "$CALENDAR_DATE_PASSED."
+            } else if (isAmbiguousCalendarTime(dateStr, clock)) {
+                "Is that am or pm? Say the time with am or pm, or in 24-hour form."
+            } else {
+                "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'."
+            },
         )
         val durationMinutes = params["duration_minutes"]?.toIntOrNull() ?: 60
         if (durationMinutes <= 0) {
@@ -981,6 +1007,8 @@ class NativeIntentHandler @Inject constructor(
             val time = resolveTime(timeStr)
                 ?: return SkillResult.Failure("run_intent", "Invalid time format '$timeStr' — expected HH:MM (24h).")
             val begin = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
+            // A time today that has already gone is refused, like a past date (#2510).
+            if (begin < clock.millis()) return SkillResult.Failure("run_intent", "$CALENDAR_TIME_PASSED.")
             val end = begin + durationMinutes * 60_000L
             begin to end
         } else {
@@ -2223,23 +2251,6 @@ class NativeIntentHandler @Inject constructor(
 
     // ── List Management (#315 / #476 / #477 / #887) ───────────────────────────
 
-    /** Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. */
-    private val ITEM_FILLER_RE = Regex(
-        """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some)$""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /**
-     * Returns true when the item text looks like a generic placeholder (e.g. "an item",
-     * "something") rather than a real item the user wants to add.
-     * Length check is intentionally omitted — short real items ("egg", "tea", "oil") must
-     * not be blocked.
-     */
-    private fun isFillerItem(item: String): Boolean {
-        val normalized = item.trim().lowercase()
-        return ITEM_FILLER_RE.matches(normalized)
-    }
-
     private data class ListResolution(
         val match: ListNameEntity? = null,
         val ambiguous: List<ListNameEntity> = emptyList(),
@@ -2353,6 +2364,14 @@ class NativeIntentHandler @Inject constructor(
         SkillResult.DirectReply("I found more than one matching list. Which list did you mean?")
 
     private fun addToList(params: Map<String, String>): SkillResult {
+        // #2488 — a dictated list sends every item in "items" and the joined text in "item". The bulk path is taken only
+        // when "items" parses to at least one item; otherwise "item" is added as before.
+        if (parseBulkItems(params["items"]).isNotEmpty()) {
+            if (params["list_name"]?.isNotBlank() != true) {
+                return SkillResult.Failure("add_to_list", "No list name specified")
+            }
+            return bulkAddToList(params)
+        }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
         if (item == null) {
             if (params["items"]?.isNotBlank() != true) {
@@ -2364,14 +2383,23 @@ class NativeIntentHandler @Inject constructor(
             return bulkAddToList(params)
         }
 
-        // Guard against filler phrases like "an item", "something", "it", etc.
-        if (isFillerItem(item)) {
+        // #2511 — "apples and eggs" / "milk, eggs and bread" in one item text are separate items, split as the dictated
+        // list path splits them. Only with a list named: an unnamed list keeps the single-item path and its question.
+        if (params["list_name"]?.isNotBlank() == true) {
+            val split = com.kernel.ai.core.skills.AnaphoricListAddResolver.splitItems(item)
+            if (split.size > 1) return bulkAddToList(params + ("items" to jsonStringArray(split)))
+        }
+
+        // Guard against filler phrases like "an item", "something", "it", etc. #2645: also after the article is
+        // stripped, so "a something" still gets the follow-up question instead of being stored as "something".
+        if (isFillerItem(item) || isFillerItem(stripLeadingArticle(item))) {
             val targetList = params["list_name_for_creation"]?.trim()
                 ?.let { normalizeListName(it) }
                 ?: params["list_name"]?.trim()?.let { normalizeListName(it) }
                 ?: "the list"
             return SkillResult.DirectReply("What would you like to add to $targetList?")
         }
+        val itemText = stripLeadingArticle(item)
 
         val raw = params["list_name"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_to_list", "No list name specified")
@@ -2391,34 +2419,46 @@ class NativeIntentHandler @Inject constructor(
                 listNameDao.insert(ListNameEntity(name = resolvedName, createdAt = now, updatedAt = now))
                 listNameDao.getByName(resolvedName)?.id ?: return@runBlocking resolvedName to emptyList()
             }
-            listMutations?.addItem(listId, item) ?: run {
-                listItemDao.insert(ListItemEntity(listId = listId, text = item, createdAt = now, updatedAt = now))
+            listMutations?.addItem(listId, itemText) ?: run {
+                listItemDao.insert(ListItemEntity(listId = listId, text = itemText, createdAt = now, updatedAt = now))
             }
             resolvedName to listItemDao.getByList(listId)
         }
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            ListConfirmationText.added(listOf(item), listName),
+            ListConfirmationText.added(listOf(itemText), listName),
             presentation = buildListPreview(listName, items),
-            spokenSummary = ListConfirmationText.spokenAdded(listOf(item), listName),
+            spokenSummary = ListConfirmationText.spokenAdded(listOf(itemText), listName),
         )
+    }
+
+    private fun jsonStringArray(items: List<String>): String = items.joinToString(",", "[", "]") { item ->
+        "\"" + item.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    }
+
+    /** Items from a JSON array, or a comma-separated list when the text is not JSON (#2488). Empty when nothing usable. */
+    private fun parseBulkItems(itemsParam: String?): List<String> {
+        if (itemsParam.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = org.json.JSONArray(itemsParam)
+            (0 until arr.length()).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
+        } catch (_: Exception) {
+            itemsParam.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        }
     }
 
     private fun bulkAddToList(params: Map<String, String>): SkillResult {
         val raw = params["list_name"] ?: "shopping list"
         val itemsParam = params["items"]
             ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
-        val items: List<String> = try {
-            val arr = org.json.JSONArray(itemsParam)
-            (0 until arr.length()).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
-        } catch (_: Exception) {
-            itemsParam.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        }
-        if (items.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
-        val unresolvedItem = items.firstOrNull(::isFillerItem)
+        val parsedItems: List<String> = parseBulkItems(itemsParam)
+        if (parsedItems.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
+        // #2645: an item can be filler only after the leading article is stripped ("a something" → "something").
+        val unresolvedItem = parsedItems.firstOrNull { isFillerItem(it) || isFillerItem(stripLeadingArticle(it)) }
         if (unresolvedItem != null) {
             return SkillResult.DirectReply("What would you like me to add instead of \"$unresolvedItem\"?")
         }
+        val items = parsedItems.map(::stripLeadingArticle)
         if (INVALID_LIST_NAME_RE.containsMatchIn(raw) ||
             params["list_name_for_creation"]?.let(INVALID_LIST_NAME_RE::containsMatchIn) == true
         ) {
@@ -2529,14 +2569,20 @@ class NativeIntentHandler @Inject constructor(
     private fun removeFromList(params: Map<String, String>): SkillResult {
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
+        // #2645 — adds store items without a leading spoken article ("add a bottle brush" → "bottle brush"),
+        // so a spoken "remove a bottle brush" must also try the article-stripped form.
+        val strippedItem = stripLeadingArticle(item)
+        val searchTerms = if (strippedItem != item.trim()) listOf(item, strippedItem) else listOf(item)
         val primary = runBlocking { resolveActiveList(raw) }
         if (primary.isAmbiguous) return ambiguousListReply()
         val list = primary.match
         val listItems = list?.let { runBlocking { listItemDao.getByList(it.id) } }.orEmpty()
         // 1. Exact match in the requested list.
         if (list != null) {
-            listItems.firstOrNull { it.text.equals(item, ignoreCase = true) }
-                ?.let { return removeListItem(list, it) }
+            for (term in searchTerms) {
+                listItems.firstOrNull { it.text.equals(term, ignoreCase = true) }
+                    ?.let { return removeListItem(list, it) }
+            }
         }
         // 2. Exact match among reminders in the fallback list (to-do items made by "remind me to …").
         //    The fallback is resolved only here, so its ambiguity matters only when the search reaches it.
@@ -2550,8 +2596,10 @@ class NativeIntentHandler @Inject constructor(
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
         if (list != null) {
-            listItems.firstOrNull { it.text.contains(item, ignoreCase = true) }
-                ?.let { return removeListItem(list, it) }
+            for (term in searchTerms) {
+                listItems.firstOrNull { it.text.contains(term, ignoreCase = true) }
+                    ?.let { return removeListItem(list, it) }
+            }
         }
         val listName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
         return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
@@ -2801,7 +2849,10 @@ class NativeIntentHandler @Inject constructor(
                 "Could not parse date '$rawDate' — use a date like '15 March' or '22 June 2018'.",
             )
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
-        val storedLabel = resolveStoredImportantDateLabel(label, userName)
+        // #2684: the router's label slot can capture filler prefixes ("called Gate test day");
+        // strip them so the stored label matches later removals.
+        val cleanedLabel = stripImportantDateLabelFiller(label)
+        val storedLabel = resolveStoredImportantDateLabel(cleanedLabel, userName)
         runBlocking {
             importantDateRepository.save(
                 label = storedLabel,
@@ -2812,11 +2863,26 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val displayDate = formatImportantDate(parsed.month, parsed.day, parsed.year)
-        val confirmation = buildImportantDateConfirmation(label, storedLabel, displayDate)
+        val confirmation = buildImportantDateConfirmation(cleanedLabel, storedLabel, displayDate)
         return SkillResult.DirectReply(
             confirmation,
             spokenSummary = confirmation,
         )
+    }
+
+    /**
+     * Strips lowercase filler prefixes only (#2689 LOW-1): a capitalised "Called to the Bar anniversary"
+     * is a real label and survives. ICU-compatible: no lookbehind, no JVM-only flags.
+     */
+    private fun stripImportantDateLabelFiller(label: String): String {
+        val trimmed = label.trim()
+        var cleaned = trimmed
+        var previous: String
+        do {
+            previous = cleaned
+            cleaned = IMPORTANT_DATE_LABEL_FILLER_PREFIX.replace(cleaned, "").trim()
+        } while (cleaned != previous && cleaned.isNotBlank())
+        return cleaned.ifBlank { trimmed }
     }
 
     private fun canonicalSelfImportantDateLabel(label: String): String? =
@@ -2873,23 +2939,129 @@ class NativeIntentHandler @Inject constructor(
         )
     }
 
+    /**
+     * #2689: deletes only on an exact match (case-insensitive, after filler stripping and self-label
+     * canonicalisation). Anything looser asks "Did you mean ...?" or names the candidates and never deletes.
+     */
     private fun removeImportantDate(params: Map<String, String>): SkillResult {
         val label = params["label"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("remove_important_date", "No label specified")
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
-        val candidateLabels = importantDateLabelCandidates(label, userName)
-        val removedLabel = runBlocking {
-            candidateLabels.firstNotNullOfOrNull { candidate ->
-                val existing = importantDateRepository.findByLabel(candidate) ?: return@firstNotNullOfOrNull null
-                val deleted = importantDateRepository.deleteByLabel(candidate)
-                existing.label.takeIf { deleted > 0 }
+        val dates = runBlocking { importantDateRepository.getAll() }
+
+        // Exact repository lookup first, so non-Latin labels and macrons delete exactly (MED-2).
+        val repositoryMatch = runBlocking {
+            importantDateLabelCandidates(label, userName).firstNotNullOfOrNull { importantDateRepository.findByLabel(it) }
+        }
+        val exactMatches = repositoryMatch?.let { listOf(it) } ?: matchExactImportantDates(label, userName, dates)
+        if (exactMatches.isNotEmpty()) {
+            return if (exactMatches.size == 1) {
+                deleteImportantDate(label, exactMatches.single())
+            } else {
+                importantDateAmbiguousReply(exactMatches.map { it.label })
             }
         }
-        return if (removedLabel != null) {
-            SkillResult.DirectReply("Removed important date $removedLabel.")
-        } else {
-            SkillResult.DirectReply("I couldn't find an important date named ${label.trim()}.")
+
+        // Approximate hits never delete. They ask.
+        val approximate = matchImportantDates(label, dates).map { it.label }.distinct()
+        return when (approximate.size) {
+            0 -> importantDateNotFoundReply(label)
+            1 -> SkillResult.DirectReply(
+                "Did you mean ${approximate.single()}? Say 'remove ${approximate.single()} from important dates' to remove it.",
+            )
+            else -> importantDateAmbiguousReply(approximate)
         }
+    }
+
+    private fun deleteImportantDate(requested: String, match: ImportantDateEntity): SkillResult {
+        val deleted = runBlocking { importantDateRepository.deleteByLabel(match.label) }
+        return if (deleted > 0) {
+            SkillResult.DirectReply("Removed important date ${match.label}.")
+        } else {
+            importantDateNotFoundReply(requested)
+        }
+    }
+
+    private fun importantDateNotFoundReply(label: String): SkillResult =
+        SkillResult.DirectReply("I couldn't find a saved date called $label.")
+
+    /** #2689 MED-1: names every candidate and gives a real, routable example phrase (no placeholder). */
+    private fun importantDateAmbiguousReply(labels: List<String>): SkillResult {
+        val names = if (labels.size == 2) {
+            "${labels[0]} and ${labels[1]}"
+        } else {
+            labels.dropLast(1).joinToString(", ") + " and " + labels.last()
+        }
+        return SkillResult.DirectReply(
+            "I found $names. Which one should I remove? Say, for example, 'remove ${labels.first()} from important dates'.",
+        )
+    }
+
+    /** Exact: the requested label, its self-label canonical form, and the stored label all compare equal
+     * after filler stripping and repository normalisation. Case-insensitive; no substrings. */
+    private fun matchExactImportantDates(
+        label: String,
+        userName: String?,
+        dates: List<ImportantDateEntity>,
+    ): List<ImportantDateEntity> {
+        val requestedKeys = importantDateLabelCandidates(label, userName).mapTo(mutableSetOf(), ::importantDateMatchKey)
+        return dates.filter { importantDateMatchKey(it.label) in requestedKeys }
+    }
+
+    /** Repository normalisation keeps non-Latin letters and macrons, so it never blanks a label. #2689 MED-2: the
+     * key also folds accents (NFD, combining marks dropped) and apostrophes on both sides, so "whanau day" equals
+     * "Whānau day" and "mums birthday" equals "Mum's birthday". Still an exact key, never a substring. */
+    private fun importantDateMatchKey(raw: String): String {
+        // Apostrophes go first, so "Mum's" and "mums" share a key (normalizeLabel only drops "'s" when present).
+        val withoutApostrophes = stripImportantDateLabelFiller(raw).replace(Regex("['\u2019]"), "")
+        val decomposed = Normalizer.normalize(ImportantDateRepository.normalizeLabel(withoutApostrophes), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{M}+"), "").replace(Regex("\\s+"), " ").trim()
+    }
+
+    /** Approximate candidates for the "Did you mean" reply. Never used to delete (#2689). */
+    private fun matchImportantDates(label: String, dates: List<ImportantDateEntity>): List<ImportantDateEntity> {
+        val requestedKey = importantDateMatchKey(label)
+        if (requestedKey.isBlank()) return emptyList()
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        return dates.filter { scoreImportantDateMatch(requestedKey, requestedTokens, it.label) != null }
+    }
+
+    /** Approximate score for one stored label, or null. Whole tokens only: "dan" never matches "jordan". */
+    private fun scoreImportantDateMatch(
+        requestedKey: String,
+        requestedTokens: List<String>,
+        storedLabel: String,
+    ): Int? {
+        val storedKey = importantDateMatchKey(storedLabel)
+        if (storedKey.isBlank()) return null
+        val storedTokens = storedKey.split(" ").filter { it.isNotBlank() }
+        return when {
+            requestedTokens.all { it in storedTokens } || storedTokens.all { it in requestedTokens } -> 300
+            scoreFuzzyContactTokens(requestedTokens, storedTokens) != null -> 200
+            isImportantDateTypoMatch(storedKey, requestedKey) -> 200
+            else -> null
+        }
+    }
+
+    /** Tolerates a single small typo in one token ("gate test days" vs "gate test day") without
+     * conflating genuinely different labels ("mum's" vs "dad's"). */
+    private fun isImportantDateTypoMatch(storedKey: String, requestedKey: String): Boolean {
+        val storedTokens = storedKey.split(" ").filter { it.isNotBlank() }
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        if (storedTokens.size != requestedTokens.size) return false
+        var differences = 0
+        for ((storedToken, requestedToken) in storedTokens.zip(requestedTokens)) {
+            if (storedToken == requestedToken) continue
+            differences += 1
+            if (differences > 1 || !isImportantDateTypoPair(storedToken, requestedToken)) return false
+        }
+        return differences == 1
+    }
+
+    /** #2689: no prefix rule. A four-letter one-edit pair ("mark"/"mary") is only an approximate hit, never a delete. */
+    private fun isImportantDateTypoPair(left: String, right: String): Boolean {
+        if (left.length < 3 || right.length < 3) return false
+        return left.take(2) == right.take(2) && levenshteinDistance(left, right) <= 2
     }
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
@@ -2907,8 +3079,15 @@ class NativeIntentHandler @Inject constructor(
         val preferPast = params["direction"] == "since"
         val fromDate = params["from_date"]?.takeIf { it.isNotBlank() }
             ?.let { parseDateString(it) } ?: today
-        val targetDate = parseDateString(targetStr, preferPast = preferPast)
-        ?: run {
+        // #2447: NZ public holidays (King's Birthday, Labour Day, Matariki) are answered offline, before any calendar lookup.
+        val holidayAnswer = NzPublicHolidays.answer(targetStr, params["year"], today, preferPast)
+        if (holidayAnswer is NzHolidayAnswer.NotSet) {
+            val message = "The ${holidayAnswer.holiday.spokenName} date for ${holidayAnswer.year} isn't set yet."
+            return SkillResult.DirectReply(message, spokenSummary = message)
+        }
+        val targetDate = (holidayAnswer as? NzHolidayAnswer.Date)?.date
+            ?: parseDateString(targetStr, preferPast = preferPast)
+            ?: run {
             val selfDateLabel = canonicalSelfImportantDateLabel(targetStr)
             if (selfDateLabel != null) {
                 val message = "I don't know your $selfDateLabel yet. " +
@@ -2916,8 +3095,9 @@ class NativeIntentHandler @Inject constructor(
                 return SkillResult.DirectReply(message, spokenSummary = message)
             }
             val lower = targetStr.lowercase(Locale.ENGLISH)
-            if (isLikelyCalendarDateLabel(lower)) {
+            if (isLikelyCalendarDateLabel(lower) && !NzPublicHolidays.isRoyalBirthday(lower)) {
                 // Only birthday queries read Android Calendar. Other labels get not-found plus Add.
+                // A royal birthday (king's / queen's) is not a calendar birthday, so it never reads the calendar.
                 if (lower.contains("birthday")) {
                     if (!calendarBirthdayLookup.hasPermission()) {
                         return SkillResult.CapabilityRequired(
@@ -3269,7 +3449,8 @@ class NativeIntentHandler @Inject constructor(
             ?.let { stored ->
                 return resolveRecurringDate(stored.month, stored.day, today, preferPast = preferPast)
             }
-        if (s.contains("birthday", ignoreCase = true)) {
+        // A royal birthday ("King's Birthday") is a holiday, not a calendar birthday (#2447).
+        if (s.contains("birthday", ignoreCase = true) && !NzPublicHolidays.isRoyalBirthday(s)) {
             // Strip "birthday" / "'s birthday" suffix and try Room DB by name only.
             // Handles "Freya's birthday" when the stored label is "Freya".
             val namePart = ImportantDateRepository.normalizeLabel(
@@ -3355,6 +3536,60 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Save Memory ───────────────────────────────────────────────────────────
+
+    // ── Forget memory (#2581) ─────────────────────────────────────────────
+
+    /** Finds the saved user memories that best match the phrase and holds them for a yes. Deletes nothing. */
+    private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
+        val query = params["query"].orEmpty()
+        if (ForgetMemoryMatcher.tokens(query).isEmpty()) {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
+        }
+        return try {
+            // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
+            val candidates = memoryRepository.getAllCoreMemories()
+                .filter { it.category == "user" }
+                .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) } +
+                memoryRepository.observeEpisodicMemories().first()
+                    .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
+            val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
+            if (matches.isEmpty()) {
+                forgetMemoryPending.clear()
+                SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
+            } else {
+                forgetMemoryPending.offer(matches)
+                SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+            }
+        } catch (e: Exception) {
+            forgetMemoryPending.clear()
+            throw e
+        }
+    }
+
+    /**
+     * Deletes the memories the last forget_memory question held. Only when the ids given are exactly those held and the
+     * hold is still live; a plain yes deletes only near-duplicates; otherwise the reply asks which one, keeping the hold.
+     * Reached only through the user's reply in chat, never from the model.
+     */
+    private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
+        val requested = params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val matches = when (val hold = forgetMemoryPending.peek(requested)) {
+            is ForgetMemoryPending.Hold.Held -> hold.candidates
+            ForgetMemoryPending.Hold.Expired -> return SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
+            ForgetMemoryPending.Hold.None -> return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
+        }
+        val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
+            ?: return SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+        forgetMemoryPending.clear()
+        try {
+            chosen.forEach { if (it.isCore) memoryRepository.deleteCoreMemory(it.id) else memoryRepository.deleteEpisodicMemory(it.id) }
+        } catch (e: Exception) {
+            forgetMemoryPending.clear()
+            throw e
+        }
+        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
+    }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }
@@ -3513,7 +3748,9 @@ internal fun resolveTime(timeStr: String): LocalTime? {
 
     // 0. Expand compact and dotted formats before any other normalisation.
     //    "630am" → "6:30am", "930am" → "9:30am", "9.30 pm" → "9:30pm", "630" → "6:30", "0630" → "06:30"
-    val expanded = Regex("""^(\d{1,2})[:.]?(\d{2})\s*(am|pm|AM|PM)?$""").replace(raw) { m ->
+    // A dotted clock time before a meridiem ("7.30 p.m.") is read with a colon first, so "7:30 p.m." parses (#2536).
+    val colonised = Regex("""^(\d{1,2})\.(\d{2})(?!\d)""").replace(raw) { m -> "${m.groupValues[1]}:${m.groupValues[2]}" }
+    val expanded = Regex("""^(\d{1,2})[:.]?(\d{2})\s*(am|pm|AM|PM)?$""").replace(colonised) { m ->
         val meridiem = m.groupValues[3]
         "${m.groupValues[1]}:${m.groupValues[2]}${meridiem}"
     }
@@ -3535,7 +3772,7 @@ internal fun resolveTime(timeStr: String): LocalTime? {
     // 3. Normalize dotted meridiem and insert ":00" for bare hour+meridiem — only for valid 12h range (1-12).
     //    Reject "13pm" / "0am" here so we don't produce a string that silently fails later.
     val input = padded
-        .replace(Regex("""a\.m\.|p\.m\.""", RegexOption.IGNORE_CASE)) {
+        .replace(Regex("""a\.m\.?|p\.m\.?""", RegexOption.IGNORE_CASE)) {
             it.value.replace(".", "")
         }
         .let { normalized ->
@@ -3636,6 +3873,10 @@ internal fun resolveHolidayDate(s: String, today: LocalDate, preferPast: Boolean
     fun resolveFixedDate(month: Int, day: Int): LocalDate =
         resolveRecurringDate(month, day, today, preferPast = preferPast)
 
+    // #2447: King's Birthday, Labour Day and Matariki. An unset Matariki year returns null.
+    (NzPublicHolidays.answer(s, yearWord = null, today = today, preferPast = preferPast) as? NzHolidayAnswer.Date)
+        ?.let { return it.date }
+
     fun nthWeekday(n: Int, dow: java.time.DayOfWeek, month: java.time.Month, y: Int): LocalDate {
         val first = LocalDate.of(y, month, 1)
         val firstMatch = first.with(java.time.temporal.TemporalAdjusters.nextOrSame(dow))
@@ -3705,9 +3946,11 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     val normalized = input.lowercase()
     val today = LocalDate.now(clock)
 
-    // Relative keywords. "tonight" is today; the calendar handler has no evening time default, so it is the date only.
+    // Relative keywords. "tonight", "this evening", "this afternoon" and "this morning" are today; the calendar handler
+    // has no day-part time default, so
+    // without a time it is the date only.
     when (normalized) {
-        "today", "tonight" -> return today
+        "today", "tonight", "this evening", "this afternoon", "this morning" -> return today
         "tomorrow" -> return today.plusDays(1)
     }
 
@@ -3976,6 +4219,48 @@ internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate?
 fun resolveCalendarDateReplyOnDevice(dateStr: String, clock: Clock = Clock.systemDefaultZone()): LocalDate? =
     resolveCalendarDateReply(dateStr, clock)
 
+/**
+ * The am or pm of a reply to the calendar am/pm question, as "HH:mm", or null when it is not an answer. Public only so the
+ * app's device tests can reach the reader, which the app module cannot see as internal (#2510).
+ */
+@androidx.annotation.VisibleForTesting
+fun calendarAmPmAnswerOnDevice(reply: String, hour: String): String? =
+    CalendarSlotExtractor.calendarAmPmAnswer(reply, hour)
+
+/**
+ * Leading "a" / "an" / "some" spoken before a list item ("add a bottle brush" → "bottle brush"). Kept when it starts a
+ * quantity ("a dozen eggs", "a few apples", "a hundred grams of flour") or when nothing would remain. Internal so the
+ * module's androidTest can run the pattern on the Android regex engine (ICU) — see #1968.
+ */
+internal val ITEM_LEADING_ARTICLE_RE = Regex(
+    """^(?:an?|some)\s+(?!(?:dozen|few|couple|lot|bit|little|half|pair|hundred|thousand|quarter|third)\b)(?=\S)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The item text as list adds store it: the leading spoken article removed (#2645). */
+internal fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
+
+/**
+ * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the
+ * post-strip forms "of them/these/those" and "more", so "some of them" and "some more" are caught after the
+ * leading article is removed (#2645).
+ */
+private val ITEM_FILLER_RE = Regex(
+    """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some|of\s+(them|these|those)|more)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Returns true when the item text looks like a generic placeholder (e.g. "an item", "something") rather than a
+ * real item the user wants to add. Length check is intentionally omitted — short real items ("egg", "tea",
+ * "oil") must not be blocked. Internal so the module's androidTest can run the pattern on the Android regex
+ * engine (ICU) — see #1968.
+ */
+internal fun isFillerItem(item: String): Boolean {
+    val normalized = item.trim().lowercase()
+    return ITEM_FILLER_RE.matches(normalized)
+}
+
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)
 
@@ -3990,12 +4275,57 @@ internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateR
     return reply.takeIf { !it.date.isBefore(LocalDate.now(clock)) }
 }
 
+/** The reply to a calendar event whose date is before today (#2483). Shown to the user and given to the model. */
+internal const val CALENDAR_DATE_PASSED = "That date has already passed"
+
+/**
+ * The model's time param for a calendar event (#2510). An "H:MM" is 24-hour and is kept as given, so "7:00" stays 07:00
+ * even after "breakfast at 7am". A bare hour with no colon ("3") follows the calendar rule: 1 to 7 is pm, 8 to 11 am, 12
+ * noon, with a day part near the hour in the user's own text deciding it. An am or pm written straight after the number
+ * in the user's text decides it instead: "at 3am" is 03:00, "at 3pm" is 15:00.
+ */
+internal fun calendarModelTime(raw: String?, userText: String?): String? {
+    val r = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (':' in r || r.length > 2 || r.any { !it.isDigit() } || r[0] == '0') return r
+    val hour = r.toInt()
+    if (hour !in 1..12) return "%02d:00".format(hour)
+    when (userText?.let { CalendarSlotExtractor.explicitMeridiemAfterHour(it) }) {
+        "am" -> return "%02d:00".format(if (hour == 12) 0 else hour)
+        "pm" -> return "%02d:00".format(if (hour == 12) 12 else hour + 12)
+    }
+    val dayPart = userText?.let { CalendarSlotExtractor.dayPartNearTime(it.lowercase(), r) }
+    return (CalendarSlotExtractor.calendarBareHour(r, dayPart) as? CalendarHour.Time)?.hhmm ?: "%02d:00".format(hour)
+}
+
+/** The reply to a calendar event whose time is before now (#2510). Shown to the user and given to the model. */
+internal const val CALENDAR_TIME_PASSED = "That time has already passed"
+
+/** True when the reply's bare hour is asked for, not guessed: "tonight at 3" (#2510). */
+internal fun isAmbiguousCalendarTime(dateStr: String, clock: Clock): Boolean =
+    QuickIntentRouter.extractCalendarHints(dateStr.trim(), clock)[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true"
+
+/** True when the date reply reads as a date that is before today: the one case [readCalendarDateReply] refuses (#2483). */
+internal fun isPastCalendarDateReply(dateStr: String, clock: Clock): Boolean =
+    readCalendarDateReplyUnchecked(dateStr, clock)?.date?.isBefore(LocalDate.now(clock)) == true
+
 private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): CalendarDateReply? {
     // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
     val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
     val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)
     val cleaned = if (isoTimeMatch != null) unpunctuated.replace(Regex("""[T ].*$"""), "") else unpunctuated
-    val normalized = QuickIntentRouter.extractCalendarHints(cleaned, clock)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
+    val extracted = QuickIntentRouter.extractCalendarHints(cleaned, clock)
+    // "tonight at 3" is asked for the time, not guessed (#2510), so the reply is not read at all.
+    if (extracted[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true") return null
+    // "tonight" is a day now, so "tonight at 7" must still read its time: an evening reply with words after the day is
+    // split, and a time that is not read ("tonight at 12am") is not a date (#2510).
+    val whole = cleaned.trim().lowercase()
+    if (whole != "tonight" && whole != "this evening" && hasEveningCue(whole)) {
+        splitCalendarDateTimeReply(cleaned, clock)?.let { return it }
+        // "Friday this evening" is a day with an evening cue, and its day is read below. An evening word as the day
+        // ("tonight at 12am") is not a date when its time is not read.
+        if (extracted["date"].let { it == null || hasEveningCue(it) }) return null
+    }
+    val normalized = extracted["date"]?.takeIf { it.isNotBlank() } ?: cleaned
     resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
     return splitCalendarDateTimeReply(cleaned, clock)
 }
@@ -4013,9 +4343,9 @@ private fun splitCalendarDateTimeReply(reply: String, clock: Clock): CalendarDat
 }
 
 /**
- * A time after a date reply as zero-padded "HH:mm", or null when the words are not a clock time or are not guessed.
- * With the evening cue ("tonight"), a bare hour 5 to 11 is pm, so "tonight at 7" is 19:00. A bare 1 to 4, or a bare 12
- * with no am/pm, is ambiguous and not guessed. "noon" and "midnight" are fixed times, but "tonight at noon" and
+ * A time after a date reply as zero-padded "HH:mm", or null when the words are not a clock time or are not asked for.
+ * A bare hour follows [CalendarSlotExtractor.calendarBareHour] (#2479, #2510): "tonight at 7" is 19:00, and "tonight at 3"
+ * or "tonight at 12" is asked for, not guessed. "noon" and "midnight" are fixed times, but "tonight at noon" and
  * "tonight at midnight" are not guessed either.
  */
 private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
@@ -4028,12 +4358,20 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
             else -> "00:00"
         }
     }
+    // A day part before the hour ("afternoon at 3") is read here as the extractor reads it (#2510).
+    val words = CalendarSlotExtractor.wordsOf(timeText)
+    val leadingPart = words.takeIf {
+        it.size >= 3 && it[0] in setOf("morning", "afternoon", "evening", "night") && it[1] in setOf("at", "by")
+    }?.get(0)
+    val core = if (leadingPart != null) words.drop(2).joinToString(" ") else timeText
     // A year or other long number ("Christmas 2027") is not a clock time.
-    if (timeText.isEmpty() || !timeText[0].isDigit() || timeText.takeWhile { it.isDigit() }.length > 2) return null
-    if (eveningCue) {
-        bareHourIn(timeText, evening = true)?.let { bare ->
-            return if (bare.hour in 5..11) "%02d:%02d".format(bare.hour + 12, bare.minute) else null
-        }
+    if (core.isEmpty() || !core[0].isDigit() || core.takeWhile { it.isDigit() }.length > 2) return null
+    // The day part is "tonight" with the evening cue, else the day part before or after the hour.
+    val dayPart = if (eveningCue) "tonight" else (leadingPart ?: CalendarSlotExtractor.dayPartEndingTime(core))
+    when (val bare = CalendarSlotExtractor.calendarBareHour(core, dayPart)) {
+        is CalendarHour.Time -> return bare.hhmm
+        CalendarHour.Ask -> return null
+        null -> Unit
     }
     val parsed = QuickIntentRouter.parseClockTime(timeText).params
     val hours = parsed["hours"]?.toIntOrNull() ?: return null

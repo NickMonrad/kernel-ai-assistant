@@ -1,0 +1,189 @@
+package com.kernel.ai.core.skills
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.provider.Settings
+import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
+
+/**
+ * ADR-0023 frames 2 to 4 (#2634): negation, statement and question. A clause that a frame owns is talked about, not
+ * asked for, so the router never runs a command from it. The frame hands the turn to the model.
+ *
+ * Every check reads the lead-stripped clause. A leading adjunct (a time or a day: "tomorrow", "at 5pm", "on Friday",
+ * "after lunch") may sit before the frame head, so the head is checked after it. The checks are regex only: a frame
+ * never calls the classifier, and it never sees the text it frames.
+ */
+internal object RouterFrames {
+
+    /** A leading time or day adjunct, with its separator. One match takes one adjunct; the caller strips in a loop. */
+    private val ADJUNCT_RE = Regex(
+        """^(?:tonight|today|tomorrow|this\s+(?:morning|afternoon|evening|arvo)|in\s+the\s+(?:morning|afternoon|evening|arvo)""" +
+            """|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)""" +
+            """|(?:next|this)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|weekend)""" +
+            """|after\s+(?:lunch|dinner|breakfast|work|school|tea|arvo)""" +
+            """|at\s+(?:noon|midnight)|at\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?|\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?)(?:,\s*|\s+)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Frame 2. A negated command at the head of the clause. Moved from QuickIntentRouter (#2566). The subject may come
+     * before the negation; a negation after a content verb is not a head. "don't forget" and "don't let me forget" are
+     * not negations, because "forget" is not a command verb here.
+     */
+    private val NEGATED_COMMAND_HEAD_RE = Regex(
+        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
+            """(?:set|sets|setting|create|created|creating|add|added|adding|make|made|making|start|started|starting|schedule|scheduled|scheduling|book|booked|booking|remind|reminded|reminding|reminds|cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|deleting|remove|removed|removing|clear|cleared|clearing|dismiss|dismissed|dismissing|stop|stopped|stopping|turn|turned|turning|switch|switched|switching|enable|enabled|enabling|disable|disabled|disabling|text|texted|texting|send|sent|sending|call|called|calling|ring|ringing|dial|dialed|dialled|dialing|dialling|play|played|playing|open|opened|opening|save|saved|saving|note|noted|noting|log|logged|logging|remember|remembered|remembering)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Frame 3. A first-person statement that a clock command already happened ("I set an alarm for 7", "I already
+     * stopped the timer") or a statement about a clock that is set ("my alarm is set for 7"). Only clock nouns count, so
+     * a past-tense list or message request is left to the router.
+     */
+    private val PAST_CLOCK_STATEMENT_RE = Regex(
+        """^(?:(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:(?:already|just|also|now|finally|did)\s+)*""" +
+            """(?:set|cancell?ed|stopped|deleted|removed|dismissed|cleared|turned\s+off|switched\s+off|started|ended|paused|reset|silenced)""" +
+            """\s+(?:\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b""" +
+            """|my\s+(?:alarm|timer|reminder|countdown)s?\s+(?:is|are|was|were|has\s+been|have\s+been)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Frame 3 (D7, owner 17 Dec 2026). The "need to" head: "I need to", "I have to", "I've got to", "I gotta", "I've gotta",
+     * with an optional adverb ("I really need to", "I just gotta"). The clause after it is read by the frame. A cancel or stop
+     * stays a Statement, and a HIGH intent never runs from here (rule A).
+     */
+    private val NEED_TO_HEAD_RE = Regex(
+        """^(?:i\s+$ANY_ADVERB(?:need|have)\s+to|i(?:['’]ve\s+|\s+)$ANY_ADVERB(?:got\s+to|gotta))\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Adverbs allowed before a "need to" head (frame 3, M2). */
+    private const val ANY_ADVERB = "(?:(?:really|just|also|actually|still|now|definitely|seriously)\\s+)*"
+
+    /** Adverbs and phrases allowed after "can I" before the command (frame 4, M1 and M2). */
+    private const val CAN_I_ADVERB =
+        "(?:(?:just|also|really|ever|now|still|even|actually|please|quickly|definitely|seriously)\\s+|go\\s+ahead\\s+and\\s+)*"
+
+    /** Command verbs that start a command clause. Shared by the question head and the joined-command check (H2). */
+    private const val COMMAND_HEAD =
+        "set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
+            "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
+            "email|open|navigate|wake|tell|find|check|show|get\\s+rid"
+
+    /** Frame 4. A question about acting: "should I", "did I", "how do I", "what happens if I", "can I" before a command verb. */
+    private val QUESTION_ABOUT_ACTING_RE = Regex(
+        """^(?:should|did|can|how\s+(?:do|can)|what\s+happens\s+if|what\s+if)\s+i\s+""" +
+            """$CAN_I_ADVERB""" +
+            """(?:$COMMAND_HEAD)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The debug-only settings key that bypasses the frame steps (ADR-0023 migration). Set to 1 with adb to compare. */
+    const val BYPASS_SETTING = "jandal_router_frames_bypass"
+
+    /** True only in a debuggable build with [BYPASS_SETTING] = 1. Release builds ignore the setting (as #2641 does). */
+    fun bypassEnabled(context: Context): Boolean {
+        if (!BuildConfig.DEBUG || (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return false
+        return try {
+            Settings.Global.getInt(context.contentResolver, BYPASS_SETTING, 0) == 1
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** The clause with its leading adjunct removed, up to three adjuncts ("tomorrow at 5 don't cancel the alarm"). */
+    fun withoutAdjunct(clause: String): String {
+        var text = clause.trim()
+        repeat(3) {
+            val match = ADJUNCT_RE.find(text) ?: return text
+            text = text.substring(match.range.last + 1).trim()
+        }
+        return text
+    }
+
+    /** Frame 3 (D7): the payload's own first token is a clock verb, so its set_alarm or set_timer match starts at its start. */
+    private val CLOCK_PAYLOAD_HEAD_RE = Regex(
+        """^(?:set|sets|setting|create|make|add|book|schedule|start|wake)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [payload] (frame 3, D7) starts with a clock verb, so a clock match begins at its first token. */
+    fun startsWithClockVerb(payload: String): Boolean = CLOCK_PAYLOAD_HEAD_RE.containsMatchIn(payload.trim())
+
+    /**
+     * A separator, then a command head ("don't call mum, call dad", "…so set an alarm"). When a frame head is joined to
+     * a command this way, the clause is not framed and falls through unframed, as before this PR, until the PR 6 clause split.
+     */
+    private val JOINED_COMMAND_RE = Regex(
+        """(?:[,;.?!]|\s(?:so|but|and|then)\s)\s*""" +
+            """(?:(?:can|could|would|will|please|just|now|instead|also|then)\s+)*""" +
+            """(?!make\s+sure|end\s+of|play\s+it\s+safe)(?:you\s+)?(?:$COMMAND_HEAD)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [text] holds a separator followed by a command head (see [JOINED_COMMAND_RE]). */
+    fun joinedToCommand(text: String): Boolean = JOINED_COMMAND_RE.containsMatchIn(text)
+
+    /** What a clause with a frame head is: framed (no command runs), or joined to a command (unframed fall-through). */
+    sealed interface Verdict {
+        data class Framed(val frame: FallThroughFrame) : Verdict
+        data object Joined : Verdict
+    }
+
+    /** The verdict for [clause] (frames 2 to 4), or null when no frame owns it. Regex only. */
+    fun verdictOf(clause: String, politeQuestion: Boolean): Verdict? {
+        val head = withoutAdjunct(clause)
+        val (frame, end) = frameHead(head, politeQuestion) ?: return null
+        return if (JOINED_COMMAND_RE.containsMatchIn(head.substring(end))) Verdict.Joined else Verdict.Framed(frame)
+    }
+
+    /** The frame whose head starts [head], with the index just past the head match. */
+    private fun frameHead(head: String, politeQuestion: Boolean): Pair<FallThroughFrame, Int>? {
+        if (!politeQuestion) {
+            NEGATED_COMMAND_HEAD_RE.find(head)?.let { return FallThroughFrame.Negation to it.range.last + 1 }
+        }
+        PAST_CLOCK_STATEMENT_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
+        QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        return null
+    }
+
+    /**
+     * The clause after "I need to" / "I have to" / "I've got to" (frame 3, D7), or null when [clause] has no such head.
+     * The caller decides whether that clause is a direct request.
+     */
+    fun needToRemainder(clause: String): String? = NEED_TO_HEAD_RE.matchEntire(withoutAdjunct(clause))?.groupValues?.get(1)?.trim()
+
+    /** The clause after a leading "I need to" with no adjunct removed. The debug bypass uses it, as the pre-PR lead did. */
+    fun needToPayload(clause: String): String? = NEED_TO_HEAD_RE.matchEntire(clause.trim())?.groupValues?.get(1)?.trim()
+
+    /**
+     * Frame 4 (owner 17 Dec 2026): the payload after "can I" (adjunct removed), or null when [clause] is not a "can I"
+     * question. Only the "can I" head is a candidate to run; "should I", "did I" and the rest stay framed.
+     */
+    fun canIPayload(clause: String): String? =
+        CAN_I_PAYLOAD_RE.matchEntire(withoutAdjunct(clause).trim())?.groupValues?.get(1)?.trim()
+
+    private val CAN_I_PAYLOAD_RE = Regex("""^can\s+i\s+$CAN_I_ADVERB(\S.*)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Capability markers (owner 17 Dec 2026): a "can I" payload with one of these asks about a capability (here, at once,
+     * while, without, through Jandal), not a plain command, so it stays a Question.
+     */
+    private val CAPABILITY_MARKER_RE = Regex(
+        """\b(?:from\s+here|on\s+(?:this|here)|on\s+my\s+phone|(?:through|with|using)\s+(?:jandal|you|the\s+app)""" +
+            """|from\s+the\s+lock\s+screen|while\s+(?:the|i|it|you|my|we|this|that|they|he|she|someone|there)\b""" +
+            """|without|at\s+once|at\s+the\s+same\s+time|more\s+than\s+one)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a "can I" payload holds a capability marker (frame 4, owner 17 Dec 2026). */
+    fun hasCapabilityMarker(payload: String): Boolean = CAPABILITY_MARKER_RE.containsMatchIn(payload)
+
+    /** True when [text] starts with a negated command head (frame 2). The bypass uses it for the pre-PR negation check. */
+    fun negatedHead(text: String): Boolean = NEGATED_COMMAND_HEAD_RE.containsMatchIn(text)
+
+    /** Cancel and stop intents that a "I need to …" or "can I …" clause never runs (D7 amendment, 17 Dec 2026). */
+    val CANCEL_INTENTS: Set<String> = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
+}

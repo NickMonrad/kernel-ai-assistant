@@ -101,7 +101,17 @@ enum class ModelInitStage { START, READY, FAILED, TIMED_OUT, CANCELLED, SCREEN_W
 enum class EngineActivation { DEFAULT, FLOAT32, OTHER }
 
 /** Why the init attempt that produced the engine was chosen (#2392). Fixed enum values only. */
-enum class EngineInitReason { NORMAL, RAM_GATE, MEMORY_SHORT, RETRY_AFTER_FLOAT32_FAILURE, CPU_FALLBACK, OTHER }
+enum class EngineInitReason {
+    NORMAL,
+    RAM_GATE,
+    MEMORY_SHORT,
+    RETRY_AFTER_FLOAT32_FAILURE,
+    CPU_FALLBACK,
+
+    /** The previous FLOAT32 init never reached READY (a possible lmkd kill); this launch used default precision (#2665). */
+    FLOAT32_PREVIOUS_INIT_DIED,
+    OTHER,
+}
 
 /** Enum constant names, e.g. `NATIVE`, `DOWNLOADING`. */
 private val ENUM_TOKEN = Regex("[A-Z][A-Z0-9_]{0,47}")

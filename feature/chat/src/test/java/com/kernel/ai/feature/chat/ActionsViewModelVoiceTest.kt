@@ -48,10 +48,10 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.mockkObject
 import io.mockk.unmockkStatic
 import io.mockk.unmockkObject
-import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -169,6 +169,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
     }
 
@@ -555,6 +556,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("at bridge to my last", InputMode.Voice)
@@ -592,6 +594,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("and bred to my last", InputMode.Voice)
@@ -622,6 +625,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("and ice cream to my last", InputMode.Voice)
@@ -652,6 +656,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("create a new lust", InputMode.Voice)
@@ -682,6 +687,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("add a bridge to my list", InputMode.Voice)
@@ -736,6 +742,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -788,6 +795,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -820,6 +828,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -853,6 +862,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -922,9 +932,10 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
         coEvery {
-            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+            voiceInputController.startListening(VoiceCaptureMode.Command)
         } returns VoiceInputStartResult.Started(1L)
 
         voiceViewModel.executeAction("set a timer", InputMode.Voice)
@@ -935,14 +946,14 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         runCurrent()
-        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         advanceTimeBy(349)
         runCurrent()
-        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         advanceTimeBy(1)
         runCurrent()
 
-        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
     }
 
     @Test
@@ -1082,6 +1093,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -3777,7 +3789,279 @@ class ActionsViewModelVoiceTest {
         verify(atLeast = 1) { startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND) }
     }
 
+    // ── #2585: the slot-reply capture mode follows the chat mapping ───────────
+
+    private fun primeDurationSlot() {
+        every { quickIntentRouter.route("set a timer") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = emptyMap()),
+            missingSlot = SlotSpec(name = "duration_seconds", promptTemplate = "How long would you like the timer for?"),
+        )
+    }
+
+    private fun primeMessageSlot() {
+        every { quickIntentRouter.route("send a text to Alice") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Alice")),
+            missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to {contact}?"),
+        )
+    }
+
+    @Test
+    fun `an Actions duration slot reply gets a Command capture (#2585)`() = runTest(dispatcher) {
+        primeDurationSlot()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+    }
+
+    @Test
+    fun `an Actions message slot reply stays a SlotReply capture (#2585)`() = runTest(dispatcher) {
+        primeMessageSlot()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("send a text to Alice", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    @Test
+    fun `a duration slot reply heard in Command mode reaches the slot, not a new command (#2585)`() =
+        runTest(dispatcher) {
+            primeDurationSlot()
+            coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+            viewModel.executeAction("set a timer", InputMode.Voice)
+            runCurrent()
+            viewModel.startVoiceSlotReply()
+            runCurrent()
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+            runCurrent()
+
+            voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "cancel", captureSessionId = 1L))
+            runCurrent()
+
+            // The spoken cancel ends the open question as a slot reply does; it is not run as a command.
+            assertNull(viewModel.pendingSlot.value)
+            verify(exactly = 0) { quickIntentRouter.route("cancel") }
+        }
+
+    @Test
+    fun `a message slot reply heard in SlotReply mode reaches the slot (#2585)`() = runTest(dispatcher) {
+        primeMessageSlot()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        viewModel.executeAction("send a text to Alice", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "cancel", captureSessionId = 1L))
+        runCurrent()
+
+        assertNull(viewModel.pendingSlot.value)
+        verify(exactly = 0) { quickIntentRouter.route("cancel") }
+    }
+
+    private suspend fun TestScope.answerDurationSlotInCommandMode(reply: String) {
+        primeDurationSlot()
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, reply, captureSessionId = 1L))
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a restated set a time for five minutes fills the duration slot with 300 seconds (#2585)`() =
+        runTest(dispatcher) {
+            val timerSkill = stubSetTimerSkill()
+            answerDurationSlotInCommandMode("set a time for five minutes")
+
+            coVerify(exactly = 1) {
+                timerSkill.execute(match { it.arguments["duration_seconds"] == "300" })
+            }
+        }
+
+    @Test
+    fun `a restated set a timer for 10 minutes fills the duration slot with 600 seconds (#2585)`() =
+        runTest(dispatcher) {
+            val timerSkill = stubSetTimerSkill()
+            answerDurationSlotInCommandMode("set a timer for 10 minutes")
+
+            coVerify(exactly = 1) {
+                timerSkill.execute(match { it.arguments["duration_seconds"] == "600" })
+            }
+        }
+
+    @Test
+    fun `a random sentence does not fill the duration slot (#2585)`() = runTest(dispatcher) {
+        val timerSkill = stubSetTimerSkill()
+        answerDurationSlotInCommandMode("what is the weather like")
+
+        coVerify(exactly = 0) { timerSkill.execute(any()) }
+        assertNotNull(viewModel.pendingSlot.value)
+    }
+
+    @Test
+    fun `a Command event from another session is ignored while a slot reply is open (#2585)`() = runTest(dispatcher) {
+        primeDurationSlot()
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+        val timerSkill = stubSetTimerSkill()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        // Session 99 is another surface's capture: the open slot reply must not take its transcript.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 99L))
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "set a timer for 10 minutes", captureSessionId = 99L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { timerSkill.execute(any()) }
+        assertNotNull(viewModel.pendingSlot.value)
+    }
+
     // ── #2416: one apology per silent re-ask of the am/pm question ───────────
+
+    @Test
+    fun `the reopened slot mic hearing the re-ask back is silence with one apology (#2508)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("set an alarm") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
+                missingSlot = SlotSpec(
+                    name = "time",
+                    promptTemplate = "What time would you like the alarm set for?",
+                ),
+            )
+        every { quickIntentRouter.nextMissingSlot("set_alarm", match { it.containsKey("bare_time") }) } returns
+            SlotSpec(name = "time_of_day", promptTemplate = "Morning or evening?")
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("set an alarm", InputMode.Voice)
+        advanceTimeBy(200)
+        viewModel.onSlotReply("6")
+        advanceTimeBy(200)
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+
+        // Silence on the question (one miss): the re-ask is spoken, then the mic reopens after playback.
+        viewModel.startVoiceSlotReply()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.Command,
+                "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        val reask = "Sorry, I didn't catch that. Morning or evening?"
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reask))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(1_000)
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        // The reopened mic hears the re-ask back (second miss, still within the cap): silence, not an answer.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, reask, captureSessionId = 1L))
+        advanceTimeBy(200)
+        runCurrent()
+
+        // The slot stays open with one apology in the re-ask, and it is spoken again without a stacked apology.
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+        coVerify(exactly = 2) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == reask }) }
+        coVerify(exactly = 0) {
+            voiceOutputController.speak(match<VoiceSpeakRequest> { it.text.contains("Sorry, I didn't catch that. Sorry") })
+        }
+    }
+
+    // ── #2526: the re-ask echo guard is cleared on prime and on a reply ───────────
+
+    /** Silence on the alarm question, then its re-ask is spoken and finishes: the echo is armed on an open capture. */
+    private suspend fun TestScope.silenceAlarmQuestionOnce(reask: String) {
+        viewModel.startVoiceSlotReply()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.Command,
+                "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reask))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(1_000)
+    }
+
+    @Test
+    fun `a new slot prime clears the re-ask echo so the old re-ask words are an answer (#2526)`() = runTest(dispatcher) {
+        val alarmSlot = SlotSpec(name = "time", promptTemplate = "What time would you like the alarm set for?")
+        val timerSlot = SlotSpec(name = "duration", promptTemplate = "For how long?")
+        every { quickIntentRouter.route("set an alarm") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
+            missingSlot = alarmSlot,
+        )
+        every { quickIntentRouter.route("set a timer") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = emptyMap()),
+            missingSlot = timerSlot,
+        )
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+        val staleReask = "Sorry, I didn't catch that. What time would you like the alarm set for?"
+
+        viewModel.executeAction("set an alarm", InputMode.Voice)
+        advanceTimeBy(200)
+        silenceAlarmQuestionOnce(staleReask)
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        // The open question closes without touching the echo, then a new slot is primed. The prime clears the stale echo.
+        viewModel.cancelSlotFill()
+        advanceUntilIdle()
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        advanceTimeBy(200)
+        assertEquals("For how long?", viewModel.pendingSlot.value?.request?.promptMessage)
+        // The new question plays, and its mic reopens by itself (no user tap, so no other clear).
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("For how long?"))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(1_000)
+        coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, staleReask, captureSessionId = 1L))
+        runCurrent()
+
+        // Not an echo: the transcript is judged as a reply, which ends the question. An echo would have kept the
+        // timer question open with a silent miss counted.
+        assertNull(viewModel.pendingSlot.value)
+    }
 
     @Test
     fun `silence after an am or pm non-answer speaks the apology once`() = runTest(dispatcher) {
@@ -6295,6 +6579,33 @@ class ActionsViewModelVoiceTest {
             viewModel.voiceCaptureState.value,
         )
     }
+    @Test
+    fun `actions registers a question check on the greeting gate on init and unregisters on clear`() = runTest(dispatcher) {
+        val greetingMatchGate = mockk<com.kernel.ai.core.voice.GreetingMatchGate>(relaxed = true)
+        val gatedViewModel = ActionsViewModel(
+            quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
+            skillRegistry = skillRegistry,
+            quickActionDao = quickActionDao,
+            speechStopCoordinator = speechStopCoordinator,
+            voiceInputController = admissionAwareVoiceInputController,
+            voiceOutputController = voiceOutputController,
+            voiceOutputPreferences = voiceOutputPreferences,
+            startListeningCuePlayer = startListeningCuePlayer,
+            voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+            greetingMatchGate = greetingMatchGate,
+        )
+        advanceUntilIdle()
+        verify(exactly = 1) { greetingMatchGate.register(gatedViewModel, any()) }
+        invokeOnCleared(gatedViewModel)
+        verify(exactly = 1) { greetingMatchGate.unregister(gatedViewModel) }
+    }
+
+    private fun invokeOnCleared(viewModel: androidx.lifecycle.ViewModel) {
+        androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+    }
+
 }
 
 private class ActionsAdmissionAwareVoiceInputController(

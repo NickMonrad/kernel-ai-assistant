@@ -154,7 +154,7 @@ class CalendarDateRepliesTest {
     }
 
     @Test
-    fun `tonight at 3 is not guessed, the time is left to the slot`() {
+    fun `tonight at 3 is asked for the time, not guessed (#2510)`() {
         assertNull(readCalendarDateReply("tonight at 3", friday))
     }
 
@@ -218,8 +218,8 @@ class CalendarDateRepliesTest {
     }
 
     @Test
-    fun `a bare hour without an evening cue is zero-padded`() {
-        assertReadsAt("2027-01-05", "03:00", "the 5th at 3")
+    fun `a bare hour without a cue is pm from 1 to 7 on a calendar event (#2479)`() {
+        assertReadsAt("2027-01-05", "15:00", "the 5th at 3")
     }
 
     @Test
@@ -284,9 +284,10 @@ class CalendarDateRepliesTest {
     }
 
     @Test
-    fun `a bare hour is refused as a year when it is 24 or 25 or 99, and reads as an hour for a date`() {
-        assertResolves("2026-12-25", "Dec 25 24")
-        assertResolves("2026-12-25", "Dec 25 25")
+    fun `a two digit 24 or 25 is a past year, refused like 2024 or 2025, and 99 is neither a year nor an hour`() {
+        assertNull(resolveCalendarDateReply("Dec 25 24", friday))
+        assertNull(resolveCalendarDateReply("Dec 25 25", friday))
+        assertResolves("2026-12-25", "Dec 25 26")
         assertResolves("2030-06-05", "June 5 30")
         assertResolves("2027-06-05", "June 5 99")
     }

@@ -18,6 +18,11 @@
     {"correct": "Rotorua", "wrong": ["rotarua", "rotua"]},
     {"correct": "Raglan", "wrong": ["reglin"]},
     {"correct": "whānau", "wrong": ["fano", "farno"]},
+    {"correct": "tēnā koe", "wrong": ["tena coy"]},
+    {"correct": "kia ora", "wrong": ["key ora"]},
+    {"correct": "mōrena", "wrong": ["more ena"]},
+    {"correct": "ka kite anō", "wrong": ["car kitty anno"]},
+    {"correct": "haere rā", "wrong": ["fair a raw"]},
     {"correct": "Kia ora Jandal", "wrong": ["kyotogendo", "kyotgeandal", "kyota jando"]},
     {"correct": "Jandals", "wrong": ["jandles", "jandales", "jandlales", "chandles"]},
     {"correct": "Jandal", "wrong": ["gandal", "gendle", "gentlele", "jander", "jandel", "jando", "chando", "jandle"]}

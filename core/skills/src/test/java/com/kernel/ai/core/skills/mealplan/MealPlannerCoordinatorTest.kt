@@ -1741,6 +1741,38 @@ class MealPlannerCoordinatorTest {
     }
 
     @Test
+    fun `a Stop during plan generation reports cancellation and is not retried`() = runTest {
+        // #2504: a Stop makes generateOnce throw CancellationException. The planner must read that as a cancel:
+        // one attempt, PLAN_CANCELLED, and no fresh inference run after the Stop.
+        val collecting = collectingSnapshot().copy(peopleCount = 4, daysCount = 2)
+        val ready = collecting.copy(
+            dietaryRestrictions = listOf("low lactose"),
+            proteinPreferences = listOf("chicken"),
+        )
+        coEvery { sessionRepository.getActiveSession("conv") } returns collecting andThen ready
+        coEvery {
+            sessionRepository.updateRequiredSlots(
+                sessionId = "session-1",
+                peopleCount = null,
+                daysCount = null,
+                dietaryRestrictions = listOf("low lactose"),
+                proteinPreferences = listOf("chicken"),
+            )
+        } returns ready
+        coEvery { sessionRepository.markGenerationFailure("session-1", null, "PLAN_CANCELLED", "Generation job was cancelled") } returns ready
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } throws
+            kotlinx.coroutines.CancellationException("one-shot stopped")
+
+        val reply = coordinator.ingestUserMessage("conv", "low lactose, chicken")
+
+        assertTrue(reply.content.contains("interrupted", ignoreCase = true))
+        coVerify(exactly = 1) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { sessionRepository.markGenerationFailure("session-1", null, "PLAN_CANCELLED", "Generation job was cancelled") }
+        coVerify(exactly = 0) { sessionRepository.markGenerationFailure(any(), any(), "PLAN_NO_OUTPUT", any()) }
+        coVerify(exactly = 0) { sessionRepository.savePlanDraft(any(), any()) }
+    }
+
+    @Test
     fun `all plan generation attempts exhausted with invalid JSON shows terminal recovery`() = runTest {
         val collecting = collectingSnapshot().copy(peopleCount = 4, daysCount = 2)
         val ready = collecting.copy(

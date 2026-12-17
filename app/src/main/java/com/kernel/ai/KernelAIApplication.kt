@@ -29,6 +29,7 @@ import com.kernel.ai.core.memory.worker.MemoryEmbeddingWorker
 import com.kernel.ai.core.memory.worker.WORK_NAME_ARCHIVE_CLEANUP
 import com.kernel.ai.core.memory.worker.NextcloudSyncScheduler
 import com.kernel.ai.core.memory.worker.WORK_NAME_BACKFILL
+import com.kernel.ai.feature.chat.isScreenOffOrLocked
 import com.kernel.ai.feature.settings.installUncaughtExceptionCaptureIfDebuggable
 import com.kernel.ai.feature.settings.lastUncaughtExceptionRecordFile
 import dagger.hilt.android.HiltAndroidApp
@@ -45,6 +46,8 @@ import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
 import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
 import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
@@ -90,6 +93,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var clockStopwatchNotificationCoordinator: ClockStopwatchNotificationCoordinator
     @Inject lateinit var nextcloudSyncScheduler: Provider<NextcloudSyncScheduler>
     @Inject lateinit var wakeWordPreferences: com.kernel.ai.core.voice.WakeWordPreferences
+    @Inject lateinit var lockedActionPreferences: com.kernel.ai.core.skills.intent.LockedActionPreferences
     @Inject lateinit var speechStopSessionManager: com.kernel.ai.speech.SpeechStopSessionManager
     @Inject lateinit var voiceDefaultsProvisioner: Provider<com.kernel.ai.core.voice.VoiceDefaultsProvisioner>
     @Inject lateinit var kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp
@@ -99,6 +103,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
+    @Inject lateinit var thermalGovernor: ThermalGovernor
 
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)
@@ -143,6 +148,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
         },
     )
 
+    /** Process-lifetime scope that follows the thermal status (#2324). */
+    private val thermalScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /** Process-lifetime scope for the episodic distillation sweep. A failure in it is logged; the app keeps running. */
     private val episodicSweepScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
@@ -180,6 +188,23 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 exits = activityManager.getHistoricalProcessExitReasons(packageName, 0, 1),
                 prefs = getSharedPreferences(PROCESS_EXIT_PREFS_NAME, MODE_PRIVATE),
             )
+        }
+
+        // #2673: the lock-screen gate reads the screen state and the opt-in before any skill runs.
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(
+            locked = { applicationContext.isScreenOffOrLocked() },
+            optIn = { lockedActionPreferences.cachedOptIn },
+            blockedWhileLocked = {
+                GlobalScope.launch(Dispatchers.IO) { lockedActionPreferences.markBlockedWhileLocked() }
+            },
+            // The answer to a held question is heard by the lock-screen voice overlay, opened through the assistant session.
+            openAnswerMic = { com.kernel.ai.assistant.JandalVoiceInteractionService.showLockedAnswerSession() },
+        )
+
+        // #2575: typed "how do you pronounce X" reads the TTS lexicon for te reo place names. The lexicon otherwise
+        // loads only when a voice engine loads, so load it here, off the main thread (idempotent).
+        GlobalScope.launch(Dispatchers.IO) {
+            com.kernel.ai.core.voice.PronunciationWords.ensureLoaded(applicationContext)
         }
 
         // Debug builds only (#1736): let the showcase capture runner log what the voice engines
@@ -246,6 +271,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
         asr4allSizeSwitcher.get().start()
         // Loads the Kokoro engine ahead of the first reply when Kokoro is the active voice, once the chat model is ready.
         kokoroBackgroundWarmUp.start(kokoroWarmUpScope, inferenceEngine.isReady)
+        // Follows the device thermal status for the whole process (#2324). Background work reads its tier.
+        thermalScope.launch { thermalGovernor.observe() }
         // Re-distils chats whose distillation never completed (#2499). It runs only when the engine is ready and idle for
         // 20 s, and either the app is in the background or no chat screen is open. Heat and Battery Saver skip it. A user
         // action cancels a running sweep. The sweep's own generation does not count as user activity, so it never re-arms.
@@ -253,13 +280,14 @@ class KernelAIApplication : Application(), Configuration.Provider {
             val userGenerating = combine(inferenceEngine.isGenerating, episodicSweepRunning) { generating, sweeping ->
                 generating && !sweeping
             }
+            val heatState = combine(batteryState(), thermalGovernor.tier) { battery, tier -> battery to tier }
             val sweepGate = combine(
                 inferenceEngine.isReady,
                 userGenerating,
                 JandalActivityVisibility.foreground.map { !it },
                 EpisodicSweepActivity.chatOpen,
-                batteryState(),
-            ) { ready, busy, background, chatOpen, battery ->
+                heatState,
+            ) { ready, busy, background, chatOpen, (battery, thermal) ->
                 episodicSweepAllowed(
                     engineReady = ready,
                     userGenerating = busy,
@@ -267,6 +295,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
                     chatOpen = chatOpen,
                     batteryTempC = battery.tempC,
                     batterySaver = battery.batterySaver,
+                    thermalSevere = thermal == ThermalTier.SEVERE || thermal == ThermalTier.CRITICAL,
                 )
             }
             launchIdleSweep(
@@ -340,7 +369,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
             inferenceEngine.releaseForMemoryPressure()
         }
         // Kokoro's engine (~0.95 GB) is released from BACKGROUND on, the same level as the chat model above; it reloads at the next Kokoro reply (#2117).
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) kokoroVoiceOutputController.unloadEngine()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) kokoroVoiceOutputController.unloadEngine("trim-memory-level-$level")
     }
 }
 internal fun shouldRunNormalBackgroundWork(isInflectProbeBuild: Boolean): Boolean =

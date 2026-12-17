@@ -198,6 +198,7 @@ class SelectableVoiceInputController @Inject constructor(
     private val asr4allVoiceInputController: Asr4allVoiceInputController,
     private val androidNativeRecognitionSupport: AndroidNativeRecognitionSupport,
     private val sttGlossary: SttGlossary,
+    private val greetingMatchGate: GreetingMatchGate = GreetingMatchGate(),
 ) : VoiceInputController, VoiceCaptureAdmissionController {
 
     private val activeController = MutableStateFlow<VoiceInputController>(sherpaOnnxVoiceInputController)
@@ -1063,15 +1064,23 @@ class SelectableVoiceInputController @Inject constructor(
      */
     private fun withSttGlossary(event: VoiceInputEvent): VoiceInputEvent = when (event) {
         is VoiceInputEvent.Transcript -> {
-            val corrected = correctSttText(event.text)
+            // #2285: the sound-alike matcher runs on final transcripts only, never in SlotReply mode and never
+            // while a slot or did-you-mean question is pending (Chat captures those answers in Command mode).
+            val matchGreetings = event.mode != VoiceCaptureMode.SlotReply &&
+                runCatching { greetingMatchGate.allowsGreetingMatch() }.getOrDefault(false)
+            val corrected = correctSttText(event.text, matchGreetings)
             Log.i(TAG, "STT glossary raw=\"${event.text}\" corrected=\"$corrected\"")
             event.copy(text = corrected)
         }
-        is VoiceInputEvent.PartialTranscript -> event.copy(text = correctSttText(event.text))
+        // Partials get the glossary only, so the text does not flicker as the greeting matcher changes it.
+        is VoiceInputEvent.PartialTranscript -> event.copy(text = correctSttText(event.text, matchGreetings = false))
         else -> event
     }
 
-    private fun correctSttText(text: String): String = runCatching { sttGlossary.apply(text) }
+    private fun correctSttText(text: String, matchGreetings: Boolean): String = runCatching {
+        val glossed = sttGlossary.apply(text)
+        if (matchGreetings) TeReoSoundMatcher.correct(glossed) else glossed
+    }
         .getOrElse { error ->
             Log.e(TAG, "STT glossary failed; delivering raw text", error)
             text

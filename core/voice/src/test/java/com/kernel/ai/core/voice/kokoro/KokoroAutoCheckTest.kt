@@ -99,7 +99,7 @@ class KokoroAutoCheckTest {
         coVerify(exactly = 0) { preferences.setSelectedKokoroVoice(any()) }
         coVerify { preferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
         coVerify { preferences.setPendingKokoroCheck(false) }
-        verify(exactly = 0) { controller.unloadEngine() }
+        verify(exactly = 0) { controller.unloadEngine(any()) }
     }
 
     @Test
@@ -116,7 +116,7 @@ class KokoroAutoCheckTest {
 
         assertInstanceOf(KokoroAutoCheckResult.TooSlow::class.java, result)
         coVerify(exactly = 0) { preferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
-        verify { controller.unloadEngine() }
+        verify { controller.unloadEngine(any()) }
         assertEquals(result, check.takeResult())
         assertNull(check.takeResult())
     }
@@ -169,6 +169,28 @@ class KokoroAutoCheckTest {
 
         coVerify(exactly = 1) { cache.recordPass() }
         coVerify(exactly = 0) { cache.recordNotPassed() }
+    }
+
+    @Test
+    fun `a memory-short auto run records no speed verdict in the cache`() = runBlocking {
+        val preferences = mockk<VoiceOutputPreferences>(relaxed = true)
+        val controller = mockk<KokoroVoiceOutputController>(relaxed = true)
+        val cache = mockk<KokoroSpeedCheckCache>(relaxed = true)
+        every { preferences.selectedEngine } returns flowOf(VoiceOutputEngine.AndroidTts)
+        every { preferences.pendingKokoroCheck } returns flowOf(true)
+        coEvery { controller.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = KOKORO_LOW_MEMORY_MESSAGE,
+            details = "MemAvailable=1266 MiB threshold=1280 MiB",
+            memoryShort = true,
+        )
+        val check = KokoroAutoCheck(preferences, controller, cache)
+
+        val result = check.runOnce({ KokoroChatModelState.READY }, idle)
+
+        assertInstanceOf(KokoroAutoCheckResult.MemoryShort::class.java, result)
+        coVerify(exactly = 0) { cache.recordNotPassed() }
+        coVerify(exactly = 0) { cache.recordPass() }
+        coVerify(exactly = 0) { preferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
     }
 
     @Test

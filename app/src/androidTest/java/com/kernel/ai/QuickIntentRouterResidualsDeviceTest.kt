@@ -224,4 +224,122 @@ class QuickIntentRouterResidualsDeviceTest {
     fun playTheWhiteAlbumPleaseKeepsTheTitle() {
         assertRegexParam("play the White Album please", "play_media_album", "album", "White Album")
     }
+
+    // #2488 / #2511 on device: dictated lists route to add_to_list on the ICU engine, and never to save_memory.
+    @Test
+    fun dictatedListWithoutNameAsksWhichList() {
+        val result = router.route("Here is my list: apples, bread, cheese, dates, eggs.")
+        assertTrue("dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        val needs = result as QuickIntentRouter.RouteResult.NeedsSlot
+        assertEquals("add_to_list", needs.intent.intentName)
+        assertEquals("list_name", needs.missingSlot.name)
+    }
+
+    @Test
+    fun dictatedListWithNameAddsToIt() {
+        assertRegexParam("here's my shopping list: milk and eggs", "add_to_list", "list_name", "shopping list")
+    }
+
+    @Test
+    fun dictatedListIsNeverSavedAsMemory() {
+        for (input in listOf("here is my list of reasons why I love the sea", "my list is what my dad is doing")) {
+            val result = router.route(input)
+            val intent = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+                ?: (result as? QuickIntentRouter.RouteResult.NeedsSlot)?.intent?.intentName
+            assertTrue("\"$input\" must not call save_memory: $result", intent != "save_memory")
+        }
+    }
+
+    @Test
+    fun dictatedIsFormWithNameAddsToIt() {
+        assertRegexParam("my shopping list is milk, eggs", "add_to_list", "list_name", "shopping list")
+    }
+
+    @Test
+    fun dictatedListWithLeadInAndNoNameAsksWhichList() {
+        val result = router.route("ok, so here is my list: milk, eggs")
+        assertTrue("lead-in dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        assertEquals("list_name", (result as QuickIntentRouter.RouteResult.NeedsSlot).missingSlot.name)
+    }
+
+    @Test
+    fun addAppleAndEggsToListKeepsTheItemText() {
+        assertRegexParam("add apples and eggs to the shopping list", "add_to_list", "item", "apples and eggs")
+    }
+
+    // #2543 on device: "remember" is a save_memory with or without "Jandal," in front; a named dictated list adds without
+    // asking which list; an unnamed one asks.
+    @Test
+    fun rememberListSentenceIsSaveMemoryWithOrWithoutWakeWord() {
+        assertRegexParam(
+            "remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+        assertRegexParam(
+            "Jandal, remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+    }
+
+    @Test
+    fun namedDictatedListWithWakeWordAddsWithoutAsking() {
+        assertRegexParam("Jandal, my packing list is passport, charger, adapter", "add_to_list", "list_name", "packing list")
+        assertRegexParam("my packing list is passport, charger, adapter", "add_to_list", "list_name", "packing list")
+    }
+
+    @Test
+    fun unnamedDictatedListWithWakeWordStillAsksWhichList() {
+        val result = router.route("Jandal, here is my list: passport, charger, adapter")
+        assertTrue("unnamed dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        assertEquals("list_name", (result as QuickIntentRouter.RouteResult.NeedsSlot).missingSlot.name)
+    }
+
+    // #2543 on device: "Hey, Jandal," is a wake lead too, and the possessive lead does not backtrack on the ICU engine.
+    @Test
+    fun heyCommaJandalCommaRememberIsSaveMemory() {
+        assertRegexParam(
+            "Hey, Jandal, remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+        assertTrue(QuickIntentRouter.isRememberCommand("Hey, Jandal, remember x"))
+    }
+
+    // #2551 on device: the app-name lead is stripped once before every pattern, on the ICU engine. Each leaded command
+    // must route to the same regex intent as the bare command, and a Jandal inside a list name must not be stripped.
+    private fun regexIntentOrNull(input: String): String? =
+        (router.route(input) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+
+    @Test
+    fun leadedCommandsRouteAsTheBareCommandDoes() {
+        val commands = listOf(
+            "remind me to call mum at 5pm",
+            "add milk to my shopping list",
+            "set a timer for 10 minutes",
+            "remember my passport is in the drawer",
+        )
+        val leads = listOf("Jandal, ", "jandal ", "Hey Jandal, ", "Hey, Jandal, ")
+        for (command in commands) {
+            val bare = regexIntentOrNull(command)
+            assertTrue("\"$command\" did not match a regex on device", bare != null)
+            for (lead in leads) {
+                assertEquals("$lead$command", bare, regexIntentOrNull("$lead$command"))
+            }
+        }
+    }
+
+    @Test
+    fun jandalInsideAListNameIsNotStripped() {
+        val result = router.route("add milk to my Jandal list")
+        assertTrue("list add with Jandal in the name did not route: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        assertTrue(
+            "Jandal was stripped from the list name: ${(result as QuickIntentRouter.RouteResult.RegexMatch).intent.params}",
+            result.intent.params.values.any { it.contains("Jandal") },
+        )
+    }
 }

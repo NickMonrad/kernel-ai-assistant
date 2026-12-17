@@ -15,10 +15,12 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.IntentSlotExtractor
 import com.kernel.ai.core.skills.slot.SlotFillerManager
+import android.content.Context
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
 import javax.inject.Singleton
@@ -91,9 +93,11 @@ abstract class SkillsModule {
         fun provideQuickIntentRouter(
             classifier: QuickIntentRouter.IntentClassifier,
             registry: IntentContractRegistry,
+            @ApplicationContext context: Context,
         ): QuickIntentRouter = QuickIntentRouter(
             classifier = classifier,
             intentContractRegistry = registry,
+            frameBypass = { RouterFrames.bypassEnabled(context) },
         )
 
         /** Provide the Clock for NativeIntentHandler (system default zone; tests inject a fixed clock). */

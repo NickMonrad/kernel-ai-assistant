@@ -20,6 +20,7 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -266,9 +267,11 @@ class LiteRtInferenceEngineRebuildTest {
         // the one-shot waits for the mutex must see a later epoch once that generation has ended.
         val first = async { inferenceEngine.generateOnce("first prompt") }
         val firstCallback = withTimeout(3_000) { callbacks.receive() }
-        // Default, not the runBlocking loop: verify(timeout) blocks this thread, so a loop-bound child would never start.
+        // The engine's own "mutex busy" log line signals that the second one-shot is queued (#2490).
+        val busy = CompletableDeferred<Unit>()
+        every { Log.d(any<String>(), "generateOnce: mutex busy, retry 1/20") } answers { busy.complete(Unit); 0 }
         val second = async(Dispatchers.Default) { inferenceEngine.generateOnce("second prompt") }
-        verify(timeout = 3_000) { Log.d(any<String>(), "generateOnce: mutex busy, retry 1/20") }
+        withTimeout(3_000) { busy.await() }
         val recordedByChat = inferenceEngine.conversationEpoch.value
 
         firstCallback.onDone()
@@ -284,10 +287,12 @@ class LiteRtInferenceEngineRebuildTest {
         setReady()
         val before = inferenceEngine.conversationEpoch.value
 
+        val released = CompletableDeferred<Unit>()
+        every { Log.i(any<String>(), "Engine released due to memory pressure") } answers { released.complete(Unit); 0 }
         inferenceEngine.releaseForMemoryPressure()
         // The release runs on a detached coroutine whose last statement is this log call. Wait for it so
         // it cannot run after tearDown unmocks android.util.Log and leak into the next test class.
-        verify(timeout = 3_000) { Log.i(any<String>(), "Engine released due to memory pressure") }
+        withTimeout(3_000) { released.await() }
 
         assertTrue(inferenceEngine.conversationEpoch.value > before)
     }
@@ -326,6 +331,8 @@ class LiteRtInferenceEngineRebuildTest {
     @Test
     fun `silent native cancel still closes the conversation and frees the mutex`() = runBlocking {
         // cancelProcess is a no-op here: no terminal callback ever arrives, so the bounded settle must expire (#2418).
+        // A short bound, so the test does not wait the real 5 s (#2490).
+        inferenceEngine.nativeSettleTimeoutOverrideMs = 50L
         val silent = mockk<Conversation>(relaxed = true)
         every {
             silent.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
@@ -338,7 +345,7 @@ class LiteRtInferenceEngineRebuildTest {
             runCatching { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) }
         }
         withTimeout(3_000) { callbacks.receive() }
-        withTimeout(15_000) { distillation.cancelAndJoin() }
+        withTimeout(3_000) { distillation.cancelAndJoin() }
 
         verify { silent.close() }
         // The mutex was released after the bound: a later send on a fresh conversation still runs.

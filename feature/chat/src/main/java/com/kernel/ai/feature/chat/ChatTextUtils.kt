@@ -2,11 +2,14 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
+import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.voice.SpeechLinkText
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.SpeechTerminalPunctuation
+import com.kernel.ai.core.skills.RawToolCallNames
 import com.kernel.ai.core.skills.isFactualWikipediaQuestion
+import com.kernel.ai.core.voice.PronunciationWords
 import com.kernel.ai.feature.chat.model.ToolCallInfo
 import java.text.Normalizer
 import java.util.regex.Pattern
@@ -774,11 +777,120 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     return actionPhrases.any { lower.contains(it) }
 }
 
+/** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */
+private val TOOL_NAME_ALTERNATION: String =
+    RawToolCallNames.all.sortedByDescending { it.length }.joinToString("|")
+
+/** A tool name not preceded by a name character, so `myquery_wikipedia(` does not match. ICU-safe lookbehind. */
+private val BOUNDED_TOOL_NAME ="(?<![A-Za-z0-9_])(?:$TOOL_NAME_ALTERNATION)"
+
+/**
+ * Non-standard call shapes the model emits in place of a tool call (#2583). Checked on prose with code removed:
+ *  - an open `<tool_call>` or `<function_call>` tag directly followed by a tool name and its bracket;
+ *  - `call:name{` with no `<|tool_call>` wrapper;
+ *  - a tool name with its bracket and no space between, as `name(` or `name{`;
+ *  - a whole line that is only a tool name, `name...`, `name: text`, or `name key="value"`.
+ * Prose such as "get_weather (notes)" or "I tried get_weather… but" does not match.
+ */
+private val BARE_TOOL_CALL_SHAPE_REGEX = Regex(
+    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?$BOUNDED_TOOL_NAME[({]" +
+        "|\\bcall:[a-z][a-z_]*\\{" +
+        "|$BOUNDED_TOOL_NAME[({]" +
+        "|^[ \\t]*(?:call:)?$BOUNDED_TOOL_NAME" +
+        "(?:[ \\t]*(?:\\.{3}|…|:[ \\t]*\\S.*|[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=.*))?[ \\t]*$",
+    RegexOption.MULTILINE,
+)
+
+/** Info strings of fences that hold a model tool call, not a code sample. */
+private val TOOL_CALL_FENCE_INFO = setOf("tool_code", "tool_call", "function_call")
+
+/** A fence body that is one tool call, optionally wrapped as `print(name(...))`. */
+private val SINGLE_TOOL_CALL_BODY_REGEX = Regex(
+    "^(?:print\\(\\s*)?$BOUNDED_TOOL_NAME\\(.*\\)\\)?$",
+    RegexOption.DOT_MATCHES_ALL,
+)
+
+/** True when [range] of [text] is a fence that holds a model tool call (see [TOOL_CALL_FENCE_INFO]). */
+private fun isToolCallFence(text: String, range: IntRange): Boolean {
+    val code = text.substring(range.first, range.last + 1).trimStart()
+    if (!code.startsWith("```")) return false
+    val afterTicks = code.removePrefix("```")
+    val info = afterTicks.substringBefore('\n').trim().lowercase()
+    if (info in TOOL_CALL_FENCE_INFO) return true
+    // A single call counts only in a fence with no language tag or a python tag, not in another language's sample.
+    if (info.isNotEmpty() && info != "python") return false
+    val body = afterTicks.substringAfter('\n', "").trimEnd().removeSuffix("```").trim()
+    return SINGLE_TOOL_CALL_BODY_REGEX.matches(body)
+}
+
+/**
+ * [text] with code spans and code fences blanked to spaces (newlines kept), so code samples do not match.
+ * A fence whose info string is tool_code, tool_call or function_call, or whose body is one tool call, is kept:
+ * Gemma writes its calls that way, so it is not a sample.
+ */
+internal fun proseWithoutCode(text: String): String {
+    val ranges = codeRanges(text).filterNot { isToolCallFence(text, it) }
+    if (ranges.isEmpty()) return text
+    val chars = text.toCharArray()
+    for (range in ranges) {
+        for (i in range) if (chars[i] != '\n') chars[i] = ' '
+    }
+    return String(chars)
+}
+
+/**
+ * Returns true when [response] holds a tool call in a shape the parser does not execute: the wrapper tokens, or a
+ * bare name / call shape outside code. This is the shape-only check, with no prose rules, so a legitimate answer that
+ * mentions a source is not caught (#2589 review).
+ */
+internal fun looksLikeToolCallShape(response: String): Boolean {
+    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (JSON_TOOL_CALL_NAME_REGEX.containsMatchIn(response)) return true
+    return BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))
+}
+
+/** A tool call written after an open `<tool_call>` tag, as a `call:name{` prefix, or as a bare call on its own line. */
+private val UNAMBIGUOUS_TOOL_CALL_REGEX = Regex(
+    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?$BOUNDED_TOOL_NAME[({]" +
+        "|\\bcall:[a-z][a-z_]*\\{" +
+        "|^[ \\t]*(?:call:)?$BOUNDED_TOOL_NAME(?:\\([^\\n]*\\)|\\{[^\\n]*\\}|[ \\t]*(?:\\.{3}|…))[ \\t]*$",
+    RegexOption.MULTILINE,
+)
+
+/**
+ * Shape-only check for turns that are not tool queries (#2609). It takes only the unambiguous shapes: wrapper tokens, a
+ * JSON tool call, `call:name{`, an open tag, or a line that is only a call. A call mid-sentence (`You can call getWeather(city)`)
+ * or a `name: text` line is prose, so it is not caught here.
+ */
+internal fun looksLikeUnambiguousToolCall(response: String): Boolean {
+    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (JSON_TOOL_CALL_NAME_REGEX.containsMatchIn(response)) return true
+    return UNAMBIGUOUS_TOOL_CALL_REGEX.containsMatchIn(proseWithoutCode(response))
+}
+
+/**
+ * #2609: a call whose line is still open while streaming, e.g. `query_wikipedia(` before its argument arrives. Only the
+ * last line is read, and only when it starts with a known tool name, so a finished line is judged by the checks above.
+ * No regex: this runs on every streamed token.
+ */
+internal fun looksLikeUnfinishedCallLine(streamed: String): Boolean {
+    val line = streamed.substringAfterLast('\n').trimStart(' ', '\t').removePrefix("call:")
+    return RawToolCallNames.all.any { name ->
+        line.length > name.length && line.startsWith(name) && line[name.length].let { it == '(' || it == '{' }
+    }
+}
+
+/**
+ * A JSON tool call naming any skill or @Tool method, bare, in a json fence, or after a `<tool_call>` tag (#2583).
+ * Checked on the unstripped text, so a fenced JSON call is caught too.
+ */
+private val JSON_TOOL_CALL_NAME_REGEX = Regex("""\{\s*"name"\s*:\s*"(?:$TOOL_NAME_ALTERNATION)"""")
+
 /**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.
  */
 internal fun looksLikeRawToolCall(response: String): Boolean {
-    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (looksLikeToolCallShape(response)) return true
 
     val lower = response.lowercase()
     if (
@@ -901,15 +1013,73 @@ private val DIRECT_NZ_MEANING_QUERY = Regex(
 // puts a real NBSP into the class, so JVM and ICU match the same characters.
 private const val NZ_SPACE = "[\\s\u00A0]"
 
-private val PRONUNCIATION_QUERY = Regex(
-    """^$NZ_SPACE*(?:how$NZ_SPACE+do$NZ_SPACE+you$NZ_SPACE+(?:pronounce|say)|pronunciation$NZ_SPACE+of)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+// Explicit pronunciation asks: any word that passes the te reo spelling gate may get the Te Aka pointer.
+// "please" may sit before the verb in the can/could forms.
+internal val PRONOUNCE_QUERY = Regex(
+    """^$NZ_SPACE*(?:how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+pronounce|(?:can|could)$NZ_SPACE+you$NZ_SPACE+(?:please$NZ_SPACE+)?pronounce|pronunciation$NZ_SPACE+of|pronounce)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
+
+internal val HOW_IS_PRONOUNCED_QUERY = Regex(
+    """^$NZ_SPACE*how$NZ_SPACE+is$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE+pronounced(?:$NZ_SPACE+(?:please|for$NZ_SPACE+me|correctly|properly|again))*$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// "how do you say X": a single-token X may get the Te Aka pointer through the spelling gate.
+internal val HOW_DO_YOU_SAY_QUERY = Regex(
+    """^$NZ_SPACE*how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+say$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// "say X" is ambiguous ("say hi", "say hello to Mum"), so these forms answer only curated te reo terms.
+internal val SAY_QUERY = Regex(
+    """^$NZ_SPACE*(?:(?:can|could)$NZ_SPACE+you$NZ_SPACE+(?:please$NZ_SPACE+)?say|say)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// Polite and adverb words after the subject: "whanau please", "whanau for me", "whanau correctly".
+private val POLITE_WORDS_TAIL = Regex(
+    """(?:$NZ_SPACE+(?:please|for$NZ_SPACE+me|correctly|properly|again))+$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// Te reo syllables: optional onset (ng, wh, or h k m n p r t w) then one vowel; macrons are stripped first.
+internal val TE_REO_WORD = Regex("""(?:(?:ng|wh|[hkmnprtw])?[aeiou])+""")
 
 // "how do you say goodbye in Japanese" is not a te reo question; the model answers it.
 private val OTHER_LANGUAGE_PHRASE = Regex("""$NZ_SPACE+in$NZ_SPACE+""", RegexOption.IGNORE_CASE)
 
 private const val MAORI_CATEGORY = "maori"
+
+// #2575: te reo words also sit in these categories (Matariki, Aroha, Kererū, Tūī, Kumara). They get a curated reply
+// only when the term passes the te reo spelling gate, so English entries in the same categories never do.
+private val TE_REO_ENTRY_CATEGORIES = setOf("te_ao_maori", "fauna", "food")
+private val PARENTHETICAL_NOTE = Regex("""\s*\([^)]*\)""")
+private val LEADING_THE = Regex("""^the$NZ_SPACE+""", RegexOption.IGNORE_CASE)
+
+/** "The Haka" -> "Haka": the English article in front of a te reo term is not part of the word. */
+private fun stripLeadingThe(text: String): String = LEADING_THE.replace(text.trim(), "")
+
+private fun isCuratedTeReoEntry(entry: JandalPersona.NzTruthEntry): Boolean =
+    entry.category == MAORI_CATEGORY ||
+        (entry.category in TE_REO_ENTRY_CATEGORIES && isTeReoSpelling(stripLeadingThe(PARENTHETICAL_NOTE.replace(entry.term, ""))))
+
+// #2574: a greeting or "please" in front of the question or the wake lead ("Kia ora Jandal, ", "e hoa, ", "please ").
+private val PRONOUNCE_GREETING_LEAD =
+    Regex("""^(?:kia$NZ_SPACE+ora|e$NZ_SPACE+hoa|please)(?:,$NZ_SPACE*|$NZ_SPACE+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * #2574 — [text] without its leading greeting and app-name lead, in any order ("Kia ora Jandal, please ...").
+ * The app-name lead is the router's [QuickIntentRouter.stripAppNameLead], so the rule is not copied here.
+ */
+internal fun stripPronounceLeads(text: String): String {
+    var current = text.trim()
+    while (true) {
+        val next = QuickIntentRouter.stripAppNameLead(PRONOUNCE_GREETING_LEAD.replace(current, "")).trim()
+        if (next == current) return current
+        current = next
+    }
+}
 
 internal const val TE_AKA_PRONUNCIATION_POINTER =
     "For the te reo Māori pronunciation, the Te Aka Māori Dictionary has recordings."
@@ -929,6 +1099,24 @@ internal fun nzLookupKey(text: String): String =
 
 private fun JandalPersona.NzTruthEntry.lookupKeys(): Set<String> =
     (listOf(term) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+
+/**
+ * Keys for the te reo pronunciation lookup only: the term without a parenthetical ("Ruru (Morepork)") and without a
+ * leading "The" ("The Haka"). The NZ definition lookup keeps [lookupKeys], so "what is COVID-19" still goes to the model.
+ */
+private fun JandalPersona.NzTruthEntry.pronunciationKeys(): Set<String> {
+    val unnoted = PARENTHETICAL_NOTE.replace(term, "")
+    return (listOf(term, unnoted, stripLeadingThe(unnoted)) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+}
+
+private fun lookupNzTermForPronunciation(
+    term: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+): JandalPersona.NzTruthEntry? {
+    val key = nzLookupKey(term)
+    if (key.isEmpty()) return null
+    return nzTruths.singleOrNull { entry -> isNzLookupTerm(entry.term) && key in entry.pronunciationKeys() }
+}
 
 private fun isNzLookupTerm(term: String): Boolean =
     term.trim().length >= 3 || term.equals("Eh", ignoreCase = true)
@@ -1020,35 +1208,201 @@ internal fun detectKnownNzTerm(
     return lookupNzTerm(fallbackTerm, nzTruths)
 }
 
+/** Splits [text] on spaces and trims quotes and punctuation from each token; empty tokens are dropped. */
+private fun spellingTokens(text: String): List<String> =
+    text.split(Regex("$NZ_SPACE+"))
+        .map { it.trim { c -> !c.isLetter() } }
+        .filter { it.isNotEmpty() }
+
 /**
- * Deterministic reply for "how do you pronounce / say <word>" and "pronunciation of <word>".
+ * True when every space-separated token is plausible te reo orthography, e.g. "whanau", "pōwhiri",
+ * "tangihanga". Quotes and punctuation around a token are ignored, so "'tangihanga'" passes.
+ */
+internal fun isTeReoSpelling(text: String): Boolean {
+    val tokens = spellingTokens(stripMacrons(text.trim()).lowercase())
+    return tokens.isNotEmpty() && tokens.sumOf { it.length } >= 2 && tokens.all { TE_REO_WORD.matches(it) }
+}
+
+// #2587: a recogniser mangle ("Tangy Hanger" for tangihanga) only matches when it is at least this long as a sound key.
+private const val SOUND_MATCH_MIN_KEY_LENGTH = 5
+private const val SOUND_MATCH_MAX_TOKENS = 3
+private val SOUND_SPELLINGS = listOf("wh" to "f", "ph" to "f", "ng" to "N", "ck" to "k", "y" to "i", "c" to "k", "q" to "k")
+
+/**
+ * Sound key for [text]: case, macrons and spacing ignored, English spellings of te reo sounds folded together
+ * ("wh" to f, "ng" to N, "y" to i) and doubled letters collapsed. "Tangy Hanger" and "tangihanga" give
+ * "taNihaNer" and "taNihaNa".
+ */
+internal fun soundKey(text: String): String {
+    var key = nzLookupKey(text)
+    for ((from, to) in SOUND_SPELLINGS) key = key.replace(from, to)
+    val out = StringBuilder()
+    for (ch in key) if (out.isEmpty() || out.last() != ch) out.append(ch)
+    return out.toString()
+}
+
+private fun soundVowelCount(key: String): Int = key.count { it in "aeiou" }
+
+/**
+ * Edit distance allowed between sound keys, from the shorter key. Under seven letters the sound must match exactly,
+ * so "hangar" never reaches "hanga" and "cavity" never reaches "Kāpiti" (#2587 review).
+ */
+private fun soundDistanceBound(keyLength: Int): Int = when {
+    keyLength >= 8 -> 2
+    keyLength >= 7 -> 1
+    else -> 0
+}
+
+private fun editDistance(a: String, b: String): Int {
+    var previous = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+        val current = IntArray(b.length + 1)
+        current[0] = i
+        for (j in 1..b.length) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+        }
+        previous = current
+    }
+    return previous[b.length]
+}
+
+/**
+ * #2587: the te reo word that a recogniser mangled into [subject], or null. A match needs the same number of vowel
+ * sounds as the word, a sound-key edit distance within [soundDistanceBound], and one best word: a tie between two
+ * different spellings returns null, so the turn falls through to the model.
+ */
+internal fun teReoSoundAlikeMatch(subject: String, teReoWords: List<String>): String? {
+    val wanted = soundKey(subject)
+    if (wanted.length < SOUND_MATCH_MIN_KEY_LENGTH) return null
+    val vowels = soundVowelCount(wanted)
+    // Two edits only for a multi-word subject (#2587 review M1): a single English word ("tamarillo", "maturity")
+    // must not reach a te reo word two edits away.
+    val multiWord = spellingTokens(subject).size >= 2
+    // (word, lookup key, distance) for each candidate that passes the first-sound, vowel and bound checks. The bound
+    // comes from the shorter key, so a short English word ("Mallory") cannot reach a shorter te reo word ("Maori")
+    // by one edit. The first sound must match too, so "Lorena" does not reach "Mōrena" (#2587 review L1).
+    val hits = ArrayList<Triple<String, String, Int>>()
+    for (word in teReoWords) {
+        val key = soundKey(word)
+        if (soundVowelCount(key) != vowels || key.first() != wanted.first()) continue
+        val distance = editDistance(wanted, key)
+        val bound = soundDistanceBound(minOf(wanted.length, key.length)).let { if (multiWord) it else minOf(it, 1) }
+        if (distance <= bound) {
+            hits += Triple(word, nzLookupKey(word), distance)
+        }
+    }
+    val best = hits.minOfOrNull { it.third } ?: return null
+    return hits.filter { it.third == best }.distinctBy { it.second }.singleOrNull()?.first
+}
+
+/**
+ * Folds te reo spelling for an exact comparison: case, macrons and spacing gone, "wh" as "w". "ng" is kept, so
+ * "manga" does not fold to "mana" (#2587 review M2).
+ */
+private fun foldTeReoSpelling(text: String): String =
+    nzLookupKey(text).replace("wh", "w")
+
+/**
+ * #2587 (review H1): a subject that already passes the te reo spelling gate may match only a word that is equal to it
+ * after [foldTeReoSpelling]. "Waitangi" must not become "Waitaki", so anything else returns null and the pointer applies.
+ */
+internal fun teReoExactSpellingMatch(subject: String, teReoWords: List<String>): String? {
+    val wanted = foldTeReoSpelling(subject)
+    if (wanted.isEmpty()) return null
+    return teReoWords.filter { foldTeReoSpelling(it) == wanted }.distinctBy { nzLookupKey(it) }.singleOrNull()
+}
+
+/** Removes trailing polite or adverb words ("please", "for me", "correctly", "properly", "again"). */
+private fun stripPoliteWords(subject: String): String =
+    POLITE_WORDS_TAIL.replace(subject.trim(), "").trim()
+
+/**
+ * Deterministic reply for pronunciation questions ("can you pronounce X", "how do you pronounce X",
+ * "pronunciation of X", "how is X pronounced") and "how do you say X" / "can you say X" / "say X".
  * It never prints a respelling. A curated te reo word gets "Here's how I say it: <word>." and the TTS
- * lexicon (PronunciationLexicon) supplies the sound. Any other word gets the Te Aka pointer only.
+ * lexicon (PronunciationLexicon) supplies the sound. An uncurated word gets the Te Aka pointer only when
+ * it passes the te reo spelling gate: any word for the pronounce forms, and a single-token word for
+ * "how do you say X" (#2602: and only when it is not plain English: no macron, te reo lexicon match, Māori or te reo
+ * mention, or a token outside the English vocabulary). Bare "say X" and "can you say X" answer curated terms only. Everything else
+ * returns null so normal chat answers.
  * Returns null when the text is not a pronunciation question or names another language.
  */
 internal fun pronunciationReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
+    spokenWordFor: (String) -> String? = { term -> PronunciationWords.spokenWordFor(term) },
+    isEnglishWord: (String) -> Boolean = { word -> PronunciationWords.isEnglishWord(word) },
+    lexiconWords: () -> List<String> = { PronunciationWords.words() },
 ): String? {
-    val match = PRONUNCIATION_QUERY.matchEntire(text.trim()) ?: return null
-    val subject = match.groupValues[1].trim()
+    val query = stripPronounceLeads(text)
+    val pronounceSubject = listOf(PRONOUNCE_QUERY, HOW_IS_PRONOUNCED_QUERY)
+        .firstNotNullOfOrNull { it.matchEntire(query)?.groupValues?.get(1) }
+    val howDoSubject = HOW_DO_YOU_SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
+    val pronounceFrame = PRONOUNCE_QUERY.matchEntire(query) != null
+    val sayOnlySubject = SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
+    val rawSubject = pronounceSubject ?: howDoSubject ?: sayOnlySubject ?: return null
+    val subject = stripPoliteWords(rawSubject)
     if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
-    val curated = lookupNzTerm(subject, nzTruths)?.takeIf { it.category == MAORI_CATEGORY }
-    return if (curated != null) {
-        "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
-    } else {
-        TE_AKA_PRONUNCIATION_POINTER
+    val bare = stripLeadingThe(subject)
+    if (bare.isEmpty()) return null
+    val curated = lookupNzTermForPronunciation(bare, nzTruths)?.takeIf(::isCuratedTeReoEntry)
+    if (curated != null) {
+        val spoken = stripLeadingThe(PARENTHETICAL_NOTE.replace(curated.term, ""))
+        return "Here's how I say it: $spoken. $TE_AKA_PRONUNCIATION_POINTER"
     }
+    // #2575: a te reo place name from the TTS lexicon ("Tauranga", "Whakatāne") answers with the lexicon's spelling.
+    // The gate runs on the lexicon's own word, so an English lexicon entry ("Jandal") never gets the curated reply.
+    spokenWordFor(bare)?.takeIf(::isTeReoSpelling)?.let { word ->
+        return "Here's how I say it: $word. $TE_AKA_PRONUNCIATION_POINTER"
+    }
+    // #2587: only the "how do you say / pronounce X" frame, and only for a recogniser mangle of a known te reo word
+    // ("Tangy Hanger" for tangihanga, "Wakatane" for Whakatāne). The sound-alike rules keep ordinary words out.
+    val teReoWords: List<String> by lazy {
+        nzTruths.filter(::isCuratedTeReoEntry)
+            .map { stripLeadingThe(PARENTHETICAL_NOTE.replace(it.term, "")) } + lexiconWords().filter(::isTeReoSpelling)
+    }
+    if ((pronounceFrame || howDoSubject != null) && spellingTokens(bare).size <= SOUND_MATCH_MAX_TOKENS) {
+        // A spelled subject only takes an exact spelling match; anything else keeps the pointer below (#2587 H1).
+        val match = if (isTeReoSpelling(bare)) teReoExactSpellingMatch(bare, teReoWords) else teReoSoundAlikeMatch(bare, teReoWords)
+        match?.let { word ->
+            return "Here's how I say it: $word. $TE_AKA_PRONUNCIATION_POINTER"
+        }
+    }
+    val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(bare).size == 1)
+    if (!gateApplies || !isTeReoSpelling(bare)) return null
+    // #2602: the gate's phonotactics alone also admit "tea", "tomato" and "karate". The pointer needs a te reo signal:
+    // a macron, a name the te reo lexicon or NZ truths know, a Māori or te reo mention in the question, a token on the
+    // te reo allow-list, or a token that is not a common English word. Plain English words fall through to the model.
+    val teReoSignal = bare.any { it in MACRON_VOWELS } ||
+        TE_REO_MENTION.containsMatchIn(stripMacrons(query)) ||
+        // Backstop: a fold match against the lexicon or NZ truths. Those words are curated or spelled te reo, so this
+        // holds even when the vocabulary also lists the word.
+        teReoWords.any { foldTeReoSpelling(it) == foldTeReoSpelling(bare) } ||
+        spellingTokens(bare).any { token -> token.lowercase() in TE_REO_ALLOW_LIST || !isEnglishWord(token) }
+    return if (teReoSignal) TE_AKA_PRONUNCIATION_POINTER else null
 }
+
+private const val MACRON_VOWELS = "āēīōūĀĒĪŌŪ"
+
+// #2602 (Opus review): clearly te reo words that the English vocabulary also lists. Checked before the vocabulary, so
+// these keep the pointer. Ambiguous words (tuna, papa, pa, mere, tau, hue, te, ka, ki, ra, aka) are not here: they go
+// to the model.
+private val TE_REO_ALLOW_LIST = setOf("hui", "maui", "wai", "kia", "ao")
+
+// #2602: "Māori" or "te reo" named in the question keeps the te reo pointer for any word that passes the gate.
+private val TE_REO_MENTION = Regex("""(?:^|$NZ_SPACE)(?:maori|te$NZ_SPACE+reo)(?=$NZ_SPACE|[?.!,]|$)""", RegexOption.IGNORE_CASE)
 
 /** Local answer for a typed turn: a pronunciation reply first, then a known NZ term definition. */
 internal fun deterministicNzReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
+    spokenWordFor: (String) -> String? = { term -> PronunciationWords.spokenWordFor(term) },
 ): String? {
-    pronunciationReply(text, nzTruths)?.let { return it }
-    val entry = detectKnownNzTerm(text, nzTruths) ?: return null
-    return buildKnownNzContextReply(entry, text)
+    val leadless = stripPronounceLeads(text)
+    pronunciationReply(leadless, nzTruths, spokenWordFor)?.let { return it }
+    val entry = detectKnownNzTerm(leadless, nzTruths) ?: return null
+    return buildKnownNzContextReply(entry, leadless)
 }
 
 /**

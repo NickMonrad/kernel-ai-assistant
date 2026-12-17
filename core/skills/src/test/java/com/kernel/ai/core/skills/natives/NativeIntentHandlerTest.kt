@@ -42,6 +42,7 @@ import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.google.ai.edge.litertlm.ToolParam
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.MealPlannerSkill
 import com.kernel.ai.core.skills.RunIntentSkill
@@ -228,6 +229,8 @@ class NativeIntentHandlerTest {
 
     @BeforeEach
     fun setUp() {
+        // #2689: a relaxed mock would hand back a non-null entity; default to "no exact repository row".
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
         mockkStatic(Log::class)
         mockkStatic(Uri::class)
         mockkStatic(SystemClock::class)
@@ -334,6 +337,40 @@ class NativeIntentHandlerTest {
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(10, 0), resolved)
+    }
+
+    @Test
+    fun `resolveTime reads p m with no final dot, any case, as pm (#2536)`() {
+        assertEquals(LocalTime.of(15, 0), resolveTime("3 p.m"))
+        assertEquals(LocalTime.of(15, 0), resolveTime("3 P.M"))
+        assertEquals(LocalTime.of(15, 0), resolveTime("3 p.m."))
+        assertEquals(LocalTime.of(3, 0), resolveTime("3 a.m"))
+    }
+
+    @Test
+    fun `dotted clock times with a meridiem resolve end to end from the calendar router (#2536)`() {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter(
+            clock = { java.time.LocalDateTime.of(2026, 12, 11, 14, 0) },
+        )
+        for (phrase in listOf("7.30 p.m.", "7.30 p.m", "7.30pm", "7.30 PM")) {
+            val intent = (router.route("add dentist at $phrase tomorrow to my calendar") as
+                com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch).intent
+            val time = intent.params["time"]
+            assertNotNull(time, "time for '$phrase'")
+            assertEquals(LocalTime.of(19, 30), resolveTime(time!!), "resolve '$phrase'")
+        }
+    }
+
+    @Test
+    fun `a p m time from the calendar extractor resolves end to end (#2536)`() {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter(
+            clock = { java.time.LocalDateTime.of(2026, 12, 11, 14, 0) },
+        )
+        val intent = (router.route("add dentist on June 5 at 3 p.m to my calendar") as
+            com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch).intent
+        val time = intent.params["time"]
+        assertNotNull(time)
+        assertEquals(LocalTime.of(15, 0), resolveTime(time!!))
     }
 
     @Test
@@ -1403,6 +1440,110 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `add to list drops a spoken leading article but keeps quantities`() {
+        val existingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+            id = 7L, name = "shopping", createdAt = 0L, updatedAt = 0L,
+        )
+        val inserted = mutableListOf<ListItemEntity>()
+        coEvery { listNameDao.getByName("shopping") } returns existingList
+        coEvery { listItemDao.getByList(7L) } returns emptyList()
+        coEvery { listItemDao.insert(capture(inserted)) } just Runs
+
+        val single = handleIntent("add_to_list", mapOf("item" to "a bottle brush", "list_name" to "shopping"))
+        assertEquals("Added bottle brush to your shopping.", (single as SkillResult.DirectReply).content)
+        handleIntent("add_to_list", mapOf("item" to "a dozen eggs", "list_name" to "shopping"))
+        handleIntent("add_to_list", mapOf("item" to "a hundred grams of flour", "list_name" to "shopping"))
+        handleIntent("add_to_list", mapOf("item" to "a quarter pound of mince", "list_name" to "shopping"))
+        handleIntent(
+            "bulk_add_to_list",
+            mapOf("items" to """["an apple","some milk","bread"]""", "list_name" to "shopping"),
+        )
+
+        assertEquals(
+            listOf(
+                "bottle brush", "a dozen eggs", "a hundred grams of flour", "a quarter pound of mince",
+                "apple", "milk", "bread",
+            ),
+            inserted.map { it.text },
+        )
+    }
+
+    @Test
+    fun `remove_from_list removes an item added with a spoken leading article`() {
+        val existingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+            id = 7L, name = "shopping", createdAt = 0L, updatedAt = 0L,
+        )
+        val inserted = mutableListOf<ListItemEntity>()
+        coEvery { listNameDao.getByName("shopping") } returns existingList
+        coEvery { listItemDao.insert(capture(inserted)) } just Runs
+        coEvery { listItemDao.getByList(7L) } answers { inserted.toList() }
+
+        handleIntent("add_to_list", mapOf("item" to "a bottle brush", "list_name" to "shopping"))
+        assertEquals(listOf("bottle brush"), inserted.map { it.text })
+
+        val result = handleIntent(
+            "remove_from_list",
+            mapOf("item" to "a bottle brush", "list_name" to "shopping"),
+        )
+
+        assertEquals("Removed bottle brush from your shopping.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { listItemDao.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list prefers an exact match over a substring decoy`() {
+        val existingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+            id = 7L, name = "shopping", createdAt = 0L, updatedAt = 0L,
+        )
+        val pear = ListItemEntity(id = 3L, listId = 7L, text = "pear", createdAt = 0L, updatedAt = 0L)
+        val pearDrops = ListItemEntity(id = 4L, listId = 7L, text = "pear drops", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName("shopping") } returns existingList
+        coEvery { listItemDao.getByList(7L) } returnsMany listOf(listOf(pearDrops, pear), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(3L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "a pear", "list_name" to "shopping"),
+        )
+
+        assertEquals("Removed pear from your shopping.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(3L) }
+        coVerify(exactly = 0) { mutations.deleteItem(4L) }
+    }
+
+    @Test
+    fun `add to list asks clarification when the item is filler only after the article is stripped`() {
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        // "some of them" strips to "of them" and "some more" to "more"; both are filler after stripping.
+        val fillerCases = listOf("a something", "some of them", "some of these", "some of those", "some more")
+        fillerCases.forEach { filler ->
+            val single = handleIntent(
+                handlerWithListMutations(mutations),
+                "add_to_list",
+                mapOf("item" to filler, "list_name" to "shopping list"),
+            )
+            val clarification = assertInstanceOf(SkillResult.DirectReply::class.java, single, filler)
+            assertTrue(clarification.content.trim().endsWith("?"), filler)
+        }
+
+        val bulk = handleIntent(
+            handlerWithListMutations(mutations),
+            "bulk_add_to_list",
+            mapOf("items" to """["a something"]""", "list_name" to "shopping list"),
+        )
+        assertEquals(
+            "What would you like me to add instead of \"a something\"?",
+            (bulk as SkillResult.DirectReply).content,
+        )
+
+        coVerify(exactly = 0) { mutations.createCollection(any()) }
+        coVerify(exactly = 0) { mutations.addItem(any(), any()); mutations.addItems(any(), any()) }
+        coVerify(exactly = 0) { listItemDao.insert(any()) }
+    }
+
+    @Test
     fun `get_list_items resolves mixed-case custom list and returns active unchecked items`() {
         stubMixedCaseMealPlan()
         coEvery { listItemDao.getByList(42L) } returns listOf(
@@ -1960,6 +2101,68 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `add_to_list with dictated items adds each item rather than the joined text`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("apples", "bread")) } returns listOf(8L, 9L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "apples, bread", "items" to """["apples","bread"]""", "list_name" to "meal plan"),
+        )
+
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("apples", "bread")) }
+        coVerify(exactly = 0) { mutations.addItems(42L, listOf("apples, bread")) }
+    }
+
+    @Test
+    fun `add_to_list uses item when items parses to no items`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "milk", "items" to "[]", "list_name" to "meal plan"),
+        )
+
+        coVerify(exactly = 0) { mutations.addItems(any(), any()) }
+        coVerify(exactly = 1) { mutations.addItem(42L, any(), any(), any()) }
+    }
+
+    @Test
+    fun `add_to_list with one item text splits and or commas into separate items (#2511)`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("apples", "eggs")) } returns listOf(8L, 9L)
+        coEvery { mutations.addItems(42L, listOf("milk", "eggs", "bread")) } returns listOf(8L, 9L, 10L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "apples and eggs", "list_name" to "meal plan"))
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "milk, eggs and bread", "list_name" to "meal plan"))
+
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("apples", "eggs")) }
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("milk", "eggs", "bread")) }
+    }
+
+    @Test
+    fun `add_to_list keeps kept-together pairs as one item (#2511)`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("salt and pepper", "milk")) } returns listOf(8L, 9L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "mac and cheese", "list_name" to "meal plan"))
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "salt and pepper and milk", "list_name" to "meal plan"))
+
+        coVerify(exactly = 1) { mutations.addItem(42L, any(), any(), any()) }
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("salt and pepper", "milk")) }
+    }
+
+    @Test
     fun `every handled intent name reaches a dispatch branch`() {
         val unhandled = NativeIntentHandler.HANDLED_INTENT_NAMES.filter { name ->
             val result = handleIntent(name, emptyMap())
@@ -2306,7 +2509,7 @@ class NativeIntentHandlerTest {
             "MealPlannerSkill",
             namesIn(mealPlanner.description, mealPlanner.fullInstructions, mealPlanner.examples.joinToString("\n")),
         )
-        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
         collect("SaveMemorySkill", namesIn(saveMemory.description, saveMemory.fullInstructions))
         val toolTexts = KernelAIToolSet::class.java.declaredMethods
             .filter { it.isAnnotationPresent(com.google.ai.edge.litertlm.Tool::class.java) }
@@ -3886,7 +4089,7 @@ class NativeIntentHandlerTest {
         )
         val stored = ImportantDateEntity(label = "Nick's birthday", normalizedLabel = "nick birthday", month = 4, day = 3)
         coEvery { profileRepository.getName() } returns "Nick"
-        coEvery { importantDateRepository.findByLabel("Nick's birthday") } returns stored
+        coEvery { importantDateRepository.getAll() } returns listOf(stored)
         coEvery { importantDateRepository.deleteByLabel("Nick's birthday") } returns 1
 
         val result = runBlocking {
@@ -3895,7 +4098,6 @@ class NativeIntentHandlerTest {
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
         assertEquals("Removed important date Nick's birthday.", reply.content)
-        coVerify(exactly = 1) { importantDateRepository.findByLabel("Nick's birthday") }
         coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Nick's birthday") }
     }
 
@@ -3918,29 +4120,275 @@ class NativeIntentHandlerTest {
     @Test
     fun `remove important date deletes by label`() {
         val stored = ImportantDateEntity(label = "mum's birthday", normalizedLabel = "mum birthday", month = 3, day = 15)
-        coEvery { importantDateRepository.findByLabel("mum's birthday") } returns stored
-        coEvery { importantDateRepository.deleteByLabel("mum's birthday") } returns 1
+        seedInMemoryImportantDates(stored)
 
         val result = handleIntent("remove_important_date", mapOf("label" to "mum's birthday"))
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals("Removed important date mum's birthday.", (result as SkillResult.DirectReply).content)
-        coVerify(exactly = 1) { importantDateRepository.findByLabel("mum's birthday") }
         coVerify(exactly = 1) { importantDateRepository.deleteByLabel("mum's birthday") }
+    }
+
+    @Test
+    fun `remove important date matches case-insensitively`() {
+        val stored = ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "gate TEST day"))
+
+        assertEquals("Removed important date Gate test day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Gate test day") }
+    }
+
+    @Test
+    fun `remove important date asks instead of deleting on a small label difference`() {
+        val stored = ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Gate test days"))
+
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day from important dates' to remove it."),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    @Test
+    fun `remove important date matches legacy label stored with called filler`() {
+        val stored = ImportantDateEntity(label = "called Gate test day", normalizedLabel = "called gate test day", month = 5, day = 17)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Gate test day"))
+
+        assertEquals("Removed important date called Gate test day.", (result as SkillResult.DirectReply).content)
+    }
+
+    @Test
+    fun `remove important date asks which when more than one date matches`() {
+        seedInMemoryImportantDates(
+            ImportantDateEntity(label = "mum's birthday", normalizedLabel = "mum birthday", month = 3, day = 15),
+            ImportantDateEntity(label = "dad's birthday", normalizedLabel = "dad birthday", month = 6, day = 2),
+        )
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "birthday"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "I found mum's birthday and dad's birthday. Which one should I remove? Say, for example, 'remove mum's birthday from important dates'.",
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    private fun importantDateRow(label: String, month: Int = 6, day: Int = 3) = ImportantDateEntity(
+        label = label,
+        normalizedLabel = ImportantDateRepository.normalizeLabel(label),
+        month = month,
+        day = day,
+    )
+
+    /** LOW-2: seeds the in-memory repository stub, so remove tests go through the production lookup order. */
+    private fun seedInMemoryImportantDates(vararg rows: ImportantDateEntity): MutableMap<String, ImportantDateEntity> {
+        val dates = stubInMemoryImportantDates()
+        rows.forEach { dates[ImportantDateRepository.normalizeLabel(it.label)] = it }
+        return dates
+    }
+
+    private fun assertRemovalDoesNotDelete(stored: List<ImportantDateEntity>, requested: String): SkillResult {
+        val dates = seedInMemoryImportantDates(*stored.toTypedArray())
+        val result = handleIntent("remove_important_date", mapOf("label" to requested))
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+        assertEquals(stored.size, dates.size, "No stored date may be removed for '$requested'")
+        assertFalse(
+            (result as SkillResult.DirectReply).content.startsWith("Removed important date"),
+            "Removal of '$requested' must not confirm a delete",
+        )
+        return result
+    }
+
+    @Test
+    fun `remove important date does not delete Dan's birthday when only Jordan's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Jordan's birthday")), "Dan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Jordan's birthday when only Dan's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Dan's birthday")), "Jordan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Mark's birthday when only Mary's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mary's birthday")), "Mark's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Dan's birthday when only Danielle's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Danielle's birthday")), "Dan's birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete the birthday when only Mum's is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mum's birthday")), "the birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete day when only a birthday is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mum's birthday")), "day")
+    }
+
+    @Test
+    fun `remove important date deletes a Whanau day exact match`() {
+        val stored = importantDateRow("Whānau day", month = 2, day = 6)
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "Whānau day"))
+
+        assertEquals("Removed important date Whānau day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Whānau day") }
+    }
+
+    @Test
+    fun `remove important date deletes a non-Latin exact match`() {
+        val stored = importantDateRow("誕生日")
+        seedInMemoryImportantDates(stored)
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "誕生日"))
+
+        assertEquals("Removed important date 誕生日.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("誕生日") }
+    }
+
+    @Test
+    fun `remove important date does not delete a fuzzy match and asks instead`() {
+        val result = assertRemovalDoesNotDelete(listOf(importantDateRow("Gate test day", month = 5, day = 17)), "Gate test days")
+
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day from important dates' to remove it."),
+            result,
+        )
+    }
+
+    @Test
+    fun `remove important date suggested phrase routes back to remove`() {
+        seedInMemoryImportantDates(importantDateRow("Gate test day", month = 5, day = 17))
+
+        val reply = handleIntent("remove_important_date", mapOf("label" to "Gate test days"))
+        assertEquals(
+            SkillResult.DirectReply("Did you mean Gate test day? Say 'remove Gate test day from important dates' to remove it."),
+            reply,
+        )
+
+        val route = com.kernel.ai.core.skills.QuickIntentRouter().route("remove Gate test day from important dates")
+        val match = assertInstanceOf(
+            com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            route,
+        )
+        assertEquals("remove_important_date", match.intent.intentName)
+        assertEquals("Gate test day", match.intent.params["label"])
+    }
+
+    @Test
+    fun `remove important date accent-folded label deletes whanau day exactly`() {
+        val dates = seedInMemoryImportantDates(importantDateRow("Whānau day", month = 2, day = 6))
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "whanau day"))
+
+        assertEquals("Removed important date Whānau day.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Whānau day") }
+        assertTrue(dates.isEmpty())
+    }
+
+    @Test
+    fun `remove important date apostrophe-free label deletes possessive birthday exactly`() {
+        val dates = seedInMemoryImportantDates(importantDateRow("Mum's birthday", month = 3, day = 15))
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "mums birthday"))
+
+        assertEquals("Removed important date Mum's birthday.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { importantDateRepository.deleteByLabel("Mum's birthday") }
+        assertTrue(dates.isEmpty())
+    }
+
+    @Test
+    fun `remove important date does not delete dans birthday when only Jordan's is saved after folding`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Jordan's birthday")), "dans birthday")
+    }
+
+    @Test
+    fun `remove important date does not delete Mum's birthday when only Mums' anniversary is saved`() {
+        assertRemovalDoesNotDelete(listOf(importantDateRow("Mums' anniversary")), "Mum's birthday")
+    }
+
+    @Test
+    fun `save important date keeps a capitalised Called label`() {
+        coEvery { importantDateRepository.save("Called to the Bar anniversary", 6, 3, null) } just Runs
+
+        handleIntent("save_important_date", mapOf("label" to "Called to the Bar anniversary", "date" to "3 June"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Called to the Bar anniversary", 6, 3, null) }
     }
 
     @Test
     fun `remove important date does not claim success when delete fails`() {
         val stored = ImportantDateEntity(label = "mum's birthday", normalizedLabel = "mum birthday", month = 3, day = 15)
-        coEvery { importantDateRepository.findByLabel("mum's birthday") } returns stored
+        coEvery { importantDateRepository.getAll() } returns listOf(stored)
         coEvery { importantDateRepository.deleteByLabel("mum's birthday") } returns 0
 
         val result = handleIntent("remove_important_date", mapOf("label" to "mum's birthday"))
 
         assertEquals(
-            SkillResult.DirectReply("I couldn't find an important date named mum's birthday."),
+            SkillResult.DirectReply("I couldn't find a saved date called mum's birthday."),
             result,
         )
+    }
+
+    @Test
+    fun `remove important date reports no match without deleting`() {
+        seedInMemoryImportantDates(
+            ImportantDateEntity(label = "Gate test day", normalizedLabel = "gate test day", month = 5, day = 17),
+        )
+
+        val result = handleIntent("remove_important_date", mapOf("label" to "car registration"))
+
+        assertEquals(
+            SkillResult.DirectReply("I couldn't find a saved date called car registration."),
+            result,
+        )
+        coVerify(exactly = 0) { importantDateRepository.deleteByLabel(any()) }
+    }
+
+    @Test
+    fun `save important date strips called filler from the label`() {
+        coEvery { importantDateRepository.save("Gate test day", 5, 17, null) } just Runs
+
+        val result = handleIntent("save_important_date", mapOf("label" to "called Gate test day", "date" to "17 May"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        assertEquals(
+            "I'll remember Gate test day as ${dayMonth(5, 17)}.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { importantDateRepository.save("Gate test day", 5, 17, null) }
+    }
+
+    @Test
+    fun `save important date strips named filler from the label`() {
+        coEvery { importantDateRepository.save("Gate test day", 5, 17, null) } just Runs
+
+        val result = handleIntent("save_important_date", mapOf("label" to "named Gate test day", "date" to "17 May"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Gate test day", 5, 17, null) }
+    }
+
+    @Test
+    fun `save important date strips that-is-called filler from the label`() {
+        coEvery { importantDateRepository.save("Gate test day", 5, 17, null) } just Runs
+
+        val result = handleIntent("save_important_date", mapOf("label" to "that is called Gate test day", "date" to "17 May"))
+
+        coVerify(exactly = 1) { importantDateRepository.save("Gate test day", 5, 17, null) }
     }
 
     @Test
@@ -4130,6 +4578,71 @@ class NativeIntentHandlerTest {
         val resolved = method.invoke(handler, "Ruben moving out") as LocalDate?
 
         assertEquals(expected, resolved)
+    }
+
+    @Test
+    fun `get_date_diff answers King's Birthday offline even when calendar permission is denied`() {
+        // #2447: a holiday is not a calendar birthday, so no CalendarLookup prompt.
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "King's Birthday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.DirectReply).content.contains("Jun"), "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff answers Matariki for an explicit year in the table`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Matariki 2027"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.DirectReply).content.contains("Jun"), "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff says Matariki is not set for a year outside the table`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Matariki 2060"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertEquals(
+            "The Matariki date for 2060 isn't set yet.",
+            (result as SkillResult.DirectReply).spokenSummary,
+        )
+    }
+
+    @Test
+    fun `get_date_diff a named person's King birthday still uses the calendar`() {
+        // #2447 review: only a royal birthday phrase is excluded. "Mike King's birthday" is a calendar birthday.
+        stubNoStoredOrCalendarDates(hasCalendarPermission = true)
+        every { calendarBirthdayLookup.findBirthday("Mike King's birthday") } returns
+            CalendarBirthdayLookup.BirthdayEntry("Mike King", "mike king", 3, 14)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Mike King's birthday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.DirectReply).content.contains("Mar"), "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff a named person's King birthday asks for calendar permission when denied`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Mike King's birthday"))
+
+        assertCapabilityRequired(result, CapabilityKey.CalendarLookup, "get_date_diff")
+    }
+
+    @Test
+    fun `get_date_diff queen's birthday never requests calendar permission`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Queen's birthday"))
+
+        assertFalse(result is SkillResult.CapabilityRequired, "result=$result")
     }
 
     @Test
@@ -5672,8 +6185,8 @@ class NativeIntentHandlerTest {
         ).apply { isAccessible = true }
 
         // E4B may pass "2027-06-06T09:00:00" as date with no separate time param.
-        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478,
-        // and this handler runs on the real clock, so the fixture is in the future.)
+        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478;
+        // the handler runs on the fixed clock above, so the 2027 fixture stays in the future.)
         val resolved = method.invoke(fixed, "2027-06-06T09:00:00", null) as Pair<*, *>
         val date = resolved.first as java.time.LocalDate
         assertEquals(2027, date.year)
@@ -5991,6 +6504,53 @@ class NativeIntentHandlerTest {
             val result = handler.handle("create_calendar_event", params + ("attendees" to "Sarah"))
 
             assertTrue(result is SkillResult.Failure)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("past date: says the date has already passed, not that it could not be parsed (#2483)")
+        fun pastDateSaysAlreadyPassed() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val result = handler.handle("create_calendar_event", params + ("date" to "2001-01-10"))
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("That date has already passed.", failure.error)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("ambiguous bare hour (tonight at 3): asks am or pm and inserts nothing (#2510)")
+        fun ambiguousBareHourAsksAmPm() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val result = handler.handle(
+                "create_calendar_event",
+                params + ("date" to "tomorrow") + (CalendarSlotExtractor.AMBIGUOUS_TIME_KEY to "true"),
+            )
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("Is that am or pm? Say the time with am or pm, or in 24-hour form.", failure.error)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("a time today that has already passed: says so and inserts nothing (#2510)")
+        fun timeTodayAlreadyPassed() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            // Pinned to 2pm on 11 Dec 2026, so 00:00 that day has already passed. The date is fixed, not today (#2510).
+            val pinned = handlerAt(LocalDateTime.of(2026, 12, 11, 14, 0))
+            val result = pinned.handle("create_calendar_event", params + ("date" to "2026-12-11") + ("time" to "00:00"))
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("That time has already passed.", failure.error)
             verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
         }
 

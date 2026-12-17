@@ -158,6 +158,8 @@ private const val ARG_CONVERSATION_ID = "conversationId"
 private const val ARG_INITIAL_QUERY = "initialQuery"
 private const val ARG_MINIMAL_CONTEXT = "minimalContext"
 private const val ARG_SPEAK_RESPONSE = "speakResponse"
+/** #2530: a new chat opened from the welcome card; its first reply is saved to the profile, not sent to Gemma. */
+private const val ARG_INTRO_CHAT = "introChat"
 private const val ARG_START_VOICE = "startVoice"
 private val LISTS_WIDGET_DEEP_LINK = Regex("^lists/\\d+$")
 private const val ARG_WIDGET_QUERY = "widgetQuery"
@@ -182,6 +184,7 @@ internal fun buildChatRoute(
     speakResponse: Boolean = false,
     externalDraft: String? = null,
     queryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    introChat: Boolean = false,
 ): String {
     val encodedQuery = initialQuery?.trim()?.takeIf { it.isNotEmpty() }?.let(::encodeRouteQueryValue)
     val encodedDraft = externalDraft?.takeIf { it.isNotBlank() }?.let(::encodeRouteQueryValue)
@@ -189,10 +192,34 @@ internal fun buildChatRoute(
         encodedQuery?.let { add("$ARG_INITIAL_QUERY=$it") }
         if (minimalContext) add("$ARG_MINIMAL_CONTEXT=true")
         if (speakResponse) add("$ARG_SPEAK_RESPONSE=true")
+        if (introChat) add("$ARG_INTRO_CHAT=true")
         encodedDraft?.let { add("$ARG_DRAFT_QUERY=$it") }
         if (queryHoldSeq != InferenceGenerationService.NO_HANDOFF) add("$ARG_QUERY_HOLD_SEQ=$queryHoldSeq")
     }
     return if (params.isEmpty()) ROUTE_CHAT else "$ROUTE_CHAT?${params.joinToString("&")}"
+}
+
+/** The `chat/{id}` destination's pattern, with the optional query a held locked action's answer carries (#2673). */
+private val EXISTING_CHAT_ROUTE_PATTERN =
+    "$ROUTE_CHAT/{$ARG_CONVERSATION_ID}?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}" +
+        "&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}"
+
+/**
+ * #2673: an existing conversation with a query to send in it, e.g. the spoken answer to a held locked action. Opening a
+ * conversation without a query stays the plain `chat/{id}`.
+ */
+internal fun buildExistingChatRoute(
+    conversationId: String,
+    initialQuery: String,
+    speakResponse: Boolean,
+    queryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+): String {
+    val params = buildList {
+        add("$ARG_INITIAL_QUERY=${encodeRouteQueryValue(initialQuery.trim())}")
+        if (speakResponse) add("$ARG_SPEAK_RESPONSE=true")
+        if (queryHoldSeq != InferenceGenerationService.NO_HANDOFF) add("$ARG_QUERY_HOLD_SEQ=$queryHoldSeq")
+    }
+    return "$ROUTE_CHAT/${encodeRouteQueryValue(conversationId)}?${params.joinToString("&")}"
 }
 
 internal fun buildNewMealPlanChatRoute(): String =
@@ -566,6 +593,9 @@ fun KernelNavHost(
                 composable(ROUTE_LIST) {
                     Box(modifier = Modifier.padding(innerPadding)) {
                         ConversationListScreen(
+                            onIntroduceYourself = {
+                                navController.navigate(buildChatRoute(introChat = true))
+                            },
                             onOpenSetupWizard = {
                                 navController.navigate(ROUTE_SETUP_WIZARD) { launchSingleTop = true }
                             },
@@ -704,14 +734,19 @@ fun KernelNavHost(
                                 backStackEntry.savedStateHandle[STATE_WIDGET_QUERY_CONSUMED] = true
                                 backStackEntry.arguments?.putString(ARG_WIDGET_QUERY, "")
                             },
-                            onNavigateToChat = { query, speakResponse, holdSeq ->
+                            onNavigateToChat = { query, speakResponse, holdSeq, conversationId ->
                                 navController.navigate(
-                                    buildChatRoute(
-                                        initialQuery = query,
-                                        minimalContext = true,
-                                        speakResponse = speakResponse,
-                                        queryHoldSeq = holdSeq,
-                                    ),
+                                    if (conversationId != null) {
+                                        // #2673: the answer to a held locked action goes to the conversation that asked.
+                                        buildExistingChatRoute(conversationId, query, speakResponse, holdSeq)
+                                    } else {
+                                        buildChatRoute(
+                                            initialQuery = query,
+                                            minimalContext = true,
+                                            speakResponse = speakResponse,
+                                            queryHoldSeq = holdSeq,
+                                        )
+                                    },
                                 )
                             },
                             onNewConversation = {
@@ -731,7 +766,7 @@ fun KernelNavHost(
                 }
 
                 composable(
-                    route = "$ROUTE_CHAT?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_MINIMAL_CONTEXT={$ARG_MINIMAL_CONTEXT}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}",
+                    route = "$ROUTE_CHAT?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_MINIMAL_CONTEXT={$ARG_MINIMAL_CONTEXT}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}&$ARG_INTRO_CHAT={$ARG_INTRO_CHAT}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}",
                     arguments = listOf(
                         navArgument(ARG_INITIAL_QUERY) {
                             type = NavType.StringType
@@ -743,6 +778,10 @@ fun KernelNavHost(
                             defaultValue = false
                         },
                         navArgument(ARG_SPEAK_RESPONSE) {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                        navArgument(ARG_INTRO_CHAT) {
                             type = NavType.BoolType
                             defaultValue = false
                         },
@@ -768,6 +807,13 @@ fun KernelNavHost(
                     ChatHandoffCover(quickActionHandoffPending) {
                         ChatScreen(
                             conversationId = null,
+                            onOpenUserProfile = {
+                                // Pops back to an existing profile entry instead of stacking a second one (#2530).
+                                navController.navigate(ROUTE_USER_PROFILE) {
+                                    popUpTo(ROUTE_USER_PROFILE) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             initialQuery = initialQuery,
                             speakInitialResponse = speakResponse,
@@ -804,17 +850,40 @@ fun KernelNavHost(
                 }
 
                 composable(
-                    route = "$ROUTE_CHAT/{$ARG_CONVERSATION_ID}",
-                    arguments = listOf(navArgument(ARG_CONVERSATION_ID) { type = NavType.StringType }),
+                    route = EXISTING_CHAT_ROUTE_PATTERN,
+                    arguments = listOf(
+                        navArgument(ARG_CONVERSATION_ID) { type = NavType.StringType },
+                        // #2673: a query sent in this conversation on open (the answer to a held locked action).
+                        navArgument(ARG_INITIAL_QUERY) {
+                            type = NavType.StringType
+                            defaultValue = ""
+                            nullable = false
+                        },
+                        navArgument(ARG_SPEAK_RESPONSE) {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                        navArgument(ARG_QUERY_HOLD_SEQ) {
+                            type = NavType.IntType
+                            defaultValue = InferenceGenerationService.NO_HANDOFF
+                        },
+                    ),
                 ) { backStackEntry ->
                     val conversationId = backStackEntry.arguments?.getString(ARG_CONVERSATION_ID)
                     ChatHandoffCover(quickActionHandoffPending) {
                         ChatScreen(
                             conversationId = conversationId,
+                            initialQuery = backStackEntry.arguments?.getString(ARG_INITIAL_QUERY)?.takeIf { it.isNotBlank() },
+                            speakInitialResponse = backStackEntry.arguments?.getBoolean(ARG_SPEAK_RESPONSE) ?: false,
+                            initialQueryHoldSeq = backStackEntry.arguments?.getInt(ARG_QUERY_HOLD_SEQ)
+                                ?: InferenceGenerationService.NO_HANDOFF,
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             onBack = { navController.popBackOrNavigateHome() },
                             onNewConversation = {
-                                navController.navigate(ROUTE_CHAT)
+                                // Drop the old chat's entry so Back never lands on its cleared view (#2548).
+                                navController.navigate(ROUTE_CHAT) {
+                                    popUpTo(EXISTING_CHAT_ROUTE_PATTERN) { inclusive = true }
+                                }
                             },
                             onNavigateToList = { navController.popBackOrNavigateHome() },
                             onNavigateToSettings = {
@@ -935,6 +1004,7 @@ fun KernelNavHost(
                 composable(ROUTE_USER_PROFILE) {
                     UserProfileScreen(
                         onBack = { navController.popBackOrNavigateHome() },
+                        onIntroduceAgain = { navController.navigate(buildChatRoute(introChat = true)) },
                     )
                 }
 

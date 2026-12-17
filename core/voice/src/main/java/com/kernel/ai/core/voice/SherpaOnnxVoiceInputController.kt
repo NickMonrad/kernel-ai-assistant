@@ -597,7 +597,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
 
                 // ── Endpoint detection ─────────────────────────────────────
                 if (onlineMethods.isEndpoint!!.invoke(rec, stream) as Boolean) {
-                    val text = signalEndAndDrainOnline(rec, stream)
+                    val text = signalEndAndDrainOnline(rec, stream, mode.allowsTimerMishearRules)
                     if (text.isNotEmpty()) {
                         _events.tryEmit(VoiceInputEvent.SpeechEnded(mode, captureSessionId))
                         JandalEvents.record("voice", "stt_result", "chars" to text.length)
@@ -616,7 +616,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
                 // ── Timeout ────────────────────────────────────────────────
                 if (System.currentTimeMillis() - started > LISTEN_TIMEOUT_MS) {
                     _events.tryEmit(VoiceInputEvent.SpeechEnded(mode, captureSessionId))
-                    val text = signalEndAndDrainOnline(rec, stream)
+                    val text = signalEndAndDrainOnline(rec, stream, mode.allowsTimerMishearRules)
                     if (text.isNotEmpty()) {
                         JandalEvents.record("voice", "stt_result", "chars" to text.length)
                         _events.tryEmit(VoiceInputEvent.Transcript(mode, text, captureSessionId))
@@ -636,7 +636,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
                 }
 
                 // ── Partial transcript ─────────────────────────────────────
-                val partial = resultTextOnline(rec, stream)
+                val partial = resultTextOnline(rec, stream, mode.allowsTimerMishearRules)
                 if (partial.isNotEmpty() && partial != lastPartial) {
                     lastPartial = partial
                     _events.tryEmit(VoiceInputEvent.PartialTranscript(mode, partial, captureSessionId))
@@ -645,7 +645,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
 
             if (!exitedFromLoop) {
                 _events.tryEmit(VoiceInputEvent.SpeechEnded(mode, captureSessionId))
-                val text = signalEndAndDrainOnline(rec, stream)
+                val text = signalEndAndDrainOnline(rec, stream, mode.allowsTimerMishearRules)
                 if (text.isNotEmpty()) {
                     JandalEvents.record("voice", "stt_result", "chars" to text.length)
                     _events.tryEmit(VoiceInputEvent.Transcript(mode, text, captureSessionId))
@@ -658,22 +658,23 @@ class SherpaOnnxVoiceInputController @Inject constructor(
         }
     }
 
-    private fun signalEndAndDrainOnline(rec: Any, stream: Any): String {
+    private fun signalEndAndDrainOnline(rec: Any, stream: Any, timerRules: Boolean): String {
         streamMethods.inputFinished!!.invoke(stream)
         while (onlineMethods.isReady!!.invoke(rec, stream) as Boolean) {
             onlineMethods.decode!!.invoke(rec, stream)
         }
-        return resultTextOnline(rec, stream)
+        return resultTextOnline(rec, stream, timerRules)
     }
 
-    private fun resultTextOnline(rec: Any, stream: Any): String {
+    private fun resultTextOnline(rec: Any, stream: Any, timerRules: Boolean): String {
         val result = onlineMethods.getResult!!.invoke(rec, stream)!!
         val getText = streamMethods.getText
             ?: result.javaClass.getDeclaredMethod("getText")
                 .also { it.isAccessible = true; streamMethods.getText = it }
         return TranscriptNormaliser.normalise(
             (getText.invoke(result) as String).trim().trimEnd('?', '.', '!', ',', ':', ';')
-                .lowercase(java.util.Locale.ROOT)
+                .lowercase(java.util.Locale.ROOT),
+            timerRules = timerRules,
         )
     }
 
@@ -738,7 +739,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
                 streamMethods.inputFinished?.invoke(stream)
                 offlineMethods.decode!!.invoke(rec, stream)
 
-                val text = resultTextOffline(rec, stream)
+                val text = resultTextOffline(rec, stream, mode.allowsTimerMishearRules)
                 if (text.isNotEmpty()) {
                     JandalEvents.record("voice", "stt_result", "chars" to text.length)
                     _events.tryEmit(VoiceInputEvent.Transcript(mode, text, captureSessionId))
@@ -767,14 +768,15 @@ class SherpaOnnxVoiceInputController @Inject constructor(
         }
     }
 
-    private fun resultTextOffline(rec: Any, stream: Any): String {
+    private fun resultTextOffline(rec: Any, stream: Any, timerRules: Boolean): String {
         val result = offlineMethods.getResult!!.invoke(rec, stream)!!
         val getText = streamMethods.getText
             ?: result.javaClass.getDeclaredMethod("getText")
                 .also { it.isAccessible = true; streamMethods.getText = it }
         return TranscriptNormaliser.normalise(
             (getText.invoke(result) as String).trim().trimEnd('?', '.', '!', ',', ':', ';')
-                .lowercase(java.util.Locale.ROOT)
+                .lowercase(java.util.Locale.ROOT),
+            timerRules = timerRules,
         )
     }
 

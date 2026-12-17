@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "KernelAI"
 
@@ -92,6 +94,39 @@ class KernelAIToolSet @Inject constructor(
     )
 
     private val loadSkillResultBudget = AtomicReference<LoadSkillResultBudget?>(null)
+
+    /**
+     * The mutating-tool gate for the turn whose generation is running, or null for an ordinary turn (ADR 0023, PR 2a).
+     * ChatViewModel arms it for exactly one turn's generation and clears it after, under its generation-gate lock
+     * (#2668). Tool calls only run during a generation, so this is the gate of the turn that issued the call.
+     */
+    @Volatile
+    private var framedTurnGate: FramedTurnGate? = null
+
+    /**
+     * Serialises framed-gate owners. The lock is on this singleton, so two chat ViewModels that share it (for example a
+     * chat opened from Actions while another chat's framed turn is still running) cannot interleave their generations (#2668).
+     */
+    private val framedGateMutex = Mutex()
+
+    /**
+     * Runs [block] with [gate] armed as the framed gate, then clears it. Tool calls run only inside a generation, so each
+     * tool call sees the gate of the turn whose generation is running (#2668). Waits while another owner holds the gate.
+     */
+    suspend fun <T> withFramedTurnGate(gate: FramedTurnGate?, block: suspend () -> T): T =
+        framedGateMutex.withLock {
+            framedTurnGate = gate
+            try {
+                block()
+            } finally {
+                framedTurnGate = null
+            }
+        }
+
+    /** Sets the gate directly. Production code arms it only through [withFramedTurnGate]; tests may set it. */
+    internal fun setFramedTurnGate(gate: FramedTurnGate?) {
+        framedTurnGate = gate
+    }
     private val safeModelTestRunIntents = setOf("get_stopwatch_status")
 
     /**
@@ -144,9 +179,18 @@ class KernelAIToolSet @Inject constructor(
         toolName: String,
         request: String,
         arguments: Map<String, String>?,
+    ): Map<String, String> = denyTool(toolName, request, arguments, "Blocked by safe model-test allowlist")
+
+    /**
+     * Refuses a tool call without running it. The model gets [error] as the tool result, and the turn ends with no action.
+     */
+    private fun denyTool(
+        toolName: String,
+        request: String,
+        arguments: Map<String, String>?,
+        error: String,
     ): Map<String, String> {
         val diagnosticOrder = recordToolCall(toolName, request, arguments)
-        val error = "Blocked by safe model-test allowlist"
         val toolResult = mapOf("error" to error)
         lastToolResult = error
         lastToolPresentation = null
@@ -171,6 +215,13 @@ class KernelAIToolSet @Inject constructor(
         return toolResult
     }
 
+    /** A successful action tool's visible confirmation, its spoken summary and its presentation, when it has them. */
+    private data class ActionSuccess(
+        val text: String,
+        val spokenSummary: String?,
+        val presentation: ToolPresentation?,
+    )
+
     enum class ToolExecutionOutcome {
         NOT_CALLED,
         SUCCEEDED,
@@ -193,6 +244,10 @@ class KernelAIToolSet @Inject constructor(
     companion object {
         /** The single non-terminal internal-only tool name. */
         private const val LOAD_SKILL_NAME = "load_skill"
+        /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
+        private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
+        /** Read-only tools whose result is shown to the user if their pass is cut after the tool ran (#2595). */
+        private val VISIBLE_READ_RESULT_TOOL_NAMES = setOf("query_wikipedia")
         private val SAFE_IDENTIFIER_ARG = Regex("\"(skill_name|intent_name)\":\"([^\"]*)\"")
         private val TOMORROW_WORD = Regex("\\btomorrow\\b", RegexOption.IGNORE_CASE)
         private val TODAY_WORD = Regex("\\btoday\\b", RegexOption.IGNORE_CASE)
@@ -210,6 +265,23 @@ class KernelAIToolSet @Inject constructor(
         private const val MAX_UNKNOWN_INTENT_HINTS_PER_TURN = 1
         private const val UNKNOWN_INTENT_SUGGESTION_COUNT = 3
         private const val MIN_SUGGESTION_DISTANCE = 3
+
+        // #2463 — after an unknown-intent hint, open_app Settings is refused: it opens Settings without doing the request.
+        internal const val SETTINGS_AFTER_HINT_REPLY =
+            "I can't change that setting directly. Open Settings to change it."
+        // Package-style forms that the normalised name can take ("com.android.settings" -> "comandroidsettings").
+        private val SETTINGS_PACKAGE_KEYS = setOf("comandroidsettings", "androidsettings", "systemsettings")
+
+        /**
+         * True when an open_app target names the system Settings app. The name is normalised the way
+         * NativeIntentHandler.findLaunchIntent normalises it (letters and digits only, lowercased), so punctuation,
+         * case and a trailing "app" do not matter. Matches "Settings", "settings app", "Setting", "android.settings".
+         */
+        internal fun isSettingsAppTarget(appName: String?): Boolean {
+            val key = appName?.filter { it.isLetterOrDigit() }?.lowercase(Locale.ROOT) ?: return false
+            if (key in SETTINGS_PACKAGE_KEYS) return true
+            return key.removeSuffix("app").startsWith("setting")
+        }
 
         // Handler aliases (e.g. get_list) and separator variants still dispatch, so they are not unknown.
         internal fun isUnknownRunIntentName(
@@ -333,8 +405,9 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnUserMessage: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
-    // #2424 — the terminal result is an unknown-intent hint, which executed nothing.
-    @Volatile private var terminalToolIsIntentHint = false
+    // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
+    // Set only by those two paths; cleared by captureTerminalResult() for any other terminal call.
+    @Volatile private var terminalToolIsNoAction = false
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
 
@@ -344,6 +417,8 @@ class KernelAIToolSet @Inject constructor(
     private val attemptToolNames = mutableListOf<String>()
     private var attemptLoadSkillCalled = false
     private var attemptTerminalToolCalled = false
+    /** Successful action-tool results in the current attempt, in call order (#2473). */
+    private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
     private val turnToolNames = mutableListOf<String>()
     @Volatile private var terminalToolName: String? = null
     @Volatile private var terminalToolDetail: String? = null
@@ -400,10 +475,11 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
+    /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
     fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
         unknownIntentHintsThisTurn = 0
-        terminalToolIsIntentHint = false
+        terminalToolIsNoAction = false
         actionExecutedThisTurn = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
@@ -437,6 +513,7 @@ class KernelAIToolSet @Inject constructor(
         attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
         attemptLoadSkillResultAborted = false
         attemptTerminalToolOutcome = ToolExecutionOutcome.NOT_CALLED
+        attemptActionSuccesses.clear()
         lastToolName = null
         lastToolRequest = null
         lastToolResult = null
@@ -453,15 +530,18 @@ class KernelAIToolSet @Inject constructor(
 
     fun wasToolCalled(): Boolean = toolCalledInThisTurn
 
-    /** True when the last terminal result is an unknown-intent hint: no device action ran for it (#2424). */
-    fun terminalToolIsIntentHint(): Boolean = terminalToolIsIntentHint
+    /**
+     * True when the last terminal result executed nothing: an unknown-intent hint (#2424) or a refused open_app
+     * Settings after a hint (#2463). No device action ran for it, so the turn is not reported as an action that ran.
+     */
+    fun terminalToolIsNoAction(): Boolean = terminalToolIsNoAction
 
     /**
      * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
-     * if a later call was an unknown-intent hint (#2424). Otherwise: a tool was called and the terminal result is not a hint.
+     * if a later call was a no-action result (#2424, #2463). Otherwise: a tool was called and the terminal result executed something.
      */
     fun actionRanInTurn(): Boolean =
-        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsIntentHint)
+        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -491,6 +571,48 @@ class KernelAIToolSet @Inject constructor(
     /** True when the terminal executable completed with a failure. */
     fun terminalToolFailedInCurrentAttempt(): Boolean =
         attemptTerminalToolOutcome.isFailure()
+
+    /**
+     * The confirmations of the action tools (run_intent, save_memory) that succeeded in the current attempt,
+     * joined in call order, or null when none succeeded. Used when the model's reply after a tool is blank
+     * (#2473): the tool already ran, so its own confirmation is shown instead of the generic fallback.
+     * Read-only tools never appear here: their results are instructions for the model.
+     */
+    fun actionSuccessTextInCurrentAttempt(): String? =
+        attemptActionSuccesses.map { it.text }.takeIf { it.isNotEmpty() }?.joinToString("\n")
+
+    /**
+     * The user-facing result of the turn's last read-only tool, when that tool's result is meant for the user (#2595).
+     * Used when a pass is cut after the tool ran and the reply is blank. Only allowlisted tools whose result maps to a
+     * display form qualify (see [wikipediaVisibleResult]). Any other read result is text for the model and is never shown
+     * (see the read-only test in ChatViewModelRetryStateMachineTest).
+     */
+    fun readToolVisibleResultInTurn(): WikipediaVisibleResult? {
+        val name = terminalToolName ?: return null
+        if (name !in VISIBLE_READ_RESULT_TOOL_NAMES) return null
+        if (!terminalToolOutcome.isSuccess() || terminalToolWasDirectReply) return null
+        return terminalToolResult
+            ?.takeIf(String::isNotBlank)
+            ?.let(::wikipediaVisibleResult)
+    }
+
+    /**
+     * What voice speaks for the same successful action results, joined in call order, or null when there are none (#2473).
+     * Per result, in order: the tool's spoken summary, then its presentation's spoken summary (the normal path's order),
+     * then the visible confirmation with the check mark and quotes removed. Never the raw "✓ …" text.
+     */
+    fun actionSuccessSpokenTextInCurrentAttempt(): String? =
+        attemptActionSuccesses.mapNotNull { success ->
+            (success.spokenSummary ?: success.presentation?.toSpokenSummary())?.takeIf(String::isNotBlank)
+                ?: speechTextOf(success.text)
+        }.takeIf { it.isNotEmpty() }?.joinToString(" ")
+
+    private fun speechTextOf(visibleText: String): String? =
+        visibleText.replace("✓", "")
+            .replace(Regex("[\"“”]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .takeIf(String::isNotBlank)
 
     /** The last terminal (executable) tool name, or null. Never returns "load_skill". */
     fun terminalToolName(): String? = terminalToolName
@@ -613,7 +735,7 @@ class KernelAIToolSet @Inject constructor(
      * so the turn-level outcome survives resetAttemptState(). */
     private fun captureTerminalResult(name: String) {
         if (name != LOAD_SKILL_NAME) {
-            terminalToolIsIntentHint = false
+            terminalToolIsNoAction = false
             terminalToolName = lastToolName
             terminalToolRequest = lastToolRequest
             terminalToolResult = lastToolResult
@@ -623,6 +745,16 @@ class KernelAIToolSet @Inject constructor(
             terminalToolSettingsFailure = lastToolSettingsFailure
             terminalToolWasDirectReply = lastToolWasDirectReply
             terminalToolOutcome = attemptTerminalToolOutcome
+            val succeededAction = name in ACTION_TOOL_NAMES &&
+                attemptTerminalToolOutcome.isSuccess() &&
+                !lastToolWasDirectReply
+            lastToolResult?.takeIf { succeededAction && it.isNotBlank() }?.let {
+                attemptActionSuccesses += ActionSuccess(
+                    text = it,
+                    spokenSummary = lastToolSpokenSummary,
+                    presentation = lastToolPresentation,
+                )
+            }
         }
     }
 
@@ -742,7 +874,7 @@ class KernelAIToolSet @Inject constructor(
     @Tool(description = "Execute supported native Android actions such as alarms, calendar, media, navigation, contacts, and system toggles, plus list/note operations. If the user asks to read run_intent instructions first, load_skill(skill_name='run_intent') MUST be the first tool call; wait for success, then call run_intent. Otherwise call run_intent directly when clear. Use memory tools only for personal facts, not list/note contents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
     fun runIntent(
         @ToolParam(description = "The model-callable intent identifier; use its exact catalogue spelling (unique case/separator variants are normalized).") intentName: String,
-        @ToolParam(description = "A valid JSON object encoded as a string; do not send CSV or separate fields. For get_date_diff: ${RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP}. For bulk_add_to_list, use items as one JSON array of strings and pass the requested list_name. For create_calendar_event use title, date (pass relative dates as-is like \"next friday\"), time (HH:MM 24h), duration_minutes (integer minutes from start to end). For other intents, pass required fields directly.") parameters: String,
+        @ToolParam(description = "A valid JSON object encoded as a string; do not send CSV or separate fields. For get_date_diff: ${RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP}. For bulk_add_to_list, use items as one JSON array of strings and pass the requested list_name. For create_calendar_event use title, date (pass relative dates as-is like \"next friday\"), time (HH:MM 24h; a bare hour with no colon is 1 to 7 pm, 8 to 11 am, 12 noon, unless the user wrote am or pm after it), duration_minutes (integer minutes from start to end). For other intents, pass required fields directly.") parameters: String,
     ): Map<String, String> {
         val resolvedIntentName = resolveRunIntentName(intentName)
         if (resolvedIntentName != intentName) {
@@ -766,6 +898,10 @@ class KernelAIToolSet @Inject constructor(
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyInSafeModelTest("run_intent", request, arguments)
         }
+        framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            return denyTool("run_intent", request, arguments, it)
+        }
         val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
@@ -782,9 +918,13 @@ class KernelAIToolSet @Inject constructor(
             "search_memory",
             "get_system_info",
         )
-        if (resolvedIntentName in reservedSkillNames) {
+        if (resolvedIntentName in reservedSkillNames || resolvedIntentName in RunIntentSkill.CHAT_ONLY_INTENTS) {
             recordRunIntentRejected(IntentOutcome.UNKNOWN_SKILL)
-            val error = "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
+            val error = if (resolvedIntentName in RunIntentSkill.CHAT_ONLY_INTENTS) {
+                "Invalid run_intent call: '$resolvedIntentName' runs only from chat when the user answers a forget question. Tell the user to say 'forget that …' or use the Memory screen."
+            } else {
+                "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
+            }
             lastToolResult = error
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
@@ -863,7 +1003,34 @@ class KernelAIToolSet @Inject constructor(
             lastToolResult = UnknownIntentReplies.replyFor(resolvedIntentName)
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
-            terminalToolIsIntentHint = true
+            terminalToolIsNoAction = true
+            return toolResult
+        }
+
+        // #2463 — the model reaches for open_app Settings after an unknown-intent hint when the real request is unsupported.
+        // Launching Settings does not do the request, so this turn gets an honest failure instead. Per-turn state only:
+        // unknownIntentHintsThisTurn is reset by resetTurnState(). A direct "open settings" with no hint still runs.
+        if (resolvedIntentName == "open_app" &&
+            unknownIntentHintsThisTurn > 0 &&
+            isSettingsAppTarget(args["app_name"])
+        ) {
+            Log.i(TAG, "ToolSet: open_app Settings refused after an unknown run_intent hint")
+            val toolResult = mapOf("status" to "error", "error" to SETTINGS_AFTER_HINT_REPLY)
+            recordLocalToolResult(
+                diagnosticOrder,
+                "SettingsAfterHint",
+                SETTINGS_AFTER_HINT_REPLY,
+                toolResult,
+                succeeded = false,
+                directReply = false,
+                deliveredToModel = true,
+            )
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            lastToolResult = SETTINGS_AFTER_HINT_REPLY
+            recordToolOutcome("run_intent", succeeded = false)
+            captureTerminalResult("run_intent")
+            // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
+            terminalToolIsNoAction = true
             return toolResult
         }
 
@@ -882,6 +1049,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("run_js", request, arguments)
         }
+        framedTurnGate?.refusalForSkill("run_js")?.let { return denyTool("run_js", request, arguments, it) }
         val diagnosticOrder = recordToolCall("run_js", request, arguments)
         Log.d(TAG, "ToolSet: runJs(paramsLen=${parameters.length})")
 
@@ -1019,7 +1187,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those.")
+    @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those. Dictated items (\"apples, bread, eggs\") go to runIntent bulk_add_to_list.")
     fun saveMemory(
         @ToolParam(description = "The exact fact or preference to save, verbatim as the user stated it.") content: String,
     ): Map<String, String> {
@@ -1028,6 +1196,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("save_memory", request, arguments)
         }
+        framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
@@ -1036,7 +1205,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather.")
+    @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather. To delete a memory the user can say 'forget that ...' or use the Memory screen; you have no tool that deletes memories.")
     fun searchMemory(
         @ToolParam(description = "What to search for in saved memories and past messages.") query: String,
     ): Map<String, String> {

@@ -471,6 +471,7 @@ class SherpaOnnxStreamEndTest {
     private fun label(event: VoiceOutputEvent): String = when (event) {
         is VoiceOutputEvent.SpeakingStarted -> "started:${event.text}"
         VoiceOutputEvent.SpeakingStopped -> "stopped"
+        VoiceOutputEvent.KokoroMemoryFallback -> "kokoro-memory-fallback"
     }
 
     private fun awaitStreamEnd(): String {

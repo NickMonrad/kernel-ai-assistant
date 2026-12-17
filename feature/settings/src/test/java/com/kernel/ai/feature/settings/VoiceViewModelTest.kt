@@ -16,12 +16,15 @@ import com.kernel.ai.core.voice.AndroidNativeRecognitionLocaleStatus
 import com.kernel.ai.core.voice.AndroidNativeRecognitionSupport
 import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroModelSpec
+import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedCheckCache
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import com.kernel.ai.core.voice.kokoro.KOKORO_LOW_MEMORY_MESSAGE
+import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
 import com.kernel.ai.core.voice.PiperVoiceSetup
@@ -675,7 +678,7 @@ class VoiceViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(
-            listOf(SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
+            listOf(SherpaPiperVoice.JennyDioco, SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
             releaseViewModel.uiState.value.sherpaVoices.map { it.voice },
         )
     }
@@ -746,7 +749,7 @@ class VoiceViewModelTest {
         assertEquals(VoiceOutputEngine.KokoroExperimental, viewModel.uiState.value.selectedOutputEngine)
         assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
         coVerify(exactly = 1) { kokoroVoiceOutputController.speak(any()) }
-        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -757,6 +760,46 @@ class VoiceViewModelTest {
         viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
         testDispatcher.scheduler.advanceUntilIdle()
         coVerify { kokoroVoiceOutputController.speak(match { it.kokoroVoice == KokoroVoice.DANIEL }) }
+    }
+
+    @Test
+    fun `a Kokoro sample releases the engine it loaded when Kokoro is not selected`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.AndroidTts
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
+    fun `a Kokoro sample keeps the engine when Kokoro is the selected engine`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.KokoroExperimental
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
+    fun `a blocked Kokoro sample still releases the engine when another card replaces it`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { kokoroVoiceOutputController.speak(any()) } coAnswers { awaitCancellation() }
+        coEvery { androidTextToSpeechController.speak(any()) } coAnswers { awaitCancellation() }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.toggleVoiceSample(VoiceSampleCard.PHONE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
     }
 
     @Test
@@ -773,11 +816,11 @@ class VoiceViewModelTest {
         assertEquals(
             KokoroSpeedUiState.Failed(
                 stayingOn = com.kernel.ai.core.voice.VoiceOutputCopy.title(previous),
-                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.70 or less.",
+                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.75 or less.",
             ),
             viewModel.uiState.value.kokoroSpeed,
         )
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -804,6 +847,90 @@ class VoiceViewModelTest {
             ),
             viewModel.uiState.value.kokoroSpeed,
         )
+    }
+
+    @Test
+    fun `a memory-short check records no speed verdict, so the cached pass is left alone`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = KOKORO_LOW_MEMORY_MESSAGE,
+            details = "MemAvailable=1266 MiB threshold=1280 MiB",
+            memoryShort = true,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { kokoroSpeedCheckCache.recordNotPassed() }
+        coVerify(exactly = 0) { kokoroSpeedCheckCache.recordPass() }
+    }
+
+    @Test
+    fun `a Kokoro sample refused for memory with the AI model loaded says so`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns true
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a Kokoro sample refused for memory with no AI model loaded drops the model clause`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns false
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_IDLE_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a non-memory Kokoro card sample failure keeps the existing retry line`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("Kokoro engine is not initialized.")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SAMPLE_FAILED_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a non-memory Kokoro sample after a passing check keeps the generic Kokoro line`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("Kokoro engine is not initialized.")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE, viewModel.uiState.value.kokoroSampleError)
+    }
+
+    @Test
+    fun `a Kokoro sample after a passing check refused for memory says why`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns true
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE, viewModel.uiState.value.kokoroSampleError)
     }
 
     @Test
@@ -896,7 +1023,7 @@ class VoiceViewModelTest {
         viewModel.checkKokoroSpeed()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -917,7 +1044,7 @@ class VoiceViewModelTest {
 
         assertEquals(other, viewModel.uiState.value.selectedOutputEngine)
         assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -1714,5 +1841,74 @@ class VoiceViewModelTest {
             viewModel.uiState.value.inflectSpeed,
         )
         coVerify(exactly = 0) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+    }
+
+    /** Inflect's graphs and the chat model's Sherpa voice on disk, so a Settings Inflect check can run (#2594). */
+    private fun inflectReadyForCheck() {
+        modelDownloadStates.value = modelDownloadStates.value.toMutableMap().apply {
+            InflectMicroModelSpec.requiredModels.forEach { required ->
+                put(
+                    KernelModel.entries.first { it.fileName == required.fileName },
+                    DownloadState.Downloaded("/models/${required.fileName}"),
+                )
+            }
+        }
+        sherpaDownloadStates.value = sherpaDownloadStates.value.toMutableMap().apply {
+            put(SherpaPiperVoice.JennyDioco, VoicePackDownloadState.Downloaded("/voices/jenny"))
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun `a memory-short Inflect check leaves the stored Inflect pass unchanged (#2594)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = inflectLowMemoryMessage(),
+            details = "MemAvailable=1000 MiB threshold=1280 MiB",
+            memoryShort = true,
+        )
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+        coVerify(exactly = 0) { voiceOutputPreferences.setInflectSpeedPass(any()) }
+    }
+
+    @Test
+    fun `a real Inflect pass in Settings stores the pass (#2594)`() = runTest {
+        inflectReadyForCheck()
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
+    }
+
+    @Test
+    fun `a non-memory Inflect failure in Settings clears the stored pass (#2594)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable("Inflect runner is not initialized.")
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(null) }
+    }
+
+    @Test
+    fun `a real Inflect fail in Settings clears the stored pass (#2594)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Measured(
+            audioSeconds = 10.0,
+            synthesisSeconds = 10.0,
+            firstChunkSeconds = 0.1,
+            peakMemoryMb = 900L,
+        )
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(null) }
     }
 }

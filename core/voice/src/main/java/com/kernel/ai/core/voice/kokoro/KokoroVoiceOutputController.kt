@@ -9,6 +9,11 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
+import com.kernel.ai.core.inference.thermal.ttsThreadsFor
+import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.voice.AudioTrackVoicePcmSink
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.SpeakingStopGate
@@ -32,6 +37,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +73,8 @@ class KokoroVoiceOutputController internal constructor(
     private val inferenceEngine: InferenceEngine,
     /** Plays each reply's waveforms: AudioTrack in production, a fake in tests (#2165). */
     private val sink: VoicePcmSink,
+    /** Thermal tier read at each engine load, for the speech thread count (#2578). Tests keep the default NORMAL. */
+    private val thermalTier: () -> ThermalTier = { ThermalTier.NORMAL },
 ) : VoiceOutputController {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -74,7 +82,16 @@ class KokoroVoiceOutputController internal constructor(
         loadMarker: KokoroLoadMarker,
         memoryGate: KokoroWarmUpMemoryGate,
         inferenceEngine: InferenceEngine,
-    ) : this(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, AudioTrackVoicePcmSink())
+        thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
+    ) : this(
+        context,
+        voiceOutputPreferences,
+        loadMarker,
+        memoryGate,
+        inferenceEngine,
+        AudioTrackVoicePcmSink(),
+        { thermalGovernor.tier.value },
+    )
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
 
@@ -107,10 +124,14 @@ class KokoroVoiceOutputController internal constructor(
         )
     }
     internal var engineFactory: (KokoroPhonemizer) -> KokoroEngine = { phonemizer ->
+        val tier = thermalTier()
+        val threads = kokoroTtsThreadsFor(tier)
+        Log.i(TAG, "Kokoro load: tts_threads=$threads thermal=$tier")
         KokoroEngine(
             durationFile = KokoroModelFiles.durationFile(context),
             synthesizerFile = KokoroModelFiles.synthesizerFile(context),
             phonemizer = phonemizer,
+            threads = threads,
         )
     }
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
@@ -126,6 +147,37 @@ class KokoroVoiceOutputController internal constructor(
         synthesisLock.withLock { prepare(voice) }
     }
 
+    /**
+     * Fallback-chain warm-up (#2522): the same load as [warmUp], but a full load needs the tiered warm-up floor free.
+     * A refusal is Unavailable with no notice, so the chain moves on to Inflect Micro, then Android TTS.
+     */
+    suspend fun warmUpIfHeadroom(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        val voice = voiceOutputPreferences.selectedKokoroVoice.first()
+        synthesisLock.withLock {
+            if (needsFullLoad(voice) && !memoryGate.hasHeadroom()) {
+                Log.i(TAG, "Kokoro warm-up refused: low memory; falling back without notice (#2522)")
+                return@withLock VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+            }
+            prepare(voice)
+        }
+    }
+
+    /**
+     * Warm-up for a reply (#2522): the same load as [warmUp], but gated by [prepareForReply], so a refused full load
+     * falls back to another voice and emits the one-time notice. Used by the reply paths. Turn-start uses [warmUp]
+     * behind `loadIfHeadroom` in KokoroBackgroundWarmUp.
+     */
+    suspend fun warmUpForReply(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        val voice = voiceOutputPreferences.selectedKokoroVoice.first()
+        synthesisLock.withLock { prepareForReply(voice, timing = null, noticeAllowed = true) }
+    }
+
+    /** True when the engine for [voice] is already loaded, so a warm-up has nothing to do (#2522). */
+    fun isLoadedFor(voice: KokoroVoice): Boolean = engine != null && engineVoice == voice
+
+    /** True when the chat model is ready, so a memory refusal can name it as the cause (#2586). */
+    fun isAiModelLoaded(): Boolean = inferenceEngine.isReady.value
+
     /** Settings "Test voice speed" (#2117): times a fixed passage without playing it. Waits behind a reply being made. */
     suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
         if (!inferenceEngine.isReady.value) {
@@ -134,42 +186,63 @@ class KokoroVoiceOutputController internal constructor(
         val voice = voiceOutputPreferences.selectedKokoroVoice.first()
         val cancellation = currentCoroutineContext()
         synthesisLock.withLock {
-            // Read before any load: the speed-fail details carry these figures whether or not a load is needed.
-            val snapshot = memoryGate.snapshot()
-            val details = snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)
-            Log.i(TAG, "Kokoro check memory: $details")
-            // A load needs memory headroom; a check that needs no load is not blocked by it.
-            if (needsFullLoad(voice) && !kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) {
-                return@withLock KokoroSpeedResult.Unavailable(
-                    message = KOKORO_LOW_MEMORY_MESSAGE,
-                    details = details,
-                    memoryShort = true,
-                )
-            }
-            val preparation = prepare(voice)
-            val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
-                ?: return@withLock KokoroSpeedResult.Unavailable(
-                    (preparation as? VoiceOutputResult.Unavailable)?.message ?: "Kokoro engine is not initialized.",
-                )
-            val result = measureKokoroSpeed(
-                sentences = KOKORO_SPEED_TEST_SENTENCES,
-                splitText = { sentence ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                        loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
-                    }
-                },
-                synthesizeChunk = { chunk ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                        loaded.synthesizeChunk(chunk)
-                    }
-                },
-                sampleRate = KokoroTts.SAMPLE_RATE_HZ,
-                peakMemoryMb = ::readPeakMemoryMb,
-                ensureActive = { cancellation.ensureActive() },
-                onRun = onRun,
-            )
-            if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
+            val result = measureSpeedLocked(voice, cancellation, onRun)
+            val threads = engine?.threads ?: -1
+            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context) + " tts_threads=$threads"))
+            result
         }
+    }
+
+    /** The memory gate, the load and the timed passes of [measureSpeed]. Caller holds [synthesisLock]. */
+    private suspend fun measureSpeedLocked(
+        voice: KokoroVoice,
+        cancellation: CoroutineContext,
+        onRun: (run: Int, runs: Int) -> Unit,
+    ): KokoroSpeedResult {
+        // Read before any load: the speed-fail details carry these figures whether or not a load is needed.
+        val snapshot = memoryGate.snapshot()
+        val details = snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)
+        Log.i(TAG, "Kokoro check memory: $details")
+        // A load needs memory headroom; a check that needs no load is not blocked by it.
+        if (needsFullLoad(voice) && !kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) {
+            return KokoroSpeedResult.Unavailable(
+                message = KOKORO_LOW_MEMORY_MESSAGE,
+                details = details,
+                memoryShort = true,
+            )
+        }
+        // M3 (#2578): the check measures the base thread count. At SEVERE+ it refuses: the phone is too hot to measure, and a
+        // reload would load reduced. A reduced engine from the heat is released, so the load below is at the base count.
+        if (!kokoroSpeedCheckCanMeasure(thermalTier())) {
+            return KokoroSpeedResult.Unavailable(
+                message = "Check again when the phone has cooled down.",
+                details = details,
+            )
+        }
+        if (kokoroEngineNeedsBaseReload(engine?.threads)) releaseEngine("speed-check-base-threads")
+        val preparation = prepare(voice)
+        val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
+            ?: return KokoroSpeedResult.Unavailable(
+                (preparation as? VoiceOutputResult.Unavailable)?.message ?: "Kokoro engine is not initialized.",
+            )
+        val result = measureKokoroSpeed(
+            sentences = KOKORO_SPEED_TEST_SENTENCES,
+            splitText = { sentence ->
+                withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                    loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
+                }
+            },
+            synthesizeChunk = { chunk ->
+                withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                    loaded.synthesizeChunk(chunk)
+                }
+            },
+            sampleRate = KokoroTts.SAMPLE_RATE_HZ,
+            peakMemoryMb = ::readPeakMemoryMb,
+            ensureActive = { cancellation.ensureActive() },
+            onRun = onRun,
+        )
+        return if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
     }
 
     override suspend fun openStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession =
@@ -222,7 +295,8 @@ class KokoroVoiceOutputController internal constructor(
             val voice = request.kokoroVoice ?: voiceOutputPreferences.selectedKokoroVoice.first()
             timing.mark("settingsRead", "voice=${voice.name}")
             val cached = engine != null && engineVoice == voice
-            val preparation = synthesisLock.withLock { prepareForReply(voice, timing) }
+            // Only a reply that can hand off (speakRemainder set) is a user reply; sample playback is not (#2522).
+            val preparation = synthesisLock.withLock { prepareForReply(voice, timing, noticeAllowed = speakRemainder != null) }
             timing.mark("prepared", "cached=$cached ok=${preparation == VoiceOutputResult.Spoken}")
             val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
             val unavailable = preparation as? VoiceOutputResult.Unavailable
@@ -287,18 +361,36 @@ class KokoroVoiceOutputController internal constructor(
     }
 
     /**
+     * Heat path (#2579): the chunk now playing finishes and plays out, and queued and later chunks are dropped. Returns
+     * false when no Kokoro reply is playing, so the caller falls back to [stop] (nothing is playing either way).
+     */
+    fun finishCurrentChunk(): Boolean = activeReply.get()?.finishCurrentChunk() ?: false
+
+    /** Heat path (#2579): finishes the chunk playing, or stops at once when no Kokoro audio has started (M2). */
+    override fun stopAfterCurrentChunk(): Boolean {
+        if (finishCurrentChunk()) return true
+        stop()
+        return false
+    }
+
+    /**
      * Frees the engine (about 0.95 GB resident) under memory pressure, after a switch to another voice engine, or before
      * the pack is deleted. Runs after any chunk already synthesizing. A reply still playing finds its engine gone and
      * hands its unspoken rest to Inflect Micro.
      */
-    fun unloadEngine() {
+    fun unloadEngine(reason: String) {
         playbackScope.launch(Dispatchers.IO) {
             synthesisLock.withLock {
-                if (engine != null) Log.i(TAG, "Kokoro engine unloaded")
-                releaseEngine()
+                releaseEngine(reason)
             }
         }
     }
+
+    /**
+     * Measurement only (#2522): when true, the reply-time memory refusal is skipped so a reply can force a Kokoro load.
+     * Only a debug-build receiver sets it; release builds leave it false.
+     */
+    @Volatile var debugBypassReplyMemoryGate: Boolean = false
 
     /**
      * A full load (not a cached engine, not a same-locale voice swap) is the only step that needs headroom. A wedged
@@ -311,11 +403,21 @@ class KokoroVoiceOutputController internal constructor(
      * Reply-time load (#2170): a full load needs [KOKORO_LOAD_MIN_AVAILABLE_BYTES] free. A refusal is Unavailable, so the
      * reply falls back to Inflect Micro, then Android TTS. Caller holds [synthesisLock].
      */
-    private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming): VoiceOutputResult {
+    private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming?, noticeAllowed: Boolean): VoiceOutputResult {
         if (!needsFullLoad(voice)) return prepare(voice, timing)
         val snapshot = memoryGate.snapshot()
+        val psi = "psiSomeAvg10=${snapshot.psiSomeAvg10 ?: "unavailable"}"
+        if (debugBypassReplyMemoryGate) {
+            Log.w(
+                TAG,
+                "Kokoro reply load: debug bypass skips the memory threshold and the lowMemory veto (#2522): " +
+                    "${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)} $psi",
+            )
+            return prepare(voice, timing)
+        }
         if (kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) return prepare(voice, timing)
-        Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)}")
+        Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)} $psi")
+        if (noticeAllowed) eventsFlow.tryEmit(VoiceOutputEvent.KokoroMemoryFallback)
         return VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
     }
 
@@ -378,12 +480,12 @@ class KokoroVoiceOutputController internal constructor(
             } catch (_: TimeoutException) {
                 VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: Throwable) {
-                releaseEngine()
+                releaseEngine("voice-swap-failed")
                 loadFailure("Kokoro voice failed to load", error)
             }
         }
         PronunciationLexicon.ensureLoaded(context)
-        releaseEngine()
+        releaseEngine("load-new-engine")
         // A close that outlived its budget marks the engine wedged; a second engine must not load beside it (N1).
         if (wedgedState.value) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
         // A native abort here cannot be caught; the marker keeps the next launch from repeating it (#1449).
@@ -442,8 +544,9 @@ class KokoroVoiceOutputController internal constructor(
      * phonemiser whose native call is still running blocks its close on the same monitor, so a close that outlives its
      * budget marks the engine wedged instead of holding [synthesisLock] forever (review N1).
      */
-    private fun releaseEngine() {
+    private fun releaseEngine(reason: String) {
         val old = engine ?: return
+        Log.i(TAG, "Kokoro engine unloaded: reason=$reason")
         synchronized(stateLock) {
             engine = null
             engineVoice = null
@@ -556,3 +659,13 @@ class KokoroVoiceOutputController internal constructor(
         }
     }
 }
+
+/** Kokoro's XNNPACK thread count at a thermal tier: the engine default, halved at SEVERE and above (#2578). */
+internal fun kokoroTtsThreadsFor(tier: ThermalTier): Int = ttsThreadsFor(KokoroEngine.DEFAULT_THREADS, tier)
+
+/** A speed check runs only where the engine loads at the base thread count, so the tier must not reduce it (#2578, M3). */
+internal fun kokoroSpeedCheckCanMeasure(tier: ThermalTier): Boolean = kokoroTtsThreadsFor(tier) == KokoroEngine.DEFAULT_THREADS
+
+/** True when a loaded engine runs reduced threads and the speed check must reload it at the base count (#2578, M3). */
+internal fun kokoroEngineNeedsBaseReload(loadedThreads: Int?): Boolean =
+    loadedThreads != null && loadedThreads != KokoroEngine.DEFAULT_THREADS

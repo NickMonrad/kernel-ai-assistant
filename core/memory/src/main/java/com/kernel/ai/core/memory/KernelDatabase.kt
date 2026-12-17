@@ -114,7 +114,7 @@ import java.time.ZoneId
         FavouriteShortcutEntity::class,
         RecentShortcutEntity::class,
     ],
-    version = 61,
+    version = 62,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
@@ -1078,6 +1078,13 @@ abstract class KernelDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pendingReplyUserMsgId` TEXT DEFAULT NULL")
                 db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pendingReplyProcessToken` TEXT DEFAULT NULL")
+            }
+        }
+
+        /** Adds engine_content to messages: a framed user message's hand-off text (ADR 0023, #2668). Existing rows keep null. */
+        val MIGRATION_61_62 = object : Migration(61, 62) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `engine_content` TEXT DEFAULT NULL")
             }
         }
     }

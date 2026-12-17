@@ -96,6 +96,60 @@ class ActionsViewModelTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+        )
+    }
+
+    @Test
+    fun `a typed remember sentence drops the open Which list question and runs as save_memory (#2551)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("add to my list")
+        advanceUntilIdle()
+        viewModel.onSlotReply("milk")
+        advanceUntilIdle()
+        assertEquals("list_name", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("Jandal, remember my passport is in the drawer")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("save_memory", runIntentSkill.calls.last().arguments["intent_name"])
+        assertEquals("my passport is in the drawer", runIntentSkill.calls.last().arguments["content"])
+    }
+
+    @Test
+    fun `a short remember reply is still the list name in Actions, as in chat (#2551)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("add to my list")
+        advanceUntilIdle()
+        viewModel.onSlotReply("milk")
+        advanceUntilIdle()
+
+        viewModel.onSlotReply("remember the milk")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals(
+            mapOf(
+                "intent_name" to "add_to_list",
+                "item" to "milk",
+                "list_name" to "remember the milk",
+            ),
+            runIntentSkill.calls.single().arguments,
         )
     }
 
@@ -117,6 +171,29 @@ class ActionsViewModelTest {
         assertEquals(
             mapOf("intent_name" to "calculate_arithmetic", "expression" to "100 / 10"),
             CapturingRunIntentSkill.default.calls[1].arguments,
+        )
+    }
+
+    @Test
+    fun `a forget request from Quick Actions hands off to chat and runs nothing here (#2581)`() = runTest(dispatcher) {
+        val input = "forget that I'm allergic to nuts"
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals("forget_memory_handoff", insertedActions.single().skillName)
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),
+            events,
         )
     }
 

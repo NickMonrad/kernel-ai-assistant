@@ -113,7 +113,7 @@ class ChatViewModelPlaceDidYouMeanTest {
     private val skillExecutor: SkillExecutor = mockk(relaxed = true)
     private val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     private val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
-    private val kernelAIToolSet: KernelAIToolSet = mockk(relaxed = true)
+    private val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     private val toolProvider: ToolProvider = mockk(relaxed = true)
     private val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
     private val voiceInputController: VoiceInputController = mockk(relaxed = true)
@@ -246,6 +246,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         speechStopCoordinator = SpeechStopCoordinator(mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,

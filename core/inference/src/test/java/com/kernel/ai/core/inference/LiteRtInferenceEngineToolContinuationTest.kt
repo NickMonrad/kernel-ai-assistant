@@ -605,7 +605,7 @@ class LiteRtInferenceEngineToolContinuationTest {
     }
 
     @Test
-    fun `one-shot generation still executes configured tools`() = runBlocking {
+    fun `one-shot generation runs on a conversation without the chat tools`() = runBlocking {
         val executed = mutableListOf<String>()
         val provider = tool(object : ToolSet {
             @Tool(description = "Runs a device intent")
@@ -620,47 +620,26 @@ class LiteRtInferenceEngineToolContinuationTest {
         val response = async {
             inferenceEngine.generateOnce("set an alarm")
         }
-        val initialRequest = nextRequest()
-        assertEquals(Role.USER, initialRequest.message.role)
-        val sdkCallback = createSdkCallback(initialRequest.callback, sdkConversation)
-        invokeSdkMessage(sdkCallback, toolCallJson("run_intent", "intent_name", "set_alarm"))
-        assertTrue(requests.tryReceive().isFailure, "one-shot tool result must wait for the SDK terminal callback")
+        val request = nextRequest()
+
+        // #2550: a one-shot never carries the chat's tools, so its conversation is built tool-less
+        // (and constrained decoding stays off, since it is only enabled when tools are present).
+        assertTrue(fixture.configSlot.captured.tools.isEmpty(), "one-shot conversation must have no tools")
+        assertEquals(Role.USER, request.message.role)
+        verify(exactly = 1) {
+            fixture.replacementConversation.sendMessageAsync(
+                any<Contents>(),
+                any<MessageCallback>(),
+                any<Map<String, Any>>(),
+            )
+        }
+
+        val sdkCallback = createSdkCallback(request.callback, sdkConversation)
+        invokeSdkMessage(sdkCallback, assistantTextJson("Alarm set."))
         completeSdkCallback(sdkCallback)
 
-        val toolResponseRequest = nextRequest()
-        assertToolResponse(toolResponseRequest, "run_intent", "action completed")
-        invokeSdkCallback(toolResponseRequest.callback, sdkConversation, assistantTextJson("Alarm set."))
-
         assertEquals("Alarm set.", withTimeout(3_000) { response.await() })
-        assertEquals(listOf("set_alarm"), executed)
-        verifyOrder {
-            InferenceGenerationService.startInternal(context)
-            fixture.initialConversation.sendMessageAsync(
-                any<Contents>(),
-                any<MessageCallback>(),
-                any<Map<String, Any>>(),
-            )
-            fixture.initialConversation.sendMessageAsync(
-                any<com.google.ai.edge.litertlm.Message>(),
-                any<MessageCallback>(),
-                any<Map<String, Any>>(),
-            )
-            InferenceGenerationService.stopInternal(context)
-        }
-        verify(exactly = 1) {
-            fixture.initialConversation.sendMessageAsync(
-                any<Contents>(),
-                any<MessageCallback>(),
-                any<Map<String, Any>>(),
-            )
-        }
-        verify(exactly = 1) {
-            fixture.initialConversation.sendMessageAsync(
-                any<com.google.ai.edge.litertlm.Message>(),
-                any<MessageCallback>(),
-                any<Map<String, Any>>(),
-            )
-        }
+        assertEquals(emptyList<String>(), executed, "a one-shot must not run the chat's tools")
     }
 
     @Test

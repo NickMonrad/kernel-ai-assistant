@@ -1115,7 +1115,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
         override fun onResults(results: Bundle?) {
             if (sessionCompleted || activeSessionId != sessionId) return
-            val transcript = extractBestTranscript(results)
+            val transcript = extractBestTranscript(results, mode)
             JandalEvents.record("voice", "stt_result", "chars" to transcript.length, "blank" to transcript.isBlank())
             sessionCompleted = true
             cancelStartupFallback()
@@ -1148,7 +1148,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
         override fun onPartialResults(partialResults: Bundle?) {
             if (sessionCompleted || activeSessionId != sessionId) return
-            val transcript = extractBestTranscript(partialResults)
+            val transcript = extractBestTranscript(partialResults, mode)
             if (transcript.isNotBlank()) {
                 sawPartialTranscript = true
                 cancelStartupFallback()
@@ -1170,13 +1170,14 @@ class NativeAndroidVoiceInputController @Inject constructor(
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
-    private fun extractBestTranscript(results: Bundle?): String =
+    private fun extractBestTranscript(results: Bundle?, mode: VoiceCaptureMode): String =
         TranscriptNormaliser.normalise(
             results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
                 ?.trim()
-                .orEmpty()
+                .orEmpty(),
+            timerRules = mode.allowsTimerMishearRules,
         )
 
     private fun mapError(

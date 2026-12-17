@@ -635,6 +635,7 @@ label (e.g. "Generating meal plan", "Generating recipe 2 of 5"). Two tones: `WOR
 - A download queued for Wi-Fi is reported as downloading, so it shows **Waiting for Wi-Fi** with a **Use mobile data** action on the welcome card. The Chats banner reads "Waiting for Wi-Fi to download <model>" and shows no progress bar.
 - The Chats banner covers only the conversation model. Tapping it opens Getting started, not Models.
 - Getting started is reachable from the Chats menu, the download banner, and Settings → About. Its **Start chatting** clears the Getting started entry from the back stack.
+- The welcome shows an optional **Introduce yourself to Jandal** card above **Start chatting** while the profile is empty and the card is not dismissed (#2530). **Introduce yourself** opens an intro chat, enabled only once the conversation model is ready. The reply is appended to the profile, and **Not now** hides the card for good. The User Profile screen offers the same intro again, under the same readiness gate.
 - Scrollable Chats and Actions content clears the three-FAB stack with the shared `FabStackClearance`, so the two lists do not drift apart.
 
 ---
@@ -827,3 +828,9 @@ When building any screen that surfaces models — whether in Settings, Voice Pre
 Agent Configuration, or a dedicated Model Management screen — read
 [`model-availability-ux-patterns.md`](./model-availability-ux-patterns.md) first.
 Do not invent parallel model states or action labels.
+
+## Lock-screen opt-in row (#2673)
+
+- Where: Voice settings, above speech recognition. One switch row, 48dp minimum height.
+- Turning on shows a one-time explanation dialog (Turn on / Cancel). If the phone locks while it is open, the dialog is replaced by "Unlock your phone to turn this on." and nothing is switched on.
+- Turning off is immediate. The opt-in is switched on only while the phone is unlocked.

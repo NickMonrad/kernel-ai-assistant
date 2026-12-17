@@ -1,0 +1,271 @@
+package com.kernel.ai.core.skills.natives
+
+import android.content.Context
+import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.memory.ImportantDateRepository
+import com.kernel.ai.core.memory.clock.ClockRepository
+import com.kernel.ai.core.memory.dao.ListItemDao
+import com.kernel.ai.core.memory.dao.ListNameDao
+import com.kernel.ai.core.memory.dao.NoteDao
+import com.kernel.ai.core.memory.entity.CoreMemoryEntity
+import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
+import com.kernel.ai.core.memory.notification.ListNotificationScheduler
+import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.skills.SkillResult
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * #2581 — forget_memory finds the memory and asks; only confirm_forget_memory deletes it. The repository is mocked.
+ */
+class ForgetMemoryHandlerTest {
+
+    private val memoryRepository = mockk<MemoryRepository>(relaxed = true)
+    private val pending = ForgetMemoryPending()
+    private lateinit var handler: NativeIntentHandler
+
+    private val allergy = coreMemory("core-1", "Nick is allergic to peanuts and tree nuts")
+    private val tea = coreMemory("core-2", "Nick prefers tea over coffee")
+    private val nzTruth = coreMemory("seed-1", "Nuts are a common NZ snack", category = "agent")
+
+    @BeforeEach
+    fun setUp() {
+        handler = NativeIntentHandler(
+            context = mockk<Context>(relaxed = true),
+            clockRepository = mockk<ClockRepository>(relaxed = true),
+            clockAlertController = mockk<ClockAlertController>(relaxed = true),
+            listItemDao = mockk<ListItemDao>(relaxed = true),
+            listNameDao = mockk<ListNameDao>(relaxed = true),
+            contactAliasRepository = mockk<ContactAliasRepository>(relaxed = true),
+            importantDateRepository = mockk<ImportantDateRepository>(relaxed = true),
+            calendarBirthdayLookup = mockk<CalendarBirthdayLookup>(relaxed = true),
+            calendarEventStore = mockk<CalendarEventStore>(relaxed = true),
+            memoryRepository = memoryRepository,
+            embeddingEngine = mockk<EmbeddingEngine>(relaxed = true),
+            cookingConversionService = mockk<CookingConversionService>(relaxed = true),
+            currencyConversionService = mockk<CurrencyConversionService>(relaxed = true),
+            userProfileRepository = mockk<UserProfileRepository>(relaxed = true),
+            noteDao = mockk<NoteDao>(relaxed = true),
+            noteSmartTitleUseCase = mockk<NoteSmartTitleUseCase>(relaxed = true),
+            listNotificationScheduler = mockk<ListNotificationScheduler>(relaxed = true),
+            forgetMemoryPending = pending,
+        )
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(allergy, tea, nzTruth)
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+    }
+
+    private fun forget(query: String): SkillResult = runBlocking {
+        handler.handle("forget_memory", mapOf("query" to query))
+    }
+
+    private fun confirm(): SkillResult = runBlocking {
+        handler.handle("confirm_forget_memory", pending.pendingParams() ?: emptyMap())
+    }
+
+    @Test
+    fun aHoldExpiresAfterTheTimeoutAndDeletesNothing() {
+        var now = 1_000L
+        pending.nowMs = { now }
+        forget("I'm allergic to nuts")
+        val ids = pending.pendingParams()!!
+        now += ForgetMemoryPending.TIMEOUT_MS + 1
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", ids) },
+        )
+        assertEquals(ForgetMemoryReplies.EXPIRED, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    private fun twoOf(a: String, b: String) {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            coreMemory("core-3", a),
+            coreMemory("core-4", b),
+        )
+    }
+
+    @Test
+    fun severalSimilarMatchesAskWhichAndAPlainYesKeepsTheHold() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("Nick likes"))
+        assertTrue(asked.content.contains("1. \"Nick likes tea\"."))
+        assertTrue(asked.content.contains("Which one should I forget?"))
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertTrue(reply.content.contains("Which one should I forget?"))
+        assertTrue(pending.isAwaitingConfirmation())
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun theNumberChosenDeletesOnlyThatMemory() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        forget("Nick likes")
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "2")) },
+        )
+
+        assertEquals("Forgotten: \"Nick likes coffee\".", result.content)
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory("core-3") }
+        assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun saidAllOfThemDeletesEveryMatch() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        forget("Nick likes")
+
+        runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "all")) }
+
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-3") }
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+    }
+
+    @Test
+    fun aPlainYesDeletesNearDuplicatesTogether() {
+        twoOf("Nick likes tea", "Nick likes tea a lot")
+        forget("Nick likes tea")
+
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertEquals("Forgotten 2 memories.", result.content)
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-3") }
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+    }
+
+    @Test
+    fun aChoiceOutOfRangeAsksAgainAndDeletesNothing() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        forget("Nick likes")
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "9")) },
+        )
+
+        assertTrue(result.content.contains("Which one should I forget?"))
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun aNoMatchReplacesAnEarlierHold() {
+        forget("I'm allergic to nuts")
+        forget("my bank account number")
+
+        assertFalse(pending.isAwaitingConfirmation())
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, confirm().let { (it as SkillResult.DirectReply).content })
+    }
+
+    @Test
+    fun confirmWithIdsThatAreNotTheHeldOnesDeletesNothingAndReleasesTheHold() {
+        forget("I'm allergic to nuts")
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", mapOf(ForgetMemoryPending.PARAM_IDS to "core-2")) },
+        )
+
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun forgetAsksAboutTheMatchedMemoryAndDeletesNothing() {
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("I'm allergic to nuts"))
+
+        assertTrue(result.content.contains("Nick is allergic to peanuts and tree nuts"))
+        assertTrue(result.content.contains("Say yes to delete it"))
+        assertTrue(pending.isAwaitingConfirmation())
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.deleteEpisodicMemory(any()) }
+    }
+
+    @Test
+    fun yesDeletesTheHeldCoreMemory() {
+        forget("I'm allergic to nuts")
+
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertTrue(result.content.startsWith("Forgotten:"))
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-1") }
+        assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun yesDeletesAnEpisodicMemoryThroughTheEpisodicDelete() {
+        val episodic = EpisodicMemoryEntity(
+            id = "episodic-1",
+            conversationId = "conv",
+            content = "Nick mentioned a dentist visit on Friday",
+            createdAt = 0L,
+        )
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(listOf(episodic))
+
+        forget("dentist visit Friday")
+        confirm()
+
+        coVerify(exactly = 1) { memoryRepository.deleteEpisodicMemory("episodic-1") }
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun noMatchSaysSoAndPointsToTheMemoryScreen() {
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my bank account number"))
+
+        assertEquals(ForgetMemoryReplies.NO_MATCH, result.content)
+        assertTrue(result.content.contains("Memory screen"))
+        assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun seededAgentMemoriesAreNeverMatched() {
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("NZ snack"))
+
+        assertEquals(ForgetMemoryReplies.NO_MATCH, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun blankQueryAsksWhatToForgetAndDeletesNothing() {
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("the"))
+
+        assertEquals(ForgetMemoryReplies.NO_QUERY, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun confirmWithNothingPendingDeletesNothing() {
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    private fun coreMemory(id: String, content: String, category: String = "user") = CoreMemoryEntity(
+        id = id,
+        content = content,
+        createdAt = 0L,
+        lastAccessedAt = 0L,
+        source = "user",
+        category = category,
+    )
+}

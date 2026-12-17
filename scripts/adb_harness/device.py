@@ -297,6 +297,49 @@ def _filter_lines_after_boundary(text: str, boundary: str) -> str:
     return after[nl + 1:] if nl >= 0 else ""
 
 
+# ── Real-call guard (hang up the moment a make_call is dispatched) ────────────
+MAKE_CALL_MARKER = "NativeIntentHandler.handle: intent=make_call"
+# Set by the runners per case: True only for a places_call case under --allow-real-calls.
+_real_call_case_allowed = False
+# ENDCALL is sent at most once per case; reset whenever a new case is armed.
+_hung_up_this_case = False
+
+
+def set_real_call_case_allowed(allowed: bool) -> None:
+    """Tell the call guard whether the case about to run may dial a real call. Resets the per-case hang-up."""
+    global _real_call_case_allowed, _hung_up_this_case
+    _real_call_case_allowed = allowed
+    _hung_up_this_case = False
+
+
+def write_log_boundary() -> str:
+    """Write a fresh boundary marker to logcat. Poll loops ignore everything before it."""
+    boundary = f"__ADB_HARNESS_BOUNDARY_{uuid.uuid4().hex[:16]}__"
+    run_adb("shell", "log", "-t", LOGCAT_TAG, "-p", "i", boundary)
+    return boundary
+
+
+def hang_up_if_call_dialled(log_text: str) -> bool:
+    """If *log_text* shows a make_call dispatch, end the call at once and return True.
+
+    Called inside every logcat poll loop, before any keep-alive tap, so a dialled
+    call is not left open on the in-call screen. Allowed cases also hang up here;
+    the runners keep their own post-case hang-up.
+    """
+    global _hung_up_this_case
+    if MAKE_CALL_MARKER not in log_text:
+        return False
+    if _hung_up_this_case:
+        return True
+    _hung_up_this_case = True
+    if _real_call_case_allowed:
+        print("  [call] allowed case dialled a call — hanging up at once")
+    else:
+        print("  !!! [call] make_call dispatched by a case that must not dial — hanging up at once !!!")
+    run_adb("shell", "input", "keyevent", "KEYCODE_ENDCALL")
+    return True
+
+
 def capture_fresh_logcat(
     action: Callable[[], None],
     timeout: float = WAIT_SECONDS,
@@ -351,6 +394,8 @@ def capture_fresh_logcat(
             drain()
             text = "\n".join(accumulated)
             filtered = _filter_lines_after_boundary(text, boundary)
+            if hang_up_if_call_dialled(filtered):
+                break
             if expected and expected in filtered:
                 break
             if keep_foreground:
@@ -511,15 +556,23 @@ def stop_keepalive() -> None:
 def _keep_foreground_until_inference_starts(
     timeout: float = 30.0,
     poll_interval: float = 2.0,
+    boundary: str | None = None,
 ) -> None:
     """Keep the app foregrounded until inference actually starts.
     Uses device-side logcat reads to avoid draining the host-side buffer.
+
+    The make_call guard only looks at lines after *boundary*. With no boundary the
+    guard is skipped, so stale lines from earlier cases cannot trigger ENDCALL.
     """
     deadline = time.time() + timeout
     device_logcat_args = ["logcat", "-d", "-s", LOGCAT_TAG + ":D", "InferenceLoadingService:I"]
     while time.time() < deadline:
         time.sleep(poll_interval)
         device_log = run_adb(*device_logcat_args)
+        if boundary is not None and hang_up_if_call_dialled(
+            _filter_lines_after_boundary(device_log, boundary)
+        ):
+            return
         if "InferenceGenerationService" in device_log or "OrchTest:" in device_log:
             return
         _tap_keepalive()
@@ -543,6 +596,7 @@ def harness_token_extras() -> list[str]:
 
 def send_text(text: str, wait_for_inference: bool = True) -> None:
     """Deliver *text* via ``chat_input`` extra to ChatViewModel."""
+    boundary = write_log_boundary()
     run_adb(
         "shell",
         "am",
@@ -557,7 +611,7 @@ def send_text(text: str, wait_for_inference: bool = True) -> None:
         shlex.quote(text),
     )
     if wait_for_inference:
-        _keep_foreground_until_inference_starts()
+        _keep_foreground_until_inference_starts(boundary=boundary)
 
 
 def send_quick_action(text: str) -> None:

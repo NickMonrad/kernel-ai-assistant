@@ -38,4 +38,7 @@ interface MessageDao {
 
     @Query("UPDATE messages SET toolCallJson = :toolCallJson WHERE id = :id")
     suspend fun updateToolCallJson(id: String, toolCallJson: String?)
+
+    @Query("UPDATE messages SET engine_content = :engineContent WHERE id = :id")
+    suspend fun updateEngineContent(id: String, engineContent: String?)
 }

@@ -2,13 +2,16 @@ package com.kernel.ai.core.inference
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.inference.diagnostics.EngineActivation
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
@@ -52,12 +55,15 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
@@ -69,10 +75,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "LiteRtInferenceEngine"
+
+/** A daemon thread for native conversation calls (#2562). A stuck call must not keep the JVM alive. */
+private fun newNativeCallExecutor(): ExecutorService =
+    Executors.newSingleThreadExecutor { r -> Thread(r, "LiteRtNativeCall").apply { isDaemon = true } }
 private val toolCallJsonSerializer = GsonBuilder().serializeNulls().create()
 private const val SCREEN_INTERACTIVE_POLL_MS = 500L
 private const val SCREEN_INTERACTIVE_TIMEOUT_MS = 10_000L
 private const val GPU_INIT_TIMEOUT_MS = 60_000L
+/** Bound on one native conversation create or close (#2562). It matches GPU_INIT_TIMEOUT_MS: past it the handle is abandoned. */
+private const val NATIVE_REBUILD_TIMEOUT_MS = 60_000L
+/** How long a lock held by a native close may block the llm-inference thread before the close is skipped (#2562). */
+private const val CLOSE_LOCK_WAIT_MS = 2_000L
 /** Debug-only global setting for same-build A/B; releases never restart periodically. */
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
@@ -101,6 +115,9 @@ internal fun isThinkingBudgetExceeded(visibleChunks: Int, thinkingChars: Int): B
 /**
  * Wall-clock backstop for a thinking pass with no visible text (#2419). Timed from the first fed thought callback, so prefill
  * is excluded. The char budget never fired on a real 164 s stall, so this runs on a timer and does not need a callback.
+ *
+ * The same value bounds a send with no visible text from its start (#2591), plus a [prefillAllowanceMs] for its prompt, so
+ * a long-context prefill on CPU or a hot phone is not cut.
  */
 internal const val THINKING_WALL_CLOCK_MS = 100_000L
 
@@ -116,6 +133,41 @@ internal fun isThinkingWallClockExceeded(
     nowMs: Long,
     limitMs: Long = THINKING_WALL_CLOCK_MS,
 ): Boolean = visibleChunks == 0 && thinkingStartedMs != null && nowMs - thinkingStartedMs >= limitMs
+
+/**
+ * Time bound for a send with no visible text, timed from the start of that send (#2591). Unlike the thinking clock it does
+ * not wait for a thought callback, so a native pass that never reports anything still ends. Used for a thinking pass with no
+ * thought, the final retry, and a pass after a side-effecting tool.
+ */
+internal fun isSendWithoutVisibleTextTimedOut(visibleChunks: Int, sendStartMs: Long, nowMs: Long, limitMs: Long): Boolean =
+    visibleChunks == 0 && nowMs - sendStartMs >= limitMs
+
+/** Watchdog reasons that come from [isSendWithoutVisibleTextTimedOut] start with this prefix (#2591). */
+internal const val WATCHDOG_SEND_TIMEOUT_PREFIX = "pass_timeout_"
+
+/** Conservative prefill speed used to size the send timeout for a long prompt, so a slow CPU or hot phone is not cut (#2591). */
+internal const val PREFILL_CPU_SAFE_TOKENS_PER_SEC = 20L
+
+/**
+ * Extra time a send may spend on prefill before the send timeout applies (#2591). Sized from the prompt's characters at
+ * [THINKING_CHARS_PER_TOKEN] per token, which overestimates tokens and so errs toward a longer allowance.
+ * The native tool declarations (about 1k tokens) are not counted here; the base limit covers them (#2591).
+ */
+internal fun prefillAllowanceMs(promptChars: Int): Long =
+    (promptChars / THINKING_CHARS_PER_TOKEN) * 1_000L / PREFILL_CPU_SAFE_TOKENS_PER_SEC
+
+/**
+ * Idle bound for a pass that has shown visible text (#2595). Measured from the last visible token, not the send start, and
+ * never while a tool runs. Generous on purpose: a long CPU pause is not a stall, but a silent native stream holds the lock.
+ */
+internal const val PASS_IDLE_AFTER_TEXT_MS = 90_000L
+
+/** Debug-only override for [PASS_IDLE_AFTER_TEXT_MS], read from Settings.Global like [DEBUG_THINKING_WALL_CLOCK_SETTING] (#2595). */
+private const val DEBUG_IDLE_AFTER_TEXT_SETTING = "pr2595_idle_after_text_ms"
+
+/** True when a pass with visible text has had no visible token for [limitMs] (#2595). */
+internal fun isIdleAfterTextTimedOut(visibleChunks: Int, lastVisibleMs: Long, nowMs: Long, limitMs: Long): Boolean =
+    visibleChunks > 0 && nowMs - lastVisibleMs >= limitMs
 
 /** The one tool with no side effect: it only loads skill instructions. Any other tool call stops the thinking cuts (#2419). */
 private const val READ_ONLY_TOOL_NAME = "load_skill"
@@ -992,6 +1044,27 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Native conversation rebuilds since engine init, logged with a reason (#1920). */
     private var conversationRebuildCount = 0
 
+    /** Activation of the engine that reached READY; the #2665 M3 generation hook checks it. */
+    @Volatile
+    private var activeEngineActivation: ActivationDataType? = null
+
+    /** #2665 M2: a guarded launch counts at most one clean launch per process. */
+    private var killGuardLaunchCounted = false
+
+    /** #2665 M3: a FLOAT32 engine reached READY; the marker clears on the first completed FLOAT32 generation or the survival timer. */
+    @Volatile
+    private var killGuardFloat32ProofPending = false
+
+    /** #2665: the survival timer job. Kept so shutdown, release and re-init can cancel it (MEDIUM). */
+    private var killGuardSurvivalJob: Job? = null
+
+    /**
+     * #2665 MEDIUM: this process wrote the marker during a FLOAT32 attempt. A marker found at a
+     * lazy re-init is then this process's own, not a kill from a previous launch, so the re-init
+     * retries FLOAT32 instead of running guarded at default precision.
+     */
+    private var float32MarkerWrittenThisProcess = false
+
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -1138,8 +1211,41 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Overrides [THINKING_WALL_CLOCK_MS] so tests can exercise the wall-clock cut (#2419). */
     internal var thinkingWallClockOverrideMs: Long? = null
 
+    /** Overrides [PASS_IDLE_AFTER_TEXT_MS] so tests can cut a pass that went silent after visible text (#2595). */
+    internal var idleAfterTextOverrideMs: Long? = null
+
     /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for the thinking-cut settle so tests can exercise its timeout (#2419). */
     internal var thinkingCutSettleOverrideMs: Long? = null
+
+    /** Overrides [THINKING_WATCHDOG_TICK_MS] so tests do not wait for real one-second ticks (#2490). */
+    internal var thinkingWatchdogTickOverrideMs: Long? = null
+
+    /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for [cancelAndSettle] so tests exercise its bound without a 5 s wait (#2490). */
+    internal var nativeSettleTimeoutOverrideMs: Long? = null
+
+    /** Overrides [FLOAT32_KILL_GUARD_SURVIVAL_MS] so tests exercise the #2665 M3 survival timer. */
+    internal var float32KillGuardSurvivalOverrideMs: Long? = null
+
+    /**
+     * Held while a native conversation is closed, and by [cancelGeneration] while it cancels a one-shot. That cancel
+     * runs on the caller's thread without [generationMutex], so without this lock the one-shot's restore could close
+     * the conversation between cancelProcess()'s alive check and its native call (#2490).
+     */
+    @Volatile
+    private var conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
+
+    /** Id of the one-shot holding [generationMutex], or 0. Read by [cancelGeneration] (#2490). */
+    private val activeOneShotId = java.util.concurrent.atomic.AtomicLong(0L)
+    private val oneShotIds = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * Id of a one-shot that [cancelGeneration] asked to stop. The one-shot checks it after its install and before its
+     * send, so a Stop that could not cancel native work (no send yet, or a close in progress) is not lost (#2490).
+     */
+    private val pendingOneShotCancelId = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** Test seam: runs at the end of a one-shot's terminal callback, before it settles (#2490). Null in production. */
+    internal var terminalCallbackTestHook: (() -> Unit)? = null
 
     /**
      * A conversation whose cancelled native task did not settle after a thinking cut (#2419). [safeClose] leaves it open
@@ -1150,6 +1256,33 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Serializes initialization; duplicate callers wait and reuse a successful initialization. */
     private val initializationMutex = Mutex()
+
+    /**
+     * Set when a native conversation create or close did not return within [NATIVE_REBUILD_TIMEOUT_MS] (#2562). The
+     * handles are abandoned, not closed. Native calls throw and the engine reports not ready until a later [initialize]
+     * succeeds, which is refused while the abandoned engine is still open or after a second hang.
+     */
+    @Volatile
+    private var nativeBroken = false
+
+    /** Native calls abandoned in this process. A second one leaves the engine unavailable until restart (#2562). */
+    private val nativeHangCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * True while an abandoned engine is still open. Its close is queued behind the stuck native call, so it runs only
+     * once that call returns, and [initialize] is refused until then (#2562).
+     */
+    private val abandonedEngineOpen = AtomicBoolean(false)
+
+    /** Test seam: overrides [NATIVE_REBUILD_TIMEOUT_MS] so the bound is exercised without a 60 s wait (#2562). */
+    internal var nativeRebuildTimeoutOverrideMs: Long? = null
+
+    /**
+     * Single thread for native conversation creates and closes under generationMutex. One thread keeps those calls on the
+     * same thread across rebuilds. After an abandonment it is replaced, because the stuck call still occupies the old one.
+     */
+    @Volatile
+    private var nativeCallExecutor: ExecutorService = newNativeCallExecutor()
 
     // -------------------------------------------------------------------------
     // Lifecycle
@@ -1187,6 +1320,19 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun initialize(config: ModelConfig) {
         initializationMutex.withLock {
             if (_isReady.value) return@withLock
+            // Re-initialising after a stuck native call is refused while the abandoned engine still holds its memory, and
+            // after a second hang (#2562). The caller gets a clear error and does not load a second engine on top of it.
+            if (nativeHangCount.get() >= 2) {
+                throw InferenceException("Engine is unavailable after repeated stuck native calls; restart the app (#2562)")
+            }
+            if (abandonedEngineOpen.get()) {
+                throw InferenceException("The previous engine is still releasing after a stuck native call; try again later (#2562)")
+            }
+            // #2665 MEDIUM: cancel a stale survival timer and reset the proof state before a new
+            // init, so a timer from a previous engine cannot clear this engine's marker.
+            killGuardSurvivalJob?.cancel()
+            killGuardFloat32ProofPending = false
+            activeEngineActivation = null
 
             try {
                 JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.START)
@@ -1260,6 +1406,12 @@ class LiteRtInferenceEngine @Inject constructor(
                             eng.createConversation(buildConversationConfig(backendType, resolvedConfig))
                         } catch (e: Throwable) {
                             safeClose(eng, "engine")
+                            // L3 (#2665): a handled failure — clear the marker unless the guard was
+                            // active (M1 rule), so the next launch stays guarded until the guard clears.
+                            // L2: the back-off retries stay.
+                            if (!created.killGuardActive) {
+                                persistFloat32KillGuard(float32KillGuardOnFailure(readFloat32KillGuardState()))
+                            }
                             throw e
                         } finally {
                             resetExperimentalFlags()
@@ -1274,7 +1426,27 @@ class LiteRtInferenceEngine @Inject constructor(
                         _activeBackend.value = backendType
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
+                        nativeBroken = false
                         _isReady.value = true
+                        activeEngineActivation = created.activation
+
+                        // #2665 kill guard: READY alone is not proof a FLOAT32 init survived — the
+                        // process can be killed soon after (M3). The marker clears on the first
+                        // completed FLOAT32 generation or the survival timer. A guarded
+                        // default-precision launch counts at most one clean launch per process (M2).
+                        val countCleanLaunch =
+                            created.reason == EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED && !killGuardLaunchCounted
+                        if (countCleanLaunch) killGuardLaunchCounted = true
+                        val updatedKillGuard = float32KillGuardOnReady(created.killGuardState, countCleanLaunch)
+                        if (updatedKillGuard != created.killGuardState) persistFloat32KillGuard(updatedKillGuard)
+                        if (created.activation == ActivationDataType.FLOAT32) {
+                            killGuardFloat32ProofPending = true
+                            val survivalMs = float32KillGuardSurvivalOverrideMs ?: FLOAT32_KILL_GUARD_SURVIVAL_MS
+                            killGuardSurvivalJob = CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
+                                delay(survivalMs)
+                                clearFloat32KillGuardProof()
+                            }
+                        }
 
                         Log.i(TAG, "Engine ready — backend: $backendType, maxTokens: ${resolvedConfig.maxTokens}")
                         val activation = when (created.activation) {
@@ -1335,13 +1507,16 @@ class LiteRtInferenceEngine @Inject constructor(
             var conversationCloseFailure: Conversation? = null
             var engineCloseFailure: Engine? = null
             try {
-                staleConversation?.close()
+                // Bounded (#2562): a stuck close abandons the handles instead of hanging initialize().
+                if (staleConversation != null) boundedNative("close stale conversation") { staleConversation.close() }
             } catch (error: Exception) {
                 conversationCloseFailure = staleConversation
                 closeFailure = error
             }
+            // Detached before its close: an abandonment then never queues a second close for this engine.
+            engine = null
             try {
-                staleEngine?.close()
+                if (staleEngine != null) boundedNative("close stale engine") { staleEngine.close() }
             } catch (error: Exception) {
                 engineCloseFailure = staleEngine
                 if (closeFailure == null) {
@@ -1351,9 +1526,15 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
             }
 
-            // Preserve any object whose close failed so a later retry can release it again.
-            conversation = conversationCloseFailure
-            engine = engineCloseFailure
+            if (nativeBroken) {
+                // A stuck close abandoned the handles. They must not be restored, or they would be closed again (#2562).
+                conversation = null
+                engine = null
+            } else {
+                // Preserve any object whose close failed so a later retry can release it again.
+                conversation = conversationCloseFailure
+                engine = engineCloseFailure
+            }
             closeFailure?.let {
                 throw InferenceException(
                     "Could not release the previous native engine before retrying initialization.",
@@ -1374,10 +1555,15 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
-    private fun debugThinkingWallClockMs(): Long? {
+    private fun debugThinkingWallClockMs(): Long? = debugSettingMs(DEBUG_THINKING_WALL_CLOCK_SETTING)
+
+    /** Debug builds only: the [DEBUG_IDLE_AFTER_TEXT_SETTING] override in ms, or null when unset (#2595). */
+    private fun debugIdleAfterTextMs(): Long? = debugSettingMs(DEBUG_IDLE_AFTER_TEXT_SETTING)
+
+    private fun debugSettingMs(name: String): Long? {
         if (!BuildConfig.DEBUG) return null
         return try {
-            Settings.Global.getLong(context.contentResolver, DEBUG_THINKING_WALL_CLOCK_SETTING, 0L).takeIf { it > 0 }
+            Settings.Global.getLong(context.contentResolver, name, 0L).takeIf { it > 0 }
         } catch (e: Exception) {
             null
         }
@@ -1425,8 +1611,9 @@ class LiteRtInferenceEngine @Inject constructor(
             // Wait for generationMutex so we don't close the conversation while
             // generate() or generateOnce() is suspended mid-flight using it.
             generationMutex.withLock {
-                safeClose(conversation, "conversation")
+                val old = conversation
                 conversation = null
+                closeConversationBounded(old, "conversation")
                 try {
                     conversation = createConversationRebuild(eng, backend, config, "resetConversation")
                 } finally {
@@ -1470,7 +1657,7 @@ class LiteRtInferenceEngine @Inject constructor(
         val oldConversation = conversation
         conversation = null
         try {
-            oldConversation?.close()
+            if (oldConversation != null) boundedNative("close aborted conversation") { oldConversation.close() }
         } catch (e: Exception) {
             _isReady.value = false
             throw InferenceException("Failed to close aborted native conversation; engine is unavailable", e)
@@ -1534,10 +1721,21 @@ class LiteRtInferenceEngine @Inject constructor(
         withContext(LlmDispatcher) {
             _isReady.value = false
             _isGenerating.value = false
-            safeCancel(conversation)
-            safeClose(conversation, "conversation")
+            // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
+            killGuardSurvivalJob?.cancel()
+            // L1 (#2665): the shutdown cancels the survival timer before the M3 proof completes.
+            // The process was healthy enough to shut down, so a later cached-process kill is not an
+            // FP32-init kill: clear the marker but keep the back-off retries.
+            if (killGuardFloat32ProofPending) {
+                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            }
+            killGuardFloat32ProofPending = false
+            activeEngineActivation = null
+            // Detached before it is closed, so cancelGeneration never reaches it while the engine goes (#2490).
+            val conv = detachConversation()
+            safeCancel(conv)
+            safeClose(conv, "conversation")
             safeClose(engine, "engine")
-            conversation = null
             installedConfig = null
             engine = null
             _activeBackend.value = null
@@ -1556,15 +1754,32 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
+        if (generationMutex.isLocked) {
+            // A native rebuild or close may be stuck under the mutex. Teardown would wait on the Engine monitor from
+            // LlmDispatcher, so skip it: the engine stays loaded and the next memory-pressure event can retry (#2562).
+            Log.w(TAG, "releaseForMemoryPressure skipped: generation mutex is held")
+            return
+        }
         _isReady.value = false
         _isGenerating.value = false
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
         _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
-            safeCancel(conversation)
-            safeClose(conversation, "conversation")
+            // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
+            // before the teardown suspends on the native closes.
+            killGuardSurvivalJob?.cancel()
+            // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
+            // The process was healthy enough to handle the release, so a later cached-process kill
+            // is not an FP32-init kill: clear the marker but keep the back-off retries.
+            if (killGuardFloat32ProofPending) {
+                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            }
+            killGuardFloat32ProofPending = false
+            activeEngineActivation = null
+            val conv = detachConversation()
+            safeCancel(conv)
+            safeClose(conv, "conversation")
             safeClose(engine, "engine")
-            conversation = null
             installedConfig = null
             engine = null
             _activeBackend.value = null
@@ -1640,6 +1855,8 @@ class LiteRtInferenceEngine @Inject constructor(
 
         fun releaseGenerationLock(stream: ActiveStreamGeneration?, lingerAfterCompletion: Boolean = false) {
             if (!lockReleased.compareAndSet(false, true)) return
+            // #2665 M3: a normally completed chat generation is survival proof for a FLOAT32 init.
+            if (lingerAfterCompletion) noteFloat32GenerationCompleted()
             activeStreamGeneration.compareAndSet(stream, null)
             _isGenerating.value = false
             try {
@@ -1687,7 +1904,27 @@ class LiteRtInferenceEngine @Inject constructor(
         val fedCharsBeforeVisible = AtomicInteger(0)
         // Wall-clock backstop inputs (#2419): when the first thought callback arrived, and when any callback last arrived.
         val thinkingStartedMs = AtomicLong(-1L)
+        // When the current send began. Reset per send, like thinkingStartedMs, so a tool continuation is timed from its own start (#2591).
+        val sendStartedMs = AtomicLong(start)
+        // Prefill allowance for the send timeout, from this pass's prompt size. An explicit override drops it, so a short
+        // test or device value bounds the whole pass (#2591).
+        // An explicit override (test or debug setting) drops every prefill allowance, so the value bounds the whole pass (#2591, #2603).
+        val prefillOverridden = thinkingWallClockOverrideMs != null || debugThinkingWallClockMs() != null
+        val sendAllowanceMs = if (prefillOverridden) {
+            0L
+        } else {
+            prefillAllowanceMs((chatConfig?.systemPrompt?.length ?: 0) + userMessage.length)
+        }
         val lastCallbackMs = AtomicLong(start)
+        // When the last visible token was emitted, or when a tool finished (#2595). The idle cut after text is measured from this.
+        val lastVisibleMs = AtomicLong(start)
+        val idleAfterTextMs = idleAfterTextOverrideMs ?: debugIdleAfterTextMs() ?: PASS_IDLE_AFTER_TEXT_MS
+        // Extra idle time for the first visible token after a tool: the continuation prefills the tool's response (#2603, M2).
+        // Set when a tool ends, cleared by the next visible token.
+        val idleAllowanceMs = AtomicLong(0L)
+        // The idle bound from the last activity. Activity is a visible token or any callback, so steady thought after text is not cut (#2603, L1).
+        fun lastActivityMs(): Long = maxOf(lastVisibleMs.get(), lastCallbackMs.get())
+        fun idleLimitMs(): Long = idleAfterTextMs + idleAllowanceMs.get()
         var lastTracedFedChars = 0
         // Set once a runaway pass is cut; completed by the last send's terminal native callback (#2419). The cut waits for it
         // before releasing the lock, so the retry's conversation rebuild never closes the conversation under a running decode.
@@ -1696,6 +1933,10 @@ class LiteRtInferenceEngine @Inject constructor(
         val sendSettled = AtomicReference(CompletableDeferred(Unit))
         // A tool other than load_skill has run in this pass: it may have had side effects, so the pass is never cut (#2419).
         val sideEffectToolRan = AtomicBoolean(false)
+        // A tool is executing now. Set under the terminal lock with sideEffectToolRan, and never cut while set: a cut
+        // during a tool would end the turn while the action still runs, and the user would repeat it (#2591).
+        // A tool that never returns blocks the cut by design, so each tool relies on its own IO or network timeout (#2591).
+        val toolInFlight = AtomicBoolean(false)
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
         val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
@@ -1722,18 +1963,64 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.i(TAG, "TTFT (Time to First Token): ${firstTokenMs}ms [backend=${_activeBackend.value}]")
             }
             visibleChunkCount.incrementAndGet()
+            lastVisibleMs.set(System.currentTimeMillis())
+            idleAllowanceMs.set(0L)
             trySend(GenerationResult.Token(delta))
         }
 
-        // Shared by the char budget (reason thinking_budget_exceeded) and the wall-clock backstop (thinking_wallclock_exceeded).
-        fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String) {
-            stream.cutThinkingBudget(stillRunaway = { visibleChunkCount.get() == 0 && !sideEffectToolRan.get() }) {
+        // A pass that showed visible text then went silent past the idle bound (#2595). The partial text is kept and the
+        // flow ends with Complete(interruptedAfterText). Checked under the terminal lock, and never while a tool runs.
+        // Returns false when the cut was refused (a tool started or a token raced the locked check), so the watchdog keeps running (#2603 review H2).
+        fun cutIdleAfterText(stream: ActiveStreamGeneration): Boolean {
+            val cut = stream.cutThinkingBudget(
+                stillRunaway = {
+                    !toolInFlight.get() && isIdleAfterTextTimedOut(
+                        visibleChunks = visibleChunkCount.get(),
+                        lastVisibleMs = lastActivityMs(),
+                        nowMs = System.currentTimeMillis(),
+                        limitMs = idleLimitMs(),
+                    )
+                },
+            ) {
                 thinkingCut.set(true)
                 Log.w(
                     TAG,
-                    "$reason thought_tokens=${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
-                        "elapsed_ms=${System.currentTimeMillis() - start} budget_tokens=$THINKING_BUDGET_TOKENS " +
-                        "visibleChunks=0",
+                    "thinking_trace watchdog_cut reason=pass_idle_after_text visibleChunks=${visibleChunkCount.get()} " +
+                        "idle_ms=${System.currentTimeMillis() - lastActivityMs()} " +
+                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "side_effect_tool=${sideEffectToolRan.get()}",
+                )
+                trySend(
+                    GenerationResult.Complete(
+                        durationMs = System.currentTimeMillis() - start,
+                        interruptedAfterText = true,
+                    ),
+                )
+                close()
+            }
+            if (!cut) Log.d(TAG, "thinking_trace idle_after_text_cut_skipped")
+            return cut
+        }
+
+        // Shared by the char budget, the wall-clock backstop, and the send timeouts (#2591). A send timeout ends a pass that
+        // ran a side-effecting tool too: the cut keeps the tool's result, and the caller never re-runs the tool.
+        // Returns false when the cut was refused, so the watchdog keeps running (#2603 review H2).
+        fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String): Boolean {
+            val sendTimeout = reason.startsWith(WATCHDOG_SEND_TIMEOUT_PREFIX)
+            return stream.cutThinkingBudget(
+                // Checked under the terminal lock, the same lock the tool-in-flight flag is set under (#2591).
+                stillRunaway = {
+                    visibleChunkCount.get() == 0 && !toolInFlight.get() && (sendTimeout || !sideEffectToolRan.get())
+                },
+            ) {
+                thinkingCut.set(true)
+                Log.w(
+                    TAG,
+                    "thinking_trace watchdog_cut reason=$reason thought_tokens=" +
+                        "${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
+                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "budget_tokens=$THINKING_BUDGET_TOKENS thought_started=${thinkingStartedMs.get() >= 0} " +
+                        "side_effect_tool=${sideEffectToolRan.get()} final_retry=$finalRetry visibleChunks=0",
                 )
                 trySend(GenerationResult.Complete(durationMs = System.currentTimeMillis() - start))
                 close()
@@ -1757,13 +2044,32 @@ class LiteRtInferenceEngine @Inject constructor(
         // Timer-based watchdog (#2419). A stuck native stream sends no callbacks, so this cannot depend on one. Both cuts run
         // here, never inside a native callback, so native cancel is not called from LiteRT-LM's own callback thread.
         // Debug builds log a trace line every THINKING_TRACE_EVERY_CHARS fed chars and when callbacks go silent. Every build
-        // cuts a pass with no visible text that has thought past THINKING_BUDGET_TOKENS or THINKING_WALL_CLOCK_MS.
+        // cuts a pass with no visible text that has thought past THINKING_BUDGET_TOKENS or THINKING_WALL_CLOCK_MS. A send with
+        // no visible text past its send timeout is cut too, including the final retry, a tool continuation, and a pass that
+        // never reports a thought (#2591). Never while a tool is executing (toolInFlight).
         val wallClockMs = thinkingWallClockOverrideMs ?: debugThinkingWallClockMs() ?: THINKING_WALL_CLOCK_MS
+        val watchdogTickMs = thinkingWatchdogTickOverrideMs ?: THINKING_WATCHDOG_TICK_MS
         val thinkingWatchdog = launch {
             var lastSilenceLogMs = 0L
             while (true) {
-                delay(THINKING_WATCHDOG_TICK_MS)
-                if (visibleChunkCount.get() > 0 || !stream.isActive()) return@launch
+                delay(watchdogTickMs)
+                if (!stream.isActive()) return@launch
+                if (visibleChunkCount.get() > 0) {
+                    // Visible text has started: only the idle bound from the last token applies (#2595). The thought
+                    // budgets below never cut a pass with visible text.
+                    if (!toolInFlight.get() &&
+                        isIdleAfterTextTimedOut(
+                            visibleChunks = visibleChunkCount.get(),
+                            lastVisibleMs = lastActivityMs(),
+                            nowMs = System.currentTimeMillis(),
+                            limitMs = idleLimitMs(),
+                        ) &&
+                        cutIdleAfterText(stream)
+                    ) {
+                        return@launch
+                    }
+                    continue
+                }
                 val now = System.currentTimeMillis()
                 if (BuildConfig.DEBUG) {
                     val silentMs = now - lastCallbackMs.get()
@@ -1777,21 +2083,32 @@ class LiteRtInferenceEngine @Inject constructor(
                     }
                 }
                 val thoughtStarted = thinkingStartedMs.get().takeIf { it >= 0 }
+                val sendTimedOut = isSendWithoutVisibleTextTimedOut(
+                    visibleChunks = visibleChunkCount.get(),
+                    sendStartMs = sendStartedMs.get(),
+                    nowMs = now,
+                    limitMs = wallClockMs + sendAllowanceMs,
+                )
                 val reason = when {
-                    // The final retry is the last pass before the fallback, and its conversation has no thought channel:
-                    // a cut there only swaps a late answer for the fallback (#2419). A low-room thinking-off pass is cut.
-                    finalRetry -> null
-                    // A side-effecting tool ran: a cut would make the blank-response retry run it again.
-                    sideEffectToolRan.get() -> null
+                    // A side-effecting tool ran: the char budget and thought clock stay off, so a cut cannot make the
+                    // blank-response retry run the tool again. Only the send timeout ends the pass, with the tool's result (#2591).
+                    sideEffectToolRan.get() ->
+                        if (sendTimedOut) "${WATCHDOG_SEND_TIMEOUT_PREFIX}side_effect" else null
+                    // The final retry has no thought channel, so the thought budgets do not apply. It is still bounded (#2591).
+                    finalRetry -> if (sendTimedOut) "${WATCHDOG_SEND_TIMEOUT_PREFIX}final_retry" else null
                     isThinkingBudgetExceeded(visibleChunkCount.get(), fedCharsBeforeVisible.get()) -> "thinking_budget_exceeded"
                     isThinkingWallClockExceeded(visibleChunkCount.get(), thoughtStarted, now, wallClockMs) ->
                         "thinking_wallclock_exceeded"
+                    // One send-timeout branch for every other pass with no visible text (#2591). A thinking pass with a
+                    // started thought is bounded by the thought clock above; this branch covers the rest, including
+                    // thinking-off passes, which had no bound before.
+                    sendTimedOut && (!thinkingEnabledForGeneration || thoughtStarted == null) ->
+                        if (thinkingEnabledForGeneration) "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_thought"
+                        else "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_visible_text"
                     else -> null
                 }
-                if (reason != null) {
-                    cutRunawayThinking(stream, reason)
-                    return@launch
-                }
+                // A refused cut keeps the watchdog running: the next tick checks again (#2603 review H2).
+                if (reason != null && cutRunawayThinking(stream, reason)) return@launch
             }
         }
 
@@ -1808,6 +2125,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // Budget and clock are per send: a tool continuation starts from zero (#2419).
                 fedCharsBeforeVisible.set(0)
                 thinkingStartedMs.set(-1L)
+                sendStartedMs.set(System.currentTimeMillis())
                 lastTracedFedChars = 0
                 val settled = CompletableDeferred<Unit>()
                 sendSettled.set(settled)
@@ -1855,9 +2173,16 @@ class LiteRtInferenceEngine @Inject constructor(
                                     thinkingStartedMs.set(-1L)
                                     // Marked under the terminal lock, so a cut decided at the same moment sees it (#2419).
                                     val sideEffecting = message.toolCalls.any { it.name != READ_ONLY_TOOL_NAME }
-                                    if (!stream.whileActive { if (sideEffecting) sideEffectToolRan.set(true) }) return
+                                    // toolInFlight is set in the same locked call, so no cut can land between the two flags (#2591).
+                                    if (!stream.whileActive {
+                                            if (sideEffecting) sideEffectToolRan.set(true)
+                                            toolInFlight.set(true)
+                                        }
+                                    ) return
                                     val toolResponses = ArrayList<Content>(message.toolCalls.size)
                                     var activeToolName = "unknown"
+                                    // Size of the responses the continuation prefills, for its idle allowance (#2603, M2).
+                                    var toolResultChars = 0
                                     try {
                                         for (toolCall in message.toolCalls) {
                                             if (!stream.isActive()) return
@@ -1878,6 +2203,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                                 )
                                             }
                                             if (!stream.isActive()) return
+                                            toolResultChars += result.toString().length
                                             toolResponses += Content.ToolResponse(toolCall.name, result)
                                         }
                                     } catch (e: Exception) {
@@ -1896,6 +2222,16 @@ class LiteRtInferenceEngine @Inject constructor(
                                             close(InferenceException("Tool execution failed: ${e.message}", e))
                                         }
                                         return
+                                    } finally {
+                                        // The tool returned or failed: the send clock restarts from here, so a slow tool
+                                        // does not count against the continuation's timeout (#2591). The clock restarts
+                                        // before the flag clears, so a cut check never sees a stale start with the flag down.
+                                        sendStartedMs.set(System.currentTimeMillis())
+                                        // The idle clock restarts too: the time a tool ran is not silence (#2595).
+                                        lastVisibleMs.set(System.currentTimeMillis())
+                                        // The continuation's first visible token gets the prefill allowance for the tool response (#2603, M2).
+                                        idleAllowanceMs.set(if (prefillOverridden) 0L else prefillAllowanceMs(toolResultChars))
+                                        toolInFlight.set(false)
                                     }
 
                                     if (stream.isActive()) {
@@ -1996,7 +2332,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                         Log.i(
                                             TAG,
                                             "Generation complete: total=${durationMs}ms, TTFT=${firstTokenMs}ms, " +
-                                                "visibleChunks=${visibleChunkCount.get()} [backend=${_activeBackend.value}]",
+                                                "visibleChunks=${visibleChunkCount.get()} [backend=${_activeBackend.value}] " +
+                                                thermalLogFields(context),
                                         )
                                         Log.d(
                                             TAG,
@@ -2039,10 +2376,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                 }
                                 stream.finish {
                                     if (throwable is CancellationException) {
-                                        Log.i(TAG, "Generation cancelled by user")
+                                        Log.i(TAG, "Generation cancelled by user ${thermalLogFields(context)}")
                                         close()
                                     } else {
-                                        Log.e(TAG, "Generation error", throwable)
+                                        Log.e(TAG, "Generation error ${thermalLogFields(context)}", throwable)
                                         close(liteRtGenerationFailure("Generation failed: ${throwable.message}", throwable))
                                     }
                                 }
@@ -2177,9 +2514,27 @@ class LiteRtInferenceEngine @Inject constructor(
             activeStream.cancelAndClose()
             return
         }
-        // No chat stream: a one-shot generation may be running on the shared conversation.
-        conversation?.let { conv -> if (_isGenerating.value) cancelConversation(conv) }
-        _isGenerating.value = false
+        // No chat stream: a one-shot generation may be running on the shared conversation. Record the Stop first, so a
+        // one-shot that has not sent yet stops before its send (#2490).
+        activeOneShotId.get().takeIf { it != 0L }?.let { pendingOneShotCancelId.set(it) }
+        // A close in progress holds the lock: never block the caller on it. The one-shot then still owns _isGenerating
+        // and clears it when it ends. Clearing it here would let a later Stop or a teardown treat a running decode as
+        // idle (#2490).
+        val lock = conversationCloseLock
+        if (lock.tryLock()) {
+            try {
+                val conv = conversation
+                if (conv != null && _isGenerating.value) cancelConversation(conv)
+            } catch (e: Exception) {
+                // Closed after the read: cancelProcess() throws before any native call.
+                Log.w(TAG, "cancelGeneration: one-shot cancel failed — ignoring", e)
+            } finally {
+                lock.unlock()
+            }
+            _isGenerating.value = false
+        } else {
+            Log.d(TAG, "cancelGeneration: conversation close in progress; one-shot stop deferred to its send")
+        }
         InferenceGenerationService.stop(context)
     }
 
@@ -2199,9 +2554,12 @@ class LiteRtInferenceEngine @Inject constructor(
         thinkingEnabled: Boolean?,
         stopOnFirstJsonObject: Boolean,
     ): String =
-        (generateOnceOutcome(prompt, systemPrompt, thinkingEnabled, stopOnFirstJsonObject) as? OneShotOutcome.Completed)
-            ?.text
-            .orEmpty()
+        when (val outcome = generateOnceOutcome(prompt, systemPrompt, thinkingEnabled, stopOnFirstJsonObject)) {
+            is OneShotOutcome.Completed -> outcome.text
+            // A Stop is a cancel, not an empty answer: callers that retry on "" would send a new inference after it (#2504).
+            OneShotOutcome.Stopped -> throw CancellationException("one-shot stopped")
+            else -> ""
+        }
 
     override suspend fun generateOnceOutcome(
         prompt: String,
@@ -2213,10 +2571,7 @@ class LiteRtInferenceEngine @Inject constructor(
             val chat = chatConfig ?: return@withContext OneShotOutcome.NotReady
             val requestedSystemPrompt = systemPrompt?.takeIf { it.isNotBlank() }
             val requestedThinkingEnabled = thinkingEnabled ?: chat.thinkingEnabled
-            val requestedConfig = chat.copy(
-                systemPrompt = requestedSystemPrompt ?: chat.systemPrompt,
-                thinkingEnabled = requestedThinkingEnabled,
-            )
+            val requestedConfig = oneShotConfigFor(chat, requestedSystemPrompt, requestedThinkingEnabled)
             val shouldSwapConfig = requestedConfig != chat
             val timeoutMs = generateOnceTimeoutOverrideMs ?: if (requestedSystemPrompt != null) 60_000L else 30_000L
 
@@ -2235,10 +2590,16 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.w(TAG, "generateOnce: failed to acquire mutex after 5s — engine busy")
                 return@withContext OneShotOutcome.Busy
             }
+            // Register the one-shot before it reports generating, so a Stop that sees isGenerating always finds it.
+            val oneShotId = oneShotIds.incrementAndGet()
+            activeOneShotId.set(oneShotId)
             _isGenerating.value = true
             var serviceStarted = false
             var sentConversation: Conversation? = null
             val nativeSettled = CompletableDeferred<Unit>()
+            // Set by a terminal callback before it wakes the waiter: native work has ended, so the waiter must not cancel
+            // it, only wait for the callback to return (#2490).
+            val nativeTerminal = AtomicBoolean(false)
             try {
                 installConversationLocked(
                     requestedConfig,
@@ -2313,13 +2674,19 @@ class LiteRtInferenceEngine @Inject constructor(
                                 }
                             }
 
+                            // A terminal callback sets nativeTerminal before it wakes the waiter, and completes
+                            // nativeSettled last, in finally. The waiter then never cancels a task that has ended, and
+                            // never closes the conversation before this callback has done its work (#2418, #2490).
                             override fun onDone() {
                                 // Terminal unless a tool continuation was sent: its own callback settles then (#2418, #2419).
                                 var continuationSent = false
                                 try {
                                     val toolResponse = pendingToolResponse
                                     if (toolResponse != null) {
-                                        if (continuationScheduled || finished.get()) return
+                                        if (continuationScheduled || finished.get()) {
+                                            nativeTerminal.set(true)
+                                            return
+                                        }
                                         continuationScheduled = true
                                         try {
                                             sendMessage { callback ->
@@ -2327,28 +2694,35 @@ class LiteRtInferenceEngine @Inject constructor(
                                             }
                                             continuationSent = true
                                         } catch (e: Exception) {
+                                            nativeTerminal.set(true)
                                             if (finished.compareAndSet(false, true)) {
                                                 latch.completeExceptionally(e)
                                             }
                                         }
                                         return
                                     }
+                                    nativeTerminal.set(true)
                                     if (continuationScheduled) return
                                     if (finished.compareAndSet(false, true)) {
                                         latch.complete(response.toString())
                                     }
                                 } finally {
-                                    if (!continuationSent) nativeSettled.complete(Unit)
+                                    if (!continuationSent) {
+                                        terminalCallbackTestHook?.invoke()
+                                        nativeSettled.complete(Unit)
+                                    }
                                 }
                             }
 
                             override fun onError(throwable: Throwable) {
                                 try {
+                                    nativeTerminal.set(true)
                                     markConversationPoisoned(conv)
                                     if (!continuationScheduled && finished.compareAndSet(false, true)) {
                                         latch.completeExceptionally(throwable)
                                     }
                                 } finally {
+                                    terminalCallbackTestHook?.invoke()
                                     nativeSettled.complete(Unit)
                                 }
                             }
@@ -2357,6 +2731,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
 
                 currentCoroutineContext().ensureActive()
+                if (pendingOneShotCancelId.get() == oneShotId) {
+                    Log.d(TAG, "generateOnce: stopped before send")
+                    return@withContext OneShotOutcome.Stopped
+                }
                 conversationDirty = true
                 try {
                     InferenceGenerationService.startInternal(context)
@@ -2374,18 +2752,36 @@ class LiteRtInferenceEngine @Inject constructor(
                         if (requestedThinkingEnabled) mapOf("enable_thinking" to true) else emptyMap(),
                     )
                 }
+                // A Stop between the check above and the send found nothing running to cancel. Return; the finally
+                // cancels the sent task and waits for it to settle (#2490).
+                if (pendingOneShotCancelId.get() == oneShotId) {
+                    Log.d(TAG, "generateOnce: stopped during send")
+                    return@withContext OneShotOutcome.Stopped
+                }
                 try {
-                    OneShotOutcome.Completed(withTimeout(timeoutMs) { latch.await() })
+                    // #2665 M3: a completed one-shot is survival proof for a FLOAT32 init.
+                    val text = withTimeout(timeoutMs) { latch.await() }
+                    noteFloat32GenerationCompleted()
+                    OneShotOutcome.Completed(text)
                 } catch (e: TimeoutCancellationException) {
                     Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation")
                     OneShotOutcome.TimedOut
+                } catch (e: Exception) {
+                    // A Stop during decode makes the native cancel fail the latch, so the await throws. That is Stopped,
+                    // whichever side of the post-send check the Stop landed on (#2504). Any other cancel still propagates.
+                    if (pendingOneShotCancelId.get() == oneShotId && currentCoroutineContext().isActive) {
+                        Log.d(TAG, "generateOnce: stopped during decode")
+                        OneShotOutcome.Stopped
+                    } else {
+                        throw e
+                    }
                 }
             } finally {
                 // Any exit that can leave native decode running (timeout, cancellation, stop) stops it and waits for
                 // its terminal callback before the conversation is closed or restored (#2418).
                 withContext(NonCancellable) {
                     try {
-                        sentConversation?.let { cancelAndSettle(it, nativeSettled, "generateOnce") }
+                        sentConversation?.let { cancelAndSettle(it, nativeSettled, "generateOnce", nativeTerminal) }
                     } finally {
                         _isGenerating.value = false
                         try {
@@ -2397,6 +2793,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                     installConversationLocked(it, freshHistory = shouldSwapConfig, reason = "generateOnceRestore")
                                 }
                             } finally {
+                                activeOneShotId.set(0L)
+                                pendingOneShotCancelId.compareAndSet(oneShotId, 0L)
                                 generationMutex.unlock()
                             }
                         }
@@ -2469,7 +2867,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 try {
                     // Now safe to swap config and close shared conversation
                     if (shouldSwapConfig) {
-                        safeClose(conversation, "conversation")
+                        closeConversationBounded(conversation, "conversation")
                         // Never keep a closed handle: the restore below must rebuild it (#1920).
                         conversation = null
                     }
@@ -2492,13 +2890,16 @@ class LiteRtInferenceEngine @Inject constructor(
                     ExperimentalFlags.enableConversationConstrainedDecoding = true
                     try {
                         val conv = try {
-                            eng.createConversation(convConfigWithTool)
+                            boundedNative("createConversation(structured)") { eng.createConversation(convConfigWithTool) }
                         } catch (e: Exception) {
-                            Log.w(TAG, "generateStructuredOnce: conversation creation failed", e)
                             resetExperimentalFlags()
+                            // A stuck engine is a failure, not an empty answer (#2562).
+                            if (nativeBroken) throw e
+                            Log.w(TAG, "generateStructuredOnce: conversation creation failed", e)
                             return@withContext ""
                         }
                         val nativeSettled = CompletableDeferred<Unit>()
+                        val nativeTerminal = AtomicBoolean(false)
                         var structuredSent = false
                         _isGenerating.value = true
                         try {
@@ -2583,10 +2984,13 @@ class LiteRtInferenceEngine @Inject constructor(
                                             }
                                         }
                                     }
+                                    // Terminal: marked before the waiter wakes, settled last (#2490).
                                     override fun onDone() {
                                         try {
+                                            nativeTerminal.set(true)
                                             onDoneInner()
                                         } finally {
+                                            terminalCallbackTestHook?.invoke()
                                             nativeSettled.complete(Unit)
                                         }
                                     }
@@ -2609,8 +3013,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                     }
                                     override fun onError(throwable: Throwable) {
                                         try {
+                                            nativeTerminal.set(true)
                                             onErrorInner(throwable)
                                         } finally {
+                                            terminalCallbackTestHook?.invoke()
                                             nativeSettled.complete(Unit)
                                         }
                                     }
@@ -2644,9 +3050,9 @@ class LiteRtInferenceEngine @Inject constructor(
                             _isGenerating.value = false
                             // Parent cancellation can leave decode running: stop it and wait before closing (#2418).
                             withContext(NonCancellable) {
-                                if (structuredSent) cancelAndSettle(conv, nativeSettled, "generateStructuredOnce")
+                                if (structuredSent) cancelAndSettle(conv, nativeSettled, "generateStructuredOnce", nativeTerminal)
                             }
-                            safeClose(conv, "structured-conv")
+                            closeConversationBounded(conv, "structured-conv")
                         }
                     } finally {
                         resetExperimentalFlags()
@@ -2702,8 +3108,9 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.d(TAG, "resetConversationForConfig reason=$reason: installed while waiting; no rebuild")
                 return@withLock
             }
-            safeClose(conversation, "conversation")
+            val old = conversation
             conversation = null
+            closeConversationBounded(old, "conversation")
             val createStartedAt = System.currentTimeMillis()
             try {
                 conversation = createConversationRebuild(eng, backend, config, reason)
@@ -2736,6 +3143,8 @@ class LiteRtInferenceEngine @Inject constructor(
         val reason: EngineInitReason,
         val totalRamBytes: Long,
         val memAvailableBeforeBytes: Long?,
+        val killGuardActive: Boolean,
+        val killGuardState: Float32KillGuardState,
     )
 
     private suspend fun createEngineWithFallback(config: ModelConfig): CreatedEngine {
@@ -2747,19 +3156,52 @@ class LiteRtInferenceEngine @Inject constructor(
         val modelFile = File(config.modelPath)
         val modelSize = if (modelFile.exists()) modelFile.length() else 0L
         val memInfoMb = availMem / (1024 * 1024)
-        val gpuPreferred = BackendType.GPU.activationDataType(socManufacturer, tier, hardwareProfile.totalRamBytes)
+        val autoPreferred = BackendType.GPU.activationDataType(socManufacturer, tier, hardwareProfile.totalRamBytes)
+        // Debug-only precision override (#968). Auto, no file, or a release build keeps autoPreferred.
+        val debugOverride = debugActivationPrecision(
+            debuggable = BuildConfig.DEBUG &&
+                (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+            file = File(context.filesDir, DEBUG_ACTIVATION_PRECISION_FILE),
+        )?.takeIf { it != DebugActivationPrecision.AUTO }
+        if (debugOverride != null) {
+            Log.w(TAG, "Debug override: GPU activation precision forced to ${debugOverride.name} (#968)")
+        }
+        val gpuPreferred = resolveGpuActivation(debugOverride, autoPreferred)
 
         // Eligible on SoC and tier but under the RAM gate: the default precision is the gate, not the device.
         val ramGated = gpuPreferred == null &&
             BackendType.GPU.activationDataType(socManufacturer, tier, Long.MAX_VALUE) != null
-        val attempts = planEngineAttempts(config.backendType, availMem, gpuPreferred)
+        val float32MinAvailMem = float32MinAvailMemBytes(tier)
+        // Kill guard (#2665): a FLOAT32 init killed by lmkd leaves the marker set, so this launch
+        // plans default precision only. An app update clears the marker so the new version retries
+        // FLOAT32. The debug override (#2641) wins over the guard inside planGpuAttempts.
+        val storedKillGuard = readFloat32KillGuardState()
+        val killGuardState = currentAppVersionCode()
+            ?.let { float32KillGuardForVersion(storedKillGuard, it) }
+            ?: storedKillGuard
+        if (killGuardState != storedKillGuard) persistFloat32KillGuard(killGuardState)
+        // MEDIUM: a marker this process wrote during a FLOAT32 attempt is not a kill from a
+        // previous launch, so a lazy re-init after releaseForMemoryPressure retries FLOAT32.
+        val killGuardActive = killGuardState.initStarted && !float32MarkerWrittenThisProcess
+        if (killGuardActive) {
+            Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
+        }
+        val attempts = planEngineAttempts(
+            config.backendType,
+            availMem,
+            gpuPreferred,
+            float32MinAvailMem = float32MinAvailMem,
+            debugOverride = debugOverride != null,
+            float32PreviousInitDied = killGuardActive,
+        )
+
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
         if (gpuSkipped) {
             Log.w(TAG, "Available memory ($memInfoMb MB) below GPU minimum " +
                 "(${MIN_AVAIL_MEM_FOR_GPU_BYTES / (1024 * 1024)} MB) — skipping GPU backend")
-        } else if (gpuPreferred != null && availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
+        } else if (gpuPreferred != null && debugOverride == null && availMem < float32MinAvailMem) {
             Log.w(TAG, "Available memory ($memInfoMb MB) below FLOAT32 GPU minimum " +
-                "(${(MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) / (1024 * 1024)} MB) — GPU uses default precision")
+                "(${float32MinAvailMem / (1024 * 1024)} MB) — GPU uses default precision")
         } else if (modelSize > 0 && availMem < modelSize) {
             Log.w(TAG, "Available memory ($memInfoMb MB) is less than model file " +
                 "size (${modelSize / (1024 * 1024)} MB) — GPU init may trigger OOM kill")
@@ -2768,6 +3210,12 @@ class LiteRtInferenceEngine @Inject constructor(
         val (attempt, initializedEngine) = try {
             runEngineAttempts(attempts) { initEngineAttempt(config, it) }
         } catch (e: Exception) {
+            // A handled failure is not a kill, but an ACTIVE guard must survive it (M1, #2665):
+            // only this init could have written the marker when the guard was not active.
+            // L2: the back-off retries stay.
+            if (!killGuardActive) {
+                persistFloat32KillGuard(float32KillGuardOnFailure(readFloat32KillGuardState()))
+            }
             currentCoroutineContext().ensureActive()
             val memInfo = "$memInfoMb MB available / ${hardwareProfile.totalRamBytes / (1024 * 1024 * 1024)} GB total"
             val summary = when {
@@ -2794,12 +3242,75 @@ class LiteRtInferenceEngine @Inject constructor(
             reason = attempt.initReason(ramGated),
             totalRamBytes = hardwareProfile.totalRamBytes,
             memAvailableBeforeBytes = memAvailableBeforeBytes,
+            killGuardActive = killGuardActive,
+            killGuardState = killGuardState,
         )
+    }
+
+    /** Kill-guard state from SharedPreferences (#2665). Runs on LlmDispatcher behind initializationMutex, never Main. */
+    private fun readFloat32KillGuardState(): Float32KillGuardState {
+        val prefs = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE)
+        return Float32KillGuardState(
+            initStarted = prefs.getBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, false),
+            versionCode = prefs.getLong(FLOAT32_KILL_GUARD_VERSION_CODE, 0L),
+            cleanLaunches = prefs.getInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 0),
+            retries = prefs.getInt(FLOAT32_KILL_GUARD_RETRIES, 0),
+        )
+    }
+
+    private fun persistFloat32KillGuard(state: Float32KillGuardState) {
+        val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
+        editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, state.initStarted)
+        editor.putLong(FLOAT32_KILL_GUARD_VERSION_CODE, state.versionCode)
+        editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, state.cleanLaunches)
+        editor.putInt(FLOAT32_KILL_GUARD_RETRIES, state.retries)
+        editor.apply()
+    }
+
+    /**
+     * Marks the start of a FLOAT32 init (#2665). commit(), not apply(): the marker must reach disk
+     * before a possible lmkd kill, which leaves no exception behind.
+     */
+    private fun markFloat32InitStarted() {
+        float32MarkerWrittenThisProcess = true
+        val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
+        editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, true)
+        currentAppVersionCode()?.let { editor.putLong(FLOAT32_KILL_GUARD_VERSION_CODE, it) }
+        if (!editor.commit()) {
+            Log.w(TAG, "kill-guard marker commit failed (#2665)")
+        }
+    }
+
+    private fun currentAppVersionCode(): Long? = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+    }.getOrNull()
+
+    /**
+     * #2665 M3: a completed generation on a FLOAT32 engine proves the FLOAT32 init survived, so
+     * the kill-guard marker clears. The survival timer scheduled at READY is the other clear
+     * path; whichever comes first. Runs on LlmDispatcher (the chat flow finalizer and the
+     * one-shot both do).
+     */
+    private fun noteFloat32GenerationCompleted() {
+        if (!killGuardFloat32ProofPending) return
+        if (activeEngineActivation != ActivationDataType.FLOAT32) return
+        clearFloat32KillGuardProof()
+    }
+
+    private fun clearFloat32KillGuardProof() {
+        if (!killGuardFloat32ProofPending) return
+        killGuardFloat32ProofPending = false
+        // L1: a successful FLOAT32 run resets the back-off retries with the marker.
+        persistFloat32KillGuard(float32KillGuardSurvived())
     }
 
     /** One engine-init attempt for [runEngineAttempts]: throws on failure after closing the candidate. */
     private suspend fun initEngineAttempt(config: ModelConfig, attempt: EngineAttempt): Engine {
         Log.d(TAG, "Trying backend: ${attempt.backend} activation=${attempt.activation ?: "default"} reason=${attempt.reason}")
+        // Write the kill-guard marker before the FLOAT32 attempt, committed to disk (#2665).
+        if (attempt.activation == ActivationDataType.FLOAT32) {
+            markFloat32InitStarted()
+        }
         val engineConfig = EngineConfig(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),
@@ -2926,6 +3437,25 @@ class LiteRtInferenceEngine @Inject constructor(
         // createEngineWithFallback() — it does not need to be reset here.
     }
 
+    /**
+     * Clears [conversation] under [conversationCloseLock] and returns it, so a teardown closes a detached handle. The wait
+     * is bounded: a native close that holds the lock may be stuck, and this runs on LlmDispatcher (#2562). When the lock
+     * cannot be taken, the handle is abandoned rather than returned, so no native call is made on it.
+     */
+    private fun detachConversation(): Conversation? {
+        val lock = conversationCloseLock
+        if (!lock.tryLock(CLOSE_LOCK_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            Log.w(TAG, "detach: close lock held by a native call; abandoning the conversation handle (#2562)")
+            conversation = null
+            return null
+        }
+        try {
+            return conversation.also { conversation = null }
+        } finally {
+            lock.unlock()
+        }
+    }
+
     private fun safeCancel(conv: com.google.ai.edge.litertlm.Conversation?) {
         try { conv?.cancelProcess() } catch (e: Exception) { Log.w(TAG, "cancelProcess: ${e.message}") }
     }
@@ -2949,13 +3479,14 @@ class LiteRtInferenceEngine @Inject constructor(
      * when it is missing, poisoned, built with another config, or (with [freshHistory]) dirty. Callers settle native
      * work with [cancelAndSettle] before this closes the old conversation (#2418).
      */
-    private fun installConversationLocked(config: ModelConfig, freshHistory: Boolean, reason: String) {
+    private suspend fun installConversationLocked(config: ModelConfig, freshHistory: Boolean, reason: String) {
         val eng = engine ?: return
         val stale = conversation == null || conversationPoisoned || installedConfig != config ||
             (freshHistory && conversationDirty)
         if (!stale) return
-        safeClose(conversation, "conversation")
+        val old = conversation
         conversation = null
+        closeConversationBounded(old, "conversation")
         try {
             conversation = createConversationRebuild(eng, _activeBackend.value ?: BackendType.CPU, config, reason)
         } finally {
@@ -2968,17 +3499,27 @@ class LiteRtInferenceEngine @Inject constructor(
      * callback, so the conversation is not closed under a running decode (#2418). Returns at once when [settled] is
      * already complete.
      */
-    private suspend fun cancelAndSettle(conv: Conversation, settled: CompletableDeferred<Unit>, label: String) {
+    private suspend fun cancelAndSettle(
+        conv: Conversation,
+        settled: CompletableDeferred<Unit>,
+        label: String,
+        nativeTerminal: AtomicBoolean? = null,
+    ) {
         if (settled.isCompleted) return
-        try {
-            cancelConversation(conv)
-        } catch (e: Exception) {
-            // cancelProcess threw, so no terminal callback is coming; waiting would only add the full bound.
-            Log.w(TAG, "$label: cancelProcess failed before close", e)
-            return
+        // A task whose terminal callback has run is not cancelled: that would poison a cleanly finished conversation
+        // (#2490). Its callback may still be on the stack, so it is still waited for below.
+        if (nativeTerminal?.get() != true) {
+            try {
+                cancelConversation(conv)
+            } catch (e: Exception) {
+                // cancelProcess threw, so no terminal callback is coming; waiting would only add the full bound.
+                Log.w(TAG, "$label: cancelProcess failed before close", e)
+                return
+            }
         }
-        if (withTimeoutOrNull(NATIVE_SETTLE_TIMEOUT_MS) { settled.await() } == null) {
-            Log.w(TAG, "$label: native work did not settle within ${NATIVE_SETTLE_TIMEOUT_MS}ms — closing anyway")
+        val settleMs = nativeSettleTimeoutOverrideMs ?: NATIVE_SETTLE_TIMEOUT_MS
+        if (withTimeoutOrNull(settleMs) { settled.await() } == null) {
+            Log.w(TAG, "$label: native work did not settle within ${settleMs}ms — closing anyway")
         }
     }
 
@@ -2997,12 +3538,13 @@ class LiteRtInferenceEngine @Inject constructor(
      * Replaces the shared [conversation] with a fresh one on the current config. Callers hold [generationMutex].
      * Closing the old conversation waits for its native tasks to settle.
      */
-    private fun replaceCancelledConversation() {
+    private suspend fun replaceCancelledConversation() {
         val eng = engine ?: return
         val config = chatConfig ?: return
         val reason = if (conversationPoisoned) "cancelledConversation" else "installedConfigMismatch"
-        safeClose(conversation, "cancelled conversation")
+        val old = conversation
         conversation = null
+        closeConversationBounded(old, "cancelled conversation")
         try {
             conversation = createConversationRebuild(
                 eng,
@@ -3023,7 +3565,7 @@ class LiteRtInferenceEngine @Inject constructor(
      * the clean flag is set only after creation succeeds, so a failed rebuild is retried by the next
      * reset instead of being skipped as clean (#1920).
      */
-    private fun createConversationRebuild(
+    private suspend fun createConversationRebuild(
         eng: Engine,
         backend: BackendType,
         config: ModelConfig,
@@ -3032,11 +3574,87 @@ class LiteRtInferenceEngine @Inject constructor(
         conversationRebuildCount++
         _conversationEpoch.update { it + 1 }
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
-        val created = eng.createConversation(buildConversationConfig(backend, config))
+        val created = boundedNative("createConversation($reason)") {
+            eng.createConversation(buildConversationConfig(backend, config))
+        }
+        if (engine !== eng || nativeBroken) {
+            // The engine was replaced while the create ran: close the new conversation rather than install it (#2562).
+            try {
+                boundedNative("close discarded conversation") { created.close() }
+            } catch (e: Exception) {
+                Log.w(TAG, "discard conversation after engine replacement failed: ${e.message}")
+            }
+            throw InferenceException("Engine was replaced during conversation rebuild ($reason)")
+        }
         installedConfig = config
         conversationDirty = false
         conversationPoisoned = false
         return created
+    }
+
+    /**
+     * Runs one native conversation create or close on [nativeCallExecutor] and waits for it, bounded (#2562). A coroutine
+     * timeout cannot interrupt a blocking native call, so the call runs off [LlmDispatcher] and is abandoned if it does
+     * not return. The wait is NonCancellable: a Stop cannot leave a half-built conversation behind.
+     */
+    private suspend fun <T> boundedNative(label: String, block: () -> T): T {
+        if (nativeBroken) {
+            throw InferenceException("Engine is unavailable after a stuck $label (#2562)")
+        }
+        val executor = nativeCallExecutor
+        val done = CompletableDeferred<Result<T>>()
+        executor.execute {
+            val result = runCatching(block)
+            // A result that arrives after abandonment is closed here, on the stuck thread, before the queued engine close.
+            if (!done.complete(result)) (result.getOrNull() as? AutoCloseable)?.close()
+        }
+        val bound = nativeRebuildTimeoutOverrideMs ?: NATIVE_REBUILD_TIMEOUT_MS
+        val result = withContext(NonCancellable) { withTimeoutOrNull(bound) { done.await() } }
+        if (result == null) {
+            done.cancel()
+            abandonNativeHandles(executor, label, bound)
+            throw InferenceException("Native $label did not return within ${bound / 1000}s; the engine is unavailable (#2562)")
+        }
+        return result.getOrThrow()
+    }
+
+    /**
+     * Abandons the handles of a native call that did not return (#2562). They are dropped, not closed here, since closing
+     * them would wait on the same call. The engine is closed by a task queued behind the stuck call on the same executor:
+     * it runs as soon as that call returns, and [abandonedEngineOpen] blocks re-initialisation until then. The stuck
+     * executor is shut down after the queue is set. A new executor takes later calls, and the close lock is replaced
+     * because the stuck close may hold the old one.
+     */
+    private fun abandonNativeHandles(stuck: ExecutorService, label: String, boundMs: Long) {
+        Log.e(TAG, "$label did not return within ${boundMs}ms; abandoning native handles (#2562)")
+        nativeHangCount.incrementAndGet()
+        nativeBroken = true
+        _isReady.value = false
+        val staleEngine = engine
+        conversation = null
+        engine = null
+        installedConfig = null
+        _activeBackend.value = null
+        _resolvedMaxTokens.value = 0
+        abandonedEngineOpen.set(true)
+        conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
+        nativeCallExecutor = newNativeCallExecutor()
+        stuck.execute {
+            try {
+                staleEngine?.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "close abandoned engine failed: ${e.message}")
+            } finally {
+                abandonedEngineOpen.set(false)
+            }
+        }
+        stuck.shutdown()
+    }
+
+    /** Closes [closeable] on the bounded native path. Callers hold [generationMutex] (#2562). */
+    private suspend fun closeConversationBounded(closeable: AutoCloseable?, label: String) {
+        if (closeable == null) return
+        boundedNative("close $label") { safeClose(closeable, label) }
     }
 
     private fun safeClose(closeable: AutoCloseable?, label: String) {
@@ -3045,7 +3663,22 @@ class LiteRtInferenceEngine @Inject constructor(
             Log.w(TAG, "close $label skipped: native work did not settle after a thinking cut; leaving it open (#2419)")
             return
         }
-        try { closeable?.close() } catch (e: Exception) { Log.w(TAG, "close $label: ${e.message}") }
+        if (closeable !is Conversation) {
+            try { closeable?.close() } catch (e: Exception) { Log.w(TAG, "close $label: ${e.message}") }
+            return
+        }
+        val lock = conversationCloseLock
+        if (!lock.tryLock(CLOSE_LOCK_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            Log.w(TAG, "close $label skipped: close lock held by a native call (#2562)")
+            return
+        }
+        try {
+            closeable.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "close $label: ${e.message}")
+        } finally {
+            lock.unlock()
+        }
     }
 
     /**
@@ -3071,3 +3704,16 @@ class LiteRtInferenceEngine @Inject constructor(
             null
         }
 }
+
+/**
+ * The config for a one-shot (`generateOnce`) call: the chat config with [systemPrompt] (when non-blank) and
+ * [thinkingEnabled] applied. A one-shot never carries the chat's tool provider (#2550): its prompt can contain the
+ * user's own messages, so the model must not be able to call a device action or a network tool while it generates.
+ * With no tools the conversation also runs without tool-constrained decoding (#2487).
+ */
+internal fun oneShotConfigFor(chat: ModelConfig, systemPrompt: String?, thinkingEnabled: Boolean): ModelConfig =
+    chat.copy(
+        systemPrompt = systemPrompt?.takeIf { it.isNotBlank() } ?: chat.systemPrompt,
+        thinkingEnabled = thinkingEnabled,
+        toolProvider = null,
+    )

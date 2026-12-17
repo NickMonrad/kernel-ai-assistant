@@ -78,6 +78,7 @@ class SetupWizardViewModelTest {
     @BeforeEach
     fun setUp() {
         every { voiceOutputPreferences.selectedKokoroVoice } returns flowOf(KokoroVoice.EMMA)
+        every { voiceOutputPreferences.selectedEngine } returns flowOf(VoiceOutputEngine.AndroidTts)
         coEvery { kokoroSpeedCheckCache.hasValidPass() } returns false
         every { voiceOutputPreferences.selectedSherpaVoice } returns flowOf(SherpaPiperVoice.CoriHigh)
         every { voicePackDownloadManager.downloadStates } returns kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
@@ -1199,6 +1200,68 @@ class SetupWizardViewModelTest {
                 match<VoiceSpeakRequest> { it.kokoroVoice == KokoroVoice.HEART && it.text == VoiceOutputCopy.SAMPLE_TEXT },
             )
         }
+    }
+
+    @Test
+    fun `a Kokoro sample refused for memory names the memory cause, not the generic failure`() {
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("This phone doesn't have enough free memory for Kokoro right now.")
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns true
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE, vm.uiState.value.kokoroSampleError)
+    }
+
+    @Test
+    fun `a non-memory Kokoro sample failure keeps the generic line in the wizard`() {
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("Kokoro engine is not initialized.")
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE, vm.uiState.value.kokoroSampleError)
+    }
+
+    @Test
+    fun `a Kokoro sample releases the engine it loaded when Kokoro is not the selected engine`() {
+        storedOutput(VoiceOutputEngine.AndroidTts)
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
+    fun `a Kokoro sample keeps the engine when Kokoro is the selected engine`() {
+        storedOutput(VoiceOutputEngine.KokoroExperimental)
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine(any()) }
+    }
+
+    @Test
+    fun `a stopped Kokoro sample does not unload the engine a newer sample is using`() {
+        storedOutput(VoiceOutputEngine.AndroidTts)
+        var calls = 0
+        coEvery { kokoroVoiceOutputController.speak(any()) } coAnswers {
+            calls++
+            if (calls == 1) CompletableDeferred<Unit>().await()
+            VoiceOutputResult.Spoken
+        }
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample() // stops the first sample
+        vm.toggleKokoroSample() // starts a second sample
+        dispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
     }
 
     @Test

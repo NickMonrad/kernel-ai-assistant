@@ -38,6 +38,16 @@ class SttGlossaryTest {
     }
 
     @Test
+    fun `corrects the unambiguous greeting mis-hearings from #2285`() {
+        assertEquals("tēnā koe", glossary.apply("tena coy"))
+        assertEquals("kia ora", glossary.apply("key ora"))
+        assertEquals("Hey Jandal mōrena", glossary.apply("Hey Jandal more ena"))
+        assertEquals("ka kite anō", glossary.apply("car kitty anno"))
+        assertEquals("haere rā", glossary.apply("fair a raw"))
+        assertEquals("keyword", glossary.apply("keyword"))
+    }
+
+    @Test
     fun `corrects Jandal words inside a sentence`() {
         assertEquals("Kia ora Jandal", glossary.apply("kyotogendo"))
         assertEquals("Can I wear my Jandals to Raglan", glossary.apply("Can I wear my jandles to Raglan"))

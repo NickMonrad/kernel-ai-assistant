@@ -87,7 +87,7 @@ class QuickIntentRouterRemovalDeviceTest {
 
     @Test
     fun commaSplitStopThenSetTimerCreatesA300SecondTimer() {
-        val result = router.route("don't stop the music, set a timer for 5 minutes")
+        val result = router.route("stop the music, set a timer for 5 minutes")
 
         assertTrue("expected a regex set_timer match but routed: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
         val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent

@@ -11,7 +11,8 @@ class MiniLMPhraseVectorAssetFreshnessTest {
     fun `committed phrase vectors match the model vocab and phrase inputs`() {
         val assets = appAssetsDirectory()
         val model = assets.resolve("minilm-l6-v2-int8.tflite")
-        val vocab = assets.resolve("vocab.txt")
+        // vocab.txt moved to core:voice assets (#2602); the model's vocab hash is unchanged by the move.
+        val vocab = voiceAssetsDirectory().resolve("vocab.txt")
         val phrases = assets.resolve("intent_phrases.json")
         val vectorAsset = assets.resolve(MiniLMIntentPhraseVectorAsset.FILE_NAME)
         val phraseBytes = phrases.readBytes()
@@ -30,6 +31,15 @@ class MiniLMPhraseVectorAssetFreshnessTest {
         val loaded = assertInstanceOf(MiniLMIntentPhraseVectorAsset.LoadResult.Loaded::class.java, result)
         assertEquals(542, loaded.vectors.values.sumOf { it.size })
         assertEquals(39, loaded.vectors.size)
+    }
+
+    private fun voiceAssetsDirectory(): File {
+        val workingDirectory = File(requireNotNull(System.getProperty("user.dir")))
+        return listOf(
+            workingDirectory.resolve("../core/voice/src/lexicon/assets"),
+            workingDirectory.resolve("core/voice/src/lexicon/assets"),
+        ).firstOrNull { it.resolve("vocab.txt").isFile }
+            ?: error("Cannot locate core/voice/src/lexicon/assets from ${workingDirectory.path}")
     }
 
     private fun appAssetsDirectory(): File {

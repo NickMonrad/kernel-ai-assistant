@@ -54,17 +54,21 @@ internal object KokoroOovFallback {
      * Phonemes for [text] with every word phonemis dropped filled in. Words phonemis did not locate are
      * phonemised one at a time so no word is skipped. [phonemeOverride] (#2226) gives Kokoro's own phonemes for a
      * word, replacing phonemis's; it receives the word's core, without edge punctuation or a possessive "'s".
+     * [phraseRuns] (#2498) gives the phrase overrides in [text]; each replaces the phonemes of its words together.
      * [onFallback] receives the length of each word that needed the fallback.
      */
     fun phonemize(
         phonemizer: KokoroPhonemizer,
         text: String,
         phonemeOverride: (word: String) -> String? = { null },
+        phraseRuns: (text: String) -> List<PronunciationLexicon.PhonemeRun> = { emptyList() },
         onFallback: (wordLength: Int) -> Unit = ::logFallback,
     ): String {
         val raw = phonemizer.phonemize(text)
         val retry: (String) -> String? = { retryPhonemes(phonemizer, it) }
-        if (raw.wordSpans.isNotEmpty()) return fillLocated(text, raw, retry, phonemeOverride, onFallback)
+        if (raw.wordSpans.isNotEmpty()) {
+            return fillLocated(text, raw, retry, phonemeOverride, phraseRuns(text), onFallback)
+        }
         return text.split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ") { word ->
             fillWord(word, phonemizer.phonemize(word).phonemes, retry, phonemeOverride, onFallback)
         }
@@ -75,25 +79,80 @@ internal object KokoroOovFallback {
         raw: PhonemizedText,
         retry: (String) -> String?,
         phonemeOverride: (String) -> String?,
+        runs: List<PronunciationLexicon.PhonemeRun>,
         onFallback: (Int) -> Unit,
     ): String {
         val input = text.codePoints().toArray()
         val phonemes = raw.phonemes.codePoints().toArray()
+        val spanCount = raw.wordSpans.size / SPAN_FIELDS
+        // A phrase run starts at the span of its first word and covers as many spans as it has words (#2498).
+        val runAt = HashMap<Int, PronunciationLexicon.PhonemeRun>()
+        for (run in runs) {
+            val first = (0 until spanCount).firstOrNull { coreStart(raw, it, input) == run.start } ?: continue
+            val last = first + run.phonemes.size - 1
+            if (last >= spanCount) continue
+            // Exactly the phrase's words start inside the run. A span may carry punctuation before its word, and
+            // after it.
+            val lastStart = coreStart(raw, last, input)
+            val nextStart = if (last + 1 < spanCount) coreStart(raw, last + 1, input) else Int.MAX_VALUE
+            if (lastStart !in run.start until run.end || nextStart < run.end) continue
+            // Letters or digits after the phrase (koutou's, koutou.com) would be dropped by the run: skip it, so the
+            // words are spoken as they would be without a phrase entry.
+            val lastEnd = wordRange(raw, last, input.size).second
+            if ((run.end until lastEnd).any { Character.isLetterOrDigit(input[it]) }) continue
+            if (runAt.keys.any { it in first..last }) continue
+            runAt[first] = run
+        }
         val out = StringBuilder(raw.phonemes.length + 16)
         var cursor = 0
-        for (base in raw.wordSpans.indices step SPAN_FIELDS) {
-            val start = raw.wordSpans[base + 2].coerceIn(cursor, phonemes.size)
-            val end = (start + raw.wordSpans[base + 3]).coerceIn(start, phonemes.size)
-            out.append(String(phonemes, cursor, start - cursor))
-            val wordStart = raw.wordSpans[base].coerceIn(0, input.size)
-            val wordEnd = (wordStart + raw.wordSpans[base + 1]).coerceIn(wordStart, input.size)
-            val word = String(input, wordStart, wordEnd - wordStart)
-            out.append(fillWord(word, String(phonemes, start, end - start), retry, phonemeOverride, onFallback))
-            cursor = end
+        var span = 0
+        while (span < spanCount) {
+            val run = runAt[span]
+            val width = run?.phonemes?.size ?: 1
+            for (index in span until span + width) {
+                val base = index * SPAN_FIELDS
+                val start = raw.wordSpans[base + 2].coerceIn(cursor, phonemes.size)
+                val end = (start + raw.wordSpans[base + 3]).coerceIn(start, phonemes.size)
+                out.append(String(phonemes, cursor, start - cursor))
+                val (wordStart, wordEnd) = wordRange(raw, index, input.size)
+                val segment = String(phonemes, start, end - start)
+                val token = run?.phonemes?.get(index - span)
+                out.append(
+                    if (token != null && token != PronunciationLexicon.KEEP_PHONEME) {
+                        val lead = String(input, wordStart, coreStart(raw, index, input) - wordStart)
+                        runPiece(lead, token, segment)
+                    } else {
+                        fillWord(String(input, wordStart, wordEnd - wordStart), segment, retry, phonemeOverride, onFallback)
+                    },
+                )
+                cursor = end
+            }
+            span += width
         }
         out.append(String(phonemes, cursor, phonemes.size - cursor))
         return out.toString()
     }
+
+    /** The code point range of the located word at [span], clamped to [size]. */
+    private fun wordRange(raw: PhonemizedText, span: Int, size: Int): Pair<Int, Int> {
+        val base = span * SPAN_FIELDS
+        val start = raw.wordSpans[base].coerceIn(0, size)
+        return start to (start + raw.wordSpans[base + 1]).coerceIn(start, size)
+    }
+
+    /** The code point index where the word at [span] starts: after any punctuation phonemis left before it. */
+    private fun coreStart(raw: PhonemizedText, span: Int, input: IntArray): Int {
+        val (start, end) = wordRange(raw, span, input.size)
+        return (start until end).firstOrNull { Character.isLetterOrDigit(input[it]) } ?: end
+    }
+
+    /**
+     * One word of a phrase override: the punctuation before the word in the text ([lead]), the word's phonemes, then
+     * the punctuation phonemis emitted after the word. Phonemis also keeps leading punctuation in the segment, so only
+     * the non-letters after the segment's last letter are taken: [lead] already supplies the leading ones.
+     */
+    private fun runPiece(lead: String, token: String, segment: String): String =
+        lead + token + segment.takeLastWhile { !it.isLetter() && !it.isWhitespace() }
 
     /**
      * [segment] unchanged when it already has a vowel or the word has nothing speakable. Otherwise phonemis is retried

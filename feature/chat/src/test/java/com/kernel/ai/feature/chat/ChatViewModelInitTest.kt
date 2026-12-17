@@ -79,8 +79,8 @@ import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
-import io.mockk.clearMocks
 import io.mockk.verify
+import io.mockk.clearMocks
 import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -136,7 +136,7 @@ class ChatViewModelInitTest {
     private val quickIntentRouter: QuickIntentRouter = mockk(relaxed = true)
     private val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     private val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
-    private val kernelAIToolSet: KernelAIToolSet = mockk(relaxed = true)
+    private val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     private val toolProvider: ToolProvider = mockk(relaxed = true)
     private val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
     private val voiceInputController: VoiceInputController = mockk(relaxed = true)
@@ -155,6 +155,10 @@ class ChatViewModelInitTest {
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        // The real toolset runs each generation's block under its framed-gate lock (#2668). The mock must run it too.
+        coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers {
+            secondArg<suspend () -> Any?>().invoke()
+        }
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -307,6 +311,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -345,12 +350,77 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `header plus on an open chat creates exactly one conversation (#2548)`() = runTest(dispatcher) {
+        val openChat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-open")))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { conversationRepository.createConversation() }
+
+        // The header "+" tap: the open chat resets itself without creating anything.
+        openChat.startNewConversation()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { conversationRepository.createConversation() }
+
+        // Then the chat route it navigates to starts with no conversation id and creates the one row.
+        chatViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        coVerify(exactly = 1) { conversationRepository.createConversation() }
+    }
+
+    @Test
+    fun `chat registers a greeting question check on init and unregisters on clear`() = runTest(dispatcher) {
+        val greetingMatchGate = mockk<com.kernel.ai.core.voice.GreetingMatchGate>(relaxed = true)
+        val viewModel = ChatViewModel(
+          savedStateHandle = SavedStateHandle(),
+          speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
+          chatPreferences = chatPreferences,
+          voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+          authRepository = authRepository,
+          inferenceEngine = inferenceEngine,
+          downloadManager = downloadManager,
+          conversationRepository = conversationRepository,
+          ragRepository = ragRepository,
+          userProfileRepository = userProfileRepository,
+          memoryRepository = memoryRepository,
+          episodicDistillationUseCase = episodicDistillationUseCase,
+          modelSettingsRepository = modelSettingsRepository,
+          skillRegistry = skillRegistry,
+          skillExecutor = skillExecutor,
+          quickIntentRouter = quickIntentRouter,
+          intentRecoveryOrchestrator = intentRecoveryOrchestrator,
+          intentContractRegistry = IntentContractRegistry(),
+          slotFillerManager = slotFillerManager,
+            slotValidationRegistry = slotValidationRegistry,
+          kernelAIToolSet = kernelAIToolSet,
+          toolProvider = toolProvider,
+          embeddingEngine = embeddingEngine,
+          voiceInputController = voiceInputController,
+          voiceOutputController = voiceOutputController,
+          voiceOutputPreferences = voiceOutputPreferences,
+          jandalPersona = jandalPersona,
+          nzTruthSeedingService = nzTruthSeedingService,
+          verboseLoggingPreferenceUseCase = verboseLoggingPreferenceUseCase,
+          gatedModelStatusRepository = gatedModelStatusRepository,
+          startListeningCuePlayer = startListeningCuePlayer,
+          mealPlanSessionRepository = mealPlanSessionRepository,
+          mealPlannerCoordinator = mealPlannerCoordinator,
+          greetingMatchGate = greetingMatchGate,
+        )
+
+        advanceUntilIdle()
+        verify(exactly = 1) { greetingMatchGate.register(viewModel, any()) }
+        androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        verify(exactly = 1) { greetingMatchGate.unregister(viewModel) }
+    }
+
+    @Test
     fun `restored chat initialization does not reset current inference session`() = runTest(dispatcher) {
         ChatViewModel(
           savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -395,6 +465,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -446,6 +517,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -506,6 +578,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -593,6 +666,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -658,6 +732,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -740,6 +815,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -810,6 +886,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -878,6 +955,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -936,6 +1014,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -1010,6 +1089,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -1990,6 +2070,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -2104,6 +2185,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -2165,6 +2247,7 @@ class ChatViewModelInitTest {
           speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
           chatPreferences = chatPreferences,
           voiceInputPreferences = voiceInputPreferences,
+          kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
           authRepository = authRepository,
           inferenceEngine = inferenceEngine,
           downloadManager = downloadManager,
@@ -2220,6 +2303,7 @@ class ChatViewModelInitTest {
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
@@ -2371,6 +2455,88 @@ class ChatViewModelInitTest {
         verify(exactly = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), INTERRUPTED_TURN_NOTICE) }
         coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+    }
+
+    @Test
+    fun `follow-up after process death replays the interrupted question but not the notice`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Tom Holland is"))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("Where is Tom Holland from")
+        advanceUntilIdle()
+
+        store.simulateProcessDeath()
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        restored.onInputChanged("Retry")
+        restored.sendMessage()
+        advanceUntilIdle()
+
+        val replayed = systemPrompts.filter { it.contains("Where is Tom Holland from") }
+        assertTrue(replayed.isNotEmpty(), systemPrompts.joinToString(separator = "\n---\n"))
+        assertTrue(systemPrompts.none { it.contains(INTERRUPTED_TURN_NOTICE) })
+        // The question must be replayed as its own turn with the neutral placeholder, not smuggled in elsewhere.
+        assertTrue(
+            replayed.any { it.contains("User: Where is Tom Holland from\nAssistant: (no answer was given)") },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
+        // The interrupted turn is not re-run: one generate for the initial question, one for "Retry".
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `interrupted question survives a completed retry turn and a later replay`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Tom Holland is"))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("Where is Tom Holland from")
+        advanceUntilIdle()
+
+        store.simulateProcessDeath()
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        // First follow-up resolves "Retry" against the replayed question.
+        restored.onInputChanged("Retry")
+        restored.sendMessage()
+        advanceUntilIdle()
+        // Second follow-up completes a full turn after the retry.
+        restored.onInputChanged("And where does he live now")
+        restored.sendMessage()
+        advanceUntilIdle()
+
+        // Force a fresh replay the way the next process death or restart would: the interrupted
+        // question must still be carried, not dropped because a later user message now follows it.
+        val promptsBeforeLater = systemPrompts.size
+        val later = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        later.onInputChanged("Thanks")
+        later.sendMessage()
+        advanceUntilIdle()
+
+        val laterPrompts = systemPrompts.drop(promptsBeforeLater)
+        assertTrue(
+            laterPrompts.any { it.contains("User: Where is Tom Holland from\nAssistant: (no answer was given)") },
+            laterPrompts.joinToString(separator = "\n---\n"),
+        )
+        assertTrue(systemPrompts.none { it.contains(INTERRUPTED_TURN_NOTICE) })
     }
 
     @Test
@@ -3287,6 +3453,7 @@ class ChatViewModelInitTest {
       speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
       chatPreferences = chatPreferences,
       voiceInputPreferences = voiceInputPreferences,
+      kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
       authRepository = authRepository,
       inferenceEngine = inferenceEngine,
       downloadManager = downloadManager,

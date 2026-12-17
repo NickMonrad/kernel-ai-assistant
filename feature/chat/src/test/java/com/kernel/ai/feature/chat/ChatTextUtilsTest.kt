@@ -1086,6 +1086,215 @@ class ChatTextUtilsTest {
             )
         }
 
+        // #2583: a Wellington weather turn on E-2B showed "query_wikipedia..." as the reply.
+        @Test
+        fun `returns true for bare call-prefixed call without wrapper`() {
+            assertTrue(looksLikeRawToolCall("call:query_wikipedia{query:<|\"|>Wellington weather<|\"|>}"))
+        }
+
+        @Test
+        fun `returns true for bare function-style skill call`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for skill name trailed by ellipsis`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia..."))
+        }
+
+        @Test
+        fun `returns true for call after prose`() {
+            assertTrue(looksLikeRawToolCall("Let me check that for you. query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for unclosed tool_call open tag`() {
+            assertTrue(looksLikeRawToolCall("<tool_call>query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns false for skill name in quotes without a call bracket`() {
+            assertFalse(looksLikeRawToolCall("You can ask me to use the \"query_wikipedia\" skill for facts."))
+        }
+
+        @Test
+        fun `returns false for prose mentioning a skill name in backticks`() {
+            assertFalse(looksLikeRawToolCall("Jandal uses `query_wikipedia` for factual lookups."))
+        }
+
+        @Test
+        fun `returns false for a code sample fence that is not a single call`() {
+            assertFalse(
+                looksLikeRawToolCall(
+                    "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a tool_code fence with a call`() {
+            assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for a print-wrapped call in a tool_code fence`() {
+            assertTrue(
+                looksLikeRawToolCall("```tool_code\nprint(query_wikipedia(query=\"Wellington weather\"))\n```"),
+            )
+        }
+
+        @Test
+        fun `returns true for a plain fence holding a single call`() {
+            assertTrue(looksLikeRawToolCall("```\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns false for a single call in a fence tagged with another language`() {
+            assertFalse(looksLikeRawToolCall("```javascript\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for a single call in a python fence`() {
+            assertTrue(looksLikeRawToolCall("```python\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for an unclosed tool_code fence`() {
+            assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns false for a name glued to a longer identifier`() {
+            assertFalse(looksLikeRawToolCall("myquery_wikipedia(query=\"x\") is a variable in my notes."))
+        }
+
+        @Test
+        fun `shape check ignores a source line after a native lookup`() {
+            assertFalse(looksLikeToolCallShape("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"))
+            assertFalse(looksLikeToolCallShape("Wellington: capital city, per Wikipedia"))
+        }
+        @Test
+        fun `returns false for a backticked call with brackets`() {
+            assertFalse(looksLikeRawToolCall("Type `query_wikipedia(query=\"x\")` to look it up."))
+        }
+
+        @Test
+        fun `returns false for function_call tag in prose`() {
+            assertFalse(looksLikeRawToolCall("The <function_call> tag is only used in developer docs."))
+        }
+
+        @Test
+        fun `returns false for a skill name with a space before the bracket`() {
+            assertFalse(looksLikeRawToolCall("Search_memory (notes) is where I keep your notes."))
+            assertFalse(looksLikeRawToolCall("get_weather (Wellington) is the lookup."))
+        }
+
+        @Test
+        fun `returns false for a skill name followed by an ellipsis inside prose`() {
+            assertFalse(looksLikeRawToolCall("I tried get_weather… but it did not answer."))
+        }
+
+        @Test
+        fun `returns false for a skill name followed by a colon in prose`() {
+            assertFalse(looksLikeRawToolCall("Ask query_wikipedia: it can look things up."))
+        }
+
+        @Test
+        fun `returns true for a whole line of name colon text`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia: Wellington weather"))
+        }
+
+        @Test
+        fun `returns true for a whole line of name with key equals value`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia query=\"Wellington weather\""))
+        }
+
+        @Test
+        fun `returns true for a whole line that is only a bare skill name`() {
+            assertTrue(looksLikeRawToolCall("Let me look.\nquery_wikipedia"))
+        }
+
+        @Test
+        fun `returns true for a camelCase tool method name`() {
+            assertTrue(looksLikeRawToolCall("queryWikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for convert_currency bare call`() {
+            assertTrue(looksLikeRawToolCall("convert_currency(amount=10, from=\"NZD\", to=\"USD\")"))
+        }
+
+        // #2583 shape probe: query_wikipedia in each non-standard shape the model can emit.
+        @Test
+        fun `returns true for query_wikipedia with a brace and JSON body`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia{\"query\": \"Wellington weather\"}"))
+        }
+
+        @Test
+        fun `returns true for query_wikipedia call followed by prose`() {
+            assertTrue(
+                looksLikeRawToolCall(
+                    "query_wikipedia(query=\"Wellington weather\")\nWellington is the capital of New Zealand.",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a json-tagged fence holding query_wikipedia`() {
+            assertTrue(
+                looksLikeRawToolCall(
+                    "```json\n{\"name\": \"query_wikipedia\", \"arguments\": {\"query\": \"Wellington weather\"}}\n```",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a bare JSON tool call naming query_wikipedia`() {
+            assertTrue(
+                looksLikeRawToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {\"query\": \"Wellington weather\"}}"),
+            )
+        }
+
+        @Test
+        fun `returns true for tool_call tags around a JSON body naming query_wikipedia`() {
+            assertTrue(
+                looksLikeRawToolCall(
+                    "<tool_call>\n{\"name\": \"query_wikipedia\", \"arguments\": {\"query\": \"Wellington weather\"}}\n</tool_call>",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a Gemma call prefix naming query_wikipedia`() {
+            assertTrue(looksLikeRawToolCall("call:query_wikipedia{query:\"Wellington weather\"}"))
+        }
+
+        @Test
+        fun `returns true for a JSON name with no spaces`() {
+            assertTrue(looksLikeRawToolCall("{\"name\":\"query_wikipedia\"}"))
+        }
+
+        @Test
+        fun `returns true for a JSON name after a newline following the brace`() {
+            assertTrue(looksLikeRawToolCall("{\n\"name\": \"query_wikipedia\"}"))
+        }
+
+        @Test
+        fun `returns true for a camelCase JSON tool name`() {
+            assertTrue(looksLikeRawToolCall("{\"name\": \"queryWikipedia\"}"))
+        }
+
+        @Test
+        fun `returns false for a JSON name that only starts with a skill name`() {
+            assertFalse(looksLikeRawToolCall("{\"name\": \"run_jsx\"}"))
+            assertFalse(looksLikeRawToolCall("{\"name\": \"load_skills\"}"))
+        }
+
+        @Test
+        fun `returns false for a name field with no brace in prose`() {
+            assertFalse(looksLikeRawToolCall("The \"name\": \"get_weather\" field is set."))
+        }
+
         @Test
         fun `returns true for leaked skill instructions`() {
             assertTrue(
@@ -1115,6 +1324,67 @@ class ChatTextUtilsTest {
                     "On Wikipedia: the week is a unit of time equal to seven days.",
                 ),
             )
+        }
+
+        // #2609: the shape-only check runs on every turn, so its negatives must hold on ordinary prose and code.
+        @Test
+        fun `shape-only check is false for ordinary prose and code negatives`() {
+            val negatives = listOf(
+                "You can ask me to use the \"query_wikipedia\" skill for facts.",
+                "Jandal uses `query_wikipedia` for factual lookups.",
+                "Type `query_wikipedia(query=\"x\")` to look it up.",
+                "The <function_call> tag is only used in developer docs.",
+                "Search_memory (notes) is where I keep your notes.",
+                "get_weather (Wellington) is the lookup.",
+                "I tried get_weather… but it did not answer.",
+                "Ask query_wikipedia: it can look things up.",
+                "myquery_wikipedia(query=\"x\") is a variable in my notes.",
+                "Here are the three meals I came up with.",
+                "On Wikipedia: the week is a unit of time equal to seven days.",
+                "The \"name\": \"get_weather\" field is set.",
+                "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+            )
+            negatives.forEach { assertFalse(looksLikeToolCallShape(it), it) }
+        }
+
+        // #2609 M1: a non-tool turn takes only the unambiguous shapes, so call-like prose and code are not caught.
+        @Test
+        fun `unambiguous check is false for mid-sentence calls and name colon lines`() {
+            val prose = listOf(
+                "You can call getWeather(city) from your component.",
+                "The method saveMemory() stores the note.",
+                "In Kotlin: fun navigateTo(place: String) {\n    println(place)\n}",
+                "search_memory: nothing found.",
+                "search_memory(query) is a function that looks up notes.",
+                "getWeather(city) returns the forecast for a city.",
+                "```kotlin\nfun main() {\n    navigateTo(\"home\")\n}\n```",
+            )
+            prose.forEach { assertFalse(looksLikeUnambiguousToolCall(it), it) }
+        }
+
+        @Test
+        fun `unambiguous check is true for a bare call line, JSON, call prefix and wrapper`() {
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("Here you go.\nquery_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {}}"))
+            assertTrue(looksLikeUnambiguousToolCall("call:query_wikipedia{query:<|\"|>Wellington<|\"|>}"))
+            assertTrue(looksLikeUnambiguousToolCall("<|tool_call>query_wikipedia(query=\"x\")"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia{\"query\": \"x\"}"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia..."))
+            assertTrue(looksLikeUnambiguousToolCall("Sure. <tool_call>query_wikipedia(query=\"x\")"))
+        }
+
+        // #2609: a streamed call whose line is still open, before its argument has arrived.
+        @Test
+        fun `unfinished call line is caught while streaming, and finished prose is not`() {
+            assertTrue(looksLikeUnfinishedCallLine("query_wikipedia("))
+            assertTrue(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"Wel"))
+            assertTrue(looksLikeUnfinishedCallLine("call:query_wikipedia{query:"))
+            assertFalse(looksLikeUnfinishedCallLine("You can call getWeather("))
+            assertFalse(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"x\")\nDone."))
+            assertFalse(looksLikeUnfinishedCallLine(""))
+            assertFalse(looksLikeUnfinishedCallLine("navigateTo is the router helper"))
+            assertTrue(looksLikeUnfinishedCallLine("    query_wikipedia("))
         }
     }
 
@@ -1813,21 +2083,512 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `wake lead, greeting and please in front of a pronunciation question route like the bare question`() {
+            val leads = listOf(
+                "Jandal, ",
+                "jandal ",
+                "Hey Jandal, ",
+                "Hey, Jandal, ",
+                "Kia ora Jandal, ",
+                "e hoa, ",
+                "please ",
+                "Jandal, please ",
+                "Kia ora, Jandal, ",
+            )
+            val questions = listOf(
+                "can you pronounce whanau",
+                "how do you pronounce whānau?",
+                "how do you say tena koe",
+                "how is whanau pronounced",
+            )
+            for (question in questions) {
+                val bare = pronunciationReply(question, teReoEntries)
+                assertNotNull(bare, question)
+                for (lead in leads) {
+                    assertEquals(bare, pronunciationReply(lead + question, teReoEntries), lead + question)
+                    assertEquals(bare, deterministicNzReply(lead + question, teReoEntries), lead + question)
+                }
+            }
+        }
+
+        @Test
+        fun `wake lead before a say question keeps the existing answer`() {
+            assertEquals(
+                pronunciationReply("how do you say hi", teReoEntries),
+                pronunciationReply("Jandal, how do you say hi", teReoEntries),
+            )
+            // #2602: "hi" is a common English word, so it goes to the model rather than the Te Aka pointer.
+            assertNull(pronunciationReply("Jandal, how do you say hi", teReoEntries, isEnglishWord = isCommonEnglish))
+            assertNull(pronunciationReply("Jandal, how do you say hello", teReoEntries))
+            assertNull(pronunciationReply("Hey Jandal, say hi", teReoEntries))
+            assertNull(pronunciationReply("Jandal, can you pronounce hello", teReoEntries))
+            assertNull(pronunciationReply("Kia ora Jandal, can you pronounce Sydney", teReoEntries))
+        }
+
+        @Test
+        fun `wake lead before an NZ term question gets the same definition as the bare question`() {
+            assertEquals(
+                "Whānau: Extended family or family group.",
+                deterministicNzReply("Jandal, what does whanau mean", teReoEntries),
+            )
+            assertEquals(
+                "Whānau: Extended family or family group.",
+                deterministicNzReply("Hey Jandal, what does whanau mean", teReoEntries),
+            )
+        }
+
+        @Test
+        fun `te reo words in te ao Maori, fauna and food categories get the curated reply`() {
+            val categoryEntries = listOf(
+                entry("nz_a", "Matariki", "The Māori New Year.", category = "te_ao_maori"),
+                entry("nz_b", "Kererū", "New Zealand wood pigeon.", category = "fauna"),
+                entry("nz_c", "Tūī", "A bird.", category = "fauna"),
+                entry("nz_d", "Kumara", "Sweet potato.", category = "food"),
+                entry("nz_e", "Ruru (Morepork)", "A native owl.", category = "fauna"),
+            )
+            assertEquals(
+                "Here's how I say it: Matariki. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce Matariki", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce kererū", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Tūī. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how is tui pronounced", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Kumara. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("Jandal, how do you pronounce kumara", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Ruru. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce ruru", categoryEntries),
+            )
+        }
+
+        @Test
+        fun `English entries outside the maori category never get the curated reply`() {
+            val englishEntries = listOf(
+                entry("nz_f", "Mint", "Excellent.", category = "slang"),
+                entry("nz_g", "Primo", "Excellent, from the Italian primo.", category = "slang"),
+                entry("nz_h", "Feijoa", "A fruit.", category = "food"),
+                entry("nz_i", "Taika Waititi", "A film director.", category = "pop_culture"),
+            )
+            assertNull(pronunciationReply("how do you pronounce mint", englishEntries))
+            assertNull(pronunciationReply("how do you say mint", englishEntries))
+            assertNull(pronunciationReply("how do you pronounce feijoa", englishEntries))
+            assertNull(pronunciationReply("how do you say primo", englishEntries))
+            // The spelling gate alone admits this one; it gets the pointer, never the curated reply.
+            assertEquals(
+                TE_AKA_PRONUNCIATION_POINTER,
+                pronunciationReply("how do you pronounce Taika Waititi", englishEntries),
+            )
+            assertNull(pronunciationReply("how do you say Taika Waititi", englishEntries))
+        }
+
+        @Test
+        fun `a leading the is stripped before the gate, so The Haka gets the curated reply`() {
+            val haka = listOf(entry("nz_h", "The Haka", "A ceremonial dance.", category = "te_ao_maori"))
+            assertEquals(
+                "Here's how I say it: Haka. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce the haka", haka),
+            )
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList()))
+            assertNull(pronunciationReply("how do you pronounce the", emptyList()))
+            assertNull(pronunciationReply("how do you pronounce the hello", emptyList()))
+        }
+
+        @Test
+        fun `NZ definition lookup keeps the base keys, so covid 19 and haka without The go to the model`() {
+            val truths = listOf(
+                entry("nz_c", "COVID-19 (The Team of 5 Million)", "A pandemic.", category = "history"),
+                entry("nz_h", "The Haka", "A ceremonial dance.", category = "te_ao_maori"),
+            )
+            assertNull(deterministicNzReply("what is covid 19", truths))
+            assertNull(deterministicNzReply("what is COVID-19", truths))
+            assertNull(deterministicNzReply("what is haka", truths))
+            assertEquals(
+                "The Haka: A ceremonial dance.",
+                deterministicNzReply("what is the haka", truths),
+            )
+        }
+
+        @Test
+        fun `te reo place names in the TTS lexicon answer with the lexicon spelling`() {
+            val lexiconWords = listOf("Tauranga", "Whakatāne", "Aotearoa", "Jandal")
+            val lexicon: (String) -> String? = { term -> lexiconWords.firstOrNull { nzLookupKey(it) == nzLookupKey(term) } }
+            assertEquals(
+                "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce Tauranga", emptyList(), lexicon),
+            )
+            assertEquals(
+                "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce whakatane", emptyList(), lexicon),
+            )
+            assertEquals(
+                "Here's how I say it: Aotearoa. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how is Aotearoa pronounced", emptyList(), lexicon),
+            )
+            assertEquals(
+                "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+                deterministicNzReply("Jandal, how do you pronounce tauranga", emptyList(), lexicon),
+            )
+        }
+
+        @Test
+        fun `lexicon words that are not te reo spellings and unlisted names never get the curated reply`() {
+            val lexicon: (String) -> String? = { term -> listOf("Jandal").firstOrNull { nzLookupKey(it) == nzLookupKey(term) } }
+            assertNull(pronunciationReply("how do you pronounce Jandal", emptyList(), lexicon))
+            assertNull(pronunciationReply("how do you pronounce Hamilton", emptyList(), lexicon))
+        }
+
+        @Test
         fun `uncurated te reo word gets only the Te Aka pointer, never a respelling`() {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))
         }
 
+        private val soundAlikeEntries = listOf(
+            entry("nz_175", "Tangihanga", "Māori funeral rites and the mourning period."),
+            entry("nz_176", "Pōwhiri", "Māori welcome ceremony on a marae."),
+            entry("nz_130", "Whānau", "Extended family or family group."),
+            entry("nz_161", "Kererū", "New Zealand wood pigeon.", category = "fauna"),
+            entry("nz_162", "Mahi", "Work."),
+        )
+        private val soundAlikeLexicon = listOf(
+            "Whakatāne", "Tauranga", "Aotearoa", "Kōrero", "hāngī", "Taupō", "Jandal", "tangi", "haka",
+        )
+        private val soundAlikeSpelling: (String) -> String? = { term ->
+            soundAlikeLexicon.firstOrNull { nzLookupKey(it) == nzLookupKey(term) }
+        }
+
+        private fun soundAlikeReply(text: String): String? =
+            pronunciationReply(text, soundAlikeEntries, soundAlikeSpelling, lexiconWords = { soundAlikeLexicon })
+
         @Test
-        fun `non-te-reo entry gets only the Te Aka pointer, not the curated template`() {
-            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce jandal", teReoEntries))
+        fun `how do you say and pronounce route a recogniser mangle of a te reo word to its spelling`() {
+            val tangihanga = "Here's how I say it: Tangihanga. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(tangihanga, soundAlikeReply("how do you say Tangy Hanger"))
+            assertEquals(tangihanga, soundAlikeReply("how do you pronounce Tangy Hanger?"))
+            assertEquals(tangihanga, soundAlikeReply("Kia ora Jandal, how do you say Tangy Hanger"))
+            assertEquals("Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Fanau"))
+            assertEquals(
+                "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+                soundAlikeReply("how do you say Wakatane"),
+            )
+            // "Taurange" passes the spelling gate ("nge"), so only an exact spelling match counts (#2587 H1).
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Taurange"))
+            assertEquals("Here's how I say it: Pōwhiri. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Powiri"))
+            assertEquals("Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Kerreru"))
+            // "Aotearowa" and "Pohiri" are spelled te reo, so only an exact spelling match counts (#2587 H1).
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Aotearowa"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Pohiri"))
+        }
+
+        @Test
+        fun `spelled te reo words outside the pool keep the pointer and are never corrected to another word`() {
+            listOf("Waitangi", "wairua", "taurapa").forEach { word ->
+                assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say $word"), word)
+            }
+            // Two-token "say" questions get no pointer under the existing gate, so this stays null.
+            assertNull(soundAlikeReply("how do you say Te Rangi"))
+        }
+
+        @Test
+        fun `sound keys collapse doubled letters and fold te reo sounds`() {
+            assertEquals("kereru", soundKey("kerreru"))
+            assertEquals("taNihaNer", soundKey("Tangy Hanger"))
+            assertEquals("fanau", soundKey("Whānau"))
+        }
+
+        @Test
+        fun `the distance bound uses the shorter key so Mallory cannot reach Maori`() {
+            assertNull(teReoSoundAlikeMatch("Mallory", listOf("Maori")))
+            // Seven letters against a six-letter te reo key: the shorter key sets the bound, so no edit is allowed.
+            assertNull(teReoSoundAlikeMatch("Kakumar", listOf("Kakuma")))
+        }
+
+        @Test
+        fun `keys under seven letters allow no edit, seven to eight allow one, longer allow two`() {
+            assertNull(teReoSoundAlikeMatch("Kakuri", listOf("Kakuma")))
+            assertNull(teReoSoundAlikeMatch("Cavity", listOf("Kapiti")))
+            assertEquals("Tauranga", teReoSoundAlikeMatch("Taurange", listOf("Tauranga")))
+            assertNull(teReoSoundAlikeMatch("Kakurii", listOf("Kakumaa")))
+            assertEquals("Tangihanga", teReoSoundAlikeMatch("Tangy Hanger", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `a subject of more than three tokens never takes a sound-alike match`() {
+            assertNull(soundAlikeReply("how do you say Tan gy Han ger"))
+            assertEquals("Tangihanga", teReoSoundAlikeMatch("Tangy Hanger", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `sound-alike matching stays in the how do you say and pronounce frame`() {
+            assertNull(soundAlikeReply("how is Tangy Hanger pronounced"))
+            assertNull(soundAlikeReply("say Tangy Hanger"))
+            assertNull(soundAlikeReply("can you say Tangy Hanger"))
+        }
+
+        @Test
+        fun `an ambiguous sound-alike match falls through to the model`() {
+            assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū", "Kōrero")))
+            assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū")))  // six letters: exact sound only
+        }
+
+        @Test
+        fun `the first-sound guard blocks a two-word subject one edit from a te reo word`() {
+            // "dangi hanga" is one edit from tangihanga with the same vowels and length, so only the first-sound guard stops it.
+            assertNull(teReoSoundAlikeMatch("Dangy Hanga", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `a seven-letter key allows one edit, not two, even for a two-word subject`() {
+            // "tamarie" (two words: "tama rie") is two edits from tamariki; both keys are 7 to 8 letters with no doubles.
+            assertNull(teReoSoundAlikeMatch("Tama rie", listOf("Tamariki")))
+        }
+
+        @Test
+        fun `a single english word gets only one edit even at eight letters`() {
+            // "tamarire" is two edits from tamariki at eight letters; a single word is capped at one edit.
+            assertNull(teReoSoundAlikeMatch("Tamarire", listOf("Tamariki")))
+        }
+
+        @Test
+        fun `a tie between two eight-letter candidates falls through to the model`() {
+            // "tamariku" is one edit from both tamariki and tamarike; the tie must return null, not the first word.
+            assertNull(teReoSoundAlikeMatch("Tamariku", listOf("Tamariki", "Tamarike")))
+        }
+
+        @Test
+        fun `the exact spelling fold keeps ng, so manga is not mana`() {
+            assertNull(teReoExactSpellingMatch("manga", listOf("Mana")))
+        }
+
+        @Test
+        fun `ordinary English words in the how do you say frame get no sound-alike te reo reply`() {
+            // Te-reo-shaped English ("tea", "pie", "tomato") already gets the Te Aka pointer from the spelling gate;
+            // that existing behaviour is not a sound-alike match, so only a sound-alike reply counts as a false match.
+            val words = listOf(
+                "tea", "pie", "hello", "thank you", "tomato", "Wellington", "hangar", "tango", "monkey", "fakataney",
+                "tangy", "tanga", "mango", "honey", "taco", "Sydney", "Melbourne", "Auckland", "Christchurch", "Canada",
+                "Mexico", "Hamilton", "pineapple", "banana", "computer", "kitchen", "sandwich", "elephant", "giraffe",
+                "chocolate", "spaghetti", "biscuit", "hamburger", "kangaroo", "karate", "coffee", "sunshine", "pajamas",
+                "tangerine", "hanger", "tanker", "Tango Hanger", "whale", "Jandal", "Monday", "Fiji", "Samoa", "Venice",
+                "Tiger",
+            )
+            assertTrue(words.size >= 30)
+            val falsePositives = words.filter { word ->
+                soundAlikeReply("how do you say $word")?.startsWith("Here's how I say it") == true
+            }
+            assertEquals(emptyList<String>(), falsePositives)
+        }
+
+        @Test
+        fun `non-te-reo curated entry is not routed to the Te Aka pointer or the curated template`() {
+            assertNull(pronunciationReply("how do you pronounce jandal", teReoEntries))
+            assertNull(pronunciationReply("can you pronounce jandals", teReoEntries))
+        }
+
+        @Test
+        fun `can you pronounce and could you pronounce route like how do you pronounce`() {
+            val expected = "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("Can you pronounce whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("can you pronounce whanau?", teReoEntries))
+            assertEquals(expected, pronunciationReply("Could you pronounce whānau?", teReoEntries))
+            assertEquals(expected, pronunciationReply("could you say whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how would you say whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do I say whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how is whanau pronounced?", teReoEntries))
+            assertEquals(expected, pronunciationReply("say whanau", teReoEntries))
+        }
+
+        @Test
+        fun `can you pronounce an uncurated te reo spelling gets only the Te Aka pointer`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("can you pronounce tangihanga", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced", teReoEntries))
+        }
+
+        @Test
+        fun `non-te-reo words are not routed to the Te Aka pointer`() {
+            listOf(
+                "how do you pronounce Fano",
+                "can you pronounce hello",
+                "can you pronounce Jandal",
+                "could you pronounce Sydney",
+                "how is Fano pronounced",
+                "pronounce Fano",
+                "how do you pronounce a",
+            ).forEach { question ->
+                assertNull(pronunciationReply(question, teReoEntries), question)
+            }
+        }
+
+        @Test
+        fun `bare say and can-you-say forms do not guess the Te Aka pointer for ordinary words`() {
+            listOf(
+                "say hi",
+                "say hello to my mum",
+                "can you say hi",
+                "could you say mama",
+                "can you say tangihanga",
+                "say tangihanga",
+                "how do you say hello",
+                "how do you say chur",
+                "how do you say hello to my mum",
+            ).forEach { question ->
+                assertNull(pronunciationReply(question, teReoEntries), question)
+            }
+        }
+
+        @Test
+        fun `how do you say a single te reo token gets the Te Aka pointer`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say tangihanga", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how would you say Matariki?", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do I say tangihanga", teReoEntries))
+        }
+
+        // #2602: a stand-in for the bundled English vocabulary (whole words), injected so the JVM test is deterministic.
+        private val commonEnglish = setOf(
+            "tea", "pie", "tomato", "karate", "kiwi", "necessary", "nike", "hawaii", "mario", "tango", "mango",
+            "hi", "hello", "sauce", "tomato", "hanger", "tangy", "hangar", "monkey", "kai", "mana",
+            // Te reo words the vocabulary also lists: hui, maui, wai, kia, ao are allow-listed; the rest go to the model.
+            "hui", "maui", "wai", "kia", "ao", "tuna", "pa", "papa", "mere", "aka", "ka", "ki", "ra", "tau", "hue",
+            // The mention branch needs these to be English-shaped, or the mention tests prove nothing.
+            "maori", "te",
+        )
+
+        private val isCommonEnglish: (String) -> Boolean = { word -> commonEnglish.contains(word.lowercase()) }
+
+        private fun englishGateReply(text: String): String? =
+            pronunciationReply(text, teReoEntries, isEnglishWord = isCommonEnglish)
+
+        @Test
+        fun `english words that pass the phonotactic gate get no te reo pointer`() {
+            listOf(
+                "how do you say tea", "how do you pronounce pie", "how do you say tomato", "how do you pronounce karate",
+                "how do you say kiwi", "how do you pronounce Nike", "how do you say Hawaii", "how do you pronounce Mario",
+                "how do you say Tango", "how do you say mango", "can you pronounce tomato", "how is tomato pronounced",
+                "how do you pronounce tomato sauce", "how do you say Tango Hanger", "how do you pronounce hi",
+                "Kia ora Jandal, how do you say tomato", "how do you say tomato please",
+            ).forEach { question ->
+                assertNull(englishGateReply(question), question)
+            }
+        }
+
+        @Test
+        fun `allow-listed te reo words that the vocabulary also lists keep the pointer`() {
+            listOf("how do you say hui", "how do you say Maui", "how do you say wai", "how do you say kia", "how do you say ao")
+                .forEach { question ->
+                    assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply(question), question)
+                }
+        }
+
+        @Test
+        fun `ambiguous te reo words the vocabulary lists go to the model`() {
+            assertNull(englishGateReply("how do you say tuna"))
+            assertNull(englishGateReply("how do you pronounce papa"))
+        }
+
+        @Test
+        fun `a mixed english and te reo subject keeps the pointer`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce mana wairua"))
+        }
+
+        @Test
+        fun `te reo words with a macron or an unlisted te reo spelling keep the pointer`() {
+            listOf(
+                "how do you say pōwhiri", "how do you pronounce Māori",
+                "how do you say wairua", "how do you pronounce taurapa", "how do you say Waitangi",
+                "how do you say tangihanga", "how do you pronounce Matariki",
+            ).forEach { question ->
+                assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply(question), question)
+            }
+        }
+
+        @Test
+        fun `a te reo or Maori mention in the question keeps the pointer for an english-shaped word`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce tomato te reo"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce tomato Maori"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce karate, te reo?"))
+            // "in" is the other-language phrase, so this stays null whatever the subject.
+            assertNull(englishGateReply("how do you say tomato in Japanese"))
+            assertNull(englishGateReply("how do you say tomato in te reo"))
+        }
+
+        @Test
+        fun `an english word that is a curated te reo entry still gets the curated reply`() {
+            val haka = listOf(entry("nz_h", "Haka", "A ceremonial dance.", category = "te_ao_maori"))
+            assertEquals(
+                "Here's how I say it: Haka. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you say haka", haka, isEnglishWord = isCommonEnglish),
+            )
+        }
+
+        @Test
+        fun `quoted te reo tokens pass the spelling gate`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce \"tangihanga\"", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say 'tangihanga'?", teReoEntries))
+            assertTrue(isTeReoSpelling("\u201Ctangihanga\u201D"))
+            assertFalse(isTeReoSpelling("\"chur\""))
+        }
+
+        @Test
+        fun `polite and adverb words around the subject are ignored`() {
+            val expected = "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("can you pronounce whanau please", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do you pronounce whanau correctly", teReoEntries))
+            assertEquals(expected, pronunciationReply("can you please pronounce whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("can you pronounce whanau for me", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do you say whanau properly", teReoEntries))
+            assertEquals(expected, pronunciationReply("could you please say whanau again", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("can you please pronounce tangihanga", teReoEntries))
+        }
+
+        @Test
+        fun `how is X pronounced and NBSP forms route with polite words stripped`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", teReoEntries))
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce whanau correctly", teReoEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce\u00A0whanau\u00A0correctly", teReoEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce whanau\u00A0please", teReoEntries),
+            )
+        }
+
+        @Test
+        fun `English words still go to the model with the new single-token and polite-word forms`() {
+            assertNull(pronunciationReply("how do you say hello", teReoEntries))
+            assertNull(pronunciationReply("how do you say chur", teReoEntries))
+            assertNull(pronunciationReply("can you please pronounce hello", teReoEntries))
+            assertNull(pronunciationReply("can you pronounce please", teReoEntries))
+        }
+
+        @Test
+        fun `spelling gate accepts te reo orthography and rejects other spellings`() {
+            listOf("whanau", "whānau", "Tangihanga", "pōwhiri", "kia ora", "ngā mihi").forEach { word ->
+                assertTrue(isTeReoSpelling(word), word)
+            }
+            listOf("Fano", "hello", "jandal", "strength", "sky", "a", "", "hi there").forEach { word ->
+                assertFalse(isTeReoSpelling(word), word)
+            }
         }
 
         @Test
         fun `other-language and non-pronunciation questions are not routed`() {
             assertNull(pronunciationReply("how do you say goodbye in Japanese", teReoEntries))
+            assertNull(pronunciationReply("can you pronounce whanau in Japanese", teReoEntries))
             assertNull(pronunciationReply("how do you say thank you in te reo", teReoEntries))
             assertNull(pronunciationReply("what does whanau mean", teReoEntries))
+            assertNull(pronunciationReply("can you tell me about whanau", teReoEntries))
         }
 
         @Test

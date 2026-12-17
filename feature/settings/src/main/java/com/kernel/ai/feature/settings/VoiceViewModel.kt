@@ -26,6 +26,7 @@ import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.engineAfterInflectCheck
 import com.kernel.ai.core.voice.inflectCheckPasses
+import com.kernel.ai.core.voice.isInflectMemoryRefusal
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.inflectSpeedCheckKey
 import com.kernel.ai.core.voice.inflectTooSlowMessage
@@ -389,6 +390,8 @@ class VoiceViewModel @Inject constructor(
     private var autoInflectCheckShown = false
     private var inflectDownloadSeen = false
     private var sampleJob: Job? = null
+    /** Bumped per Kokoro sample only: a cancelled Kokoro sample must not unload the engine a newer Kokoro sample is using (#2522). */
+    private var kokoroSampleGeneration = 0L
     private val isReleaseBuild: Boolean =
         (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private val inflectReleaseEligible: Boolean =
@@ -917,12 +920,17 @@ class VoiceViewModel @Inject constructor(
         return states.isNotEmpty() && states.all { it is DownloadState.Downloaded }
     }
 
+    /** Why a Kokoro sample did not play: the memory refusal names the cause (#2586), anything else keeps the generic line. */
+    private fun kokoroSampleFailure(message: String): String =
+        VoiceOutputCopy.kokoroSampleFailure(message, aiModelLoaded = kokoroVoiceOutputController.isAiModelLoaded())
+
     private suspend fun applyKokoroCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so it is cached either way (#2174).
-        if (result is KokoroSpeedResult.Measured && result.allowsKokoro) {
-            kokoroSpeedCheckCache.recordPass()
-        } else {
-            kokoroSpeedCheckCache.recordNotPassed()
+        // A memory refusal is no speed verdict (#2586): it leaves the cached pass as it was.
+        when {
+            result is KokoroSpeedResult.Measured && result.allowsKokoro -> kokoroSpeedCheckCache.recordPass()
+            result is KokoroSpeedResult.Unavailable && result.memoryShort -> Unit
+            else -> kokoroSpeedCheckCache.recordNotPassed()
         }
         val current = _uiState.value.selectedOutputEngine
         when {
@@ -938,7 +946,7 @@ class VoiceViewModel @Inject constructor(
                 selectKokoroEngine()
                 val sample = kokoroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
                 _uiState.update {
-                    it.copy(kokoroSampleError = if (sample is VoiceOutputResult.Unavailable) VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE else null)
+                    it.copy(kokoroSampleError = (sample as? VoiceOutputResult.Unavailable)?.let { kokoroSampleFailure(it.message) })
                 }
             }
             else -> _uiState.update {
@@ -1007,7 +1015,10 @@ class VoiceViewModel @Inject constructor(
 
     private suspend fun applyInflectCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so the pass is stored either way.
-        voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
+        // A memory refusal is no speed verdict (#2594): the stored pass is left as it is.
+        if (!isInflectMemoryRefusal(result)) {
+            voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
+        }
         val current = _uiState.value.selectedOutputEngine
         when {
             result is KokoroSpeedResult.Unavailable && result.memoryShort ->
@@ -1053,7 +1064,7 @@ class VoiceViewModel @Inject constructor(
     /** Frees the engine a speed test or gate loaded, unless Kokoro is the selected engine. Safe during cancellation. */
     private fun releaseKokoroUnlessSelected() {
         if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.KokoroExperimental) {
-            kokoroVoiceOutputController.unloadEngine()
+            kokoroVoiceOutputController.unloadEngine("settings-release-kokoro-not-selected")
         }
     }
 
@@ -1094,15 +1105,21 @@ class VoiceViewModel @Inject constructor(
 
     private fun startSample(card: VoiceSampleCard, sherpaVoice: SherpaPiperVoice? = null) {
         _uiState.update { it.copy(activeVoiceSample = card, activeSampleVoice = sherpaVoice, voiceSampleError = null) }
+        // Bumped before launch so the order does not depend on the dispatcher; only Kokoro samples bump it.
+        val kokoroGeneration = if (card == VoiceSampleCard.KOKORO) ++kokoroSampleGeneration else 0L
         sampleJob = viewModelScope.launch {
             val result = when (card) {
                 VoiceSampleCard.PIPER -> sherpaVoiceOutputController.speak(
                     VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, sherpaVoice = sherpaVoice),
                 )
                 VoiceSampleCard.INFLECT -> inflectMicroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
-                VoiceSampleCard.KOKORO -> kokoroVoiceOutputController.speak(
-                    VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.selectedKokoroVoice),
-                )
+                VoiceSampleCard.KOKORO -> try {
+                    kokoroVoiceOutputController.speak(
+                        VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.selectedKokoroVoice),
+                    )
+                } finally {
+                    releaseKokoroAfterSample(kokoroGeneration)
+                }
                 VoiceSampleCard.PHONE -> androidTextToSpeechController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
             }
             // A cancelled sample ends silently: its tap already cleared the state, and a newer sample must not be cleared.
@@ -1114,10 +1131,27 @@ class VoiceViewModel @Inject constructor(
                     it.copy(
                         activeVoiceSample = null,
                         activeSampleVoice = null,
-                        voiceSampleError = if (result is VoiceOutputResult.Unavailable) SAMPLE_FAILED_MESSAGE else null,
+                        voiceSampleError = (result as? VoiceOutputResult.Unavailable)?.let {
+                            if (card == VoiceSampleCard.KOKORO && VoiceOutputCopy.isKokoroMemoryRefusal(it.message)) {
+                                kokoroSampleFailure(it.message.orEmpty())
+                            } else {
+                                SAMPLE_FAILED_MESSAGE
+                            }
+                        },
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Frees the Kokoro engine a sample loaded, once the sample ends or is cancelled, when Kokoro is not the selected
+     * engine (#2522). Runs under NonCancellable so a cancelled sample still releases it.
+     */
+    private suspend fun releaseKokoroAfterSample(generation: Long) = withContext(NonCancellable) {
+        if (generation != kokoroSampleGeneration) return@withContext // a newer Kokoro sample is active and will release it
+        if (voiceOutputPreferences.selectedEngine.first() != VoiceOutputEngine.KokoroExperimental) {
+            kokoroVoiceOutputController.unloadEngine("sample")
         }
     }
 
@@ -1275,7 +1309,7 @@ class VoiceViewModel @Inject constructor(
     }
 
     fun deleteKokoroPack() = viewModelScope.launch(Dispatchers.IO) {
-        kokoroVoiceOutputController.unloadEngine()
+        kokoroVoiceOutputController.unloadEngine("delete-kokoro-pack")
         deleteModelFiles(KokoroSetup.kernelModels())
     }
     // ── Hey Jandal ────────────────────────────────────────────────────────────

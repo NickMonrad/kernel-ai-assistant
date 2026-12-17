@@ -93,7 +93,12 @@ python3 scripts/adb_skill_test.py --profile
 
 # Post a summary comment back to the open PR for the current branch
 python3 scripts/adb_skill_test.py --post-pr
+
+# Include cases that set a timer over 10 s, an alarm or a reminder (the run may not cancel them)
+python3 scripts/adb_skill_test.py --allow-long-clock
 ```
+
+Without `--allow-long-clock`, the harness skips every case tagged `sets_clock` except a timer of 10 s or less. The teardown then clears timers, reminders and this run's alarms; reminder removal deletes the first exact text match in the to-do list.
 
 Supported harness phases today:
 
@@ -306,7 +311,7 @@ forbidden native intents. This is a P0 regression suite (issue #1272) covering:
   or `get_list_items`; *"Create a plan for my week"* must not trigger `create_list`;
   *"Add some detail to your explanation"* must not trigger `add_to_list`
 - **Memory** (2 cases): *"I remember when we talked about this"* and
-  *"Don't forget to add milk"* must not trigger `save_memory`
+  *"Don't forget to add milk"* must not trigger `save_memory` (#2610: routes to `add_to_list`, with a "which list?" slot)
 - **Weather** (3 cases): *"How hot was the summer of '69"*, *"Is it going to be a long winter"*,
   *"What's the weather like in Game of Thrones"* — must not trigger `get_weather`
 
@@ -365,7 +370,14 @@ ANDROID_SERIAL=<S21_SERIAL> python3 scripts/adb_skill_test.py --phases false_pos
 ```
 
 16 false-positive cases + 1 complementary positive test in the `lists` phase
-(*"Don't forget to add milk"* routes to `add_to_list`, not `save_memory`).
+(*"Don't forget to add milk to my shopping list"* routes to `add_to_list`, not `save_memory`; the bare
+*"Don't forget to add milk"* asks which list (NeedsSlot) and the reply "shopping" completes it).
+The #2610 decision: "don't forget to add X" and "don't forget to add X to my|the (shopping) list" (straight or curly
+apostrophe) are list adds when X is a short grocery-style item (1 to 3 words; a date, time, duration, weekday, birthday,
+person, "with"/"for" phrase, reminder word or negation keeps its usual route: "don't forget to add Dad's birthday on 5 May"
+stays `save_important_date`). Other "don't forget …" phrases ("don't forget I have a dentist appointment", "don't forget that
+my code is 1234") and "don't forget to buy milk" stay `save_memory`. Pinned by `QuickIntentRouterNegatedListTest` and
+the `dontForgetToAddIsAListAdd` androidTest.
 
 ### On-device validation
 

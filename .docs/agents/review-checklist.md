@@ -9,6 +9,7 @@ Review output follows the review brief template in `.docs/agents/delegation.md` 
 - [ ] Parent epic referenced (if applicable)
 - [ ] Branch name follows `<type>/<issue>-<short-name>` (`docs/`, `refactor/`, `chore/` may omit the issue; see CONTRIBUTING.md)
 - [ ] Scope is clear and out-of-scope items are documented
+- [ ] Every change the issue (or, with no issue, the stated goal) did not ask for (added guard, check, caveat, fallback, scope, or wording in user-facing or legal text) is named in the PR body; an unnamed one is a High finding. Not unrequested: tests, imports, migrations and doc updates the change needs, or anything `.omp/AGENTS.md` or the review checklist requires.
 - [ ] Risk tier is declared (Low / Medium / High)
 - [ ] No GitHub Copilot Review requested or used as merge signal
 
@@ -35,7 +36,7 @@ Review output follows the review brief template in `.docs/agents/delegation.md` 
 - [ ] Native, model and bitmap resources released after use; Room cursors closed; coroutine scopes cancelled when a ViewModel clears
 - [ ] No Context captured in Compose code or ViewModels
 - [ ] Arctic Embed M v1.5 and Gemma-4 not held in memory together unless verified on device (OOM risk on 8 GB)
-- [ ] Quantised (INT4/INT8) model loaded, never FP32; `libOpenCL.so` declared for the GPU delegate (`app/src/main/AndroidManifest.xml`)
+- [ ] Quantised model weights loaded (mobile-QAT INT2/INT4/INT8), never FP32 weights (GPU activation precision is a separate choice, see [ADR-0022](../../docs/adr/0022-gpu-activation-precision.md)); `libOpenCL.so` declared for the GPU delegate (`app/src/main/AndroidManifest.xml`)
 - [ ] Native skills check permissions before acting
 
 ## Docs

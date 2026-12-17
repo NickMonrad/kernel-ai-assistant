@@ -143,6 +143,7 @@ class ActionsPlaceDidYouMeanTest {
         voiceOutputPreferences = voiceOutputPreferences,
         startListeningCuePlayer = startListeningCuePlayer,
         voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         placeDidYouMeanSuggester = suggester,
     )
 
@@ -250,6 +251,35 @@ class ActionsPlaceDidYouMeanTest {
 
         assertEquals(1, streamedText.count { it.contains(dropped) })
         coVerify(exactly = 0) { navigateSkill.execute(any()) }
+    }
+
+    @Test
+    fun `an echo of the did you mean re-ask is silence, and a real yes is kept (#2526)`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to Porirwa", InputMode.Voice)
+        settleRealTime()
+        finishSpeech(prompt)
+
+        silentReply()
+        finishSpeech(retryPrompt)
+        // The reopened mic hears the re-ask back. It is silence: the question is asked again and nothing runs.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, retryPrompt, captureSessionId = 1L))
+        runCurrent()
+        finishSpeech(retryPrompt)
+        coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 0) { navigateSkill.execute(any()) }
+
+        // A real yes after the echo is an answer, and runs the suggested place.
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "Yes", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            navigateSkill.execute(match<SkillCall> { it.arguments["destination"] == "Porirua" })
+        }
+        coVerify(exactly = 0) {
+            navigateSkill.execute(match<SkillCall> { it.arguments["destination"] == "Porirwa" })
+        }
     }
 
     @Test

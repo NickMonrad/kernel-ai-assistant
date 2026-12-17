@@ -33,6 +33,7 @@ class KokoroMeasureSpeedTest {
     fun setup() {
         // Empty models dir: the speed test stops at the model-file check, before any native load.
         every { context.getExternalFilesDir("models") } returns modelsDir
+        // measureSpeed refuses up front unless the engine reports ready; the gate and load paths under test sit behind that check.
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { voiceOutputPreferences.selectedKokoroVoice } returns flowOf(KokoroVoice.EMMA)
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 4L * GIB, 4L * GIB)

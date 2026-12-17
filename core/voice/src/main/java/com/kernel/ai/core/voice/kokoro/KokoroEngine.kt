@@ -25,7 +25,8 @@ internal open class KokoroEngine(
     private val durationFile: File,
     private val synthesizerFile: File,
     private val phonemizer: KokoroPhonemizer,
-    private val threads: Int = DEFAULT_THREADS,
+    /** Thread count the ExecuTorch programs load with (#2578). Read by the speed check (#2578, M3). */
+    val threads: Int = DEFAULT_THREADS,
 ) : Closeable {
     private var durationModel: ExecuTorchModel? = null
     private var synthesizerModel: ExecuTorchModel? = null
@@ -62,6 +63,9 @@ internal open class KokoroEngine(
             phonemizerInput,
             phonemeOverride = {
                 PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, phonemizer.accent)
+            },
+            phraseRuns = {
+                PronunciationLexicon.phonemeRuns(it, PronunciationLexicon.Engine.KOKORO, phonemizer.accent)
             },
         )
         val chunks = KokoroTts.partition(phonemes, KokoroTts.phonemeLimitForSpeed(speed))

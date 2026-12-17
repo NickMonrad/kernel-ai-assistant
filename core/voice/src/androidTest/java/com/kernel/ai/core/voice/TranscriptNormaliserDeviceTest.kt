@@ -46,6 +46,21 @@ class TranscriptNormaliserDeviceTest {
         assertEquals("set a time for ٥ minutes", TranscriptNormaliser.normalise("set a time for ٥ minutes"))
     }
 
+    /** #2167 connector, dangling and time-it rules: the same strings as the JVM tests, on the device engine. */
+    @Test
+    fun set_a_time_connectors_and_time_it_rewrite_on_android_regex() {
+        assertEquals("Set a timer for five seconds", TranscriptNormaliser.normalise("Set a time of a five seconds"))
+        assertEquals("set a timer for five seconds", TranscriptNormaliser.normalise("set a time at for five seconds"))
+        assertEquals("set a timer", TranscriptNormaliser.normalise("set a time of"))
+        assertEquals("set a timer for five minutes", TranscriptNormaliser.normalise("time it for five minutes"))
+        assertEquals("time it right", TranscriptNormaliser.normalise("time it right"))
+        assertEquals("set a time of 5 o'clock", TranscriptNormaliser.normalise("set a time of 5 o'clock"))
+        assertEquals(
+            "set a time of five seconds",
+            TranscriptNormaliser.normalise("set a time of five seconds", timerRules = false),
+        )
+    }
+
     /** #2386: "turn on the light" heard as "turn on the line" must become the torch phrase on the device engine too. */
     @Test
     fun turn_on_the_line_rewrites_to_light_on_android_regex() {

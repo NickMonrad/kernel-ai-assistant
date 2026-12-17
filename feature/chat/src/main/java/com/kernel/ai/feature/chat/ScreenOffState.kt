@@ -9,7 +9,7 @@ import android.os.PowerManager
  * (lock-screen assistant, #1989) stops the activity exactly like screen-off does, and is not user
  * navigation, so speech must keep running.
  */
-internal fun Context.isScreenOffOrLocked(): Boolean {
+fun Context.isScreenOffOrLocked(): Boolean {
     val interactive = (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false
     val locked = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
     return screenOffOrLockedState(interactive = interactive, keyguardLocked = locked)

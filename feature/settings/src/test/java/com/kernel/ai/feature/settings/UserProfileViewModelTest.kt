@@ -29,6 +29,7 @@ class UserProfileViewModelTest {
     private val profileTextFlow = MutableStateFlow("")
     private val structuredProfileFlow = MutableStateFlow<UserProfileYaml?>(null)
     private val repository: UserProfileRepository = mockk()
+    private val downloadManager: com.kernel.ai.core.inference.download.ModelDownloadManager = io.mockk.mockk(relaxed = true)
 
     private lateinit var viewModel: UserProfileViewModel
 
@@ -46,7 +47,7 @@ class UserProfileViewModelTest {
             profileTextFlow.value = ""
             structuredProfileFlow.value = null
         }
-        viewModel = UserProfileViewModel(repository)
+        viewModel = UserProfileViewModel(repository, downloadManager)
     }
 
     @AfterEach
@@ -222,7 +223,7 @@ class UserProfileViewModelTest {
     @Test
     fun `clear resets profile text`() = runTest(testDispatcher) {
         profileTextFlow.value = "my name is Nick"
-        viewModel = UserProfileViewModel(repository)
+        viewModel = UserProfileViewModel(repository, downloadManager)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals("my name is Nick", viewModel.profileText.value)
 
@@ -236,7 +237,7 @@ class UserProfileViewModelTest {
     @Test
     fun `saveResult emits Error when repository throws`() = runTest(testDispatcher) {
         coEvery { repository.save(any()) } throws RuntimeException("DB error")
-        viewModel = UserProfileViewModel(repository)
+        viewModel = UserProfileViewModel(repository, downloadManager)
 
         var result: SaveResult? = null
         val job = launch {
@@ -256,7 +257,7 @@ class UserProfileViewModelTest {
     @Test
     fun `saving is false after repository throws`() = runTest(testDispatcher) {
         coEvery { repository.save(any()) } throws RuntimeException("DB error")
-        viewModel = UserProfileViewModel(repository)
+        viewModel = UserProfileViewModel(repository, downloadManager)
 
         viewModel.save("test")
         testDispatcher.scheduler.advanceUntilIdle()

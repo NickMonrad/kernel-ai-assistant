@@ -89,6 +89,7 @@ class InflectMicroSpeedTest {
         }
 
         verify(atLeast = 1) { runner.synthesize(any(), 1.3f, any(), any()) }
-        verify(exactly = 0) { runner.synthesize(any(), 1.0f, any(), any()) }
+        // The warm-up prime runs at the default speed (#2501); the reply itself never synthesises at 1.0.
+        verify(exactly = 1) { runner.synthesize(any(), 1.0f, any(), any()) }
     }
 }
