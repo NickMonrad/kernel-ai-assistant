@@ -489,7 +489,7 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** The grocery verbs: "add", "buy", "pick up" and "grab" (not "get", which is "get the car serviced"). Group 1 is the item. */
+    /** The grocery verbs: "add", "buy", "get", "pick up" and "grab". Each needs the food signal (see [groceryPart]). Group 2 is the item. */
     private val GROCERY_TASK_RE = Regex("""^(add|buy|get|pick\s+up|grab)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
 
     /** An articles or possessive lead that is not part of the grocery item ("the milk" is "milk"). */
@@ -530,7 +530,7 @@ internal object RouterFrames {
     /** Cuts, forms and gaps added in round 4: "chicken breasts", "steak", "sourdough", "cheddar", "loo paper". */
     private const val GROCERY_TERMS_MORE =
         "breasts?|thighs?|fillets?|steaks?|chops?|drumsticks?|wings|ribs|prawns?|shrimp|salmon|tuna|pork|turkey|roast|schnitzel" +
-            "|loins?|sourdough|cheddar|loo\\s+paper|wraps?|pies?|pastries|scones?|crumpets?"
+            "|loins?|sourdough|cheddar|loo\\s+paper|wraps?|pies?|pastries|scones?|crumpets?|spaghetti|toothbrush|dishwashing\\s+liquid"
 
     private val GROCERY_HEAD_RE = Regex("""(?:^|\s)(?:$GROCERY_TERMS|$GROCERY_TERMS_MORE)(?:e?s)?$""", RegexOption.IGNORE_CASE)
 
@@ -572,9 +572,17 @@ internal object RouterFrames {
             .filter { it.isNotEmpty() }
     }
 
+    /** "buy Ella a pie": a noun, then an inner determiner and a noun. That is a person and a thing, never a grocery (round 5). */
+    private val GROCERY_PERSON_OBJECT_RE = Regex(
+        """\S\s+(?:a|an|the|some|my|your|our|his|her|their|any)\s+\S""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** True when one part is a grocery: a head food word, or a quantity, and no service or object word. */
     private fun groceryPart(part: String): Boolean {
         if (GROCERY_SERVICE_OBJECT_RE.containsMatchIn(part)) return false
+        // A word before an inner determiner ("Ella a pie", "Nikau some chips") is a person with an object, not a grocery.
+        if (GROCERY_PERSON_OBJECT_RE.containsMatchIn(part)) return false
         return GROCERY_HEAD_RE.containsMatchIn(part) || GROCERY_QUANTITY_RE.containsMatchIn(part)
     }
 

@@ -1041,6 +1041,24 @@ class RouterFramesTest {
             assertEquals("shopping list", listAddOf(input).second, "list for '$input'")
         }
 
+        @ParameterizedTest(name = "[{index}] {0} is a to-do: a person with an object (round 5, MED-1b)")
+        @ValueSource(strings = ["remember to buy Ella a pie", "remember to buy Sarah a coffee", "remember to get Nikau some chips"])
+        fun `buy or get a person and a food is a to-do item, not shopping`(input: String) {
+            assertEquals("to-do list", listAddOf(input).second, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is shopping (round 5, keep)")
+        @ValueSource(strings = ["remember to buy some chips", "remember to buy a pie", "remember to get a loaf of bread"])
+        fun `plain buy or get with a determiner and a food is shopping`(input: String) {
+            assertEquals("shopping list", listAddOf(input).second, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is shopping (round 5, LOW-3)")
+        @ValueSource(strings = ["remember to buy spaghetti", "remember to buy toothbrushes", "remember to buy dishwashing liquid"])
+        fun `spaghetti, toothbrushes and dishwashing liquid are shopping`(input: String) {
+            assertEquals("shopping list", listAddOf(input).second, "list for '$input'")
+        }
+
         private fun listAddOf(input: String): Pair<String?, String?> {
             val params = paramsOf(input, "add_to_list")
             return params["item"] to params["list_name"]
