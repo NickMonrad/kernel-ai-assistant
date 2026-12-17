@@ -72,7 +72,7 @@ internal object RouterFrames {
     private const val COMMAND_HEAD =
         "set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
             "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
-            "email|open|navigate|wake|tell|find|check|show|get\\s+rid"
+            "email|open|navigate|wake|lock|unlock|tell|find|check|show|get\\s+rid"
 
     /** Frame 4. A question about acting: "should I", "did I", "how do I", "what happens if I", "can I" before a command verb. */
     private val QUESTION_ABOUT_ACTING_RE = Regex(
@@ -630,83 +630,182 @@ internal object RouterFrames {
     /** One word of a recipient: a name or a role word, never a function word (see [MESSAGE_NOT_NAME]). */
     private const val MESSAGE_NAME = """(?!(?:$MESSAGE_NOT_NAME)\b)[a-z][a-z'’-]*"""
 
-    /** A recipient: "Sarah", "Aunt Mary", "mum", "my boss", "the plumber". */
+    /** A recipient in a keyword head: "Sarah", "Aunt Mary", "mum", "my boss", "the plumber". The check is in [isRecipientPhrase]. */
     private const val MESSAGE_CONTACT = """(?:(?:my|the)\s+)?$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?"""
 
-    /** A message head with a named recipient and "to / that / saying" then the body (group 1 verb, 2 contact, 3 body). */
+    /** Family and role words: a recipient on their own, lowercase or capitalised ("mum", "the plumber", "my boss"). */
+    private const val RECIPIENT_WORDS =
+        "mum|mom|mother|mummy|mama|dad|dada|papa|father|nana|nan|nanna|grandma|grandad|grandpa|granny|gran|koro|kuia|" +
+            "aunty|auntie|aunt|uncle|bro|brother|sis|sister|son|daughter|kids?|wife|husband|partner|cousin|boss|manager|" +
+            "colleague|team|office|work|plumber|electrician|mechanic|doctor|dentist|vet|lawyer|accountant|landlord|" +
+            "babysitter|nanny|school|teacher|coach|flatmate|housemate|neighbour|neighbor|mate|friend"
+
+    /** Assistant names: never a recipient (a body sent to one is never routed either). */
+    private const val ASSISTANT_WORDS = "siri|alexa|google|cortana|bixby|gemini|chatgpt|copilot|assistant|jandal"
+
+    /** Time nouns that open a clause ("after lunch", "after work"): not a condition's subject. */
+    private const val TIME_NOUN_WORDS =
+        "lunch|lunchtime|dinner|dinnertime|breakfast|tea|work|school|arvo|morning|afternoon|evening|night|tonight|" +
+            "tomorrow|today|weekend|bedtime|christmas"
+
+    private val RECIPIENT_WORD_RE = Regex("""^(?:$RECIPIENT_WORDS)$""", RegexOption.IGNORE_CASE)
+    private val ASSISTANT_WORD_RE = Regex("""^(?:$ASSISTANT_WORDS)$""", RegexOption.IGNORE_CASE)
+    private val TIME_NOUN_RE = Regex("""^(?:$TIME_NOUN_WORDS)$""", RegexOption.IGNORE_CASE)
+
+    /** Words that can start a clause but never name a person, even capitalised ("Hey", "I'm", "Nobody"). */
+    private val NOT_A_NAME_RE = Regex(
+        """^(?:i|i['’]\w+|me|us|we|you|he|she|they|it|this|that|there|nobody|someone|somebody|everyone|everybody|anyone|""" +
+            """hi|hey|hello|happy|good|thanks|thank|sorry|love|see|cheers|ok|okay|yes|no|just|if|when|once|the|a|an|my|your|our|their|his|her)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Trailing punctuation that is not part of a word in a recipient or a clause. */
+    private fun cleanWord(word: String): String = word.trimEnd(',', ';', ':', '.', '!', '?')
+
+    /**
+     * True when [word] (as typed, so case counts) can name a recipient on its own: a family or role word, or a capitalised
+     * name. Assistant names, pronouns and greetings never do.
+     */
+    fun isRecipientWord(word: String): Boolean {
+        val cleaned = cleanWord(word)
+        if (cleaned.isEmpty() || !cleaned.all { it.isLetter() || it == '\'' || it == '’' || it == '-' }) return false
+        val lower = cleaned.lowercase()
+        if (ASSISTANT_WORD_RE.matches(lower) || NOT_A_NAME_RE.matches(lower)) return false
+        if (RECIPIENT_WORD_RE.matches(lower)) return true
+        return cleaned.first().isUpperCase()
+    }
+
+    /** A phone number as typed: digits with spaces, dashes or brackets, optionally with a leading plus. */
+    private val PHONE_RE = Regex("""^\+?\d[\d\s()-]{5,}$""")
+
+    /** A phone number at the start of a clause ("021 555 1234 saying hi"). */
+    private val PHONE_LEAD_RE = Regex("""^\+?\d[\d\s()-]{5,}\b""")
+
+    /** True when a keyword head's recipient parses: "my / the" + a family word, or one or two recipient words. */
+    private fun isRecipientPhrase(contact: String): Boolean {
+        // A phone number is a recipient ("text 021 555 1234 saying hi").
+        if (PHONE_RE.matches(contact.trim())) return true
+        val words = contact.trim().split(Regex("\\s+")).map { cleanWord(it) }.filter { it.isNotEmpty() }
+        if (words.isEmpty()) return false
+        if (words[0].lowercase() == "my" || words[0].lowercase() == "the") {
+            return words.size == 2 && RECIPIENT_WORD_RE.matches(words[1])
+        }
+        if (words.size == 2) return isRecipientWord(words[0]) && isRecipientWord(words[1]) && words[1].first().isUpperCase()
+        return words.size == 1 && isRecipientWord(words[0])
+    }
+
+    /** A keyword head: "text / message / tell / ask / email <contact> (that / to / saying) BODY" (group 1 verb, 2 contact, 3 body). */
     private val MESSAGE_BODY_RE = Regex(
         """^(text|sms|message|tell|ask|email)\s+($MESSAGE_CONTACT)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note)\s+)?""" +
             """(?:to|that|saying)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** A message head with no recipient named ("text someone saying hello"): the draft asks who (group 1 verb, 2 body). */
+    /** A keyword head with no recipient named ("text someone saying hello"): the draft asks who (group 1 verb, 2 body). */
     private val MESSAGE_NOBODY_RE = Regex(
         """^(text|sms|message|tell|ask)\s+(?:someone|somebody|anyone|everyone)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg)\s+)?""" +
             """(?:to|that|saying)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
+    /** A message head with no keyword (group 1 verb, group 2 the rest). The recipient is read by [bareRecipient]. */
+    private val BARE_HEAD_RE = Regex("""^(text|sms|message|tell|ask)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+
+    /** A recipient with no keyword: the contact and the body. */
+    class BareRecipient(val contact: String, val body: String)
+
     /**
-     * "text / sms / message <one-word contact> <body>" with no "to / that / saying": a draft, as the older router did. A
-     * two-word contact needs a keyword, so "text Aunt Mary …" is read with the keyword only.
+     * The recipient of a head with no keyword, read as typed: "my / the" + a family word; one recipient word; or two, the
+     * second capitalised ("Aunt Mary"). Null when no recipient parses, so the older path keeps the clause.
      */
-    private val TEXT_BARE_BODY_RE = Regex(
-        """^(text|sms|message)\s+((?:(?:my|the)\s+)?$MESSAGE_NAME)\s+(\S.*)$""",
-        RegexOption.IGNORE_CASE,
-    )
+    fun bareRecipient(rest: String): BareRecipient? {
+        val tokens = Regex("""\S+""").findAll(rest).toList()
+        if (tokens.size < 2) return null
+        val first = cleanWord(tokens[0].value)
+        if (first.lowercase() == "my" || first.lowercase() == "the") {
+            if (tokens.size < 3 || !RECIPIENT_WORD_RE.matches(cleanWord(tokens[1].value))) return null
+            val contactEnd = tokens[1].range.first + cleanWord(tokens[1].value).length
+            return BareRecipient(contact = rest.substring(0, contactEnd), body = rest.substring(tokens[2].range.first).trim())
+        }
+        if (!isRecipientWord(first)) return null
+        if (tokens.size >= 3) {
+            val second = cleanWord(tokens[1].value)
+            if (second.isNotEmpty() && second.first().isUpperCase() && isRecipientWord(second)) {
+                return BareRecipient(
+                    contact = rest.substring(0, tokens[1].range.first + second.length),
+                    body = rest.substring(tokens[2].range.first).trim(),
+                )
+            }
+        }
+        return BareRecipient(contact = rest.substring(0, first.length), body = rest.substring(tokens[1].range.first).trim())
+    }
 
-    /** A recipient with "my" or "the" and a clause that starts with a subject: "tell the plumber I'm running late". */
-    private val MESSAGE_THE_CONTACT_FRAMED_RE = Regex(
-        """^(?:text|sms|message|tell|ask)\s+(?:my|the)\s+$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?\s+""" +
-            """(?:i|i['’]m|i['’]ll|i['’]ve|we|we['’]re|we['’]ll|you|you['’]re|he|she|they|it|it['’]s|there|is|are|will|has|""" +
-            """needs|can|can['’]t|won['’]t|was|were|have)\b""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /** A recipient with a bare name and any clause after it: "tell Sarah good morning", "ask Mum what time she's coming". */
-    private val MESSAGE_BARE_CONTACT_FRAMED_RE = Regex(
-        """^(?:text|sms|message|tell|ask)\s+$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?\s+\S""",
+    /** True when a "tell / ask" body starts like a clause ("I'm running late", "if she wants pizza", "dinner's ready", "good morning"). */
+    private val CLAUSE_START_RE = Regex(
+        """^(?:(?:i|we|you|he|she|they|it|there|this|that|if|when|once|where|what|how|why|is|are|will|can|hi|hey|hello|happy|""" +
+            """good|thanks|thank|congrats|love|sorry|see|cheers|ok|okay|yes|no|just|on|running|coming|outside|here|home|late|""" +
+            """almost|ready|done)\b|[a-z]+['’]s\b)""",
         RegexOption.IGNORE_CASE,
     )
 
     /**
-     * Frame 9 verdict for a message head. [Draft] is a user-mediated send_sms or send_email: the recipient (null when none
-     * is named) and the body, verbatim. [Framed] is a message head that names no draft: nothing runs, the model answers.
+     * Frame 9 verdict for a message head. [Draft] is a user-mediated send_sms or send_email: the recipient (null when none is
+     * named) and the body, verbatim. [Framed] is a head whose recipient is named but whose body does not draft: nothing runs.
      */
     sealed interface MessageFrame {
         data class Draft(val email: Boolean, val contact: String?, val body: String) : MessageFrame
         data object Framed : MessageFrame
+
+        /** A text head whose recipient does not parse ("text size bigger"): an unframed fall-through, so no send_sms slot is asked. */
+        data object Unframed : MessageFrame
     }
 
     /**
-     * The frame 9 verdict of [clause], or null when no message head starts it. "tell me", "ask Jandal", "tell the time" and
-     * "email John about the meeting" are not message heads here (null), so the older path keeps them.
+     * The frame 9 verdict of [clause], or null when the older path keeps it. Keyword heads draft when the recipient parses,
+     * and are framed otherwise. A bare head drafts only when a recipient parses ("text mum I'm late", "tell Sam happy
+     * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
+     * "text size bigger" and "message notifications off" are not drafts.
      */
     fun messageFrame(clause: String): MessageFrame? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
         MESSAGE_BODY_RE.matchEntire(text)?.let { match ->
-            return MessageFrame.Draft(
-                email = match.groupValues[1].equals("email", ignoreCase = true),
-                contact = match.groupValues[2].trim(),
-                body = match.groupValues[3].trim(),
-            )
+            val contact = match.groupValues[2].trim()
+            return if (isRecipientPhrase(contact)) {
+                MessageFrame.Draft(email = match.groupValues[1].equals("email", ignoreCase = true), contact = contact, body = match.groupValues[3].trim())
+            } else {
+                MessageFrame.Framed
+            }
         }
         MESSAGE_NOBODY_RE.matchEntire(text)?.let { match ->
             return MessageFrame.Draft(email = false, contact = null, body = match.groupValues[2].trim())
         }
-        TEXT_BARE_BODY_RE.matchEntire(text)?.let { match ->
-            return MessageFrame.Draft(email = false, contact = match.groupValues[2].trim(), body = match.groupValues[3].trim())
-        }
-        if (MESSAGE_THE_CONTACT_FRAMED_RE.containsMatchIn(text) || MESSAGE_BARE_CONTACT_FRAMED_RE.containsMatchIn(text)) {
-            return MessageFrame.Framed
+        BARE_HEAD_RE.matchEntire(text)?.let { match ->
+            val verb = match.groupValues[1].lowercase()
+            val rest = match.groupValues[2]
+            val recipient = bareRecipient(rest)
+            if (recipient == null) {
+                // A named assistant is never a recipient, and its body must not run: framed. "Jandal" is not a message head.
+                val words = rest.trim().split(Regex("\\s+")).map { cleanWord(it) }
+                val first = words[0]
+                if (ASSISTANT_WORD_RE.matches(first) && !first.equals("jandal", ignoreCase = true)) return MessageFrame.Framed
+                // "text my boss" and "text mum" name a recipient with no body: the older path asks for the message.
+                // "text me …" is the self-send path. "tell" and "ask" with no recipient stay on main ("tell me the time").
+                if (verb != "text" && verb != "sms" && verb != "message") return null
+                if (words.size < 2 || first.lowercase() in setOf("me", "myself", "us")) return null
+                // A phone number is a recipient the older path reads ("text 021 555 1234 saying …").
+                if (PHONE_LEAD_RE.containsMatchIn(rest)) return null
+                if (first.lowercase() in setOf("my", "the") && RECIPIENT_WORD_RE.matches(words[1])) return null
+                return MessageFrame.Unframed
+            }
+            if ((verb == "tell" || verb == "ask") && !CLAUSE_START_RE.containsMatchIn(recipient.body)) return MessageFrame.Framed
+            return MessageFrame.Draft(email = false, contact = recipient.contact, body = recipient.body)
         }
         return null
     }
 
     // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
 
-    /** Frame 10a: "write down X", "save / make a note (to / that) X", "note to self X". Group 1 is X. */
+    /** Frame 10a: "write down X", "save / make a note (to / that / about) X", "note to self X". Group 1 is X. */
     private val NOTE_HEAD_RE = Regex(
         """^(?:write\s+down|(?:save|make)\s+(?:a|an)\s+note(?:\s+(?:to|that|about))?|note\s+to\s+self(?:\s+(?:that|to))?)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
@@ -730,6 +829,12 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /** Frame 10b with no list name: "put cancel the alarm on my list". Group 1 is the item. */
+    private val ADD_TO_BARE_LIST_RE = Regex(
+        """^(?:add|put)\s+(\S.*?)\s+(?:to|on)\s+(?:my|the|our)\s+list\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** An item that starts with a command head ("cancel the alarm", "stop the timer"): frame 10b keeps it verbatim. */
     private val ITEM_COMMAND_HEAD_RE = Regex("""^(?:$COMMAND_HEAD)\b""", RegexOption.IGNORE_CASE)
 
@@ -744,13 +849,42 @@ internal object RouterFrames {
         return ListAdd(item = match.groupValues[1].trim(), list = match.groupValues[2].trim())
     }
 
+    /** Frame 10b with "my list" or "the list" and no name: the item, or null when [clause] is not that shape. */
+    fun listAddBareItem(clause: String): String? =
+        ADD_TO_BARE_LIST_RE.matchEntire(normalisedApostrophes(clause))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
     // ── Frame 11: conditional (ADR 0023, #2637) ─────────────────────────────────────────────────────────────────
 
-    /** The subject of a conditional clause: a pronoun or "the / my / your …" noun, then a verb. "when is my alarm" has none. */
+    /**
+     * A conditional's subject: a pronoun or a contraction ("it rains", "you're", "nobody's home"), "the / my / your … noun",
+     * or a family word or a capitalised name ("Sarah calls", "mum gets home"), each with a verb after it.
+     */
     private val CONDITION_SUBJECT_RE = Regex(
-        """^(?:(?:i|you|we|they|he|she|it|there)(?:['’][a-z]+)?|someone|somebody|nobody|everyone|(?:the|my|your|our|their|his|her)\s+\S+)\s+\S""",
+        """^(?:(?:i|you|we|they|he|she|it|there)(?:['’][a-z]+)?|(?:nobody|everyone|someone|somebody|anybody|anyone|everybody)(?:['’]s)?|""" +
+            """(?:the|my|your|our|their|his|her)\s+\S+)\s+\S""",
         RegexOption.IGNORE_CASE,
     )
+
+    /**
+     * Politeness, not a condition: "if you can", "if you don't mind", "when you're ready", "once you get a chance". These
+     * stay with the older path, as on main, so the command still runs.
+     */
+    private val POLITE_CONDITION_RE = Regex(
+        """^(?:you|we|i)(?:\s+|['’](?:re|ve)\s+)(?:can\b|could\b|don['’]t\s+mind\b|do\s+not\s+mind\b|want\b|like\b|get\s+a\s+chance\b|""" +
+            """have\s+(?:a\s+(?:sec|second|minute|moment|bit)|time)\b|are\s+(?:ready|free|around|available)\b|ready\b|free\b|around\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [condition] has a subject of its own (see [CONDITION_SUBJECT_RE]) and is not a politeness phrase. */
+    fun isConditionSubject(condition: String): Boolean {
+        val trimmed = condition.trim()
+        if (POLITE_CONDITION_RE.containsMatchIn(trimmed)) return false
+        val words = trimmed.split(Regex("\\s+"))
+        if (TIME_NOUN_RE.matches(cleanWord(words[0]))) return false
+        if (CONDITION_SUBJECT_RE.containsMatchIn(trimmed)) return true
+        // A family word or a capitalised name, then at least one more word ("Sarah calls", "mum gets home").
+        return words.size >= 2 && isRecipientWord(words[0])
+    }
 
     /** Frame 11, head first: "if / when / once / as soon as / after C(,) (then) X", X starts with a command head. */
     private val CONDITIONAL_HEAD_RE = Regex(
@@ -770,16 +904,16 @@ internal object RouterFrames {
     /** A frame 11 conditional: the condition C and the action X, kept apart. X is never run. */
     class Conditional(val condition: String, val action: String)
 
-    /** The frame 11 conditional of [clause], or null when it is not one ("when is my next alarm", "after lunch"). */
+    /** The frame 11 conditional of [clause], or null when it is not one ("when is my next alarm", "after lunch", "if you can"). */
     fun conditional(clause: String): Conditional? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
         CONDITIONAL_HEAD_RE.matchEntire(text)?.let { match ->
             val condition = match.groupValues[1].trim()
-            if (CONDITION_SUBJECT_RE.containsMatchIn(condition)) return Conditional(condition, match.groupValues[2].trim())
+            if (isConditionSubject(condition)) return Conditional(condition, match.groupValues[2].trim())
         }
         CONDITIONAL_TAIL_RE.matchEntire(text)?.let { match ->
             val condition = match.groupValues[2].trim()
-            if (CONDITION_SUBJECT_RE.containsMatchIn(condition)) return Conditional(condition, match.groupValues[1].trim())
+            if (isConditionSubject(condition)) return Conditional(condition, match.groupValues[1].trim())
         }
         return null
     }

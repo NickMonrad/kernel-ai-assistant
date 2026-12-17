@@ -6089,6 +6089,7 @@ class QuickIntentRouter(
     private fun messageFrameRoute(clause: String): RouteResult? {
         return when (val frame = RouterFrames.messageFrame(clause) ?: return null) {
             is RouterFrames.MessageFrame.Framed -> RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Message)
+            is RouterFrames.MessageFrame.Unframed -> RouteResult.FallThrough(input = clause.trim())
             is RouterFrames.MessageFrame.Draft -> {
                 val intentName = if (frame.email) "send_email" else "send_sms"
                 val params = linkedMapOf<String, String>()
@@ -6110,12 +6111,22 @@ class QuickIntentRouter(
         RouterFrames.noteContent(clause)?.let { content ->
             return RouteResult.RegexMatch(MatchedIntent(intentName = "create_note", params = mapOf("content" to content)))
         }
+        // "put cancel the alarm on my list": no list name, so the item is held and the list is asked for (NeedsSlot).
+        RouterFrames.listAddBareItem(clause)?.let { item ->
+            if (!RouterFrames.startsWithCommandHead(item)) return null
+            val slot = slotContract("add_to_list")["list_name"] ?: return null
+            return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_to_list", params = mapOf("item" to item)), slot)
+        }
         val parts = RouterFrames.listAdd(clause) ?: return null
         // Only an item that starts with a command is framed here. Any other item (quantities, pronouns, "milk and play dough")
         // keeps the older path.
         if (!RouterFrames.startsWithCommandHead(parts.item)) return null
         if (UNSAFE_LIST_NAME_RE.containsMatchIn(parts.list)) return null
-        return listAdd(parts.item, parts.list)
+        // The list name is normalised as the older path does: "to-do list" also gives list_name_for_creation "to-do".
+        val base = parts.list.removeSuffix(" list").trim()
+        return RouteResult.RegexMatch(
+            MatchedIntent(intentName = "add_to_list", params = mapOf("item" to parts.item) + listNameWithDescriptor(base, "list")),
+        )
     }
 
     /**

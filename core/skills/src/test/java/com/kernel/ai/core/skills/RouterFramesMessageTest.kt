@@ -38,6 +38,16 @@ class RouterFramesMessageTest {
         router = QuickIntentRouter(classifier = spy)
     }
 
+    /** The pre-PR router (debug bypass on): the oracle for what main did. */
+    private val prePr: QuickIntentRouter by lazy { QuickIntentRouter(classifier = spy, frameBypass = { true }) }
+
+    private fun describe(r: RouteResult): String = when (r) {
+        is RouteResult.RegexMatch -> "RegexMatch:${r.intent.intentName}"
+        is RouteResult.NeedsSlot -> "NeedsSlot:${r.intent.intentName}"
+        is RouteResult.FallThrough -> "FallThrough:${r.frame}"
+        else -> r::class.simpleName ?: "?"
+    }
+
     private fun assertDraft(input: String, intent: String, params: Map<String, String>) {
         val result = router.route(input)
         assertTrue(result is RouteResult.RegexMatch, "'$input' should draft $intent, got $result")
@@ -103,10 +113,80 @@ class RouterFramesMessageTest {
         assertTrue(spy.calls.isEmpty())
     }
 
+    @Test
+    fun `tell or ask to a recipient with a clause body drafts the message`() {
+        assertDraft("tell the plumber I'm running late", "send_sms", mapOf("contact" to "the plumber", "message" to "I'm running late"))
+        assertDraft("tell Nikau dinner's ready", "send_sms", mapOf("contact" to "Nikau", "message" to "dinner's ready"))
+        assertDraft("ask Mere if she wants pizza", "send_sms", mapOf("contact" to "Mere", "message" to "if she wants pizza"))
+        assertDraft("tell Sam happy birthday", "send_sms", mapOf("contact" to "Sam", "message" to "happy birthday"))
+        assertDraft("tell Sarah good morning", "send_sms", mapOf("contact" to "Sarah", "message" to "good morning"))
+    }
+
     @ParameterizedTest(name = "[{index}] {0}")
-    @ValueSource(strings = ["tell the plumber I'm running late", "tell Nikau dinner's ready", "ask Mum what time she's coming"])
-    fun `a message head with a clause and no keyword is framed and runs nothing`(input: String) {
+    @ValueSource(strings = ["tell Sarah the bins are out", "tell Sarah about the meeting"])
+    fun `tell or ask to a recipient with a body that is not a clause is framed and runs nothing`(input: String) {
         assertFramed(input, FallThroughFrame.Message)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = ["tell Siri to set an alarm for 6", "ask Alexa to set a timer"])
+    fun `a named assistant is never a recipient and its body never runs`(input: String) {
+        assertFramed(input, FallThroughFrame.Message)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = ["text size bigger", "text the font bigger", "text messages from mum", "message notifications off", "tell stories about dogs", "text the group chat"])
+    fun `a head with no recipient that parses never drafts a message`(input: String) {
+        val result = router.route(input)
+        val intent = (result as? RouteResult.RegexMatch)?.intent?.intentName ?: (result as? RouteResult.NeedsSlot)?.intent?.intentName
+        assertTrue(intent != "send_sms" && intent != "send_email", "'$input' drafted a message: $result")
+    }
+
+    @Test
+    fun `a two-word recipient needs its second word capitalised`() {
+        assertDraft("text Aunt Mary I'm late", "send_sms", mapOf("contact" to "Aunt Mary", "message" to "I'm late"))
+        assertDraft("text mum running late", "send_sms", mapOf("contact" to "mum", "message" to "running late"))
+    }
+
+    @Test
+    fun `a text to a named person with a clause body drafts`() {
+        assertDraft("text Sarah I'm running late", "send_sms", mapOf("contact" to "Sarah", "message" to "I'm running late"))
+    }
+
+    @Test
+    fun `a condition with a named or nobody's subject is a conditional`() {
+        assertFramed("if Sarah calls cancel the alarm", FallThroughFrame.Conditional)
+        assertFramed("when mum gets home turn on the lights", FallThroughFrame.Conditional)
+        assertFramed("if nobody's home turn off the lights", FallThroughFrame.Conditional)
+        assertFramed("turn off the lights if nobody's home", FallThroughFrame.Conditional)
+        assertFramed("when dad arrives unlock the door", FallThroughFrame.Conditional)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights"])
+    fun `a polite if or when is not a condition and the command still runs as on main`(input: String) {
+        val result = router.route(input)
+        assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Conditional), "'$input' is framed: $result")
+        assertEquals(describe(prePr.route(input)), describe(result), "outcome for '$input' must match the pre-PR router")
+    }
+
+    @Test
+    fun `a bare list add with a command item asks for the list and never runs the command`() {
+        val result = router.route("put cancel the alarm on my list")
+        assertTrue(result is RouteResult.NeedsSlot, "got $result")
+        assertEquals("add_to_list", (result as RouteResult.NeedsSlot).intent.intentName)
+        assertEquals("list_name", result.missingSlot.name)
+        assertTrue(spy.calls.isEmpty())
+    }
+
+    @Test
+    fun `a named list keeps its name for creation`() {
+        val result = router.route("add call mum to my to-do list")
+        assertTrue(result is RouteResult.RegexMatch, "got $result")
+        val params = (result as RouteResult.RegexMatch).intent.params
+        assertEquals("to-do list", params["list_name"])
+        assertEquals("to-do", params["list_name_for_creation"])
+        assertEquals("call mum", params["item"])
     }
 
     @ParameterizedTest(name = "[{index}] {0}")

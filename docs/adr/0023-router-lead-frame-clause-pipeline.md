@@ -567,16 +567,27 @@ Answered, 13 Dec 2026:
 
 **Amendments made in PR 5 (#2637, 17 Dec 2026):**
 
-- **Frame 9 (message).** "text / message <one-word name> BODY" drafts with no keyword, as the older path did. "tell" and
-  "ask" need "to", "that" or "saying" before the body. Without one, a "tell" or "ask" to a named person is a framed
-  Message fall-through, and nothing runs ("tell the plumber I'm running late"). A two-word name needs the keyword ("text
-  Aunt Mary …" is read with the keyword only). "tell me", "ask me", "ask us" and "ask Jandal" are never message heads.
-- **Frame 10b (list add).** Only an item that starts with a command verb is framed ("add cancel the alarm to my to-do
-  list"). Any other item keeps the older path, which reads quantities and pronouns ("add half a cup of sugar", "put that
-  on my list"). A list name is one or two words and never a determiner ("my list" is not a list).
-- **Frame 11 (conditional).** The tail form is "X if C" only. "when" and "once" tails are not conditionals, because
-  "turn on DND when you can" is an idiom for "as soon as you can". The head form covers "if / when / once / as soon as /
-  after C(,) X", with C needing a subject (a pronoun or "the / my …" noun, then a verb).
+- **Frame 9 (message), recipients.** A recipient is positive, never "not a function word". It is a family or role word
+  ("mum", "dad", "nana", "koro", "aunty", "boss", "plumber", "school", …), with "my" or "the" in front, or a name typed with
+  a capital letter in the original input. A two-word name needs its second word capitalised ("Aunt Mary"). A phone number
+  is a recipient. Assistant names (Siri, Alexa, Google, …) are never recipients. "Jandal" is not a message head.
+- **Frame 9, drafts.** A keyword head ("to / that / saying") with a recipient that parses drafts. A keyword head with a
+  recipient that does not parse is a framed Message fall-through, and nothing runs. A bare "text / message <recipient>
+  BODY" drafts when the recipient parses. A bare "tell / ask <recipient> BODY" drafts when the body starts like a clause
+  ("I'm", "we", "if", "when", a greeting, "dinner's …"); otherwise it is a framed Message fall-through.
+- **Frame 9, no draft.** A text head whose recipient does not parse ("text size bigger", "text the group chat") is an
+  unframed fall-through, so the older path does not ask for a message. "text my boss" and "text me …" keep the older path.
+- **Frame 10b (list add).** An item that starts with a command verb is held verbatim. A bare "my list" or "the list" gives
+  `NeedsSlot(add_to_list, list_name)`. Any other item keeps the older path (quantities, pronouns). A named list keeps its
+  list name and the creation name ("to-do list", "to-do").
+- **Frame 11 (conditional), subject.** The condition needs a subject: a pronoun or contraction ("it rains", "nobody's
+  home"), a "the / my / your … noun", or a family word or capitalised name ("Sarah calls", "mum gets home"). A time noun
+  ("after lunch", "after work") is not a subject. "lock" and "unlock" are command heads.
+- **Frame 11, politeness.** "if / when / once you can, don't mind, want, like, get a chance, have a sec, are ready" and
+  the like are not conditions. The command stays with the older path, as on main, so it still runs. The polite phrase is
+  not stripped from the input (no RouterLeads change), because the older path already routes these commands.
+- **Frame 11, tail.** The tail form is "X if C" only. "when" and "once" tails are not conditionals, because "turn on DND
+  when you can" is an idiom for "as soon as".
 - **Not built here:** the conditional's action X is not routed, so the verdict carries no `action` route field yet.
 
 Open for the owner: `clock.remember_wake_me_at_6` (ADR rule 1 and the golden row disagree on "wake me up at 6": alarm path with no am or pm question, or a bare-hour am or pm question).
