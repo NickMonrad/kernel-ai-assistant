@@ -3940,7 +3940,7 @@ class ActionsViewModelVoiceTest {
 
     @Test
     fun `the reopened slot mic hearing the re-ask back is silence with one apology (#2508)`() = runTest(dispatcher) {
-        every { quickIntentRouter.route("set an alarm") } returns
+        every { quickIntentRouter.route("create an alarm") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
                 missingSlot = SlotSpec(
@@ -3954,7 +3954,7 @@ class ActionsViewModelVoiceTest {
             voiceInputController.startListening(VoiceCaptureMode.Command)
         } returns VoiceInputStartResult.Started(1L)
 
-        viewModel.executeAction("set an alarm", InputMode.Voice)
+        viewModel.executeAction("create an alarm", InputMode.Voice)
         advanceTimeBy(200)
         viewModel.onSlotReply("6")
         advanceTimeBy(200)
@@ -4022,7 +4022,7 @@ class ActionsViewModelVoiceTest {
     fun `a new slot prime clears the re-ask echo so the old re-ask words are an answer (#2526)`() = runTest(dispatcher) {
         val alarmSlot = SlotSpec(name = "time", promptTemplate = "What time would you like the alarm set for?")
         val timerSlot = SlotSpec(name = "duration", promptTemplate = "For how long?")
-        every { quickIntentRouter.route("set an alarm") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+        every { quickIntentRouter.route("create an alarm") } returns QuickIntentRouter.RouteResult.NeedsSlot(
             intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
             missingSlot = alarmSlot,
         )
@@ -4036,7 +4036,7 @@ class ActionsViewModelVoiceTest {
         } returns VoiceInputStartResult.Started(1L)
         val staleReask = "Sorry, I didn't catch that. What time would you like the alarm set for?"
 
-        viewModel.executeAction("set an alarm", InputMode.Voice)
+        viewModel.executeAction("create an alarm", InputMode.Voice)
         advanceTimeBy(200)
         silenceAlarmQuestionOnce(staleReask)
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
@@ -4065,7 +4065,7 @@ class ActionsViewModelVoiceTest {
 
     @Test
     fun `silence after an am or pm non-answer speaks the apology once`() = runTest(dispatcher) {
-        every { quickIntentRouter.route("set an alarm") } returns
+        every { quickIntentRouter.route("create an alarm") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
                 missingSlot = SlotSpec(
@@ -4080,7 +4080,7 @@ class ActionsViewModelVoiceTest {
             voiceInputController.startListening(VoiceCaptureMode.SlotReply)
         } returns VoiceInputStartResult.Started(1L)
 
-        viewModel.executeAction("set an alarm", InputMode.Voice)
+        viewModel.executeAction("create an alarm", InputMode.Voice)
         advanceTimeBy(200)
         // A bare hour asks morning or evening; "banana" is a non-answer to that question.
         viewModel.onSlotReply("6")

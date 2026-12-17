@@ -69,8 +69,8 @@ class RouterFramesMessageTest {
     @Test
     fun `a text with a body drafts a message and the body never runs`() {
         assertDraft(
-            "text mum that I'll cancel the alarm", "send_sms",
-            mapOf("contact" to "mum", "message" to "I'll cancel the alarm"),
+            "text mum saying I'll switch off the 7 o'clock alarm", "send_sms",
+            mapOf("contact" to "mum", "message" to "I'll switch off the 7 o'clock alarm"),
         )
     }
 
@@ -303,7 +303,7 @@ class RouterFramesMessageTest {
     @Test
     fun `a conditional is a framed Conditional fall-through and its action never runs`() {
         assertFramed("if it rains tomorrow set an alarm for 6", FallThroughFrame.Conditional)
-        assertFramed("when I get back from the beach set an alarm for seven", FallThroughFrame.Conditional)
+        assertFramed("when I'm back home, switch off the 8 o'clock alarm", FallThroughFrame.Conditional)
         assertFramed("once you've finished, turn on the lights", FallThroughFrame.Conditional)
     }
 

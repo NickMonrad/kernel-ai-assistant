@@ -8,10 +8,11 @@ import java.io.File
 
 /**
  * #2695: hold-out golden rows must stay blind (router-patterns-blind-holdout). Walks the repo root and scans every
- * `.kt` file under any module's `src/test`, `src/androidTest` or `src/sharedTest` whose path or file name contains
- * `Router` or `QuickIntent`, failing if any string literal equals, or — for a hold-out phrase of at least
- * [MIN_CONTAINMENT_WORDS] words — contains, the phrase of a hold-out row in golden.jsonl. Comparison is normalised:
- * lowercase, punctuation stripped, whitespace collapsed. The failure names only row ids; no phrase is ever printed.
+ * `.kt` file under any module's `src/test`, `src/androidTest` or `src/sharedTest` whose source calls the router
+ * (mentions `QuickIntentRouter` or `route(`), whatever the file is named, failing if any string literal equals, or —
+ * for a hold-out phrase of at least [MIN_CONTAINMENT_WORDS] words — contains, the phrase of a hold-out row in
+ * golden.jsonl. Comparison is normalised: lowercase, punctuation stripped, whitespace collapsed. The failure names
+ * only row ids; no phrase is ever printed.
  */
 @DisplayName("Router tests hold no hold-out golden phrase (#2695)")
 class RouterFramesHoldoutGuardTest {
@@ -20,7 +21,7 @@ class RouterFramesHoldoutGuardTest {
     private val allowlist: Map<String, String> = emptyMap()
 
     @Test
-    fun `no Router test literal equals or contains a hold-out golden phrase`() {
+    fun `no router-calling test literal equals or contains a hold-out golden phrase`() {
         val text = javaClass.classLoader?.getResourceAsStream(RouterGolden.RESOURCE)
             ?.bufferedReader()?.use { it.readText() }
             ?: error("missing test resource ${RouterGolden.RESOURCE}")
@@ -50,7 +51,7 @@ class RouterFramesHoldoutGuardTest {
 
     /**
      * Walks the repo root and collects every `.kt` file under a module's `src/test`, `src/androidTest` or
-     * `src/sharedTest` whose path or file name contains `Router` or `QuickIntent`. Build and VCS directories are
+     * `src/sharedTest` whose source calls the router, whatever the file is named. Build and VCS directories are
      * skipped. Resolving the root from a marker removes any dependency on the working directory.
      */
     private fun routerTestSources(): List<File> {
@@ -65,13 +66,19 @@ class RouterFramesHoldoutGuardTest {
                     val inTestSource = rel.contains("/src/test/") ||
                         rel.contains("/src/androidTest/") ||
                         rel.contains("/src/sharedTest/")
-                    if (inTestSource && (rel.contains("Router") || rel.contains("QuickIntent"))) out += child
+                    if (inTestSource && callsRouter(child)) out += child
                 }
             }
         }
         walk(root)
-        check(out.isNotEmpty()) { "no Router/QuickIntent test sources found under $root" }
+        check(out.isNotEmpty()) { "no router-calling test sources found under $root" }
         return out
+    }
+
+    /** True when the file's source calls the router: mentions `QuickIntentRouter` or a `route(` call. */
+    private fun callsRouter(file: File): Boolean {
+        val text = file.readText()
+        return text.contains("QuickIntentRouter") || text.contains("route(")
     }
 
     /** Nearest ancestor directory containing `settings.gradle.kts`; the repo root regardless of the working dir. */

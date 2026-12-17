@@ -698,7 +698,7 @@ class ActionsViewModelTest {
     @Test
     fun `sequential independent slot fills do not leak values`() = runTest(dispatcher) {
         // Complete open_app with app_name=Spotify
-        viewModel.executeAction("open an app")
+        viewModel.executeAction("launch an app")
         advanceUntilIdle()
         assertNotNull(viewModel.pendingSlot.value)
         assertEquals("app_name", viewModel.pendingSlot.value?.request?.missingSlot?.name)
@@ -1425,7 +1425,7 @@ class ActionsViewModelTest {
         val runIntentSkill = CapturingRunIntentSkill()
         stubRunIntent(runIntentSkill)
 
-        viewModel.executeAction("set an alarm")
+        viewModel.executeAction("create an alarm")
         advanceUntilIdle()
         assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
 
