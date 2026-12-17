@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -95,7 +94,6 @@ class BackgroundEngineReleaseCoordinatorTest {
 
     @Test
     fun `LOW_POWER gets the prompt background release delay`() {
-        assertEquals(3_000L, LOW_POWER_BACKGROUND_RELEASE_DELAY_MS)
         assertEquals(LOW_POWER_BACKGROUND_RELEASE_DELAY_MS, lowPowerBackgroundReleaseDelayMs(HardwareTier.LOW_POWER))
     }
 
@@ -140,7 +138,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.FLAGSHIP)
         try {
             h.foreground.value = false
-            advanceUntilIdle()
+            advanceTimeBy(10_000) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -152,7 +150,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val h = start(HardwareTier.MID_RANGE)
         try {
             h.foreground.value = false
-            advanceUntilIdle()
+            advanceTimeBy(10_000) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
             h.scope.cancel()
@@ -317,7 +315,10 @@ class BackgroundEngineReleaseCoordinatorTest {
 
     @Test
     fun `a second start call does not start a second release loop`() = runTest {
+        // A fake that does NOT clear ready: a second collector would then also call release at the delay, so
+        // exactly one call at the delay proves a single loop. (A fake that clears ready hides a second loop.)
         val h = start(HardwareTier.LOW_POWER)
+        every { h.engine.releaseForMemoryPressure() } answers { /* stays ready */ }
         try {
             h.coordinator.start()
             h.foreground.value = false
@@ -325,6 +326,32 @@ class BackgroundEngineReleaseCoordinatorTest {
             advanceTimeBy(delayMs)
             runCurrent()
             verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a release that leaves the engine ready is retried until it lands`() = runTest {
+        val h = start(HardwareTier.LOW_POWER)
+        // The first call is skipped (as when the generation mutex is held): the engine stays ready.
+        var calls = 0
+        every { h.engine.releaseForMemoryPressure() } answers {
+            calls++
+            if (calls >= 2) h.ready.value = false
+        }
+        try {
+            h.foreground.value = false
+            advanceTimeBy(delayMs)
+            runCurrent()
+            verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+
+            advanceTimeBy(BACKGROUND_RELEASE_RECHECK_MS)
+            runCurrent()
+            verify(exactly = 2) { h.engine.releaseForMemoryPressure() }
+
+            advanceTimeBy(10_000)
+            verify(exactly = 2) { h.engine.releaseForMemoryPressure() } // released: no further attempts
         } finally {
             h.scope.cancel()
         }

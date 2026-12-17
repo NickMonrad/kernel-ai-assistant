@@ -353,8 +353,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
      * devices [BackgroundEngineReleaseCoordinator] releases the engine on its own timer once the app has
      * been backgrounded with the engine ready and idle for LOW_POWER_BACKGROUND_RELEASE_DELAY_MS. It does
      * not wait for BACKGROUND (40+). FLAGSHIP and MID_RANGE have no timer and rely on this path alone.
-     * Both paths call the same [InferenceEngine.releaseForMemoryPressure], which is a no-op when the
-     * engine is already released, so they can overlap safely.
+     * Both paths call the same [InferenceEngine.releaseForMemoryPressure]. Overlap is safe: the engine claims
+     * its ready flag with a compare-and-set under generationMutex (LOW-4, #2674), so only one caller tears
+     * the engine down, and the other is a no-op.
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

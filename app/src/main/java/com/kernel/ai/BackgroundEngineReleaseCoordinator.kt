@@ -25,13 +25,16 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
- * #2674: how long the app must stay backgrounded before the LOW_POWER release fires. A few
- * seconds: prompt enough for the 1 GB background limit, long enough that a quick app switch
- * (notification glance, recent-apps peek) does not wipe the engine.
+ * #2674: how long the app must stay backgrounded before the LOW_POWER release fires. The owner chooses
+ * the final value (ADR 0024, #2690). A longer delay keeps the engine through quick app switches but keeps
+ * the background footprint over the 1 GB limit for longer.
  */
 internal const val LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 3_000L
 
-/** #2674: recheck cadence while a release is blocked by an active turn, speech or voice handoff. */
+/**
+ * #2674: recheck cadence while a release is blocked by an active turn, speech or voice handoff, and the
+ * retry cadence when a release call leaves the engine ready (for example, the generation mutex was held).
+ */
 internal const val BACKGROUND_RELEASE_RECHECK_MS = 1_000L
 
 /**
@@ -109,10 +112,15 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
                 .collectLatest { releasable ->
                     if (!releasable) return@collectLatest
                     delay(delayMs)
-                    // Re-read the live state: nothing suspends between this check and the release call.
-                    if (!isBackgroundReleasable()) return@collectLatest
-                    Log.i(TAG, "LOW_POWER background: releasing inference engine (#2674)")
-                    inferenceEngine.releaseForMemoryPressure()
+                    // MED-1 (#2674): a release call can be skipped (the generation mutex is held) and leave the
+                    // engine ready. The state did not change, so distinctUntilChanged emits nothing more: retry here
+                    // until the engine is released or the state stops being releasable.
+                    // Re-read the live state before each call: nothing suspends between the check and the release.
+                    while (isBackgroundReleasable()) {
+                        Log.i(TAG, "LOW_POWER background: releasing inference engine (#2674)")
+                        inferenceEngine.releaseForMemoryPressure()
+                        delay(BACKGROUND_RELEASE_RECHECK_MS)
+                    }
                 }
         }
     }
@@ -127,21 +135,24 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
         )
 
     /**
-     * The voice handoff has no flow, so it is polled every [BACKGROUND_RELEASE_RECHECK_MS] while the app is
-     * backgrounded. The ticks only re-evaluate the combined state; they do not restart the delay.
+     * The voice handoff has no flow, so it is polled every [BACKGROUND_RELEASE_RECHECK_MS], but only while the
+     * app is backgrounded and the engine is ready (LOW-3, #2674). After release, or in the foreground, the poll
+     * stops, so nothing ticks all night. The ticks only re-evaluate the combined state; they do not restart the delay.
      */
-    private fun handoffPendingTicks(): Flow<Boolean> = foreground.flatMapLatest { appForeground ->
-        if (appForeground) {
-            flowOf(false)
-        } else {
-            flow {
-                while (true) {
-                    emit(InferenceGenerationService.isVoiceHandoffPending())
-                    delay(BACKGROUND_RELEASE_RECHECK_MS)
+    private fun handoffPendingTicks(): Flow<Boolean> =
+        combine(foreground, inferenceEngine.isReady) { appForeground, ready -> appForeground || !ready }
+            .flatMapLatest { idle ->
+                if (idle) {
+                    flowOf(false)
+                } else {
+                    flow {
+                        while (true) {
+                            emit(InferenceGenerationService.isVoiceHandoffPending())
+                            delay(BACKGROUND_RELEASE_RECHECK_MS)
+                        }
+                    }
                 }
             }
-        }
-    }
 
     private companion object {
         const val TAG = "KernelAI"
