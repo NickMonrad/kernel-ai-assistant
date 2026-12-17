@@ -5885,7 +5885,7 @@ class QuickIntentRouter(
     private val FORGET_COMMAND_VERBS =
         "set|setting|play|add|remind|call|text|send|open|turn|start|stop|cancel|create|book|schedule|navigate|take|show|tell|" +
             "what|whats|how|when|where|why|who|remember|note|save|delete|remove|find|check|read|dial|message|launch|" +
-            "switch|enable|disable|toggle|convert|calculate|translate|search"
+            "switch|enable|disable|toggle|convert|calculate|translate|search|unlock|lock"
     private val FORGET_CONNECTOR_START_RE = Regex("""^(?:and|or|then|but)\b""", RegexOption.IGNORE_CASE)
     private val FORGET_COMMAND_START_RE = Regex("""^(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
     private val FORGET_AND_COMMAND_RE = Regex("""(?:\b(?:and|then|but)|[,;])\s+(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
@@ -6193,8 +6193,9 @@ class QuickIntentRouter(
             if (!forgetMemoryQueryVetoed(query, explicitMemory)) {
                 return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
             }
-            // #2636 review (M1): a vetoed forget is not a command. Its remainder is never run here, so it falls through.
-            return RouteResult.FallThrough(input = trimmed)
+            // #2636 review (M1, LOW-2): a vetoed forget is not a command. Its remainder is a statement, so the turn is a
+            // framed Statement fall-through: no tool call is made for the remainder.
+            return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||

@@ -490,37 +490,46 @@ internal object RouterFrames {
     )
 
     /** The grocery verbs: "add", "buy", "pick up" and "grab" (not "get", which is "get the car serviced"). Group 1 is the item. */
-    private val GROCERY_TASK_RE = Regex("""^(?:add|buy|pick\s+up|grab)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+    private val GROCERY_TASK_RE = Regex("""^(add|buy|get|pick\s+up|grab)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
 
     /** An articles or possessive lead that is not part of the grocery item ("the milk" is "milk"). */
     private val GROCERY_DETERMINER_RE = Regex("""^(?:the|a|an|some|my|your|our|of)\s+""", RegexOption.IGNORE_CASE)
 
     /** The grocery item of an "add / buy / pick up / grab X" task, or null when X is not grocery-shaped. */
     fun groceryItem(task: String): String? {
-        val item = addTaskItem(task) ?: return null
-        return groceryShape(item)
+        val match = GROCERY_TASK_RE.matchEntire(withoutNamedList(task)) ?: return null
+        val verb = match.groupValues[1].lowercase().replace(Regex("\\s+"), " ")
+        // "pick up" and "grab" need a food or household signal: "pick up Tom" is not shopping (#2636 H1). "add", "buy" and
+        // "get" are shopping unless the item is a person, service or object (#2636 MED-2).
+        val requireSignal = verb == "pick up" || verb == "grab"
+        return groceryShape(match.groupValues[2].trim().trimEnd('.', '!', '?'), requireSignal)
     }
 
     /** The item of an "add / buy / pick up / grab X" task, with any named list removed; null when the task is not one. */
     fun addTaskItem(task: String): String? =
-        GROCERY_TASK_RE.matchEntire(withoutNamedList(task))?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')?.ifEmpty { null }
+        GROCERY_TASK_RE.matchEntire(withoutNamedList(task))?.groupValues?.get(2)?.trim()?.trimEnd('.', '!', '?')?.ifEmpty { null }
 
     /** The grocery item of a bare noun phrase ("the milk"), or null when the phrase is not grocery-shaped (frame 6b). */
-    fun groceryNoun(phrase: String): String? = groceryShape(phrase.trim())
+    fun groceryNoun(phrase: String): String? = groceryShape(phrase.trim(), requireSignal = true)
 
     /**
-     * A food or household word (singular or plural). A grocery item needs one of these or a quantity (below): the
-     * exclusions alone are not enough, so "the dentist", "Tom" and "the rent" are not shopping (#2636 review, H1).
+     * Food and household words, the grocery catalogue. A catalogue word must be the head noun of its part (the last word
+     * of it), so "water bill", "oil change" and "pick up litter" (rubbish) are not groceries (#2636 review, MED-1).
      */
-    private val GROCERY_CATALOGUE_RE = Regex(
-        """\b(?:milk|eggs?|bread|butter|cheese|yoghurt|yogurt|cream|bananas?|apples?|oranges?|grapes|lemons?|limes?|tomato(?:es)?""" +
-            """|potato(?:es)?|onions?|carrots?|lettuce|spinach|mushrooms?|garlic|ginger|rice|pasta|flour|sugar|salt|pepper|oil|vinegar""" +
-            """|sauce|chutney|jam|honey|cereal|oats|coffee|tea|beans?|juice|water|soda|beer|wine|chips?|crisps|biscuits?|chocolate""" +
-            """|ham|bacon|sausages?|mince|chicken|beef|lamb|fish|nappies|toilet\s+paper|paper\s+towels?|tissues|detergent|soap""" +
-            """|shampoo|toothpaste|batteries|printer\s+ink|cling\s+wrap|foil|bin\s+bags?|garbage\s+bags?|sponges?|dishwasher\s+tablets?""" +
-            """|cat\s+food|dog\s+food|litter|ice\s+cream|cookies?|muesli|noodles?|sandwich\s+bags?|zip\s+lock)\b""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val GROCERY_TERMS =
+        "milk|eggs?|bread|buns?|rolls?|bagels?|croissants?|muffins?|tortillas?|wraps?|pita|cake|biscuits?|cookies?|crackers" +
+            "|butter|margarine|cheese|yoghurt|yogurt|cream|ice\\s+cream|cottage\\s+cheese|bacon|ham|sausages?|mince|chicken|beef|lamb|fish|eggs" +
+            "|bananas?|apples?|oranges?|grapes|lemons?|limes?|pears?|berries|strawberr(?:y|ies)|blueberr(?:y|ies)|mangoes?|mangos?" +
+            "|avocados?|tomato(?:e?s)?|potato(?:e?s)?|onions?|carrots?|lettuce|spinach|cucumbers?|capsicums?|zucchini|courgettes?" +
+            "|broccoli|cauliflower|cabbage|celery|mushrooms?|garlic|ginger|kumara|pumpkin|peas|corn|herbs|kiwifruit|kiwis?" +
+            "|hummus|guacamole|salsa|dips?|pesto|peanut\\s+butter|vegemite|nutella|mayonnaise|mayo|ketchup|mustard|jam|honey" +
+            "|rice|pasta|noodles?|flour|sugar|salt|pepper|oil|vinegar|sauce|chutney|cereal|oats|muesli|coffee|tea|beans?|juice" +
+            "|water|soda|beer|wine|chips?|crisps|chocolate|lollies|nuts" +
+            "|nappies|toilet\\s+paper|paper\\s+towels?|tissues|detergent|soap|shampoo|conditioner|toothpaste|deodorant" +
+            "|sunscreen|body\\s+wash|razors?|batteries|printer\\s+ink|cling\\s+wrap|foil|bin\\s+bags?|garbage\\s+bags?" +
+            "|sponges?|dishwasher\\s+tablets?|cat\\s+food|dog\\s+food|cat\\s+litter|zip\\s+lock|sandwich\\s+bags?"
+
+    private val GROCERY_HEAD_RE = Regex("""(?:^|\s)(?:$GROCERY_TERMS)(?:e?s)?$""", RegexOption.IGNORE_CASE)
 
     /** A measure or a count word before a grocery item ("2 litres of", "a dozen", "a bag of", "500 g"). */
     private val GROCERY_QUANTITY_RE = Regex(
@@ -529,15 +538,46 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** The item with its determiner removed, when no #2613 exclusion matches it and it has a grocery signal. */
-    private fun groceryShape(item: String): String? {
+    /**
+     * A service, an object or a gift after a food-looking word: "water bill", "oil change", "fish tank", "chicken coop",
+     * "a present". A part with one of these is not a grocery, even when it ends in a food word (#2636 MED-1, MED-2).
+     */
+    private val GROCERY_SERVICE_OBJECT_RE = Regex(
+        """\b(?:bills?|changes?|tanks?|coops?|appointments?|orders?|repairs?|services?|fees?|fines?|tickets?|insurance|subscriptions?""" +
+            """|contracts?|rates|tax|permits?|lessons?|gym|hutch|cages?|presents?|gifts?|cards?|outfits?|flowers?|haircuts?""" +
+            """|serviced|repaired|fixed|checked|cut|done|sorted|collected|cleaned)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The parts of a list item: split on commas and "and". "salt and vinegar chips" is two parts, which both have to be
+     * groceries, so "Tom and some milk" is not one (#2636 LOW-1).
+     */
+    private fun groceryParts(item: String): List<String> =
+        item.split(Regex("""\s*,\s*|\s+and\s+""", RegexOption.IGNORE_CASE))
+            .map { it.trim().replace(GROCERY_DETERMINER_RE, "").trim() }
+            .filter { it.isNotEmpty() }
+
+    /** True when one part is a grocery: a head food word, or a quantity, and no service or object word. */
+    private fun groceryPart(part: String, requireSignal: Boolean): Boolean {
+        if (GROCERY_SERVICE_OBJECT_RE.containsMatchIn(part)) return false
+        if (!requireSignal) return true
+        return GROCERY_HEAD_RE.containsMatchIn(part) || GROCERY_QUANTITY_RE.containsMatchIn(part)
+    }
+
+    /**
+     * The item with its determiner removed, when no #2613 exclusion matches it and every list part is a grocery. The
+     * food signal is needed when [requireSignal] is set ("pick up", "grab", a bare frame 6b noun).
+     */
+    private fun groceryShape(item: String, requireSignal: Boolean): String? {
         if (item.isEmpty() || item.split(Regex("\\s+")).size > GROCERY_MAX_WORDS) return null
         if (ITEM_NOT_LIST_RE.containsMatchIn(item) || ITEM_NEGATION_RE.containsMatchIn(item)) return null
-        if (!GROCERY_CATALOGUE_RE.containsMatchIn(item) && !GROCERY_QUANTITY_RE.containsMatchIn(item)) return null
         // A destination in the item ("eggs to the carpool") is not a grocery list: only a named list may follow "to".
         if (ITEM_DESTINATION_RE.containsMatchIn(item)) return null
         // A second verb in the item ("milk and stop the timer") is not a grocery list, however it reads.
         if (joinedToCommand(item)) return null
+        val parts = groceryParts(item)
+        if (parts.isEmpty() || parts.any { !groceryPart(it, requireSignal) }) return null
         return item.replace(GROCERY_DETERMINER_RE, "").trim().ifEmpty { null }
     }
 

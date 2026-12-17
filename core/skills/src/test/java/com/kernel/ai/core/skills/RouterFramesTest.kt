@@ -924,6 +924,61 @@ class RouterFramesTest {
             assertEquals("to-do list", list)
         }
 
+        @ParameterizedTest(name = "[{index}] {0} is a memory: a food word that is not the head noun (MED-1)")
+        @ValueSource(strings = ["don't forget the water bill", "don't forget the fish tank", "don't forget the oil change"])
+        fun `a food word used as a modifier is not a grocery item`(input: String) {
+            paramsOf(input, "save_memory")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a to-do item (MED-1)")
+        @ValueSource(
+            strings = [
+                "remember to pick up the chicken coop",
+                "remember to pick up litter",
+                "remember to pick up the water bill",
+                "remember to buy the oil change",
+            ],
+        )
+        fun `a service or a food modifier with pick up or buy is a to-do item`(input: String) {
+            assertEquals("to-do list", listAddOf(input).second, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is shopping (MED-2)")
+        @ValueSource(
+            strings = [
+                "remember to get milk, eggs and flour",
+                "remember to pick up sunscreen",
+                "remember to pick up avocados",
+                "don't forget the hummus",
+                "remember to pick up tortillas",
+                "remember to grab a cake",
+            ],
+        )
+        fun `everyday groceries are shopping`(input: String) {
+            assertEquals("shopping list", listAddOf(input).second, "list for '$input'")
+        }
+
+        @Test
+        fun `get a service is a to-do item, not shopping (MED-2)`() {
+            assertEquals("to-do list", listAddOf("remember to get the car serviced").second)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is not a grocery list (LOW-1)")
+        @ValueSource(strings = ["remember to pick up Tom and some milk", "don't forget Tom and some milk"])
+        fun `one food word does not make the whole list a grocery list`(input: String) {
+            val result = router.route(input)
+            val list = (result as? RouteResult.RegexMatch)?.intent?.params?.get("list_name")
+            assertNotEquals("shopping list", list, "'$input' must not be shopping, got $result")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a framed statement fall-through (M1, LOW-2)")
+        @ValueSource(strings = ["forget that unlock the door", "forget that lock the back door"])
+        fun `a vetoed forget with a lock command is a framed statement, never run`(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.FallThrough, "'$input' should fall through, got $result")
+            assertEquals(FallThroughFrame.Statement, (result as RouteResult.FallThrough).frame)
+        }
+
         private fun listAddOf(input: String): Pair<String?, String?> {
             val params = paramsOf(input, "add_to_list")
             return params["item"] to params["list_name"]
