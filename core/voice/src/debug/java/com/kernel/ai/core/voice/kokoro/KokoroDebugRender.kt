@@ -20,6 +20,7 @@ object KokoroDebugRender {
     /**
      * Returns the phoneme chunks in order. Throws when the models are missing or the reply fails. [lexiconJson] (#2226,
      * debug listening only) adds lexicon entries ahead of the shipped ones for this render, then restores them.
+     * [speed] (#2509) is the speech speed for splitting and synthesis, clamped by [KokoroEngine.synthesizeChunk].
      */
     suspend fun render(
         context: Context,
@@ -29,6 +30,7 @@ object KokoroDebugRender {
         gain: Float,
         pitch: Float,
         lexiconJson: String? = null,
+        speed: Float = KokoroEngine.SPEED,
     ): List<String> {
         KokoroModelFiles.firstMissing(context, voice)?.let { missing ->
             error("Kokoro model missing: ${missing.displayName}")
@@ -57,11 +59,11 @@ object KokoroDebugRender {
                     isCurrent = { true },
                     unavailable = null,
                     chunker = { raw, _ ->
-                        val split = engine.splitText(KokoroTextFrontend.phonemizerInput(raw, voice.locale, DateTimeDisplaySettings.current().twentyFourHour), KokoroEngine.SPEED)
+                        val split = engine.splitText(KokoroTextFrontend.phonemizerInput(raw, voice.locale, DateTimeDisplaySettings.current().twentyFourHour), speed)
                         chunks += split
                         split.asSequence()
                     },
-                    synthesize = { chunk -> engine.synthesizeChunk(chunk, KokoroEngine.SPEED) },
+                    synthesize = { chunk -> engine.synthesizeChunk(chunk, speed) },
                     sink = sink,
                     sampleRate = SAMPLE_RATE_HZ,
                     hooks = NoHooks,
