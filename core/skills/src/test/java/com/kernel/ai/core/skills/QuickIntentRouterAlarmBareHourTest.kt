@@ -127,9 +127,9 @@ class QuickIntentRouterAlarmBareHourTest {
     }
 
     @Test
-    fun `remind me phrasing keeps the legacy alarm routing`() {
-        assertEquals("7:00", direct("remind me at 7")["time"])
-        assertEquals("9:00", direct("remind me tomorrow at 9")["time"])
+    fun `remind me phrasing reads a bare hour by the calendar rule`() {
+        assertEquals("19:00", direct("remind me at 7")["time"])
+        assertEquals("09:00", direct("remind me tomorrow at 9")["time"])
         assertEquals("tomorrow", direct("remind me tomorrow at 9")["day"])
     }
 

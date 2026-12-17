@@ -409,7 +409,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 "tonight", "evening", "night" -> if (hour in 5..11) at(hour + 12) else CalendarHour.Ask
                 "afternoon" -> at(if (hour in 1..11) hour + 12 else hour)
                 "morning" -> if (hour == 12) CalendarHour.Ask else at(hour)
-                else -> at(if (hour in 1..7) hour + 12 else hour)
+                else -> at(calendarDefaultHour(hour))
             }
         }
 
@@ -485,6 +485,12 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         )
     }
 }
+
+/**
+ * The calendar's bare-hour rule with no day part (#2510): a bare 1 to 7 is pm, 8 to 11 stay am and 12 is noon.
+ * Shared with reminder times, so "remind me tomorrow at 2" is 14:00 (owner rule, 17 Dec).
+ */
+internal fun calendarDefaultHour(hour: Int): Int = if (hour in 1..7) hour + 12 else hour
 
 /** A calendar bare hour read as a time, or asked for because it is not guessed (#2510). Null is not a bare hour at all. */
 internal sealed interface CalendarHour {

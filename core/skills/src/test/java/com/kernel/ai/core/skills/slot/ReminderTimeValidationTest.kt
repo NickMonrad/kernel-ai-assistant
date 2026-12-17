@@ -62,24 +62,25 @@ class ReminderTimeValidationTest {
     }
 
     @Test
-    fun `tomorrow at nine is a schedule answer that asks morning or evening and is not a miss`() {
+    fun `tomorrow at nine is a schedule answer that completes at 09 00 on that day and is not a miss`() {
         askForTime("c-tomorrow")
-        val next = assertInstanceOf(
-            SlotFillResult.NeedsMore::class.java,
+        val done = assertInstanceOf(
+            SlotFillResult.Completed::class.java,
             manager.onUserReply("c-tomorrow", "tomorrow at nine", now = at(14)),
-        ).request
-        assertEquals("time_of_day", next.missingSlot.name)
-        assertEquals("tomorrow", next.existingParams["day"])
+        )
+        assertEquals("09:00", done.params["time"])
+        assertEquals("tomorrow", done.params["day"])
     }
 
     @Test
-    fun `a bare hour after a day asks morning or evening and is not a miss`() {
+    fun `a bare hour after a day follows the calendar rule and is not a miss`() {
         askForTime("c-bare", mapOf("item" to "call mum", "day" to "tomorrow"))
-        val next = assertInstanceOf(
-            SlotFillResult.NeedsMore::class.java,
+        val done = assertInstanceOf(
+            SlotFillResult.Completed::class.java,
             manager.onUserReply("c-bare", "6", now = at(14)),
-        ).request
-        assertEquals("time_of_day", next.missingSlot.name)
+        )
+        assertEquals("18:00", done.params["time"])
+        assertEquals("tomorrow", done.params["day"])
     }
 
     @Test
