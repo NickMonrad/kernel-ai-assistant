@@ -775,11 +775,11 @@ class ChatViewModelLockedActionTest {
     private val HANDOFF_QUERY = "delete gate test day from my important dates"
 
     /** Holds the removal the way a voice quick action does (ActionsViewModel.executeIntent): for the chat it opens. */
-    private fun handOffFromQuickAction() {
+    private fun handOffFromQuickAction(query: String = HANDOFF_QUERY) {
         val held = LockedActionGate.check(
             SkillCall("run_intent", mapOf("intent_name" to "remove_important_date", "label" to "gate test day"), route = IntentRoute.QUICK_REGEX),
             outsideChat = true,
-            voiceHandoffQuery = HANDOFF_QUERY,
+            voiceHandoffQuery = query,
         )
         assertEquals(LockedActionGate.HANDOFF_DETAIL, (held as SkillResult.Failure).technicalDetail)
     }
@@ -902,5 +902,76 @@ class ChatViewModelLockedActionTest {
         advanceUntilIdle()
 
         assertTrue(intentCalls.any { it["intent_name"] == "remove_important_date" }, "$intentCalls")
+    }
+
+    @Test
+    fun `M1, a second hold in a chat that already has an earlier yes still runs on yes (#2682 M1)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        vm.submitInitialQueryIfNeeded("yes", speakResponse = true)
+        advanceUntilIdle()
+        assertEquals(1, intentCalls.count { it["intent_name"] == "remove_important_date" })
+
+        // A second quick action asks the same kind of question in the same chat; its answer repeats the earlier "yes".
+        val secondQuery = "remove the gate test day again"
+        handOffFromQuickAction(query = secondQuery)
+        vm.submitInitialQueryIfNeeded(secondQuery, speakResponse = true)
+        advanceUntilIdle()
+        assertTrue(LockedActionGate.isHeldIn("conv-hold"))
+
+        vm.submitInitialQueryIfNeeded("yes", speakResponse = true)
+        advanceUntilIdle()
+
+        assertEquals(2, intentCalls.count { it["intent_name"] == "remove_important_date" }, "$intentCalls")
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"))
+    }
+
+    @Test
+    fun `M2, a spoken yes to a held action runs while the engine is generating (#2682 M2)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(true)
+
+        vm.submitInitialQueryIfNeeded("yes", speakResponse = true)
+        advanceUntilIdle()
+
+        assertEquals(1, intentCalls.count { it["intent_name"] == "remove_important_date" }, "$intentCalls")
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"))
+    }
+
+    @Test
+    fun `M4, with no answer mic the held action lapses at 45 s and the chat says it was cancelled (#2682 M4)`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { lockedNow }, optIn = { optInNow }, openAnswerMic = { false })
+        val vm = askedInHandoffChat()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        advanceTimeBy(44_000)
+        assertFalse(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), "nothing is said before the lapse")
+        assertTrue(LockedActionGate.isHeldIn("conv-hold"), "the hold still waits until 45 s")
+
+        advanceTimeBy(2_000)
+        advanceUntilIdle()
+
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+        coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    @Test
+    fun `M4, an answer given before the lapse clears the hold and nothing is cancelled later (#2682 M4)`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { lockedNow }, optIn = { optInNow }, openAnswerMic = { false })
+        val vm = askedInHandoffChat()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        // Short steps only: advanceUntilIdle would run the 45 s lapse before the answer.
+        advanceTimeBy(1_000)
+        val answerVm = createViewModel(conversationId = "conv-hold")
+        advanceTimeBy(1_000)
+        answerVm.submitInitialQueryIfNeeded("yes", speakResponse = true)
+        advanceTimeBy(1_000)
+
+        advanceTimeBy(60_000)
+        advanceUntilIdle()
+
+        assertTrue(intentCalls.count { it["intent_name"] == "remove_important_date" } == 1, "$intentCalls")
+        assertFalse(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
     }
 }

@@ -258,4 +258,23 @@ class ActionsViewModelLockedActionTest {
             }
             assertTrue(LockedActionGate.handoffWaitingFor("send a text to Mum"))
         }
+
+    @Test
+    fun `M3, a voice command that is not yes or no cancels a live hold and runs as itself (#2682 M3)`() = runTest(dispatcher) {
+        LockedActionGate.beginTurn("conv-hold")
+        LockedActionGate.check(SkillCall("remove_important_date", mapOf("label" to "gate test day"), route = IntentRoute.LLM_TOOL))
+        assertTrue(LockedActionGate.isHeldIn("conv-hold"))
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+        every { quickIntentRouter.route("set a timer for 5 minutes") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent("set_timer", mapOf("minutes" to "5")),
+        )
+
+        viewModel.executeAction("set a timer for 5 minutes", InputMode.Voice, holdSeq = 5)
+        advanceUntilIdle()
+
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"), "the hold is cancelled by a command that is not an answer")
+        assertTrue(events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().isEmpty(), "$events")
+        assertTrue(runs.any { it.arguments["intent_name"] == "set_timer" }, "the timer runs in Actions: $runs")
+    }
 }

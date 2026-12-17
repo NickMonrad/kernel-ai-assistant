@@ -48,6 +48,7 @@ import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
 import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
@@ -1840,13 +1841,18 @@ class ActionsViewModel @Inject constructor(
         // conversation that asked, so a yes there runs it and a no cancels it (the hold is scoped to that conversation).
         if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
             LockedActionGate.liveHoldConversation()?.let { holdConversation ->
-                Log.d(TAG, "ActionsViewModel: answer to a held locked action → its conversation")
-                viewModelScope.launch {
-                    emitLockedNavigation(
-                        UiEvent.NavigateToChat(normalizedQuery, speakResponse = true, holdSeq = holdSeq, conversationId = holdConversation),
-                    )
+                if (LockedActionPolicy.isYes(normalizedQuery) || LockedActionPolicy.isNo(normalizedQuery)) {
+                    Log.d(TAG, "ActionsViewModel: answer to a held locked action → its conversation")
+                    viewModelScope.launch {
+                        emitLockedNavigation(
+                            UiEvent.NavigateToChat(normalizedQuery, speakResponse = true, holdSeq = holdSeq, conversationId = holdConversation),
+                        )
+                    }
+                    return
                 }
-                return
+                // #2673 (M3): any other command is not an answer. The hold is cancelled silently, logged, and the command runs here.
+                LockedActionGate.cancelPending()
+                Log.d(TAG, "ActionsViewModel: cancelled a held locked action; \"$normalizedQuery\" is not a yes or no")
             }
         }
         cancelPendingVoiceSpeech()
@@ -2631,7 +2637,9 @@ class ActionsViewModel @Inject constructor(
     private suspend fun emitLockedNavigation(event: UiEvent.NavigateToChat) {
         val collected = withTimeoutOrNull(LOCKED_NAVIGATION_COLLECTOR_WAIT_MS) { _events.subscriptionCount.first { it > 0 } }
         if (collected == null) {
-            Log.w(TAG, "ActionsViewModel: no screen collected the locked hand-off; releasing its hold")
+            // #2673 (L3): nothing collected the hand-off, so its hold is cancelled rather than left unadopted and silent.
+            LockedActionGate.cancelPending()
+            Log.w(TAG, "ActionsViewModel: no screen collected the locked hand-off; cancelled its hold and released it")
             InferenceGenerationService.endVoiceHandoff(event.holdSeq)
             return
         }

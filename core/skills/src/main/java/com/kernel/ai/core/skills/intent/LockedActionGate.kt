@@ -263,6 +263,20 @@ object LockedActionGate {
         return true
     }
 
+    /** #2673 (M4): milliseconds left of the held action's 45 s, never negative. */
+    fun remainingHoldMs(): Long = (PENDING_MS - (clock() - pendingSince)).coerceAtLeast(0L)
+
+    /**
+     * #2673 (M4): the 45 s ran out with nobody answering (no answer mic opened). Cancels the hold still waiting in
+     * [conversationId]. True when it was waiting, so the chat says the cancel text. A hold answered first is gone: false.
+     */
+    fun cancelWaitingIn(conversationId: String?): Boolean {
+        if (conversationId == null || pending == null || pendingScope != conversationId) return false
+        clearHold()
+        JandalEvents.record("lock_gate", "answer_lapsed")
+        return true
+    }
+
     private fun lapsed(): Boolean = clock() - pendingSince > PENDING_MS
 
     private fun clearHold() {

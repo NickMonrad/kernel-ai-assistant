@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.kernel.ai.feature.widget.EXTRA_LOCKED_ANSWER
+import com.kernel.ai.feature.widget.EXTRA_LOCKED_ANSWER_TOKEN
 import com.kernel.ai.feature.widget.EXTRA_WAKE_OVERLAY
 import com.kernel.ai.feature.widget.EXTRA_WAKE_ASSISTANT_LAUNCH
 import com.kernel.ai.feature.widget.EXTRA_WAKE_TOKEN
@@ -58,6 +59,7 @@ class JandalVoiceInteractionSession(
         }
         // #2673: the mic opens once for the answer to a held locked action's question.
         val lockedAnswer = args?.getBoolean(EXTRA_LOCKED_ANSWER, false) == true
+        val lockedAnswerToken = args?.getLong(EXTRA_LOCKED_ANSWER_TOKEN, 0L) ?: 0L
         Log.d(TAG, "AssistantSession: onShow flags=$showFlags lockedAnswer=$lockedAnswer — pausing wake word, delegating to VoiceCommandActivity")
 
         // The turn starts only after the wake detector has released the mic (#2109). Its stop joins the detector
@@ -70,7 +72,10 @@ class JandalVoiceInteractionSession(
             ctx.startActivity(
                 Intent(ctx, VoiceCommandActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    if (lockedAnswer) putExtra(EXTRA_LOCKED_ANSWER, true)
+                    if (lockedAnswer) {
+                        putExtra(EXTRA_LOCKED_ANSWER, true)
+                        putExtra(EXTRA_LOCKED_ANSWER_TOKEN, lockedAnswerToken)
+                    }
                 }
             )
             hide()

@@ -120,6 +120,39 @@ const val EXTRA_WAKE_HELD = "wake_held"
  */
 const val EXTRA_LOCKED_ANSWER = "locked_answer"
 
+/** #2673 (L1): the one-time token [LockedAnswerToken] mints. The activity is exported, so [EXTRA_LOCKED_ANSWER] counts only with it. */
+const val EXTRA_LOCKED_ANSWER_TOKEN = "locked_answer_token"
+
+/** Saved-state key for whether this overlay hears a locked answer, so a recreated activity keeps it. */
+private const val STATE_LOCKED_ANSWER = "locked_answer_state"
+
+/**
+ * #2673 (L1): mints and spends the one-time token for a locked-answer overlay. Only a token minted here is accepted,
+ * and each token opens one overlay. [mint] is called by the assistant service when it opens the overlay.
+ */
+object LockedAnswerToken {
+    private val random = java.security.SecureRandom()
+    private var current: Long? = null
+
+    @Synchronized
+    fun mint(): Long {
+        val token = random.nextLong()
+        current = token
+        return token
+    }
+
+    /** True once for the token [mint] last returned. Any other value, or a second spend, is false. */
+    @Synchronized
+    fun spend(token: Long): Boolean {
+        if (current == null || current != token) return false
+        current = null
+        return true
+    }
+}
+
+/** #2673 (L1): whether a launch asks for the locked answer with a token this process minted and has not spent. */
+fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested && LockedAnswerToken.spend(token)
+
 /** #2178: set by the assistant session when it opens the wake overlay (see JandalVoiceInteractionSession). */
 const val EXTRA_WAKE_ASSISTANT_LAUNCH = "wake_assistant_launch"
 
@@ -231,7 +264,14 @@ class VoiceCommandActivity : ComponentActivity() {
             return
         }
 
-        lockedAnswer = intent.getBooleanExtra(EXTRA_LOCKED_ANSWER, false)
+        lockedAnswer = if (savedInstanceState != null) {
+            savedInstanceState.getBoolean(STATE_LOCKED_ANSWER, false)
+        } else {
+            lockedAnswerAccepted(
+                requested = intent.getBooleanExtra(EXTRA_LOCKED_ANSWER, false),
+                token = intent.getLongExtra(EXTRA_LOCKED_ANSWER_TOKEN, 0L),
+            )
+        }
         // The question was spoken with the screen possibly off: the answer overlay turns it on, as a wake overlay does.
         if (lockedAnswer) setTurnScreenOn(true)
         startVoiceSession()
@@ -241,6 +281,11 @@ class VoiceCommandActivity : ComponentActivity() {
      * `launchMode="singleTask"`: a second wake-word trigger while this activity is
      * already running is delivered here, not to a fresh [onCreate]. Handle it identically.
      */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LOCKED_ANSWER, lockedAnswer)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

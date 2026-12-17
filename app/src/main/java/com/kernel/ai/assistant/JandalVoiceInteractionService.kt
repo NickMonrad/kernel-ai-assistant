@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.service.voice.VoiceInteractionService
 import android.util.Log
 import com.kernel.ai.feature.widget.EXTRA_LOCKED_ANSWER
+import com.kernel.ai.feature.widget.EXTRA_LOCKED_ANSWER_TOKEN
+import com.kernel.ai.feature.widget.LockedAnswerToken
 import com.kernel.ai.feature.widget.EXTRA_WAKE_OVERLAY
 import com.kernel.ai.feature.widget.EXTRA_WAKE_TOKEN
 
@@ -53,21 +55,6 @@ class JandalVoiceInteractionService : VoiceInteractionService() {
          * start with the screen off or locked (#2081). Returns false when Jandal is not the assistant, or when
          * the system refuses the session; the caller then falls back to the tap notification.
          */
-        /**
-         * #2673: opens the voice overlay once to hear the answer to a held locked action's question. It starts over the
-         * lock screen through an assistant session. Returns false when Jandal is not the assistant or the system refuses.
-         */
-        fun showLockedAnswerSession(): Boolean {
-            val service = active ?: return false
-            return try {
-                service.showSession(Bundle().apply { putBoolean(EXTRA_LOCKED_ANSWER, true) }, 0)
-                true
-            } catch (e: IllegalStateException) {
-                Log.w(TAG, "JandalVoiceInteractionService: showSession refused for a locked answer", e)
-                false
-            }
-        }
-
         fun showWakeSession(token: Long): Boolean {
             val service = active ?: return false
             return try {
@@ -81,6 +68,28 @@ class JandalVoiceInteractionService : VoiceInteractionService() {
                 true
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "JandalVoiceInteractionService: showSession refused for wake token=$token", e)
+                false
+            }
+        }
+
+        /**
+         * #2673: opens the voice overlay once to hear the answer to a held locked action's question. It starts over the
+         * lock screen through an assistant session. Returns false when Jandal is not the assistant or the system refuses.
+         */
+        fun showLockedAnswerSession(): Boolean {
+            val service = active ?: return false
+            return try {
+                val token = LockedAnswerToken.mint()
+                service.showSession(
+                    Bundle().apply {
+                        putBoolean(EXTRA_LOCKED_ANSWER, true)
+                        putLong(EXTRA_LOCKED_ANSWER_TOKEN, token)
+                    },
+                    0,
+                )
+                true
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "JandalVoiceInteractionService: showSession refused for a locked answer", e)
                 false
             }
         }

@@ -227,6 +227,8 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 /** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
 private const val HANDOFF_ACK_WAIT_MS = 6_000L
+/** #2673: set once a spoken answer to a live hold has been let past the duplicate-query check (M1). */
+private const val STATE_LOCKED_ANSWER_CONSUMED = "lockedAnswerConsumed"
 
 /** The error a silent re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
@@ -889,6 +891,21 @@ class ChatViewModel @Inject constructor(
      */
     private var heatSpeechHandled = false
 
+    /**
+     * #2673 (M4): the answer mic did not open, so nothing listens. When the held action's 45 s runs out unanswered, the
+     * chat cancels it and says "Okay, I won't do that." An answer given before then clears the hold, so nothing is said.
+     */
+    private fun scheduleLockedAnswerLapse() {
+        val convId = conversationId ?: return
+        viewModelScope.launch {
+            delay(LockedActionGate.remainingHoldMs())
+            if (LockedActionGate.cancelWaitingIn(convId)) {
+                pendingVoiceReply = false
+                endOpenQuestion(LockedActionReplies.CANCELLED)
+            }
+        }
+    }
+
     init {
         // #2673: the lock-screen answer mic heard nothing for this chat's held action, so it is cancelled: say so.
         viewModelScope.launch {
@@ -1472,7 +1489,7 @@ class ChatViewModel @Inject constructor(
                             // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
                             answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
                                 _voiceMode.value = null
-                                LockedActionGate.requestAnswerMic()
+                                if (!LockedActionGate.requestAnswerMic()) scheduleLockedAnswerLapse()
                             }
                             _voiceMode.value == VoiceMode.BackAndForth -> rearmVoiceInput()
                             // One-shot slot question: reopen the mic once (#2083). Other one-shot answers end here.
@@ -3251,7 +3268,13 @@ class ChatViewModel @Inject constructor(
         val alreadyPresent = _messages.value.any {
             it.role == ChatMessage.Role.USER && it.content.trim() == normalized
         }
-        if (alreadyPresent) {
+        // #2673 (M1): a spoken answer to a live hold runs even when the chat already has the same words (an earlier "yes").
+        // Its consumed flag stops a re-entry of the same answer from running it twice.
+        if (!LockedActionGate.isHeldIn(conversationId)) savedStateHandle[STATE_LOCKED_ANSWER_CONSUMED] = null
+        val holdAnswer = LockedActionGate.isHeldIn(conversationId) &&
+            savedStateHandle.get<Boolean>(STATE_LOCKED_ANSWER_CONSUMED) != true
+        if (holdAnswer) savedStateHandle[STATE_LOCKED_ANSWER_CONSUMED] = true
+        if (alreadyPresent && !holdAnswer) {
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
             Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
@@ -3370,7 +3393,10 @@ class ChatViewModel @Inject constructor(
         }
 
         // Voice mode: if generating or loading, reset voice state and return (preserves original behaviour)
-        if (submitMode == SubmitMode.Voice && (inferenceEngine.isGenerating.value || _isLoadingModel.value)) {
+        // #2673 (M2): a yes or no to a live hold needs no engine, so it is answered while the engine is busy.
+        val holdAnswer = conversationId?.let { LockedActionGate.isHeldIn(it) } == true &&
+            (LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text))
+        if (submitMode == SubmitMode.Voice && !holdAnswer && (inferenceEngine.isGenerating.value || _isLoadingModel.value)) {
             _voiceMode.value = null
             pendingVoiceReply = false
             return
