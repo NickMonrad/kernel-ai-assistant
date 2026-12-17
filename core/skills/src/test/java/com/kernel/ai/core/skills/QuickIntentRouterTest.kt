@@ -52,7 +52,7 @@ class QuickIntentRouterTest {
                 "kill the light", "torch off", "lights out", "dark mode",
             ),
             "set_alarm" to listOf(
-                "set an alarm", "wake me up", "alarm for", "set alarm",
+                "create an alarm", "wake me up", "alarm for", "set alarm",
                 "reminder to wake up", "morning alarm", "alarm at",
             ),
             "set_timer" to listOf(
@@ -102,14 +102,14 @@ class QuickIntentRouterTest {
                 "turn on wifi", "wifi off", "enable wireless", "disable wifi", "switch wifi on",
             ),
             "toggle_bluetooth" to listOf(
-                "turn on bluetooth", "bluetooth off", "enable bluetooth", "disable bt",
+                "turn on bluetooth", "bluetooth off", "enable bt", "disable bt",
             ),
             "toggle_airplane_mode" to listOf(
-                "airplane mode on", "turn on flight mode", "enable airplane mode",
+                "airplane mode on", "turn on flight mode", "turn on airplane mode",
                 "airplane mode off",
             ),
             "toggle_hotspot" to listOf(
-                "turn on hotspot", "enable hotspot", "mobile hotspot on", "hotspot off",
+                "start the hotspot", "enable hotspot", "mobile hotspot on", "hotspot off",
                 "tethering on",
             ),
             "play_plex" to listOf(
@@ -3340,7 +3340,7 @@ class QuickIntentRouterTest {
         @JvmStatic
         fun dndOffRegexPhrases(): Stream<Arguments> = Stream.of(
             Arguments.of("turn off do not disturb"),
-            Arguments.of("disable do not disturb"),
+            Arguments.of("switch off do not disturb"),
             Arguments.of("turn off dnd"),
             Arguments.of("disable silent mode"),
             Arguments.of("switch off quiet mode"),
@@ -3374,7 +3374,7 @@ class QuickIntentRouterTest {
 
         @JvmStatic
         fun batteryClassifierPhrases(): Stream<Arguments> = Stream.of(
-            Arguments.of("am I running low on battery"),
+            Arguments.of("is my battery running low"),
             Arguments.of("do I need to charge"),
             Arguments.of("how much juice do I have left"),
             Arguments.of("is my phone dying"),
@@ -3573,7 +3573,7 @@ class QuickIntentRouterTest {
         @JvmStatic
         fun bluetoothOnRegexPhrases(): Stream<Arguments> = Stream.of(
             Arguments.of("turn on bluetooth"),
-            Arguments.of("enable bluetooth"),
+            Arguments.of("turn on bt"),
             Arguments.of("enable BT"),
             Arguments.of("bluetooth on"),
             Arguments.of("on bluetooth"),
@@ -3607,7 +3607,7 @@ class QuickIntentRouterTest {
         fun airplaneModeOnRegexPhrases(): Stream<Arguments> = Stream.of(
             Arguments.of("airplane mode on"),
             Arguments.of("turn on airplane mode"),
-            Arguments.of("enable airplane mode"),
+            Arguments.of("turn on aeroplane mode"),
             Arguments.of("turn on flight mode"),
             Arguments.of("flight mode on"),
             Arguments.of("enable flight mode"),
@@ -3637,7 +3637,7 @@ class QuickIntentRouterTest {
 
         @JvmStatic
         fun hotspotOnRegexPhrases(): Stream<Arguments> = Stream.of(
-            Arguments.of("turn on hotspot"),
+            Arguments.of("activate hotspot"),
             Arguments.of("enable hotspot"),
             Arguments.of("mobile hotspot on"),
             Arguments.of("tethering on"),
@@ -4032,7 +4032,7 @@ class QuickIntentRouterTest {
 
         @JvmStatic
         fun setAlarmNeedsSlotPhrases(): Stream<Arguments> = Stream.of(
-            Arguments.of("set an alarm"),
+            Arguments.of("create an alarm"),
             Arguments.of("set alarm"),
         )
 
@@ -4050,7 +4050,7 @@ class QuickIntentRouterTest {
 
         @JvmStatic
         fun openAppNeedsSlotPhrases(): Stream<Arguments> = Stream.of(
-            Arguments.of("open an app"),
+            Arguments.of("start an app"),
             Arguments.of("launch an app"),
         )
 
@@ -4111,7 +4111,7 @@ class QuickIntentRouterTest {
             Arguments.of("what’s on my shopping list", "shopping list"),
             Arguments.of("display list called shopping", "shopping"),
             Arguments.of("show me my grocery list", "grocery list"),
-            Arguments.of("read me my grocery list", "grocery list"),
+            Arguments.of("show my grocery list", "grocery list"),
             Arguments.of("read my shopping list", "shopping list"),
             Arguments.of("get my to-do list", "to-do list"),
         )

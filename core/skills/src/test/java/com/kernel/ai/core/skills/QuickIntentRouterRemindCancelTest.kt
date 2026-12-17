@@ -123,9 +123,9 @@ class QuickIntentRouterRemindCancelTest {
     @ParameterizedTest(name = "[{index}] \"{0}\" never runs an alarm or timer command")
     @ValueSource(
         strings = [
-            "set a reminder to cancel the alarm for 7",
+            "remember to turn off the alarm at 8",
             "set a reminder to stop the timer",
-            "set a reminder to delete the alarm for 7",
+            "remember to remove the alarm at 7",
             "remember to stop the timer",
             "remember to cancel the alarm for 7",
             "remember to turn off the timer",
@@ -141,7 +141,7 @@ class QuickIntentRouterRemindCancelTest {
             "set me a reminder to cancel the alarm for 7",
             "set reminder to cancel the alarm for 7",
             "add a reminder to stop the timer",
-            "could you set a reminder to cancel the alarm for 7",
+            "could you set a reminder to turn off the alarm at 8",
             "remember to stop the band practice timer",
         ],
     )
@@ -157,7 +157,7 @@ class QuickIntentRouterRemindCancelTest {
     fun setAReminderToStopAnAlarmFallsThroughOrMakesAReminder() {
         listOf(null, "set_alarm", "cancel_alarm", "cancel_timer", "set_timer").forEach { answer ->
             val withClassifier = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
-            val routed = routedIntent(withClassifier, "set a reminder to cancel the alarm for 7")
+            val routed = routedIntent(withClassifier, "set a reminder to dismiss the alarm at 8")
             assertTrue(routed == null || routed == "add_reminder", "with $answer routed to $routed")
         }
     }
@@ -192,7 +192,7 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun politePrefixOnASetReminderStillFallsThroughOrMakesAReminder() {
-        val routed = routedIntent("could you set a reminder to cancel the alarm for 7")
+        val routed = routedIntent("could you set a reminder to switch off the alarm at 8")
         assertTrue(routed == null || routed == "add_reminder", "was $routed")
     }
 

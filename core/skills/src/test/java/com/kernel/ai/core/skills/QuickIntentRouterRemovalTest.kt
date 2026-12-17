@@ -261,7 +261,7 @@ class QuickIntentRouterRemovalTest {
             route("Cancel the 7 am alarm", "cancel_alarm"),
             // Guards: create phrasings that contain a removal verb keep their create intent.
             route("remind me to remove the bins at 7pm", "add_reminder"),
-            route("set a timer for 5 minutes and remove milk from my shopping list", "set_timer"),
+            route("set a timer for 5 minutes and take eggs off the grocery list", "set_timer"),
         )
     }
 }

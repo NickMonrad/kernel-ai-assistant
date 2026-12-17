@@ -19,7 +19,7 @@ class QuickIntentRouterLeadGuardTest {
         (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName?.takeIf { it.startsWith("smart_home") }
 
     @ParameterizedTest
-    @ValueSource(strings = ["shut the timer off", "switch the alarm off", "turn off the countdown", "shut the timer off cheers"])
+    @ValueSource(strings = ["shut the timer off", "switch the alarm off", "turn off the countdown", "please switch off the timer"])
     fun `a smart home off never targets a timer, alarm or countdown`(input: String) {
         assertFalse(smartHomeIntent(router.route(input)) == "smart_home_off", input)
     }
