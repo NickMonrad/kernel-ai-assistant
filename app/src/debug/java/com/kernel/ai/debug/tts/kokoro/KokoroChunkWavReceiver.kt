@@ -32,7 +32,7 @@ import org.json.JSONObject
  * the manifest entry requires DUMP (adb shell).
  * `voice` = optional [KokoroVoice] name (EMMA, DANIEL or HEART; case-insensitive). Missing or unknown renders EMMA.
  * `lexicon` = optional lexicon JSON (`{"entries":[...]}`) whose entries rank ahead of the shipped ones for this
- * render (#2226).
+ * render (#2226). `speed` = optional float extra (default 1.0, clamped to 0.7-1.4, #2509).
  */
 class KokoroChunkWavReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -67,6 +67,8 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         val pitch = prefs.voicePitch.first()
         val voice = kokoroChunkWavVoice(intent.getStringExtra(EXTRA_VOICE))
         val lexiconJson = intent.getStringExtra(EXTRA_LEXICON)
+        val requestedSpeed = intent.getFloatExtra(EXTRA_SPEED, DEFAULT_SPEED)
+        val speed = if (requestedSpeed.isNaN()) DEFAULT_SPEED else requestedSpeed.coerceIn(MIN_SPEED, MAX_SPEED)
 
         val outputDirectory = File(context.filesDir, OUTPUT_DIRECTORY).apply { mkdirs() }
         val wavFile = File(outputDirectory, "$label.wav")
@@ -76,7 +78,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         val replyReports = JSONArray()
         replyTexts.forEachIndexed { replyIndex, text ->
             val startFrame = recorder.frames
-            val chunks = KokoroDebugRender.render(context, voice, text, recorder, gain, pitch, lexiconJson = lexiconJson)
+            val chunks = KokoroDebugRender.render(context, voice, text, recorder, gain, pitch, lexiconJson = lexiconJson, speed = speed)
             replyReports.put(
                 JSONObject()
                     .put("index", replyIndex)
@@ -88,6 +90,8 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         }
 
         SampleWav.writeFile(wavFile, recorder.samples(), KokoroDebugRender.SAMPLE_RATE_HZ)
+        val audioMs = recorder.frames * 1000.0 / KokoroDebugRender.SAMPLE_RATE_HZ
+        Log.i(TAG, "kokoro chunk wav speed=$speed audio_ms=${"%.1f".format(audioMs)} label=$label")
         val report = JSONObject()
             .put("schema", SCHEMA)
             .put("status", "ok")
@@ -98,7 +102,8 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
             .put("voice", voice.name)
             .put("lexicon", lexiconJson ?: JSONObject.NULL)
             .put("total_frames", recorder.frames)
-            .put("total_ms", recorder.frames * 1000.0 / KokoroDebugRender.SAMPLE_RATE_HZ)
+            .put("total_ms", audioMs)
+            .put("speed", speed.toDouble())
             .put("wav", wavFile.absolutePath)
             .put("replies", replyReports)
         jsonFile.writeText(report.toString(2))
@@ -111,6 +116,10 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         const val EXTRA_PATHS = "paths"
         const val EXTRA_LABEL = "label"
         const val EXTRA_VOICE = "voice"
+        const val EXTRA_SPEED = "speed"
+        const val DEFAULT_SPEED = 1.0f
+        const val MIN_SPEED = 0.7f
+        const val MAX_SPEED = 1.4f
         const val OUTPUT_DIRECTORY = "kokoro_chunk_wav"
         const val SCHEMA = "kokoro-chunk-wav/1"
         val running = AtomicBoolean(false)

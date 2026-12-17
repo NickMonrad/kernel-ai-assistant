@@ -25,7 +25,7 @@ class KokoroEngineTest {
         // Model files are only read by initialize(); splitText() needs no model.
         val engine = KokoroEngine(File("unused"), File("unused"), phonemizer)
 
-        engine.splitText("Tomorrow it will be minus four degrees, the coldest since nineteen ninety nine.")
+        engine.splitText("Tomorrow it will be minus four degrees, the coldest since nineteen ninety nine.", KokoroEngine.SPEED)
 
         assertEquals(
             listOf("Tomorrow it will be minus four degrees, the coldest since nineteen ninety nine."),
@@ -38,7 +38,7 @@ class KokoroEngineTest {
         val phonemizer = RecordingPhonemizer()
         val engine = KokoroEngine(File("unused"), File("unused"), phonemizer)
 
-        assertThrows(IllegalArgumentException::class.java) { engine.splitText("   ") }
+        assertThrows(IllegalArgumentException::class.java) { engine.splitText("   ", KokoroEngine.SPEED) }
         assertEquals(emptyList<String>(), phonemizer.inputs)
     }
 
@@ -66,8 +66,8 @@ class KokoroEngineTest {
             )
             val us = KokoroEngine(File("unused"), File("unused"), WordPhonemizer(PronunciationLexicon.Accent.US))
             val gb = KokoroEngine(File("unused"), File("unused"), WordPhonemizer(PronunciationLexicon.Accent.GB))
-            assertEquals(listOf("ʤˈændəl."), us.splitText("Jandal."))
-            assertEquals(listOf("a."), gb.splitText("Jandal."))
+            assertEquals(listOf("ʤˈændəl."), us.splitText("Jandal.", KokoroEngine.SPEED))
+            assertEquals(listOf("a."), gb.splitText("Jandal.", KokoroEngine.SPEED))
         } finally {
             PronunciationLexicon.install(before)
         }

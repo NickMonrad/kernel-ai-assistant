@@ -42,6 +42,7 @@ class InflectMicroPrimeOnLoadTest {
         every { voiceOutputPreferences.selectedSherpaVoice } returns flowOf(SherpaPiperVoice.JennyDioco)
         every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
         every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
+        every { voiceOutputPreferences.kokoroSpeechSpeed } returns flowOf(1f)
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(
             lowMemory = false,
             memAvailableBytes = 4L * 1024 * 1024 * 1024,
@@ -141,7 +142,7 @@ class InflectMicroPrimeOnLoadTest {
         val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
             runnerFactory = { runner }
             phonemizer = { _, _ -> "həlˈoʊ." }
-            synthesisBudgetMs = { 300L }
+            synthesisBudgetMs = { _, _ -> 300L }
         }
         try {
             assertEquals(VoiceOutputResult.Spoken, controller.warmUp())

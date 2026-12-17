@@ -51,7 +51,7 @@ class InflectMicroDebugLane(
             ).also { frontendMs += elapsedMs(phonemizeStartedAt) }
         }
         val laneChunks = chunks.mapIndexed { index, chunk ->
-            val synthesis = activeRunner.synthesize(chunk.phonemes)
+            val synthesis = activeRunner.synthesize(chunk.phonemes, speed = 1.0f)
             val sample = synthesis.waveform
             val laneChunk = LaneChunk(
                 index = index,
