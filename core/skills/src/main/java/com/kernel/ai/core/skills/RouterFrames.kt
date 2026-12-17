@@ -498,11 +498,9 @@ internal object RouterFrames {
     /** The grocery item of an "add / buy / pick up / grab X" task, or null when X is not grocery-shaped. */
     fun groceryItem(task: String): String? {
         val match = GROCERY_TASK_RE.matchEntire(withoutNamedList(task)) ?: return null
-        val verb = match.groupValues[1].lowercase().replace(Regex("\\s+"), " ")
-        // "pick up" and "grab" need a food or household signal: "pick up Tom" is not shopping (#2636 H1). "add", "buy" and
-        // "get" are shopping unless the item is a person, service or object (#2636 MED-2).
-        val requireSignal = verb == "pick up" || verb == "grab"
-        return groceryShape(match.groupValues[2].trim().trimEnd('.', '!', '?'), requireSignal)
+        // Every grocery verb (get, buy, add, pick up, grab) needs a food or household signal: "get Sarah from the airport",
+        // "buy Tom lunch" and "get the bins out" are to-dos, not shopping (#2636 round 4).
+        return groceryShape(match.groupValues[2].trim().trimEnd('.', '!', '?'))
     }
 
     /** The item of an "add / buy / pick up / grab X" task, with any named list removed; null when the task is not one. */
@@ -510,7 +508,7 @@ internal object RouterFrames {
         GROCERY_TASK_RE.matchEntire(withoutNamedList(task))?.groupValues?.get(2)?.trim()?.trimEnd('.', '!', '?')?.ifEmpty { null }
 
     /** The grocery item of a bare noun phrase ("the milk"), or null when the phrase is not grocery-shaped (frame 6b). */
-    fun groceryNoun(phrase: String): String? = groceryShape(phrase.trim(), requireSignal = true)
+    fun groceryNoun(phrase: String): String? = groceryShape(phrase.trim())
 
     /**
      * Food and household words, the grocery catalogue. A catalogue word must be the head noun of its part (the last word
@@ -529,7 +527,12 @@ internal object RouterFrames {
             "|sunscreen|body\\s+wash|razors?|batteries|printer\\s+ink|cling\\s+wrap|foil|bin\\s+bags?|garbage\\s+bags?" +
             "|sponges?|dishwasher\\s+tablets?|cat\\s+food|dog\\s+food|cat\\s+litter|zip\\s+lock|sandwich\\s+bags?"
 
-    private val GROCERY_HEAD_RE = Regex("""(?:^|\s)(?:$GROCERY_TERMS)(?:e?s)?$""", RegexOption.IGNORE_CASE)
+    /** Cuts, forms and gaps added in round 4: "chicken breasts", "steak", "sourdough", "cheddar", "loo paper". */
+    private const val GROCERY_TERMS_MORE =
+        "breasts?|thighs?|fillets?|steaks?|chops?|drumsticks?|wings|ribs|prawns?|shrimp|salmon|tuna|pork|turkey|roast|schnitzel" +
+            "|loins?|sourdough|cheddar|loo\\s+paper|wraps?|pies?|pastries|scones?|crumpets?"
+
+    private val GROCERY_HEAD_RE = Regex("""(?:^|\s)(?:$GROCERY_TERMS|$GROCERY_TERMS_MORE)(?:e?s)?$""", RegexOption.IGNORE_CASE)
 
     /** A measure or a count word before a grocery item ("2 litres of", "a dozen", "a bag of", "500 g"). */
     private val GROCERY_QUANTITY_RE = Regex(
@@ -549,27 +552,41 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /** Grocery units that contain "and", kept whole so "mac and cheese" is one part (#2636 round 4). */
+    private val GROCERY_UNITS_RE = Regex(
+        """\b(?:mac\s+and\s+cheese|fish\s+and\s+chips|salt\s+and\s+pepper|bread\s+and\s+butter|peanut\s+butter\s+and\s+jam""" +
+            """|bacon\s+and\s+eggs|rice\s+and\s+beans|sausage\s+and\s+mash)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val GROCERY_AND_RE = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE)
+    private const val GROCERY_UNIT_JOIN = "\u0001"
+
     /**
      * The parts of a list item: split on commas and "and". "salt and vinegar chips" is two parts, which both have to be
-     * groceries, so "Tom and some milk" is not one (#2636 LOW-1).
+     * groceries, so "Tom and some milk" is not one (#2636 LOW-1). A known unit with "and" is one part (round 4).
      */
-    private fun groceryParts(item: String): List<String> =
-        item.split(Regex("""\s*,\s*|\s+and\s+""", RegexOption.IGNORE_CASE))
-            .map { it.trim().replace(GROCERY_DETERMINER_RE, "").trim() }
+    private fun groceryParts(item: String): List<String> {
+        val masked = GROCERY_UNITS_RE.replace(item) { it.value.replace(GROCERY_AND_RE, GROCERY_UNIT_JOIN) }
+        return masked.split(Regex("""\s*,\s*|\s+and\s+""", RegexOption.IGNORE_CASE))
+            .map { it.replace(GROCERY_UNIT_JOIN, " and ").trim().replace(GROCERY_DETERMINER_RE, "").trim() }
             .filter { it.isNotEmpty() }
+    }
 
     /** True when one part is a grocery: a head food word, or a quantity, and no service or object word. */
-    private fun groceryPart(part: String, requireSignal: Boolean): Boolean {
+    private fun groceryPart(part: String): Boolean {
         if (GROCERY_SERVICE_OBJECT_RE.containsMatchIn(part)) return false
-        if (!requireSignal) return true
         return GROCERY_HEAD_RE.containsMatchIn(part) || GROCERY_QUANTITY_RE.containsMatchIn(part)
     }
 
+    /** Courtesy words at the end of an item ("eggs please", "milk thanks") are not part of it (#2636 round 4). */
+    private val GROCERY_TRAILING_POLITE_RE = Regex("""\s+(?:please|thanks|thank\s+you|too)\s*$""", RegexOption.IGNORE_CASE)
+
     /**
-     * The item with its determiner removed, when no #2613 exclusion matches it and every list part is a grocery. The
-     * food signal is needed when [requireSignal] is set ("pick up", "grab", a bare frame 6b noun).
+     * The item with its determiner removed, when no #2613 exclusion matches it and every list part is a grocery. Every
+     * grocery verb and a bare frame 6b noun need the food or household signal.
      */
-    private fun groceryShape(item: String, requireSignal: Boolean): String? {
+    private fun groceryShape(rawItem: String): String? {
+        val item = rawItem.replace(GROCERY_TRAILING_POLITE_RE, "").trim()
         if (item.isEmpty() || item.split(Regex("\\s+")).size > GROCERY_MAX_WORDS) return null
         if (ITEM_NOT_LIST_RE.containsMatchIn(item) || ITEM_NEGATION_RE.containsMatchIn(item)) return null
         // A destination in the item ("eggs to the carpool") is not a grocery list: only a named list may follow "to".
@@ -577,7 +594,7 @@ internal object RouterFrames {
         // A second verb in the item ("milk and stop the timer") is not a grocery list, however it reads.
         if (joinedToCommand(item)) return null
         val parts = groceryParts(item)
-        if (parts.isEmpty() || parts.any { !groceryPart(it, requireSignal) }) return null
+        if (parts.isEmpty() || parts.any { !groceryPart(it) }) return null
         return item.replace(GROCERY_DETERMINER_RE, "").trim().ifEmpty { null }
     }
 

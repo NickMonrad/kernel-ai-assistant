@@ -979,6 +979,68 @@ class RouterFramesTest {
             assertEquals(FallThroughFrame.Statement, (result as RouteResult.FallThrough).frame)
         }
 
+        @ParameterizedTest(name = "[{index}] {0} is a to-do item, not shopping (round 4, MED-1)")
+        @ValueSource(
+            strings = [
+                "remember to get Sarah from the airport",
+                "remember to get Jack from school",
+                "remember to get Tom",
+                "remember to add Tom",
+                "remember to buy Tom lunch",
+                "remember to get the car washed",
+                "remember to get a flu shot",
+                "remember to get the bins out",
+                "remember to buy a new phone",
+            ],
+        )
+        fun `every grocery verb needs a food signal, so these are to-do items`(input: String) {
+            assertEquals("to-do list", listAddOf(input).second, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is not shopping (round 4, MED-1)")
+        @ValueSource(strings = ["remember to get ready", "remember to get some sleep", "remember to get up early"])
+        fun `get with no object is never shopping`(input: String) {
+            val list = (router.route(input) as? RouteResult.RegexMatch)?.intent?.params?.get("list_name")
+            assertNotEquals("shopping list", list, "'$input' must not be shopping")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is shopping (round 4, MED-2)")
+        @ValueSource(
+            strings = [
+                "remember to grab chicken breasts",
+                "don't forget the chicken breasts",
+                "remember to grab mac and cheese",
+                "don't forget mac and cheese",
+                "remember to pick up eggs please",
+                "remember to pick up chicken thighs",
+                "remember to buy steak",
+                "remember to buy sourdough",
+                "remember to buy cheddar",
+                "remember to buy loo paper",
+            ],
+        )
+        fun `cuts, units with and, courtesy words and the gaps are shopping`(input: String) {
+            assertEquals("shopping list", listAddOf(input).second, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} still works (round 4, keep)")
+        @ValueSource(
+            strings = [
+                "remember to pick up toilet paper",
+                "remember to buy dog food",
+                "remember to buy peanut butter",
+                "remember to buy olive oil",
+                "remember to buy a loaf of bread",
+                "remember to buy 2 litres of milk",
+                "remember to buy salt and pepper",
+                "remember to pick up fish and chips",
+                "remember to add milk, eggs and flour",
+            ],
+        )
+        fun `the everyday groceries that already worked still go to shopping`(input: String) {
+            assertEquals("shopping list", listAddOf(input).second, "list for '$input'")
+        }
+
         private fun listAddOf(input: String): Pair<String?, String?> {
             val params = paramsOf(input, "add_to_list")
             return params["item"] to params["list_name"]
