@@ -26,7 +26,7 @@ One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape
 
 | Field | Meaning |
 |---|---|
-| `expect.route` | `intent`, `slot`, `classifier`, `fallthrough`, `not` or `clauses` (see below) |
+| `expect.route` | `intent`, `intent_or_slot`, `slot`, `classifier`, `fallthrough`, `not` or `clauses` (see below) |
 | `expect.intent`, `expect.slots` | the intent, and slot values (trimmed, lower-cased); unlisted slots are not checked |
 | `expect.missing` | `slot` only: the missing slot that `NeedsSlot` asks for |
 | `expect.forbidden` | intents that must not be the result, on any route |
@@ -78,8 +78,20 @@ pass rate apart from the tuned pass rate. The sample is seeded: `random.Random(2
 in sorted order, `round(0.2 × rows)` of that prefix's scored rows, sampled from the id-sorted list. The selection
 reproduces only against the table at 018fecda4; later table edits do not re-run it. New rows join by the same
 seeded rule applied to the new rows alone: for each source prefix, `round(0.2 × new rows)` of that prefix's new
-rows, sampled from the id-sorted list with `random.Random(2631)`. Existing rows are never re-sampled and no row
-leaves the set. Do not move rows into or out of it to change the rate.
+rows, sampled from the id-sorted list with a fresh `random.Random(2631)` for that prefix. Existing rows are never
+re-sampled and no row leaves the set. Do not move rows into or out of it to change the rate.
+
+**Rows seeded from sources the router is tuned against never join the hold-out** (#2647 H1). That covers every
+`router-test:*` row: the router was tuned against those unit tests, and their phrases are in plain text in the test
+sources, so a hold-out row from them would measure nothing. The importer never tags them, and the 281 that carried
+the tag from the first import lost it. The hold-out is sampled per source prefix, so a future mixed import holds out
+only from the prefixes that are not exempt.
+
+The summary reports the **blind** hold-out rate first: the hold-out rows whose source is `owner`, `harness`, `review`
+or `issue`. It then splits the hold-out pass rate by source prefix.
+
+**Hold-out failure messages** (#2647 L1) print only the row id. A failing hold-out row never prints its phrase or the
+result the router gave for it.
 
 **The #2623 owner hold-out phrasings are always hold-out.** Every row this PR adds from the owner's hand-picked
 phrasings is tagged `holdout` and is never used to tune the router; the older `source: owner` rows are not
@@ -104,6 +116,27 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 
 A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
 to). It is a hold-out row like its parent.
+
+## Route kind `intent_or_slot`
+
+`intent_or_slot` passes when the router returns the intent as either `RegexMatch` or `NeedsSlot`, with the slots
+checked on whichever result arrives. The exporter uses it for a source that accepts both: a helper whose `when`
+routes both results (`intentOf`, `intentName`), or a `when` block with both branches (#2647 M1). A row that must
+be a `RegexMatch` stays `intent`; a row that must be a `NeedsSlot` stays `slot`.
+
+## Sources
+
+- **Router unit tests** (`router-test:*`, 1,455 rows): `scripts/export_router_test_phrases.py` reads the `:core:skills`
+  router tests statically and writes every `route()` assertion it can read with confidence. The importer,
+  `scripts/import_router_test_phrases.py`, merges them into this table from the main branch's table. Rows it cannot
+  confirm are listed in `scripts/router_test_phrase_exclusions.txt` (13 rows, all of them failing on the router). The
+  export's fixture tests: `python3 scripts/test_export_router_test_phrases.py`.
+- **Follow-up #2688:** the exporter still misses some assertions (multi-line and sequential assertions it attributes to
+  the wrong call). Closing that gap comes back to the exclusions file.
+- **Unit tests are kept.** Phrases that are not covered by golden rows keep their unit test files, and no test file
+  may be retired yet.
+- **Other sources:** the ADB harness, issues and reviews, and owner rulings, as described in the spec
+  (`docs/testing/router-golden-table.md`, "Sources and seeding").
 
 ## Output
 

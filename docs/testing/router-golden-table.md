@@ -71,7 +71,8 @@ Round 4 (approval notes on 417565548):
     does not settle is a `known_fail` row pending owner ruling.
 20. **Fall-through and direct rows** (H1c, H1d). The runners report the fall-through count and rate. Plain direct
     commands carry the `direct` tag; the runners report the direct rows that fall through.
-21. **Hold-out set** (H1a). `holdout` tags about 20% of scored rows, seeded (see README).
+21. **Hold-out set** (H1a). `holdout` tags about 20% of scored rows, seeded (see README). Rows seeded from
+    `router-test:*` never join it (#2647 H1): the router was tuned against those tests.
 22. **Gate.** A known_fail row fails only when it gets worse than its recorded `observed` result. The M5 CI gate
     compares `golden.jsonl` with the PR base.
 
@@ -118,6 +119,7 @@ Round 4 (approval notes on 417565548):
 | Kind | Passes when the router returns |
 |---|---|
 | `intent` | `RegexMatch` with this intent and slots |
+| `intent_or_slot` | `RegexMatch` or `NeedsSlot` with this intent; the slots are checked on whichever result comes (#2647 M1) |
 | `slot` | `NeedsSlot` with this intent, slots and missing slot |
 | `classifier` | `ClassifierMatch` with this intent (only with a `fake:<name>` classifier) |
 | `fallthrough` | `FallThrough`, or an intent listed in `allowed`; plus `frame` and `bestGuess` when given |
@@ -233,6 +235,32 @@ adb -s "$SERIAL" shell am instrument -w \
 3. **Issues and reviews.** #2615, #2617, #2619, #2620, #2622, and the frame and clause phrases from the reviews of
    #2582, #2607 / #2614, #2610 / #2613 and #2625.
 4. **New bugs.** Every routing bug report adds a row before its fix.
+
+### Status of the #2647 import
+
+The router-test rows come from two scripts, both in `scripts/`:
+
+- `export_router_test_phrases.py` parses the `:core:skills` router tests statically and writes every `route()`
+  assertion it can read with confidence. It recognises `assertTrue(x is NeedsSlot / RegexMatch / FallThrough)` and
+  casts (`x as NeedsSlot`), reads a lenient helper or a `when` that accepts both results as `intent_or_slot`, ignores
+  `assertFalse` (it asserts the opposite), and attributes each assertion to the route() call whose result variable it
+  names. It skipped 447 of 1,602 assertions. Its fixture tests are `test_export_router_test_phrases.py`, run with
+  `python3 scripts/test_export_router_test_phrases.py`.
+- `import_router_test_phrases.py` merges the export into the table from the main branch's table. It keeps every existing
+  row byte-for-byte, writes one `pass` row per (phrase, config), and never holds out a `router-test` row. A rerun from
+  the same base and export gives a byte-identical table. `--exclude-ids scripts/router_test_phrase_exclusions.txt`
+  leaves out 13 rows that the router fails and the export cannot confirm against its source test. Those rows are
+  follow-up #2688 (the exporter's coverage gap).
+
+Counts on the PR head: 1,455 new `router-test` rows (966 `intent`, 133 `slot`, 102 `intent_or_slot`, 253
+`fallthrough`, 1 `not`); 57 phrases already in the table were kept; 15 phrase/config groups merged several assertions;
+7 conflicts kept the existing row. The table grows from 457 to 1,912 rows. Base rows are unchanged, and
+`scripts/router_golden_gate.py` against main reports no unnamed change. The 42 exclusions of the first import were
+re-checked: 30 now hold and are imported, and 12 still fail and stay excluded; one new row also fails and is excluded.
+
+The runner's summary on the PR head: 1,768 of 1,910 scored rows pass (92.6%), 142 known_fail, 2 decision. The
+fall-through rate is 18.5% (354 of 1,910), and 34 of 272 direct rows fall through. The blind hold-out pass rate
+(owner, harness, review, issue) is 103 of 174 (59.2%). The tuned pass rate is 1,665 of 1,736 (95.9%).
 
 ### Owner-ruled and review rows (13 Dec 2026)
 

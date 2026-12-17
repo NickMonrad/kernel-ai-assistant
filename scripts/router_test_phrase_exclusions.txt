@@ -1,0 +1,16 @@
+# Rows left out of the #2647 import (#2647 M2 re-check): the router fails them and the export still cannot confirm the
+# asserted result against its source test (a multi-line or sequential assertion the exporter attributes to the wrong
+# call; follow-up #2688). Pass to import_router_test_phrases.py --exclude-ids. A row that holds is removed from here.
+rtest.negated_action.don_t_forget_to_remind_me_to_call_mum_at_5
+rtest.negated_list.what_items_are_not_checked_on_my_list
+rtest.negated_list.what_s_not_done_on_my_todo_list
+rtest.quick_intent_router_test.add_a_special_date_for_freya_s_birthday_22_august
+rtest.quick_intent_router_test.add_a_special_day_for_freya_s_birthday_22_august
+rtest.quick_intent_router_test.save_a_favourite_date_for_mum_s_birthday_on_15_march
+rtest.quick_intent_router_test.save_a_favourite_day_for_mum_s_birthday_on_15_march
+rtest.quick_intent_router_test.save_my_favorite_date_for_our_anniversary_on_22_june_2018
+rtest.reminder_phrasing.remind_me_to_ring_mum_at_12am_tomorrow_for_night_shift
+rtest.reminder_phrasing.set_an_alarm_for_12am_tomorrow_for_the_night_shift
+rtest.reminder_time.remind_me_to_ring_mum_at_21_to_8
+rtest.reminder_time.remind_me_to_ring_mum_at_seven_twenty_one_pm
+rtest.reminder_time.remind_me_to_ring_mum_at_twenty_one_to_eight_pm
