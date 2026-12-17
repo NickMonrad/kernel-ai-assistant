@@ -193,7 +193,7 @@ internal object RouterFrames {
     private const val REMIND_DAY_ABBR = "(?:this\\s+|next\\s+)?(?:mon|tues?|wed|thurs?|fri|sat|sun)"
     private const val REMIND_DAY = "(?:$REMIND_DAY_FULL|$REMIND_DAY_ABBR)"
     /** Words that make the next word a noun in the task ("the sun", "in sat"), so an abbreviation after one is not a day. */
-    private const val REMIND_NOUN_LEAD = "the|a|an|in|to|of|for|with|from|into|my|your|our|his|her|their"
+    private const val REMIND_NOUN_LEAD = "the|a|an|this|some|in|to|of|for|with|from|into|my|your|our|his|her|their"
     /**
      * A trailing day (ADR 0023, #2635): a full day word, "on" with any day, or a bare abbreviation that no noun lead
      * comes before. "sit in the sun" keeps "sun" in the task; "buy milk sat" and "call mum fri at 5pm" keep their day.

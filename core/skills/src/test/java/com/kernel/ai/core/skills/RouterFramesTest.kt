@@ -551,7 +551,7 @@ class RouterFramesTest {
                 "remind me to set an alarm for 7",
                 "remind me to ask Tom to set an alarm for 8",
                 "remind me to cancel the alarm for 7",
-                "add a reminder to turn off the alarm",
+                "add a reminder to switch off the alarm",
                 "don't forget to remind me to cancel the alarm",
                 "remember to remind me to stop the timer",
                 "don't let me forget to cancel the alarm",
@@ -653,6 +653,15 @@ class RouterFramesTest {
             assertEquals("sit in the sun", intent.params["item"])
             assertNull(intent.params["day"])
             assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `some before a noun keeps the noun in the item and is not a day`() {
+            val result = router.route("remind me to get some sun at 2pm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("get some sun", intent.params["item"])
+            assertNull(intent.params["day"])
         }
 
         @Test
