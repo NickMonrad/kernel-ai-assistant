@@ -129,10 +129,10 @@ class ReminderDayPartReplyTest {
     }
 
     @Test
-    fun `time reply with a night shift after a bare hour is the morning occurrence on the named day`() {
+    fun `time reply with a night shift after a bare hour follows the calendar rule on the named day`() {
         clocks.forEach { clock ->
             val reply = parseReminderSlotReply("tomorrow at 2 for the night shift", "time", now = now(clock))
-            assertEquals(mapOf("time" to "02:00", "day" to "tomorrow"), reply.schedule, "at $clock")
+            assertEquals(mapOf("time" to "14:00", "day" to "tomorrow"), reply.schedule, "at $clock")
         }
     }
 

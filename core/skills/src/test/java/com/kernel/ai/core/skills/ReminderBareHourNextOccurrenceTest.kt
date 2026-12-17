@@ -9,9 +9,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
- * #2615 owner rule (17 Dec): a reminder with a bare hour and no am/pm is the next occurrence of that hour that has not
- * passed. With no day that is today or tomorrow by the clock. A named future day is that day's morning occurrence.
- * Fixed clock: Friday 27 Nov 2026, so "friday" is the next Friday.
+ * #2615 owner rules (17 Dec). A reminder with a bare hour and no am/pm reads by the calendar's rule: 1 to 7 is pm,
+ * 8 to 11 is am, 12 is noon. With no day, a time that has already passed moves to tomorrow. A named day uses the same
+ * rule, and never moves. An explicit am or pm always wins. Fixed clock: Friday 27 Nov 2026, so "friday" is the next Friday.
  */
 class ReminderBareHourNextOccurrenceTest {
 
@@ -26,35 +26,58 @@ class ReminderBareHourNextOccurrenceTest {
             .intent.params
     }
 
-    @ParameterizedTest(name = "no day, {0}:00 -> {1}")
-    @CsvSource("8,09:00", "10,21:00", "22,09:00")
-    fun `a bare hour with no day is the next occurrence from now`(hour: Int, time: String) {
+    @ParameterizedTest(name = "no day, {0}:00 -> {1} {2}")
+    @CsvSource("8,09:00,", "10,09:00,tomorrow", "22,09:00,tomorrow")
+    fun `a bare hour with no day is the calendar time, moved to tomorrow once it has passed`(
+        hour: Int,
+        time: String,
+        day: String?,
+    ) {
         val p = params(hour, "remind me to call mum at 9")
         assertEquals(time, p["time"])
-        assertEquals(null, p["day"])
+        assertEquals(day, p["day"])
     }
 
-    @ParameterizedTest(name = "today, {0}:00 -> {1}")
-    @CsvSource("8,09:00", "10,21:00", "22,09:00")
-    fun `a bare hour with today is the same clock time as with no day`(hour: Int, time: String) {
-        val p = params(hour, "remind me to call mum today at 9")
-        assertEquals(time, p["time"])
-        assertEquals("today", p["day"])
-    }
-
-    @ParameterizedTest(name = "tomorrow, {0}:00")
-    @CsvSource("8", "10", "22")
-    fun `a bare hour with tomorrow is the morning occurrence`(hour: Int) {
-        val p = params(hour, "set a reminder for tomorrow at 9 to call mum")
-        assertEquals("09:00", p["time"])
+    @Test
+    fun `at 4 said at 5 pm is 16 00 tomorrow, not 04 00`() {
+        val p = params(17, "remind me to feed the cat at 4")
+        assertEquals("16:00", p["time"])
         assertEquals("tomorrow", p["day"])
     }
 
-    @ParameterizedTest(name = "weekday, {0}:00")
-    @CsvSource("8", "10", "22")
-    fun `a bare hour with a weekday is the morning occurrence on that day`(hour: Int) {
-        val p = params(hour, "remind me on friday at 9 to call mum")
-        assertEquals("09:00", p["time"])
+    @Test
+    fun `at 4 said at 10 am is 16 00 today`() {
+        val p = params(10, "remind me to feed the cat at 4")
+        assertEquals("16:00", p["time"])
+        assertEquals(null, p["day"])
+    }
+
+    @ParameterizedTest(name = "tomorrow at {0} -> {1}")
+    @CsvSource("2,14:00", "9,09:00", "12,12:00", "7,19:00", "11,11:00", "8,08:00")
+    fun `a bare hour with tomorrow follows the calendar rule`(hour: Int, time: String) {
+        val p = params(10, "remind me tomorrow at $hour to call mum")
+        assertEquals(time, p["time"])
+        assertEquals("tomorrow", p["day"])
+    }
+
+    @Test
+    fun `an explicit am or pm on tomorrow always wins`() {
+        assertEquals("2:00", params(10, "remind me tomorrow at 2am to call mum")["time"])
+        assertEquals("14:00", params(10, "remind me tomorrow at 2pm to call mum")["time"])
+    }
+
+    @ParameterizedTest(name = "weekday at {0} -> {1}")
+    @CsvSource("9,09:00", "2,14:00")
+    fun `a bare hour with a weekday follows the calendar rule`(hour: Int, time: String) {
+        val p = params(10, "remind me on friday at $hour to call mum")
+        assertEquals(time, p["time"])
         assertEquals("friday", p["day"])
+    }
+
+    @Test
+    fun `quarter to 1 tomorrow is 12 45 tomorrow`() {
+        val p = params(10, "remind me tomorrow at quarter to 1 to call mum")
+        assertEquals("12:45", p["time"])
+        assertEquals("tomorrow", p["day"])
     }
 }

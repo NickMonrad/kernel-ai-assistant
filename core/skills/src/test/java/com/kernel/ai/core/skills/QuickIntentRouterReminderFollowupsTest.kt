@@ -93,22 +93,21 @@ class QuickIntentRouterReminderFollowupsTest {
     }
 
     @Test
-    fun `at 10 to 12 is the next occurrence of 11 50, not a fixed reading`() {
-        assertEquals(
-            listOf("11:50", "23:50", "11:50"),
-            clocks.map { route(routerAt(it), "remind me to ring mum at 10 to 12").params["time"] },
-        )
+    fun `at 10 to 12 is 11 50 by the calendar rule, tomorrow once it has passed`() {
         clocks.forEach { clock ->
-            assertNull(route(routerAt(clock), "remind me to ring mum at 10 to 12").params["day"], "at $clock")
+            val intent = route(routerAt(clock), "remind me to ring mum at 10 to 12").params
+            assertEquals("11:50", intent["time"], "at $clock")
+            assertEquals(if (clock >= "11:50") "tomorrow" else null, intent["day"], "at $clock")
         }
     }
 
     @Test
-    fun `quarter to 12 is the next occurrence of 11 45, not a fixed reading`() {
-        assertEquals(
-            listOf("11:45", "23:45", "11:45"),
-            clocks.map { route(routerAt(it), "remind me to ring mum at quarter to 12").params["time"] },
-        )
+    fun `quarter to 12 is 11 45 by the calendar rule, tomorrow once it has passed`() {
+        clocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum at quarter to 12").params
+            assertEquals("11:45", intent["time"], "at $clock")
+            assertEquals(if (clock >= "11:45") "tomorrow" else null, intent["day"], "at $clock")
+        }
     }
 
     @Test

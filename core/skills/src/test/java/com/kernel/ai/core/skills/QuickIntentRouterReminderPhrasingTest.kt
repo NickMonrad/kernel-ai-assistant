@@ -251,21 +251,21 @@ class QuickIntentRouterReminderPhrasingTest {
     }
 
     @Test
-    fun `a night shift label after a bare hour on a named day is the morning occurrence on that day`() {
+    fun `a night shift label after a bare hour on a named day follows the calendar rule on that day`() {
         clocks.forEach { clock ->
             val intent = route(routerAt(clock), "remind me to ring mum tomorrow at 2 for the night shift")
             assertEquals("tomorrow", intent.params["day"], "at $clock")
-            assertEquals("02:00", intent.params["time"], "at $clock")
+            assertEquals("14:00", intent.params["time"], "at $clock")
             assertNull(intent.params["day_part"], "at $clock")
         }
     }
 
     @Test
-    fun `a before-the-night-shift trailing phrase on a named day is the morning occurrence on that day`() {
+    fun `a before-the-night-shift trailing phrase on a named day follows the calendar rule on that day`() {
         clocks.forEach { clock ->
             val intent = route(routerAt(clock), "remind me to ring mum tomorrow at 2 before the night shift")
             assertEquals("tomorrow", intent.params["day"], "at $clock")
-            assertEquals("02:00", intent.params["time"], "at $clock")
+            assertEquals("14:00", intent.params["time"], "at $clock")
             assertNull(intent.params["day_part"], "at $clock")
         }
     }
@@ -275,12 +275,23 @@ class QuickIntentRouterReminderPhrasingTest {
         clocks.forEach { clock ->
             val intent = route(routerAt(clock), "remind me to pack the car on friday at 3 for date night")
             assertEquals("friday", intent.params["day"], "at $clock")
-            assertEquals("03:00", intent.params["time"], "at $clock")
+            assertEquals("15:00", intent.params["time"], "at $clock")
             assertNull(intent.params["day_part"], "at $clock")
         }
     }
 
 
+
+    @Test
+    fun `afternoon after the night shift trailing text is 14 00 on the named day, with no question`() {
+        // Restored (#2615): the named-day bare hour no longer asks morning or evening, so the trailing night-shift
+        // text gives the calendar time directly (owner 17 Dec).
+        clocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum tomorrow at 2 for the night shift")
+            assertEquals("14:00", intent.params["time"], "at $clock")
+            assertEquals("tomorrow", intent.params["day"], "at $clock")
+        }
+    }
 
     @Test
     fun `today night at 12 is midnight on the day after on the reminder and alarm paths`() {
@@ -299,7 +310,7 @@ class QuickIntentRouterReminderPhrasingTest {
         clocks.forEach { clock ->
             val intent = route(routerAt(clock), "remind me to ring mum at 2 for the night shift tomorrow")
             assertEquals("tomorrow", intent.params["day"], "at $clock")
-            assertEquals("02:00", intent.params["time"], "at $clock")
+            assertEquals("14:00", intent.params["time"], "at $clock")
             assertNull(intent.params["day_part"], "at $clock")
         }
     }

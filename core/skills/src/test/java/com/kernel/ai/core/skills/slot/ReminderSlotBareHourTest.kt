@@ -38,10 +38,10 @@ class ReminderSlotBareHourTest {
         assertInstanceOf(SlotFillResult.Completed::class.java, result, "expected Completed, got $result").params
 
     @Test
-    fun `bare hour answer on a named day is the morning occurrence on that day`() {
+    fun `bare hour answer on a named day follows the calendar rule on that day`() {
         askFor("c1", "time", mapOf("item" to "ring mum", "day" to "tomorrow"))
         val params = completed(manager.onUserReply("c1", "6", now = at(14)))
-        assertEquals("06:00", params["time"])
+        assertEquals("18:00", params["time"])
         assertEquals("tomorrow", params["day"])
     }
 
@@ -53,10 +53,10 @@ class ReminderSlotBareHourTest {
     }
 
     @Test
-    fun `bare hour with a day in the reply is the morning occurrence on that day`() {
+    fun `bare hour with a day in the reply follows the calendar rule on that day`() {
         askFor("c9", "time", mapOf("item" to "ring mum"))
         val params = completed(manager.onUserReply("c9", "at 7 tomorrow", now = at(14)))
-        assertEquals("07:00", params["time"])
+        assertEquals("19:00", params["time"])
         assertEquals("tomorrow", params["day"])
     }
 
@@ -97,23 +97,23 @@ class ReminderSlotBareHourTest {
     }
 
     @Test
-    fun `bare hour answer with no day uses the next occurrence after now`() {
+    fun `bare hour answer with no day is the calendar time, tomorrow once it has passed`() {
         askFor("c2", "time", mapOf("item" to "ring mum"))
-        assertEquals("06:00", completed(manager.onUserReply("c2", "6", now = at(19))).getValue("time"))
+        assertEquals("18:00", completed(manager.onUserReply("c2", "6", now = at(19))).getValue("time"))
     }
 
     @Test
-    fun `bare hour with a day and no at is the morning occurrence on that day`() {
+    fun `bare hour with a day and no at follows the calendar rule on that day`() {
         askFor("c13", "time", mapOf("item" to "ring mum"))
         val params = completed(manager.onUserReply("c13", "7 tomorrow", now = at(14)))
-        assertEquals("07:00", params["time"])
+        assertEquals("19:00", params["time"])
         assertEquals("tomorrow", params["day"])
     }
 
     @Test
-    fun `bare hour answer just before midnight is the morning occurrence`() {
+    fun `bare hour answer just before midnight is the calendar time, tomorrow once it has passed`() {
         askFor("c3", "time", mapOf("item" to "ring mum"))
-        assertEquals("06:00", completed(manager.onUserReply("c3", "6", now = at(23, 30))).getValue("time"))
+        assertEquals("18:00", completed(manager.onUserReply("c3", "6", now = at(23, 30))).getValue("time"))
     }
 
     @Test
@@ -217,7 +217,7 @@ class ReminderSlotBareHourTest {
         listOf(
             "half past 7" to "19:30",
             "7.30" to "19:30",
-            "quarter to 8" to "19:45",
+            "quarter to 8" to "07:45",
             "5 past 7" to "19:05",
             "7 in the evening" to "19:00",
         ).forEachIndexed { index, (reply, time) ->

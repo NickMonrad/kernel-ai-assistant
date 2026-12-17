@@ -589,13 +589,13 @@ class SlotFillerManagerTest {
     }
 
     @Test
-    fun `reminder item reply with a bare hour on another day is the morning occurrence and keeps the day`() {
+    fun `reminder item reply with a bare hour on another day follows the calendar rule and keeps the day`() {
         startItemSlotFill()
         val done = assertInstanceOf(
             SlotFillResult.Completed::class.java,
             manager.onUserReply(conversationOne, "ring mum tomorrow at 6"),
         )
-        assertEquals("06:00", done.params["time"])
+        assertEquals("18:00", done.params["time"])
         assertEquals("tomorrow", done.params["day"])
         assertEquals("ring mum", done.params["item"])
 
@@ -604,7 +604,7 @@ class SlotFillerManagerTest {
             SlotFillResult.Completed::class.java,
             manager.onUserReply(conversationOne, "pick up the kids on Monday at 3"),
         )
-        assertEquals("03:00", kids.params["time"])
+        assertEquals("15:00", kids.params["time"])
         assertEquals("monday", kids.params["day"])
     }
 

@@ -84,31 +84,32 @@ class QuickIntentRouterReminderTimeTest {
     }
 
     @Test
-    fun `bare hour without a day picks the next occurrence after now`() {
+    fun `bare hour without a day is the calendar time, tomorrow once it has passed`() {
         assertEquals("18:00", route(routerAt(14), "remind me to ring mum at 6").params["time"])
-        assertEquals("06:00", route(routerAt(19), "remind me to ring mum at 6").params["time"])
+        assertEquals("18:00", route(routerAt(19), "remind me to ring mum at 6").params["time"])
+        assertEquals("tomorrow", route(routerAt(19), "remind me to ring mum at 6").params["day"])
         assertNull(route(routerAt(14), "remind me to ring mum at 6").params["day"])
     }
 
     @Test
-    fun `bare hour after midnight picks the earliest occurrence`() {
-        assertEquals("06:00", route(routerAt(0, 30), "remind me to ring mum at 6").params["time"])
-        assertEquals("01:00", route(routerAt(23, 30), "remind me to ring mum at 1").params["time"])
+    fun `bare hour after midnight is the calendar time that has not passed`() {
+        assertEquals("18:00", route(routerAt(0, 30), "remind me to ring mum at 6").params["time"])
+        assertEquals("13:00", route(routerAt(23, 30), "remind me to ring mum at 1").params["time"])
     }
 
     @Test
-    fun `explicit tomorrow with a bare hour is the morning occurrence and keeps the day`() {
+    fun `explicit tomorrow with a bare hour follows the calendar rule and keeps the day`() {
         val intent = route(routerAt(14), "remind me to ring mum tomorrow at 6")
-        assertEquals("06:00", intent.params["time"])
+        assertEquals("18:00", intent.params["time"])
         assertEquals("tomorrow", intent.params["day"])
         assertEquals("ring mum", intent.params["item"])
         assertNull(intent.params["bare_time"])
     }
 
     @Test
-    fun `day before the task with a bare hour is the morning occurrence and keeps the day`() {
+    fun `day before the task with a bare hour follows the calendar rule and keeps the day`() {
         val intent = route(routerAt(14), "remind me tomorrow at 6 to ring mum")
-        assertEquals("06:00", intent.params["time"])
+        assertEquals("18:00", intent.params["time"])
         assertEquals("tomorrow", intent.params["day"])
         assertEquals("ring mum", intent.params["item"])
     }
@@ -143,16 +144,17 @@ class QuickIntentRouterReminderTimeTest {
     }
 
     @Test
-    fun `day in the time phrase with a bare hour is the morning occurrence on that day`() {
+    fun `day in the time phrase with a bare hour follows the calendar rule on that day`() {
         val intent = route(routerAt(14), "remind me to watch tonight's game at 7 tomorrow")
-        assertEquals("07:00", intent.params["time"])
+        assertEquals("19:00", intent.params["time"])
         assertEquals("tomorrow", intent.params["day"])
     }
 
     @Test
     fun `minutes are kept for a bare hour without a day`() {
         assertEquals("19:30", route(routerAt(14), "remind me to ring mum at 7 30").params["time"])
-        assertEquals("07:30", route(routerAt(20), "remind me to ring mum at 7 30").params["time"])
+        assertEquals("19:30", route(routerAt(20), "remind me to ring mum at 7 30").params["time"])
+        assertEquals("tomorrow", route(routerAt(20), "remind me to ring mum at 7 30").params["day"])
     }
 
     @Test
@@ -164,15 +166,15 @@ class QuickIntentRouterReminderTimeTest {
     fun `half past and dot times keep their minutes`() {
         assertEquals("19:30", route(routerAt(14), "remind me to ring mum at half past 7").params["time"])
         assertEquals("19:30", route(routerAt(14), "remind me to ring mum at 7.30").params["time"])
-        assertEquals("07:30", route(routerAt(6, 30), "remind me to ring mum at 7.30").params["time"])
+        assertEquals("19:30", route(routerAt(6, 30), "remind me to ring mum at 7.30").params["time"])
     }
 
     @Test
     fun `quarter to and N past H times keep their minutes`() {
-        assertEquals("19:45", route(routerAt(14), "remind me to ring mum at quarter to 8").params["time"])
+        assertEquals("07:45", route(routerAt(14), "remind me to ring mum at quarter to 8").params["time"])
         assertEquals("07:45", route(routerAt(6, 30), "remind me to ring mum at quarter to 8").params["time"])
         assertEquals("19:05", route(routerAt(14), "remind me to ring mum at 5 past 7").params["time"])
-        assertEquals("07:05", route(routerAt(0, 30), "remind me to ring mum at 5 past 7").params["time"])
+        assertEquals("19:05", route(routerAt(0, 30), "remind me to ring mum at 5 past 7").params["time"])
     }
 
     @Test
