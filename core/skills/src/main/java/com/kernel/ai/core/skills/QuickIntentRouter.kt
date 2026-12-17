@@ -6014,6 +6014,57 @@ class QuickIntentRouter(
         return read
     }
 
+    /** Clock intents a remind task can be (frame 5): such a task keeps its own time, and the reminder asks its own. */
+    private val REMIND_CLOCK_INTENTS = setOf(
+        "set_alarm", "set_timer", "add_reminder", "cancel_alarm", "cancel_timer", "cancel_timer_named",
+    )
+
+    /**
+     * Frame 5 (ADR 0023, #2615, #2582): a reminder clause, "remind me (at T) to X", "set a reminder (for T) to X",
+     * "remember to remind me to X", "don't let me forget to X", with a leading adjunct allowed ("tomorrow remind me to
+     * X"). X is never run. A time inside X stays in X when X is a clock command, and the reminder then asks its own time.
+     * Null when no remind head starts the clause, or when the task is empty (the older forget rewrites handle that).
+     */
+    private fun remindFrameRoute(clause: String): RouteResult? {
+        if (RouterFrames.isBareForgetRemind(clause)) {
+            val itemSlot = slotContract("add_reminder")["item"] ?: return null
+            return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = emptyMap()), itemSlot)
+        }
+        val parts = RouterFrames.remindClause(clause) ?: return null
+        if (parts.payload.isEmpty()) return null
+        // A get-up or wake-up task never becomes a reminder: it falls through unframed, as before.
+        if (RouterFrames.isGetOrWakeUp(parts.payload)) return RouteResult.FallThrough(input = clause)
+        val clock = isClockPayload(parts.payload)
+        // A task that is not a clock command may carry its own time or day. A schedule this reading cannot place is left
+        // to the router as before.
+        val tail = if (clock) {
+            RouterFrames.RemindTail(parts.payload, null, null)
+        } else {
+            RouterFrames.remindTail(parts.payload) ?: return null
+        }
+        val head = RouterFrames.remindWhen(parts.whenText)
+        if (head.time != null && tail.time != null) return null
+        val day = head.day ?: tail.day
+        val time = head.time ?: tail.time
+        val params = linkedMapOf("item" to normalizeReminderItem(tail.item))
+        day?.let { params["day"] = normalizeDayName(it) }
+        if (time != null) params.putAll(reminderTimeParams(time, day, clause))
+        val intent = MatchedIntent(intentName = "add_reminder", params = params)
+        val missing = missingRequiredSlot(slotContract("add_reminder"), params)
+        return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+    }
+
+    /** True when [payload] (a remind task) reads as a clock command, so the reminder must ask its own time. */
+    private fun isClockPayload(payload: String): Boolean {
+        val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
+        val name = when (read) {
+            is RouteResult.RegexMatch -> read.intent.intentName
+            is RouteResult.NeedsSlot -> read.intent.intentName
+            else -> return false
+        }
+        return name in REMIND_CLOCK_INTENTS
+    }
+
     private fun routeUnguarded(
         input: String,
         stripTrailing: Boolean = true,
@@ -6072,7 +6123,7 @@ class QuickIntentRouter(
                     return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
                 }
                 RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
-                null -> Unit
+                null -> remindFrameRoute(trimmed)?.let { return it }
             }
         }
         // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.

@@ -528,4 +528,97 @@ class RouterFramesTest {
             assertEquals("set_timer", intentName(router.route("can you set a timer for 5 minutes")))
         }
     }
+
+    @Nested
+    @DisplayName("Frame 5: remind (#2635, #2615, #2582)")
+    inner class Remind {
+
+        /** The reminder's slot, when the route asks for it: the item and the missing slot name. */
+        private fun askedSlot(input: String): Pair<String, String?> {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.NeedsSlot, "'$input' should ask for a slot, got $result")
+            val asked = result as RouteResult.NeedsSlot
+            assertEquals("add_reminder", asked.intent.intentName, "intent for '$input'")
+            return asked.intent.params["item"].orEmpty() to asked.missingSlot.name
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "remind me to cancel the alarm",
+                "tomorrow remind me to cancel the alarm",
+                "remind me to stop the timer",
+                "remind me to set an alarm for 7",
+                "remind me to tell Sarah to set an alarm for 6",
+                "remind me to cancel the alarm for 7",
+                "add a reminder to turn off the alarm",
+                "don't forget to remind me to cancel the alarm",
+                "remember to remind me to stop the timer",
+                "don't let me forget to cancel the alarm",
+            ],
+        )
+        fun `a remind task that is a clock command never runs and the reminder asks its own time`(input: String) {
+            val (_, slot) = askedSlot(input)
+            assertEquals("time", slot, "missing slot for '$input'")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a time-first reminder whose task is a cancel keeps its own time and runs nothing`() {
+            val result = router.route("set a reminder for 5pm to cancel the alarm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName)
+            assertEquals("cancel the alarm", intent.params["item"])
+            assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `a time inside a nested frame stays in the item`() {
+            val (item, slot) = askedSlot("remind me to tell Sarah to set an alarm for 6")
+            assertEquals("tell Sarah to set an alarm for 6", item)
+            assertEquals("time", slot)
+        }
+
+        @Test
+        fun `the adjunct day is kept and the time is still asked`() {
+            val result = router.route("tomorrow remind me to cancel the alarm")
+            assertTrue(result is RouteResult.NeedsSlot)
+            assertEquals("tomorrow", (result as RouteResult.NeedsSlot).intent.params["day"])
+        }
+
+        @Test
+        fun `a time-first reminder takes its time and its task`() {
+            val result = router.route("set a reminder for 5pm to call mum")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName)
+            assertEquals("call mum", intent.params["item"])
+            assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `a plain task with a trailing time keeps the reminder time`() {
+            val result = router.route("remind me to buy milk at 5pm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            assertEquals("17:00", (result as RouteResult.RegexMatch).intent.params["time"])
+        }
+
+        @Test
+        fun `a get-up or wake-up task falls through unframed`() {
+            assertJoinedFallThrough("remind me to get up at dawn")
+        }
+
+        @Test
+        fun `a reminder with no task keeps the old path`() {
+            assertEquals("add_reminder", (router.route("remind me") as RouteResult.NeedsSlot).intent.intentName)
+        }
+
+        @Test
+        fun `the debug bypass skips the frame and keeps the pre-PR route`() {
+            val result = prePr.route("remind me to cancel the alarm")
+            assertEquals("add_reminder", (result as RouteResult.NeedsSlot).intent.intentName)
+            assertEquals("cancel the alarm", result.intent.params["item"])
+        }
+    }
 }
