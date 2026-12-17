@@ -565,7 +565,7 @@ Answered, 13 Dec 2026:
 - **Frames 6 and 7 leave named dates to the important-date rules.** "remember that Emily's birthday is 19 November" and
   "don't forget to add Dad's birthday on 5 May" keep `save_important_date`.
 
-No decisions are open.
+Open for the owner: `clock.remember_wake_me_at_6` (ADR rule 1 and the golden row disagree on "wake me up at 6": alarm path with no am or pm question, or a bare-hour am or pm question).
 
 ## References
 

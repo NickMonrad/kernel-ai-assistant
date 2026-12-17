@@ -345,9 +345,17 @@ internal object RouterFrames {
      */
     private val REMEMBER_THAT_HEAD_RE = Regex(
         """^(?:please\s+)?(?:remember(?:\s+that)?|(?:don't|do\s+not)\s+forget\s+that|note\s+that|keep\s+in\s+mind(?:\s+that)?)""" +
-            """\s+(?!(?:this|these|those|it|that|to|about|when|what|where|how|me|us|you|something|anything|everything|nothing)\b)(\S.*)$""",
+            """\s+(?!(?:this|these|those|it|that|to|about|when|what|where|how|who|why|which|me|us|you|something|anything|everything|nothing)\b)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    private val REMEMBER_QUESTION_RE = Regex(
+        """^(?:please\s+)?(?:remember|don['’]t\s+forget|do\s+not\s+forget)\s+(?:who|why|which)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] is a question that starts with "remember who / why / which", not a memory or a task. */
+    fun isRememberQuestion(clause: String): Boolean = REMEMBER_QUESTION_RE.containsMatchIn(clause.trim())
 
     /** Frame 6 content S, or null when [clause] is not a remember-that head. Verbatim, with its end punctuation removed. */
     fun rememberThatContent(clause: String): String? =
@@ -412,6 +420,10 @@ internal object RouterFrames {
 
     /** True when [payload] is a message request (frame 9): a framed-but-unbuilt frame, so the caller does not run it. */
     fun isMessagePayload(payload: String): Boolean = MESSAGE_PAYLOAD_RE.containsMatchIn(payload.trim())
+
+    /** True when [payload] has a day part ("morning", "afternoon", …) and no clock time. */
+    fun hasDayPartOnly(payload: String): Boolean =
+        REMIND_DAY_PART_RE.containsMatchIn(payload) && !hasClockTime(payload)
 
     /**
      * True when [payload] has a schedule of its own (a clock time, a day, a day part or an ordinal date), so it is a
@@ -496,10 +508,32 @@ internal object RouterFrames {
     /** The grocery item of a bare noun phrase ("the milk"), or null when the phrase is not grocery-shaped (frame 6b). */
     fun groceryNoun(phrase: String): String? = groceryShape(phrase.trim())
 
-    /** The item with its determiner removed, when no #2613 exclusion matches it. */
+    /**
+     * A food or household word (singular or plural). A grocery item needs one of these or a quantity (below): the
+     * exclusions alone are not enough, so "the dentist", "Tom" and "the rent" are not shopping (#2636 review, H1).
+     */
+    private val GROCERY_CATALOGUE_RE = Regex(
+        """\b(?:milk|eggs?|bread|butter|cheese|yoghurt|yogurt|cream|bananas?|apples?|oranges?|grapes|lemons?|limes?|tomato(?:es)?""" +
+            """|potato(?:es)?|onions?|carrots?|lettuce|spinach|mushrooms?|garlic|ginger|rice|pasta|flour|sugar|salt|pepper|oil|vinegar""" +
+            """|sauce|chutney|jam|honey|cereal|oats|coffee|tea|beans?|juice|water|soda|beer|wine|chips?|crisps|biscuits?|chocolate""" +
+            """|ham|bacon|sausages?|mince|chicken|beef|lamb|fish|nappies|toilet\s+paper|paper\s+towels?|tissues|detergent|soap""" +
+            """|shampoo|toothpaste|batteries|printer\s+ink|cling\s+wrap|foil|bin\s+bags?|garbage\s+bags?|sponges?|dishwasher\s+tablets?""" +
+            """|cat\s+food|dog\s+food|litter|ice\s+cream|cookies?|muesli|noodles?|sandwich\s+bags?|zip\s+lock)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A measure or a count word before a grocery item ("2 litres of", "a dozen", "a bag of", "500 g"). */
+    private val GROCERY_QUANTITY_RE = Regex(
+        """\b\d+(?:\.\d+)?\s*(?:kgs?|g|grams?|ml|l|litres?|liters?|cans?|tins?|packets?|packs?|dozen)\b""" +
+            """|\b(?:a|an|one|two|three|half\s+a)\s+dozen\b|\b(?:a|an|one|two|three)\s+(?:bags?|bottles?|packets?|tins?|boxes|cartons?|jars?|loaf|loaves|packs?|tubs?|bunch(?:es)?|punnets?|cans?)\s+of\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The item with its determiner removed, when no #2613 exclusion matches it and it has a grocery signal. */
     private fun groceryShape(item: String): String? {
         if (item.isEmpty() || item.split(Regex("\\s+")).size > GROCERY_MAX_WORDS) return null
         if (ITEM_NOT_LIST_RE.containsMatchIn(item) || ITEM_NEGATION_RE.containsMatchIn(item)) return null
+        if (!GROCERY_CATALOGUE_RE.containsMatchIn(item) && !GROCERY_QUANTITY_RE.containsMatchIn(item)) return null
         // A destination in the item ("eggs to the carpool") is not a grocery list: only a named list may follow "to".
         if (ITEM_DESTINATION_RE.containsMatchIn(item)) return null
         // A second verb in the item ("milk and stop the timer") is not a grocery list, however it reads.
@@ -507,8 +541,8 @@ internal object RouterFrames {
         return item.replace(GROCERY_DETERMINER_RE, "").trim().ifEmpty { null }
     }
 
-    /** A grocery item is a short list of items, so a long phrase is not one (the #2610 limit, raised to cover bulk adds). */
-    private const val GROCERY_MAX_WORDS = 8
+    /** A grocery item is a short phrase ("2 litres of oat milk" is five words): a longer phrase is a task, not an item. */
+    private const val GROCERY_MAX_WORDS = 5
 
     /** The "list" that a task names ("add milk to the party list"): the list words, without "my" or "the"; null when none. */
     private val NAMED_LIST_RE = Regex("""\s+to\s+(?:my|the)\s+((?:[\w'’-]+\s+)?list)$""", RegexOption.IGNORE_CASE)

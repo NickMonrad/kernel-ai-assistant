@@ -6034,13 +6034,19 @@ class QuickIntentRouter(
      * which runs first. Null when no frame here owns the clause, or when the frame leaves it to the older path.
      */
     private fun memoryFrameRoute(clause: String): RouteResult? {
+        // "remember who called" and "remember why …" ask a question: a framed fall-through, never a memory (#2636 review).
+        if (RouterFrames.isRememberQuestion(clause)) return RouteResult.FallThrough(input = clause.trim())
         RouterFrames.rememberThatContent(clause)?.let { content ->
             if (RouterFrames.isNamedDate(content)) return null
             return RouteResult.RegexMatch(MatchedIntent(intentName = "save_memory", params = mapOf("content" to content)))
         }
         RouterFrames.dontForgetNoun(clause)?.let { phrase ->
             if (RouterFrames.hasClockTime(phrase)) reminderRoute(phrase, null)?.let { return it }
-            return RouterFrames.groceryNoun(phrase)?.let { listAdd(it, "shopping list") }
+            RouterFrames.groceryNoun(phrase)?.let { return listAdd(it, "shopping list") }
+            // A named date or birthday keeps the important-date rules (the older path).
+            if (RouterFrames.isNamedDate(phrase)) return null
+            // Not a grocery and not timed: the memory pattern (D8), with the phrase as the content.
+            return RouteResult.RegexMatch(MatchedIntent(intentName = "save_memory", params = mapOf("content" to phrase), source = "regex"))
         }
         val parts = RouterFrames.rememberTo(clause) ?: return null
         val payload = parts.payload
@@ -6060,7 +6066,9 @@ class QuickIntentRouter(
         // A named date or a birthday belongs to the important-date rules, which the older path keeps.
         if (RouterFrames.isNamedDate(payload)) return null
         // Rule 4: X has a time or day (or the frame does), so it is a reminder, read by the reminder rules.
-        if (parts.whenText != null || RouterFrames.hasSchedule(payload)) {
+        // A day part alone ("Friday afternoon") is not a time the reminder keeps: the whole task is the item (to-do).
+        val dayPartOnly = parts.whenText == null && RouterFrames.hasDayPartOnly(payload)
+        if (!dayPartOnly && (parts.whenText != null || RouterFrames.hasSchedule(payload))) {
             reminderRoute(payload, parts.whenText)?.let { return it }
         }
         // Rule 5: no time. A named list takes the item, a grocery-shaped task goes to the shopping list, and anything else
@@ -6185,6 +6193,8 @@ class QuickIntentRouter(
             if (!forgetMemoryQueryVetoed(query, explicitMemory)) {
                 return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
             }
+            // #2636 review (M1): a vetoed forget is not a command. Its remainder is never run here, so it falls through.
+            return RouteResult.FallThrough(input = trimmed)
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||

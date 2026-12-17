@@ -858,6 +858,72 @@ class RouterFramesTest {
             assertEquals("save_memory", (prePr.route("remember to cancel the alarm") as RouteResult.RegexMatch).intent.intentName)
         }
 
+        @ParameterizedTest(name = "[{index}] {0} is a memory, not a shopping item (H1)")
+        @ValueSource(
+            strings = [
+                "don't forget the dentist",
+                "don't forget the plumber",
+                "don't forget the vet",
+                "don't forget Tom",
+                "don't forget Grandma",
+                "don't forget the rent",
+                "don't forget the bins",
+                "don't forget your passport",
+            ],
+        )
+        fun `frame 6b a bare noun with no grocery signal is a memory`(input: String) {
+            paramsOf(input, "save_memory")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a to-do item, not shopping (H1)")
+        @ValueSource(strings = ["remember to pick up Tom", "don't forget to pick up Mia", "remember to grab Tom from school"])
+        fun `frame 7 pick up or grab with no grocery signal is a to-do item`(input: String) {
+            val (_, list) = listAddOf(input)
+            assertEquals("to-do list", list, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is still a shopping item")
+        @ValueSource(
+            strings = [
+                "don't forget the butter",
+                "remember to buy eggs and bread",
+                "don't forget 2 litres of milk",
+                "remember to grab some bananas",
+            ],
+        )
+        fun `a grocery signal (food word, quantity or list of food) still goes to the shopping list`(input: String) {
+            val (_, list) = listAddOf(input)
+            assertEquals("shopping list", list, "list for '$input'")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is vetoed and falls through (M1)")
+        @ValueSource(
+            strings = [
+                "forget that turn off the lights",
+                "forget that turn on the lamp",
+                "forget that play some music",
+                "forget that I like tea and turn off the lights",
+            ],
+        )
+        fun `a vetoed forget ends in a framed fall-through and never runs the command`(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.FallThrough, "'$input' should fall through, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for framed input '$input': ${spy.calls}")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is not a remember-that memory (question)")
+        @ValueSource(strings = ["remember who called", "remember why I came in here", "remember which bin is the recycling"])
+        fun `frame 6 leaves a question to the other routes`(input: String) {
+            assertNotEquals("save_memory", intentOf(input), "'$input' is a question, not a memory")
+        }
+
+        @Test
+        fun `a day part alone is kept in the whole task, not cut to a reminder item`() {
+            val (item, list) = listAddOf("remember to block out Friday afternoon")
+            assertEquals("block out Friday afternoon", item)
+            assertEquals("to-do list", list)
+        }
+
         private fun listAddOf(input: String): Pair<String?, String?> {
             val params = paramsOf(input, "add_to_list")
             return params["item"] to params["list_name"]
