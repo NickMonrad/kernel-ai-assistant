@@ -124,7 +124,7 @@ class RouterFramesTest {
 
         @Test
         fun `I need to set an alarm asks am or pm`() {
-            val result = router.route("I need to set an alarm for 7")
+            val result = router.route("I need to set an alarm for 8")
             assertTrue(result is RouteResult.NeedsSlot, "got $result")
             assertEquals("set_alarm", (result as RouteResult.NeedsSlot).intent.intentName)
         }
@@ -149,8 +149,8 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `I need to tell Sarah to set an alarm is a statement`() {
-            assertFrame("I need to tell Sarah to set an alarm for 6", FallThroughFrame.Statement)
+        fun `I need to tell Alex to set an alarm is a statement`() {
+            assertFrame("I need to tell Alex to set an alarm for 9", FallThroughFrame.Statement)
         }
 
         @Test
@@ -339,7 +339,7 @@ class RouterFramesTest {
         "send_sms" to "text Sarah running late",
         "send_email" to "email Sarah the invoice",
         "remove_important_date" to "remove Sarah's birthday",
-        "remove_from_list" to "remove milk from my shopping list",
+        "remove_from_list" to "remove eggs from my shopping list",
     )
 
     @Nested
