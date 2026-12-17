@@ -57,7 +57,7 @@ class QuickIntentRouterCalendarListSlotsTest {
     fun `create a list and make a shopping list keep their create_list route (#2536)`() {
         assertEquals("create_list", intentOf("create a grocery list"))
         assertEquals("create_list", intentOf("make a shopping list for my meal plan"))
-        assertEquals("create_list", intentOf("create a list called groceries"))
+        assertEquals("create_list", intentOf("create a list called errands"))
     }
 
     @Test

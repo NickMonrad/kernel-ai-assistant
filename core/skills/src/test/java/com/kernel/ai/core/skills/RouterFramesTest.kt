@@ -123,8 +123,8 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `I need to set an alarm asks am or pm`() {
-            val result = router.route("I need to set an alarm for 8")
+        fun `I have to set an alarm asks am or pm`() {
+            val result = router.route("I have to set an alarm for 8")
             assertTrue(result is RouteResult.NeedsSlot, "got $result")
             assertEquals("set_alarm", (result as RouteResult.NeedsSlot).intent.intentName)
         }
@@ -149,8 +149,8 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `I need to tell Alex to set an alarm is a statement`() {
-            assertFrame("I need to tell Alex to set an alarm for 9", FallThroughFrame.Statement)
+        fun `I've got to tell Alex to set an alarm is a statement`() {
+            assertFrame("I've got to tell Alex to set an alarm for 9", FallThroughFrame.Statement)
         }
 
         @Test
@@ -160,7 +160,7 @@ class RouterFramesTest {
 
         @Test
         fun `a timed adjunct before a statement keeps the statement`() {
-            assertFrame("tonight I already stopped the timer", FallThroughFrame.Statement)
+            assertFrame("tonight I had stopped the timer", FallThroughFrame.Statement)
         }
     }
 
@@ -175,7 +175,7 @@ class RouterFramesTest {
                 "did I set an alarm",
                 "what happens if I delete the alarm",
                 "how do I stop the timer",
-                "tomorrow should I set an alarm for 6",
+                "this evening should I set an alarm for 8",
             ],
         )
         fun `a question about acting falls through with the Question frame`(input: String) {
@@ -321,8 +321,8 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `I already stopped the timer, thanks stays a statement`() {
-            assertFrame("I already stopped the timer, thanks", FallThroughFrame.Statement)
+        fun `I have stopped the timer, thanks stays a statement`() {
+            assertFrame("I have stopped the timer, thanks", FallThroughFrame.Statement)
         }
 
         @Test
@@ -339,7 +339,7 @@ class RouterFramesTest {
         "send_sms" to "text Sarah running late",
         "send_email" to "email Sarah the invoice",
         "remove_important_date" to "remove Sarah's birthday",
-        "remove_from_list" to "remove eggs from my shopping list",
+        "remove_from_list" to "delete eggs from my grocery list",
     )
 
     @Nested
@@ -405,7 +405,7 @@ class RouterFramesTest {
 
         @Test
         fun `should I and did I stay framed questions`() {
-            assertFrame("should I set an alarm for 6 at once", FallThroughFrame.Question)
+            assertFrame("should I set an alarm for 9 at once", FallThroughFrame.Question)
             assertFrame("did I set an alarm", FallThroughFrame.Question)
         }
 

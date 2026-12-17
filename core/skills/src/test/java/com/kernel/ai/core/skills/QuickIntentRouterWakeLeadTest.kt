@@ -34,7 +34,7 @@ class QuickIntentRouterWakeLeadTest {
         "turn on the torch",
         "remember my passport is in the drawer",
         "remember the milk",
-        "create a list called Groceries",
+        "create a list called errands",
     )
 
     private val leads = listOf("Jandal, ", "jandal, ", "jandal ", "Jandal ", "Hey Jandal, ", "hey jandal ", "Hey, Jandal, ")

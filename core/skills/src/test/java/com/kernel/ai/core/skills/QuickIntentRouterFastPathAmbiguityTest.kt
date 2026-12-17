@@ -368,11 +368,11 @@ class QuickIntentRouterFastPathAmbiguityTest {
 
     @Test
     fun `plain next and previous skip commands route to a track change (#2475)`() {
-        val nextTrack = listOf("next song", "next song?", "skip", "skip this one", "skip this one?", "skip one")
+        val nextTrack = listOf("next song", "next song?", "skip", "skip the track", "skip the song?", "skip one")
         for (input in nextTrack) {
             assertEquals("next_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
         }
-        val previousTrack = listOf("previous one", "previous song", "go back one song", "back one", "last song", "last track")
+        val previousTrack = listOf("previous one", "previous track", "go back one song", "back one", "last song", "last track")
         for (input in previousTrack) {
             assertEquals("previous_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
         }
