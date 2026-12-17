@@ -80,6 +80,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -704,5 +705,68 @@ class ChatViewModelLockedActionTest {
         heldQuestionThenGenerationEnds {
             flowOf(GenerationResult.Token("Sure, I removed it."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
         }
+    }
+
+    /**
+     * #2673: a held question on a voice turn. The turn starts from the chat mic, then [end] runs as the generation's outcome.
+     */
+    private suspend fun TestScope.heldVoiceQuestion(end: () -> kotlinx.coroutines.flow.Flow<GenerationResult>): ChatViewModel {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        optInNow = true
+        prompts.clear()
+        every { inferenceEngine.generate(any()) } answers {
+            prompts += firstArg<String>()
+            if (prompts.size == 1) {
+                LockedActionGate.check(SkillCall("remove_important_date", mapOf("label" to "gate test day"), route = IntentRoute.LLM_TOOL))
+            }
+            end()
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.startVoiceInput()
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "could you sort out the gate test day thing for me", captureSessionId = 1L))
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test
+    fun `voice turn, a held question is spoken when the generation errors (#2673)`() = runTest(dispatcher) {
+        heldVoiceQuestion { flow { throw IllegalStateException("generation failed") } }
+        coVerify { voiceOutputController.openStreamingSession(match<VoiceSpeakRequest> { it.text.contains(HELD_QUESTION) }) }
+    }
+
+    @Test
+    fun `voice turn, a held question is spoken when the background start is refused (#2673)`() = runTest(dispatcher) {
+        heldVoiceQuestion { flow { throw BackgroundStartRefusedException() } }
+        coVerify { voiceOutputController.openStreamingSession(match<VoiceSpeakRequest> { it.text.contains(HELD_QUESTION) }) }
+    }
+
+    @Test
+    fun `voice turn, a held question is spoken when the generation is cancelled without a user stop (#2673)`() = runTest(dispatcher) {
+        heldVoiceQuestion { flow { throw CancellationException("stop") } }
+        coVerify { voiceOutputController.openStreamingSession(match<VoiceSpeakRequest> { it.text.contains(HELD_QUESTION) }) }
+    }
+
+    @Test
+    fun `voice turn, a held question is spoken on a complete reply (#2673)`() = runTest(dispatcher) {
+        heldVoiceQuestion {
+            flowOf(GenerationResult.Token("Sure, I removed it."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
+        }
+        coVerify { voiceOutputController.openStreamingSession(match<VoiceSpeakRequest> { it.text.contains(HELD_QUESTION) }) }
+    }
+
+    @Test
+    fun `voice turn, a user stop on a held question cancels it and shows no gate text (#2673)`() = runTest(dispatcher) {
+        val vm = heldVoiceQuestion { flow { awaitCancellation() } }
+        vm.cancelGeneration()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { voiceOutputController.openStreamingSession(match<VoiceSpeakRequest> { it.text.contains(HELD_QUESTION) }) }
+        assertFalse(vm.getConversationAsText().contains(HELD_QUESTION), vm.getConversationAsText())
     }
 }

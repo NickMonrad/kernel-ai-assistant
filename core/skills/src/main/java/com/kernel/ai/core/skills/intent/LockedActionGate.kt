@@ -99,6 +99,8 @@ object LockedActionPolicy {
  *
  * A held HIGH action belongs to one conversation: [beginTurn] names the conversation of each chat turn, and only a
  * yes in that conversation, while the phone is still locked, runs it. Any other reply, an unlock, or a lapse clears it.
+ * The rule for "no" is the same: while the phone stays locked, a held "no" cancels it through [pendingCall]. An unlock
+ * clears the hold first, so a "no" after an unlock is an ordinary message and goes through normally.
  * Callers outside chat cancel a hold they receive at once, so it never waits for a chat turn.
  *
  * The lock state and the opt-in are read through [install], so unit tests set them directly. Until [install] runs the
@@ -158,17 +160,6 @@ object LockedActionGate {
             return null
         }
         return held
-    }
-
-    /**
-     * True when a hold in [conversationId] is still waiting and has not lapsed, whether or not the phone is locked now. A clear
-     * no only cancels it and runs nothing, so it needs no lock (#2673). A yes still needs [pendingCall].
-     */
-    fun hasLiveHoldForNo(conversationId: String?): Boolean {
-        val live = pending != null && conversationId != null && conversationId == pendingScope &&
-            clock() - pendingSince <= PENDING_MS
-        if (!live) pending = null
-        return live
     }
 
     /**

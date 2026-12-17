@@ -119,7 +119,8 @@ internal fun LockedActionSettingsRow(
             dismissLabel = stringResource(R.string.locked_action_cancel),
             onConfirm = {
                 showExplain = false
-                onTurnOn()
+                // The phone may have locked while this dialog was open: say so rather than do nothing (review 6).
+                if (isLocked()) showUnlock = true else onTurnOn()
             },
             onDismiss = { showExplain = false },
         )
