@@ -7,6 +7,7 @@ import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -211,15 +212,11 @@ class ReminderTimeFollowupsTest {
     }
 
     @Test
-    fun `quarter to 1 on another day asks morning or evening and evening is 12 45`() {
-        val asked = parseReminderSlotReply("quarter to 1 tomorrow", "time", now = now("14:00")).schedule
-        assertEquals("Morning or evening?", pendingTimeOfDaySlot(asked)?.promptTemplate)
-        val evening = parseReminderSlotReply("evening", TIME_OF_DAY_SLOT, asked, now("14:00")).schedule
-        assertEquals("12:45", evening["time"])
-        assertEquals("tomorrow", evening["day"])
-        val morning = parseReminderSlotReply("morning", TIME_OF_DAY_SLOT, asked, now("14:00")).schedule
-        assertEquals("00:45", morning["time"])
-        assertEquals("tomorrow", morning["day"])
+    fun `quarter to 1 on another day is the morning occurrence, 00 45 on the named day`() {
+        val schedule = parseReminderSlotReply("quarter to 1 tomorrow", "time", now = now("14:00")).schedule
+        assertEquals("00:45", schedule["time"])
+        assertEquals("tomorrow", schedule["day"])
+        assertNull(pendingTimeOfDaySlot(schedule))
     }
 
     @Test
@@ -291,8 +288,8 @@ class ReminderTimeFollowupsTest {
             manager.startSlotFill(
                 conversation,
                 PendingSlotRequest(
-                    intentName = "add_reminder",
-                    existingParams = mapOf("item" to "ring mum", "day" to "tomorrow"),
+                    intentName = "set_alarm",
+                    existingParams = mapOf("day" to "tomorrow"),
                     missingSlot = SlotSpec(name = "time", promptTemplate = "When?"),
                 ),
             )

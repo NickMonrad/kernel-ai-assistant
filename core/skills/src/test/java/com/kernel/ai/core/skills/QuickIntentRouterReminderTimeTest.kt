@@ -97,19 +97,20 @@ class QuickIntentRouterReminderTimeTest {
     }
 
     @Test
-    fun `explicit tomorrow with a bare hour asks for the time and keeps the day`() {
-        val needsSlot = askedSlot(routerAt(14), "remind me to ring mum tomorrow at 6", "time_of_day")
-        assertEquals("06:00", needsSlot.intent.params["bare_time"])
-        assertEquals("tomorrow", needsSlot.intent.params["day"])
-        assertEquals("ring mum", needsSlot.intent.params["item"])
-        assertNull(needsSlot.intent.params["time"])
+    fun `explicit tomorrow with a bare hour is the morning occurrence and keeps the day`() {
+        val intent = route(routerAt(14), "remind me to ring mum tomorrow at 6")
+        assertEquals("06:00", intent.params["time"])
+        assertEquals("tomorrow", intent.params["day"])
+        assertEquals("ring mum", intent.params["item"])
+        assertNull(intent.params["bare_time"])
     }
 
     @Test
-    fun `day before the task with a bare hour asks for the time and keeps the day`() {
-        val needsSlot = askedSlot(routerAt(14), "remind me tomorrow at 6 to ring mum", "time_of_day")
-        assertEquals("tomorrow", needsSlot.intent.params["day"])
-        assertEquals("ring mum", needsSlot.intent.params["item"])
+    fun `day before the task with a bare hour is the morning occurrence and keeps the day`() {
+        val intent = route(routerAt(14), "remind me tomorrow at 6 to ring mum")
+        assertEquals("06:00", intent.params["time"])
+        assertEquals("tomorrow", intent.params["day"])
+        assertEquals("ring mum", intent.params["item"])
     }
 
     @Test
@@ -142,10 +143,10 @@ class QuickIntentRouterReminderTimeTest {
     }
 
     @Test
-    fun `day in the time phrase with a bare hour asks morning or evening`() {
-        val needsSlot = askedSlot(routerAt(14), "remind me to watch tonight's game at 7 tomorrow", "time_of_day")
-        assertEquals("07:00", needsSlot.intent.params["bare_time"])
-        assertEquals("tomorrow", needsSlot.intent.params["day"])
+    fun `day in the time phrase with a bare hour is the morning occurrence on that day`() {
+        val intent = route(routerAt(14), "remind me to watch tonight's game at 7 tomorrow")
+        assertEquals("07:00", intent.params["time"])
+        assertEquals("tomorrow", intent.params["day"])
     }
 
     @Test

@@ -112,16 +112,11 @@ class QuickIntentRouterReminderFollowupsTest {
     }
 
     @Test
-    fun `quarter to 12 on another day asks morning or evening and keeps the day`() {
+    fun `quarter to 12 on another day is the morning occurrence and keeps the day`() {
         clocks.forEach { clock ->
-            val needsSlot = askedSlot(
-                routerAt(clock),
-                "remind me to ring mum tomorrow at quarter to 12",
-                "time_of_day",
-            )
-            assertEquals("11:45", needsSlot.intent.params["bare_time"], "at $clock")
-            assertEquals("tomorrow", needsSlot.intent.params["day"], "at $clock")
-            assertEquals("Morning or evening?", needsSlot.missingSlot.promptTemplate, "at $clock")
+            val intent = route(routerAt(clock), "remind me to ring mum tomorrow at quarter to 12")
+            assertEquals("11:45", intent.params["time"], "at $clock")
+            assertEquals("tomorrow", intent.params["day"], "at $clock")
         }
     }
 

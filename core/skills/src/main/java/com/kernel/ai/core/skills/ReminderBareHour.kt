@@ -12,8 +12,9 @@ import java.util.Locale
  *
  * A clock hour 1 to 11 given with no am/pm and no day-part word ("7", "6:30", "7 o'clock", "six")
  * is ambiguous. Then: "tonight" / "this evening" makes it PM on that day (hours 5 to 11); hours 1 to 4
- * with "tonight" ask which; a day other than today asks "Morning or evening?"; no day means the
- * next occurrence. Hour 0, hour 12, 24-hour times, and any am/pm or day-part word keep their meaning.
+ * with "tonight" ask which; no day means the
+ * next occurrence. A named future day ("tomorrow at 9") is its morning occurrence (#2615). Hour 0, hour 12, 24-hour
+ * times, and any am/pm or day-part word keep their meaning.
  * "tonight" with an explicit morning time ("6 in the morning", "7am") is the next occurrence of that clock time.
  * "quarter to 1" and "ten to eight" are bare hours too: the spoken hour (1, 8) is the one asked about.
  */
@@ -309,8 +310,8 @@ private fun bareHourParams(
             put("time", pmTime)
             if (day != null) put("day", day)
         }
-        // A day other than today: the hour could be morning or evening, so ask.
-        !sameDay -> askOnDay()
+        // A named future day: its first occurrence of the hour is the morning one ("tomorrow at 9" is 09:00, #2615).
+        day != null && !sameDay -> mapOf("time" to clockText(bare.hour, bare.minute), "day" to day)
         else -> {
             val time = resolveBareHour(bare, evening = false, now = now)
             buildMap {
