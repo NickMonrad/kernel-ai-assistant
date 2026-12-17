@@ -51,7 +51,8 @@ The agent knows only what the brief says. Include:
 7. Scope boundaries: what the agent must not touch.
    Also: make only the changes the issue asks for. List any other change (an added guard, check, caveat, fallback, scope, or wording in user-facing or legal text) under "Unrequested changes" in the PR body, or leave it out. Never add one silently, and never drop a change the work needs. Not unrequested: tests, imports, migrations and doc updates the change needs, or anything `.omp/AGENTS.md` or the review checklist requires.
 8. Commit and push at each milestone, and keep the PR body current (see Running and steering).
-9. End the brief with: Do not merge — wait for review.
+9. Router or text-pattern work: paste the standard probes from `quality-rules.md`, or point at it (subagents don't load on-demand docs themselves).
+10. End the brief with: Do not merge — wait for review.
 
 ## Review brief template
 
@@ -89,6 +90,16 @@ Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touc
 - `test-harness` → "Test harness": `scripts/adb_skill_test.py`, evidence scripts and schema, pre-flight oracle
 - `navigation-ui` → "Navigation / UI": navigation graph, settings flows, dialogs and sheets, back stack, layout or theme
 - `wallpaper-theme` → "Wallpaper / theme": wallpaper picker, save/restore/delete, dynamic colour, dark mode, theme persistence
+
+## Fix rounds
+
+A fix brief goes to the agent that owns the PR (see "Model rule" above; fixes go to Haiku, not the Opus reviewer). It must include:
+- the reviewer's findings, with their probes;
+- "test what your fix loosens": run the probes that the fix could over-match, not only the new ones;
+- "re-run all earlier rounds' probes";
+- Router or text-pattern work: paste the standard probes from `quality-rules.md`, or point at it (subagents don't load on-demand docs themselves).
+
+Re-reviews after round 1 check the fix diff plus the earlier probes, not the whole PR again. The probe rules are in `quality-rules.md`.
 
 ## Legacy: OMP agents through Paseo
 
