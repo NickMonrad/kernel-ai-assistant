@@ -299,15 +299,16 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
-    fun `a release that read ready before another release flipped it tears down once (#2674 LOW-4)`() = runBlocking {
+    fun `a release that read ready before another caller flipped it does not tear down again (#2674 LOW-4)`() = runBlocking {
         setReady()
         @Suppress("UNCHECKED_CAST")
         val field = inferenceEngine.javaClass.getDeclaredField("_isReady").apply { isAccessible = true }
         val real = field.get(inferenceEngine) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
-        // The first ready-read pauses until the other caller has finished its release, so the two calls interleave
-        // exactly as the LOW_POWER timer and onTrimMemory can.
+        // The first ready-read pauses until another caller has claimed the release, so the two calls interleave
+        // exactly as the LOW_POWER timer and onTrimMemory can. The other caller only flips the flag: it does not
+        // tear down, so no teardown is left running after the test.
         val firstReadPaused = java.util.concurrent.CountDownLatch(1)
-        val otherReleaseDone = java.util.concurrent.CountDownLatch(1)
+        val otherClaimed = java.util.concurrent.CountDownLatch(1)
         val pausing = object : kotlinx.coroutines.flow.MutableStateFlow<Boolean> by real {
             private val reads = java.util.concurrent.atomic.AtomicInteger(0)
             override var value: Boolean
@@ -315,7 +316,7 @@ class LiteRtInferenceEngineRebuildTest {
                     val seen = real.value
                     if (reads.incrementAndGet() == 1) {
                         firstReadPaused.countDown()
-                        otherReleaseDone.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        otherClaimed.await(5, java.util.concurrent.TimeUnit.SECONDS)
                     }
                     return seen
                 }
@@ -326,11 +327,11 @@ class LiteRtInferenceEngineRebuildTest {
 
         val paused = async(Dispatchers.Default) { inferenceEngine.releaseForMemoryPressure() }
         withContext(Dispatchers.Default) { firstReadPaused.await(5, java.util.concurrent.TimeUnit.SECONDS) }
-        inferenceEngine.releaseForMemoryPressure() // flips the flag and tears down
-        otherReleaseDone.countDown()
+        real.value = false // the other caller has claimed the flag
+        otherClaimed.countDown()
         paused.await()
 
-        assertEquals(before + 1, inferenceEngine.conversationEpoch.value, "one caller may claim the release")
+        assertEquals(before, inferenceEngine.conversationEpoch.value, "the paused caller must not tear down again")
     }
 
     @Test

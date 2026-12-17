@@ -45,16 +45,31 @@ Nothing else changes: `onTrimMemory`, the release under pressure, and the non-LO
 
 ## Cost
 
+- **Background means the activity is stopped, not only that another app is open.** The release reads
+  `JandalActivityVisibility.foreground`, which is false whenever no Activity is started. A screen timeout or a
+  device lock during a chat therefore counts as background. A user who pauses mid-conversation and comes back after
+  the delay loses the KV cache, and their next reply pays a cold load.
 - **KV cache is lost.** The conversation's short-term memory lives in the LiteRT KV cache, and a release clears it.
   Memory for earlier turns is kept in Room and in the episodic store; the in-session KV context is not.
-- **Cold load on return.** The next reply after a background release reloads the model. The S21 measurement in
-  PR #2686 gives the reload-to-ready time and the first-token time; they are the main cost of this decision.
-- **Engine reload cost in the background.** Only the foreground path reloads the engine, so a background timer does
-  not trigger a load by itself.
+- **Cold load on return.** The next reply after a background release reloads the model. The measured cost is in
+  "Measured cost" below.
+- **Background paths can load the engine too.** The timer only releases, but three background paths can initialise
+  the engine while the app is backgrounded, and the timer then releases it again after the delay:
+  - `NoteSmartTitleUseCase.schedule()` is called by `NativeIntentHandler` when a note is saved without a title. If the
+    engine is not ready, it initialises the engine in the background, then generates a title. Cost per note: one cold
+    load plus one title generation, on LOW_POWER, when the engine was released.
+  - The Kokoro and Inflect auto-checks can load the chat model in the background through
+    `ChatModelLoader.ensureLoaded()` once their pack is ready. Cost: one cold load, once per pending check.
+  - Background loads are not gated by the timer, so a load and a release can alternate while the app stays in the
+    background. The release always fires after the delay, so a load costs one cold start per trigger.
+
+## Measured cost
+
+Pending the S21 warm-baseline run (see the PR comment for the numbers).
 
 ## Open decision: the delay
 
-The value is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 3_000L`. The owner has not chosen it. The value trades a
+The value is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 3_000L`. The owner has not chosen it. The open items are tracked in #2690. The value trades a
 quick-app-switch cost (a longer delay keeps the engine for brief switches) against how long the app stays over the
 limit (a longer delay keeps the footprint high for longer). Fill in the chosen value and its evidence here before
 this ADR is accepted.
@@ -64,5 +79,5 @@ this ADR is accepted.
 - The LOW_POWER background release is a timed behaviour, not a memory-pressure response. Tests must cover the
   delay boundary (`BackgroundEngineReleaseCoordinatorTest`).
 - Embedding and classifier models are not released by this path. Only the chat engine is.
-- The remaining acceptance for #2674 is tracked in a follow-up issue (per-state regression check, Play vitals P90,
-  the Android 17 MemoryLimiter check, and the bitmap audit).
+- The remaining acceptance for #2674 is tracked in #2690 (per-state regression check, Play vitals P90,
+  the Android 17 MemoryLimiter check, the bitmap audit, and the delay decision).
