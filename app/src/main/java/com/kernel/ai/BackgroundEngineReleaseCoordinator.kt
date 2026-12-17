@@ -103,13 +103,18 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
         scope.launch {
             val delayMs = lowPowerBackgroundReleaseDelayMs(hardwareProfileDetector.profile.tier)
                 ?: return@launch // FLAGSHIP and MID_RANGE keep the memory-pressure path only.
+            // #2692: a multi-call job (a meal plan) holds the engine between its calls; the hold is a state input,
+            // so the release waits while it is held and is re-armed with the delay when the job ends.
             combine(
-                foreground,
-                inferenceEngine.isReady,
-                inferenceEngine.isGenerating,
-                speechStopCoordinator.isSpeaking,
-                handoffPendingTicks(),
-            ) { _, _, _, _, _ -> isBackgroundReleasable() }
+                listOf(
+                    foreground,
+                    inferenceEngine.isReady,
+                    inferenceEngine.isGenerating,
+                    speechStopCoordinator.isSpeaking,
+                    inferenceEngine.isHeld,
+                    handoffPendingTicks(),
+                ),
+            ) { isBackgroundReleasable() }
                 .distinctUntilChanged()
                 .collectLatest { releasable ->
                     if (!releasable) return@collectLatest
@@ -127,9 +132,13 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
         }
     }
 
-    /** True when the app is backgrounded, the engine is ready, and no turn, speech or voice handoff is active. */
+    /**
+     * True when the app is backgrounded, the engine is ready, no turn, speech or voice handoff is active, and no
+     * multi-call job holds the engine (#2692).
+     */
     private fun isBackgroundReleasable(): Boolean = !foreground.value &&
         inferenceEngine.isReady.value &&
+        !inferenceEngine.isHeld.value &&
         !backgroundReleaseBlocked(
             isGenerating = inferenceEngine.isGenerating.value,
             isSpeaking = speechStopCoordinator.isSpeaking.value,
