@@ -2,9 +2,14 @@ package com.kernel.ai.feature.widget
 
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.NATIVE_STALLED
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputEvent
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -38,63 +43,86 @@ class LockedAnswerSilenceReAskTest {
         assertTrue(LockedActionGate.isHeldIn(conversation), "the HIGH action is held for a spoken yes")
     }
 
+    private fun error(message: String, category: String? = null) =
+        VoiceInputEvent.Error(mode = VoiceCaptureMode.AlertCommand, message = message, category = category)
+
+    /** The no-speech category plus the silence types MED-2 adds: Sherpa's, the native timeout, a blank final. */
+    private val silenceEvents = listOf(
+        error("No speech heard. Try again.", NO_SPEECH_WINDOW_EXHAUSTED),
+        error("I didn't catch anything — please try again."),
+        error("I didn't catch anything before Android speech recognition timed out."),
+        VoiceInputEvent.Transcript(mode = VoiceCaptureMode.AlertCommand, text = "   "),
+    )
+
+    private fun reAsk(
+        event: VoiceInputEvent,
+        alreadyReAsked: Boolean = false,
+        remainingHoldMs: Long = LockedActionGate.PENDING_MS,
+    ) = lockedAnswerSilenceReAsk(
+        lockedAnswer = true,
+        event = event,
+        alreadyReAsked = alreadyReAsked,
+        handedOff = false,
+        remainingHoldMs = remainingHoldMs,
+    )
+
     @Test
-    fun `the first silence re-asks and keeps the hold live`() {
+    fun `the first silence re-asks and keeps the hold answerable`() {
         holdEmailIn("conv-a")
 
-        assertTrue(
-            lockedAnswerSilenceReAsk(
-                lockedAnswer = true,
-                category = NO_SPEECH_WINDOW_EXHAUSTED,
-                alreadyReAsked = false,
-                handedOff = false,
-            ),
-            "the first silence re-asks",
+        assertTrue(reAsk(silenceEvents.first()), "the first silence re-asks")
+        // The re-ask leaves the hold live: a clear yes in the same conversation still runs the action.
+        assertNotNull(
+            LockedActionGate.takeConfirmed("yes", "conv-a", LockedActionGate.askedHoldId()),
+            "a clear yes still runs after the re-ask",
         )
-        // The re-ask reopens the mic; the overlay does not cancel, so the hold is still live.
-        assertTrue(LockedActionGate.isHeldIn("conv-a"), "the hold stays live across the re-ask")
     }
 
     @Test
     fun `the second silence cancels the hold`() {
         holdEmailIn("conv-a")
 
-        assertFalse(
-            lockedAnswerSilenceReAsk(
-                lockedAnswer = true,
-                category = NO_SPEECH_WINDOW_EXHAUSTED,
-                alreadyReAsked = true,
-                handedOff = false,
-            ),
-            "the second silence does not re-ask",
-        )
+        assertFalse(reAsk(silenceEvents.first(), alreadyReAsked = true), "the second silence does not re-ask")
         // The overlay cancels the hold on the second silence, as it does today.
         assertTrue(LockedActionGate.answerNotHeard(), "the second silence cancels the live hold")
         assertNull(LockedActionGate.liveHoldConversation(), "the hold is gone")
     }
 
     @Test
-    fun `a genuine error never re-asks and cancels at once`() {
-        assertFalse(
-            lockedAnswerSilenceReAsk(
-                lockedAnswer = true,
-                category = null,
-                alreadyReAsked = false,
-                handedOff = false,
-            ),
-            "a non-silence error cancels at once",
-        )
+    fun `every silence type re-asks once`() {
+        holdEmailIn("conv-a")
+
+        for (event in silenceEvents) {
+            assertTrue(reAsk(event), "silence re-asks: ${event::class.simpleName}")
+        }
     }
 
     @Test
-    fun `an unlocked overlay never re-asks as a locked answer`() {
+    fun `a genuine error never re-asks and cancels the hold`() {
+        holdEmailIn("conv-a")
+
         assertFalse(
-            lockedAnswerSilenceReAsk(
-                lockedAnswer = false,
-                category = NO_SPEECH_WINDOW_EXHAUSTED,
-                alreadyReAsked = false,
-                handedOff = false,
-            ),
+            reAsk(error("Android speech recognition stopped responding before it returned a result.", NATIVE_STALLED)),
+            "a stall is a real failure",
+        )
+        assertFalse(
+            reAsk(error("Voice input took too long. Try again.", CAPTURE_DEADLINE_CATEGORY)),
+            "the capture deadline is a real failure",
+        )
+        assertTrue(LockedActionGate.answerNotHeard(), "a genuine error cancels the live hold")
+    }
+
+    @Test
+    fun `too little hold time left means no re-ask`() {
+        holdEmailIn("conv-a")
+
+        assertFalse(
+            reAsk(silenceEvents.first(), remainingHoldMs = LOCKED_ANSWER_REASK_MIN_HOLD_MS - 1),
+            "a re-ask the hold cannot outlast is not offered",
+        )
+        assertTrue(
+            reAsk(silenceEvents.first(), remainingHoldMs = LOCKED_ANSWER_REASK_MIN_HOLD_MS),
+            "exactly the budget still re-asks",
         )
     }
 
@@ -103,11 +131,25 @@ class LockedAnswerSilenceReAskTest {
         assertFalse(
             lockedAnswerSilenceReAsk(
                 lockedAnswer = true,
-                category = NO_SPEECH_WINDOW_EXHAUSTED,
+                event = silenceEvents.first(),
                 alreadyReAsked = false,
                 handedOff = true,
+                remainingHoldMs = LockedActionGate.PENDING_MS,
             ),
             "a handed-off capture must not restart the failing native recognizer",
+        )
+    }
+
+    @Test
+    fun `an unlocked overlay never re-asks as a locked answer`() {
+        assertFalse(
+            lockedAnswerSilenceReAsk(
+                lockedAnswer = false,
+                event = silenceEvents.first(),
+                alreadyReAsked = false,
+                handedOff = false,
+                remainingHoldMs = LockedActionGate.PENDING_MS,
+            ),
         )
     }
 }

@@ -127,6 +127,9 @@ const val EXTRA_LOCKED_ANSWER_TOKEN = "locked_answer_token"
 /** Saved-state key for whether this overlay hears a locked answer, so a recreated activity keeps it. */
 private const val STATE_LOCKED_ANSWER = "locked_answer_state"
 
+/** #2700 (LOW-1): saved-state key for the spent silence re-ask, so a rotation does not reset it. */
+private const val STATE_LOCKED_REASKED = "locked_answer_reasked_state"
+
 /**
  * #2673 (L1): mints and spends the one-time token for a locked-answer overlay. Only a token minted here is accepted,
  * and each token opens one overlay. [mint] is called by the assistant service when it opens the overlay.
@@ -155,18 +158,49 @@ object LockedAnswerToken {
 fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested && LockedAnswerToken.spend(token)
 
 /**
+ * #2700 (MED-2): the no-category silence messages the controllers emit when the mic heard nothing: Sherpa's
+ * online and offline no-speech, and the native recognizer's speech timeout.
+ */
+private val LOCKED_ANSWER_SILENCE_MESSAGES = setOf(
+    "I didn't catch anything — please try again.",
+    "I didn't catch anything before Android speech recognition timed out.",
+)
+
+/**
+ * #2700 (MED-2): whether the capture heard nothing — silence, not a real failure. The standing silence rule
+ * (ChatViewModel.onSilentChatCapture) re-asks on any of these: the no-speech category, the no-category silence
+ * messages above, and a blank final transcript. A stall, the capture deadline or any other error is a real
+ * failure and cancels at once.
+ */
+internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (event) {
+    is VoiceInputEvent.Error ->
+        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in LOCKED_ANSWER_SILENCE_MESSAGES
+    is VoiceInputEvent.Transcript -> event.text.isBlank()
+    else -> false
+}
+
+/**
+ * #2700 (MED-1): the hold must outlast the whole re-ask — the prompt plus a full listening window (the native
+ * alert session's silence budget is 10 s) — or the second silence would find a lapsed hold and say nothing.
+ */
+internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = 15_000L
+
+/**
  * #2700: whether a locked-answer capture failure re-asks once instead of cancelling the hold. True only for the
- * locked-answer overlay's first silence: the no-speech category, no re-ask spent yet, and no asr4all hand-off note
- * (a handed-off capture must not restart the failing native recognizer). The re-ask speaks "Sorry, I didn't catch
- * that" and reopens the mic while the hold stays live. A second silence, or any other failure, cancels the hold as
- * before (#2673).
+ * locked-answer overlay's first silence ([lockedAnswerIsSilence]) while the hold still covers the re-ask
+ * ([LOCKED_ANSWER_REASK_MIN_HOLD_MS]), with no re-ask spent yet and no asr4all hand-off note (a handed-off
+ * capture must not restart the failing native recognizer). The re-ask speaks "Sorry, I didn't catch that" and
+ * reopens the mic while the hold stays live. A second silence, or any other failure, cancels the hold as before
+ * (#2673).
  */
 internal fun lockedAnswerSilenceReAsk(
     lockedAnswer: Boolean,
-    category: String?,
+    event: VoiceInputEvent,
     alreadyReAsked: Boolean,
     handedOff: Boolean,
-): Boolean = lockedAnswer && category == NO_SPEECH_WINDOW_EXHAUSTED && !alreadyReAsked && !handedOff
+    remainingHoldMs: Long,
+): Boolean = lockedAnswer && !alreadyReAsked && !handedOff &&
+    remainingHoldMs >= LOCKED_ANSWER_REASK_MIN_HOLD_MS && lockedAnswerIsSilence(event)
 
 /** #2178: set by the assistant session when it opens the wake overlay (see JandalVoiceInteractionSession). */
 const val EXTRA_WAKE_ASSISTANT_LAUNCH = "wake_assistant_launch"
@@ -237,6 +271,9 @@ class VoiceCommandActivity : ComponentActivity() {
     /** #2673: this overlay hears the answer to a held locked action; [lockedAnswerRouted] once a transcript went on. */
     private var lockedAnswer = false
     private var lockedAnswerRouted = false
+
+    /** #2700 (LOW-1): the locked-answer mic has spent its one silence re-ask; saved so a rotation keeps it spent. */
+    private var lockedAnswerReasked = false
     private var ownedCaptureSessionId: Long? = null
     /** Back closes a wake overlay as X does; enabled only while a wake overlay is shown. */
     private val wakeBackCallback = object : OnBackPressedCallback(false) {
@@ -287,6 +324,7 @@ class VoiceCommandActivity : ComponentActivity() {
                 token = intent.getLongExtra(EXTRA_LOCKED_ANSWER_TOKEN, 0L),
             )
         }
+        lockedAnswerReasked = savedInstanceState?.getBoolean(STATE_LOCKED_REASKED, false) ?: false
         // The question was spoken with the screen possibly off: the answer overlay turns it on, as a wake overlay does.
         if (lockedAnswer) setTurnScreenOn(true)
         startVoiceSession()
@@ -295,6 +333,7 @@ class VoiceCommandActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_LOCKED_ANSWER, lockedAnswer)
+        outState.putBoolean(STATE_LOCKED_REASKED, lockedAnswerReasked)
     }
 
     /**
@@ -574,8 +613,6 @@ class VoiceCommandActivity : ComponentActivity() {
             hintVisible = MicHintPolicy.shouldShowHint(voiceInputPreferences.recordMicUseStarted())
         }
         var retryAttempted = false
-        /** #2700: the locked-answer mic has spent its one silence re-ask. */
-        var lockedAnswerReasked = false
         var attemptId = ++voiceStartAttemptId
         ownedCaptureSessionId = null
         var noticeJob: Job? = null
@@ -612,6 +649,42 @@ class VoiceCommandActivity : ComponentActivity() {
             fun mayRetry(): Boolean =
                 !lockedAnswer && !retryAttempted && ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } == null
 
+            /**
+             * #2700: speak the re-ask prompt, then reopen the mic — the retry the overlay already used for errors
+             * (#2070/#2241), now also the locked-answer mic's one silence re-ask. [fallbackMessage] is shown if the
+             * prompt never plays.
+             */
+            fun reAskWithPrompt(fallbackMessage: String) {
+                partialText = ""
+                ownedCaptureSessionId = null
+                attemptId = ++voiceStartAttemptId
+                val retryAttempt = attemptId
+                lifecycleScope.launch {
+                    // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
+                    // #2241: the mic reopens only after the re-prompt has started and stopped; a prompt
+                    // that never plays leaves the mic closed and the error on screen.
+                    val promptPlayed = !voiceOutputPreferences.spokenResponsesEnabled.first() ||
+                        voiceOutputController.speakRetryPrompt("Sorry, I didn't catch that. Please try again.")
+                    if (!promptPlayed) {
+                        if (retryAttempt == voiceStartAttemptId) showUnavailableAndFinish(fallbackMessage)
+                        return@launch
+                    }
+                    if (retryAttempt != voiceStartAttemptId) return@launch
+                    when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
+                        bindCapture(it, retryAttempt)
+                    }) {
+                        is VoiceInputStartResult.Started -> Unit
+                        is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
+                            showUnavailableAndFinish(result.message, result.recovery)
+                        }
+                        is VoiceInputStartResult.Cancelled -> if (retryAttempt == voiceStartAttemptId) {
+                            cancelledVoiceStart = true
+                            finish()
+                        }
+                    }
+                }
+            }
+
             val eventCollectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
                 voiceInputController.events.collect { event ->
                     if (ownedCaptureSessionId == null || event.captureSessionId != ownedCaptureSessionId) return@collect
@@ -626,6 +699,16 @@ class VoiceCommandActivity : ComponentActivity() {
                                 lockedAnswerRouted = true
                                 navigator.navigateToActions(this@VoiceCommandActivity, transcript, isVoice = true)
                                 finish()
+                            } else if (
+                                lockedAnswer && lockedAnswerSilenceReAsk(
+                                    lockedAnswer, event, lockedAnswerReasked,
+                                    ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } != null,
+                                    LockedActionGate.remainingHoldMs(),
+                                )
+                            ) {
+                                // #2700 (MED-2): a blank final transcript is silence too — re-ask once with the prompt.
+                                lockedAnswerReasked = true
+                                reAskWithPrompt("I didn't catch anything.")
                             } else if (mayRetry()) {
                                 retryAttempted = true
                                 partialText = ""
@@ -668,38 +751,21 @@ class VoiceCommandActivity : ComponentActivity() {
                             Log.w(TAG, "VoiceCommandActivity: voice error — ${event.message}")
                             // #2700: the locked-answer mic re-asks once after silence; a second silence cancels the hold.
                             val handedOff = ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
-                            val lockedReAsk = lockedAnswerSilenceReAsk(lockedAnswer, event.category, lockedAnswerReasked, handedOff)
-                            if (mayRetry() || lockedReAsk) {
-                                if (lockedReAsk) lockedAnswerReasked = true else retryAttempted = true
-                                partialText = ""
-                                ownedCaptureSessionId = null
-                                attemptId = ++voiceStartAttemptId
+                            val reAsk = lockedAnswerSilenceReAsk(
+                                lockedAnswer, event, lockedAnswerReasked, handedOff, LockedActionGate.remainingHoldMs(),
+                            )
+                            if (reAsk) {
+                                lockedAnswerReasked = true
+                                Log.d(TAG, "VoiceCommandActivity: locked-answer silence — re-asking once")
+                                reAskWithPrompt(event.message)
+                            } else if (mayRetry()) {
+                                retryAttempted = true
                                 Log.d(TAG, "VoiceCommandActivity: retrying after error")
-                                val retryAttempt = attemptId
-                                lifecycleScope.launch {
-                                    // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
-                                    // #2241: the mic reopens only after the re-prompt has started and stopped; a prompt
-                                    // that never plays leaves the mic closed and the error on screen.
-                                    val promptPlayed = !voiceOutputPreferences.spokenResponsesEnabled.first() ||
-                                        voiceOutputController.speakRetryPrompt("Sorry, I didn't catch that. Please try again.")
-                                    if (!promptPlayed) {
-                                        if (retryAttempt == voiceStartAttemptId) showUnavailableAndFinish(event.message)
-                                        return@launch
-                                    }
-                                    if (retryAttempt != voiceStartAttemptId) return@launch
-                                    when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                                        bindCapture(it, retryAttempt)
-                                    }) {
-                                        is VoiceInputStartResult.Started -> Unit
-                                        is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
-                                            showUnavailableAndFinish(result.message, result.recovery)
-                                        }
-                                        is VoiceInputStartResult.Cancelled -> if (retryAttempt == voiceStartAttemptId) {
-                                            cancelledVoiceStart = true
-                                            finish()
-                                        }
-                                    }
-                                }
+                                reAskWithPrompt(event.message)
+                            } else if (lockedAnswer && lockedAnswerIsSilence(event)) {
+                                // #2700 (LOW-2): the second silence cancels at once; the 2 s error card would only
+                                // delay the cancel line. onDestroy cancels the hold.
+                                finish()
                             } else {
                                 showUnavailableAndFinish(event.message)
                             }
