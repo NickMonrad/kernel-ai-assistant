@@ -1010,6 +1010,22 @@ class LiteRtInferenceEngine @Inject constructor(
     private val _isGenerating = MutableStateFlow(false)
     override val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
 
+    /** #2692: nesting count for [beginEngineHold] and [endEngineHold]; [_isHeld] mirrors it. */
+    private val engineHoldLock = Any()
+    private var engineHoldDepth = 0
+    private val _isHeld = MutableStateFlow(false)
+    override val isHeld: StateFlow<Boolean> = _isHeld.asStateFlow()
+
+    override fun beginEngineHold() = synchronized(engineHoldLock) {
+        engineHoldDepth++
+        _isHeld.value = true
+    }
+
+    override fun endEngineHold() = synchronized(engineHoldLock) {
+        if (engineHoldDepth > 0) engineHoldDepth--
+        _isHeld.value = engineHoldDepth > 0
+    }
+
     private val _activeBackend = MutableStateFlow<BackendType?>(null)
     override val activeBackend: StateFlow<BackendType?> = _activeBackend.asStateFlow()
 
@@ -1754,6 +1770,10 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
+        if (_isHeld.value) { // #2692: a multi-call job is between its calls; the release waits for it to end
+            Log.i(TAG, "releaseForMemoryPressure skipped: a multi-call job holds the engine (#2692)")
+            return
+        }
         // #2674 LOW-4: the LOW_POWER timer and onTrimMemory can both call this. Hold generationMutex across the
         // flip, so a generation cannot start between the checks and the flip, and claim the ready flag with a
         // compare-and-set, so only one caller tears the engine down.

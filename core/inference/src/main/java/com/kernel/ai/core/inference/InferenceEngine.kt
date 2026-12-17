@@ -284,4 +284,21 @@ interface InferenceEngine {
      * generation mutex. Embedding and classifier models are not released by either caller.
      */
     fun releaseForMemoryPressure() { /* no-op default for test fakes */ }
+
+    /**
+     * #2692: true while a multi-call job holds the engine (see [beginEngineHold]). While held,
+     * [releaseForMemoryPressure] is a no-op, and the LOW_POWER background release waits, so the release
+     * cannot land between one job's model calls. Turns back to false when the last hold ends.
+     */
+    val isHeld: StateFlow<Boolean>
+
+    /**
+     * #2692: start a multi-call job, such as a meal plan's sequential [generateOnce] calls. Calls nest.
+     * Every call must be paired with [endEngineHold] in a `finally`, so a cancelled or failed job still
+     * releases its hold. Holds only stop the release; they do not block generation or init.
+     */
+    fun beginEngineHold()
+
+    /** #2692: end the hold taken by [beginEngineHold]. An unpaired call is ignored. */
+    fun endEngineHold()
 }
