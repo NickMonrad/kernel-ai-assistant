@@ -6085,6 +6085,56 @@ class NativeIntentHandlerTest {
             )
         }
 
+        @Test
+        fun `add_reminder with a weekday that contradicts its date asks and saves nothing`() {
+            val now = LocalDateTime.of(2026, 12, 21, 10, 0)
+            val result = handleIntent(
+                handlerAt(now),
+                "add_reminder",
+                mapOf(
+                    "item" to "call mum",
+                    "day" to "5th",
+                    "time" to "08:00",
+                    "day_conflict" to "The 5th is a Tuesday. Did you mean Tuesday the 5th, or Monday the 4th?",
+                ),
+            )
+            assertEquals(
+                SkillResult.DirectReply("The 5th is a Tuesday. Did you mean Tuesday the 5th, or Monday the 4th?"),
+                result,
+            )
+            coVerify(exactly = 0) { listItemDao.insert(any()) }
+        }
+
+        @Test
+        fun `add_reminder on the 20th at 7 said at 21 00 on the 20th suggests 20 January, not tomorrow`() {
+            val now = LocalDateTime.of(2026, 12, 20, 21, 0)
+            val result = handleIntent(
+                handlerAt(now),
+                "add_reminder",
+                mapOf("item" to "pay rent", "day" to "20th", "time" to "19:00"),
+            )
+            assertEquals(
+                SkillResult.Failure(
+                    "add_reminder",
+                    "7:00 pm on the 20th has already passed. Say '20 January at 7:00 pm' to set it for the next one.",
+                ),
+                result,
+            )
+        }
+
+        @Test
+        fun `add_reminder with an unreadable date asks for the date and saves nothing`() {
+            val now = LocalDateTime.of(2026, 12, 21, 10, 0)
+            val result = handleIntent(
+                handlerAt(now),
+                "add_reminder",
+                mapOf("item" to "pay rent", "day" to "31st April", "time" to "09:00"),
+            )
+            assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            assertTrue((result as SkillResult.DirectReply).content.contains("31st April"))
+            coVerify(exactly = 0) { listItemDao.insert(any()) }
+        }
+
         /** The reminder's due time for a dated handler call on the fixed clock [now] (#2698). */
         private fun dueAtFor(now: LocalDateTime, day: String, time: String): Long? {
             val insertedItemSlot = slot<ListItemEntity>()

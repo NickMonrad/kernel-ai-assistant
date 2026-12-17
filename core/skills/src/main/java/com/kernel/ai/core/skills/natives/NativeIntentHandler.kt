@@ -48,6 +48,7 @@ import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -2698,6 +2699,8 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun addReminder(params: Map<String, String>): SkillResult {
+        // #2698: a weekday that contradicts the date is asked, and nothing is saved.
+        params[DAY_CONFLICT_PARAM]?.takeIf { it.isNotBlank() }?.let { return SkillResult.DirectReply(it) }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")
         val rawListName = (params["list_name"] ?: "to-do list").trim()
@@ -2711,7 +2714,9 @@ class NativeIntentHandler @Inject constructor(
         val targetDate = if (dayRaw == null) {
             defaultReminderDate(targetTime, nowDateTime)
         } else {
-            resolveDate(dayRaw) ?: return SkillResult.Failure("add_reminder", "Could not parse day: $dayRaw")
+            resolveDate(dayRaw) ?: return SkillResult.DirectReply(
+                "I couldn't read \"$dayRaw\" as a date. Say the day and month, such as \"20 January\".",
+            )
         }
         val triggerAt = targetDate.atTime(targetTime).atZone(clock.zone).toInstant().toEpochMilli()
         val now = clock.millis()
@@ -2719,6 +2724,8 @@ class NativeIntentHandler @Inject constructor(
             val message = when {
                 params[DAY_CUE_PARAM] == "tonight" && targetDate == nowDateTime.toLocalDate() -> passedTonightMessage(targetTime)
                 // #2698: a time that has passed on a day the user named is asked about, never moved on silently.
+                dayRaw != null && isCalendarDateWord(dayRaw) && targetDate == nowDateTime.toLocalDate() ->
+                    passedDateMessage(targetTime, dayRaw) ?: passedDayMessage(targetTime, isToday = true)
                 dayRaw != null -> passedDayMessage(targetTime, isToday = targetDate == nowDateTime.toLocalDate())
                 else -> "That time is in the past. Please specify a future date and time."
             }
@@ -3066,6 +3073,25 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
+
+    /** True for a day said as a calendar date ("20th", "3 January"), not a day word or a weekday (#2698). */
+    private fun isCalendarDateWord(raw: String): Boolean {
+        val lower = raw.trim().lowercase()
+        if (lower in setOf("today", "tonight", "tomorrow", "this evening")) return false
+        if (lower.startsWith("this ") || lower.startsWith("next ")) return false
+        return DayOfWeek.entries.none { lower == it.name.lowercase() }
+    }
+
+    /**
+     * The instruction for a dated reminder whose time has passed on that day (#2698): the next occurrence of the date,
+     * as an instruction the user can say (there is no yes handler). Null when the date cannot be read.
+     */
+    private fun passedDateMessage(time: LocalTime, dateRaw: String): String? {
+        val next = resolveCalendarDate(dateRaw, Clock.offset(clock, java.time.Duration.ofDays(1))) ?: return null
+        val formatted = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+        val dateText = next.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH))
+        return "$formatted on the ${dateRaw.trim()} has already passed. Say '$dateText at $formatted' to set it for the next one."
+    }
 
     /**
      * The question for a reminder whose named day has passed (#2698). On today it asks whether tomorrow was meant, so a

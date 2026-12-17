@@ -152,4 +152,100 @@ class ReminderDayDateRouterTest {
         assertEquals("set_alarm", needs.intent.intentName)
         assertEquals("time_of_day", needs.missingSlot.name)
     }
+
+    // ── #2698 review round 2 ─────────────────────────────────────────────────
+
+    private fun conflictOf(now: LocalDateTime, phrase: String): String? =
+        params(now, phrase)["day_conflict"]
+
+    @Test
+    fun `next wednesday the 5th on a Monday, where the 5th is a Tuesday, asks and names both days`() {
+        assertEquals(
+            "The 5th is a Tuesday. Did you mean Tuesday the 5th, or Wednesday the 6th?",
+            conflictOf(monday10, "remind me next Wednesday the 5th at 8 to renew the car rego"),
+        )
+    }
+
+    @Test
+    fun `on monday the 5th asks, because the 5th is a Tuesday`() {
+        assertEquals(
+            "The 5th is a Tuesday. Did you mean Tuesday the 5th, or Monday the 4th?",
+            conflictOf(monday10, "remind me on monday the 5th at 8 to call mum"),
+        )
+    }
+
+    @Test
+    fun `friday the 9th asks, because the 9th is a Saturday`() {
+        assertEquals(
+            "The 9th is a Saturday. Did you mean Saturday the 9th, or Friday the 8th?",
+            conflictOf(monday10, "remind me to renew the rego on friday the 9th at 8"),
+        )
+    }
+
+    @Test
+    fun `a weekday that agrees with its date saves as before, with no question`() {
+        val p = params(monday10, "remind me on tuesday the 5th at 8 to call mum")
+        assertEquals(null, p["day_conflict"])
+        assertEquals("5th", p["day"])
+        assertEquals("call mum", p["item"])
+        assertEquals("08:00", p["time"])
+    }
+
+    @ParameterizedTest(name = "{0} keeps its date")
+    @CsvSource(
+        "remind me to call mum at 7 on the 20th,call mum,20th,19:00",
+        "remind me at 7 on the 20th to pay rent,pay rent,20th,19:00",
+        "remind me to pay rent at 7 on christmas day,pay rent,Christmas,19:00",
+        "remind me to pay rent 3 january at 10,pay rent,3rd January,10:00",
+        "remind me to pay rent the 20th at 7,pay rent,20th,19:00",
+    )
+    fun `a date that is not introduced by on, or comes after the time, keeps its date`(
+        phrase: String,
+        item: String,
+        day: String,
+        time: String,
+    ) {
+        val p = params(monday10, phrase)
+        assertEquals(item, p["item"])
+        assertEquals(day, p["day"])
+        assertEquals(time, p["time"])
+        assertEquals(null, p["day_conflict"])
+    }
+
+    @Test
+    fun `a compound request with a dated reminder and an alarm still asks for the reminder time`() {
+        val result = QuickIntentRouter(clock = { monday10 })
+            .route("remind me to call mum on the 20th at 7 and set an alarm for 6")
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("add_reminder", needs.intent.intentName)
+        assertEquals("time", needs.missingSlot.name)
+    }
+
+    @Test
+    fun `on the 20th at noon reads 12 00`() {
+        assertEquals("12:00", params(monday10, "remind me to pay rent on the 20th at noon")["time"])
+    }
+
+    @Test
+    fun `on the 20th at 9 tomorrow is two days, so it asks`() {
+        assertEquals(
+            "You named two days, the 20th and tomorrow. Which day did you mean?",
+            conflictOf(monday10, "remind me to pay rent on the 20th at 9 tomorrow"),
+        )
+    }
+
+    @ParameterizedTest(name = "unreadable date {0} is passed on for the handler to ask")
+    @CsvSource(
+        "remind me to pay rent on the 32nd at 9,32nd",
+        "remind me to pay rent on 31 April at 9,31st April",
+        "remind me to pay rent on 29th of February at 9,29th of February",
+    )
+    fun `an unreadable date is kept so the handler asks, and is not dropped`(phrase: String, day: String) {
+        assertEquals(day, params(monday10, phrase)["day"])
+    }
+
+    @Test
+    fun `an unreadable month name keeps its date for the handler to ask`() {
+        assertEquals("Sept 3rd", params(monday10, "remind me to pay rent on sept 3 at 9")["day"])
+    }
 }
