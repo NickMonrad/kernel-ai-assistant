@@ -62,10 +62,38 @@ Nothing else changes: `onTrimMemory`, the release under pressure, and the non-LO
     `ChatModelLoader.ensureLoaded()` once their pack is ready. Cost: one cold load, once per pending check.
   - Background loads are not gated by the timer, so a load and a release can alternate while the app stays in the
     background. The release always fires after the delay, so a load costs one cold start per trigger.
+- **A release can land well after the delay.** A one-shot generation holds `generationMutex` without setting
+  `isGenerating`. The release then waits and retries each second until the mutex is free. On the S21 run this was
+  about 18 s after HOME, not 3 s (see "Measured cost").
 
 ## Measured cost
 
-Pending the S21 warm-baseline run (see the PR comment for the numbers).
+S21 (R5CR605B71K, Exynos, forced LOW_POWER, CPU backend, E-2B), CI build of commit 171d233a9, 17 Dec 2026.
+Each turn asked "Name three planets in the solar system." Time to first token (TTFT) is the `first_token` stage
+of `TTFT_STAGE`, measured from when the send was accepted. The engine-side figure is from `generate_called`.
+
+| Turn | Condition | TTFT, send to first token | Engine, generate to first token |
+|---|---|---|---|
+| 1 | Cold start, first reply of the session | 25.3 s | 23.3 s |
+| (a) | Warm second turn | 35.3 s | 29.0 s |
+| (b) | HOME, release, return, then ask | 29.5 s | 23.7 s |
+| (c) | Warm again | 34.7 s | 28.9 s |
+
+- **Difference (b) minus (a): −5.8 s.** Difference (c) minus (a): −0.7 s. In this run the release did not
+  add to TTFT. The reload ran on return, before the question was sent, and cost about 4.5 s on the loading screen
+  (engine ready 4.5 s after the app resumed). Run-to-run variation is about ±5 s, with the battery at 96 % and
+  the phone at 34–38 °C.
+- **Warm turns are not faster than cold.** Each turn logged `prompt_reset` of 3.8–4.1 s, so the KV cache from the
+  previous turn was not reused. This is the path that decides warm TTFT, and it is not part of this ADR.
+- **Release timing.** HOME at 13:46:47.96. The LOW_POWER timer fired at +3 s, but the release was skipped each
+  second while the generation mutex was held. A one-shot generation (`CONV_REBUILD reason=generateOnceRestore`) held
+  it from HOME to about +18 s, with `isGenerating` false. The release landed at 13:47:06 (+18 s), and the teardown
+  logged completion at 13:47:09. The retry loop (MED-1) is what made the release land. The delay alone did not
+  guarantee it. The origin of the one-shot was not identified.
+- **Episodic sweep.** The sweep gate opened at HOME and closed at the release (+14 s). The sweep needs the gate open
+  for 20 s, so it never ran in the background.
+- The PR's background-memory metric (anonymous RSS plus swap) was not re-measured for round 3. The earlier
+  measurement stands.
 
 ## Open decision: the delay
 
