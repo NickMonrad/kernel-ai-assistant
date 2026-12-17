@@ -74,7 +74,10 @@ jobs:
       pull-requests: read
 
     steps:
+      # fetch-depth 2 (#2706): the golden gate reads HEAD^1 (main's tip) from the PR merge commit.
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          fetch-depth: 2
 
       - name: Check required files exist
         run: |
@@ -102,6 +105,11 @@ jobs:
         run: |
           python3 -m py_compile scripts/split_owner_recordings.py
           python3 -m unittest scripts.tests.test_split_owner_recordings
+
+      - name: Unit-test module coverage (#2706)
+        run: python3 scripts/check_unit_test_modules.py
+      - name: Failing-test summary script tests (#2706)
+        run: python3 -m unittest scripts.tests.test_check_unit_test_modules scripts.tests.test_junit_failure_summary
 
       - name: Play promote guard tests (#2679, no credentials)
         run: bash scripts/release/test_play_promote_plan.sh
@@ -167,22 +175,31 @@ jobs:
           fi
 
       - name: Unit tests
-        run: ./gradlew :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+        # --continue (#2706): one failing module no longer hides the others' failures. Every module with src/test is
+        # listed; scripts/check_unit_test_modules.py fails the job if one is missing.
+        run: ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+
+      - name: Failing unit tests (#2706)
+        if: failure()
+        run: python3 scripts/junit_failure_summary.py
 
       - name: Router golden gate (status and expectation changes need a PR-body line)
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           GOLDEN=core/skills/src/sharedTest/resources/router/golden.jsonl
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          if ! git cat-file -e "$BASE_SHA:$GOLDEN" 2>/dev/null; then
-            echo "router golden gate: the PR base has no golden table yet; nothing to compare"
+          # #2706: compare with current main, not pull_request.base.sha (the base when the PR opened, so a branch that
+          # is behind main fails on rows it never touched). The checkout is the PR merge ref, whose first parent is
+          # the base branch's tip.
+          BASE=$(git rev-parse HEAD^1)
+          git fetch --no-tags --depth=1 origin "$BASE"
+          if ! git cat-file -e "$BASE:$GOLDEN" 2>/dev/null; then
+            echo "router golden gate: main has no golden table yet; nothing to compare"
             exit 0
           fi
-          git show "$BASE_SHA:$GOLDEN" > "$RUNNER_TEMP/golden-base.jsonl"
+          git show "$BASE:$GOLDEN" > "$RUNNER_TEMP/golden-base.jsonl"
           # Fetch the live PR body: body edits do not re-run CI, so the event payload can be stale.
           # The body never enters the shell; gh api writes it straight to the file.
           gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" --jq .body > "$RUNNER_TEMP/pr-body.md"
