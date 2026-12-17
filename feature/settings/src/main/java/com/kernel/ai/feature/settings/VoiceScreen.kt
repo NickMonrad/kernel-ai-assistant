@@ -286,6 +286,7 @@ fun VoiceScreen(
     VoiceScreenContent(
         uiState = uiState,
         onBack = onBack,
+        lockedActionRow = { LockedActionSettingsItem() },
         scrollToTerms = scrollToTerms,
         onRequestAssistantRole = {
             // Show default-assistant role setup prompt (separate from microphone permission).
@@ -558,6 +559,7 @@ private fun VoiceScreenContent(
     onCancelInflectMicro: () -> Unit = {},
     onDeleteInflectMicro: () -> Unit = {},
     onCheckInflectSpeedAgain: () -> Unit = {},
+    lockedActionRow: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     Scaffold(
@@ -676,6 +678,8 @@ private fun VoiceScreenContent(
                     )
                 }
             }
+            HorizontalDivider()
+            lockedActionRow()
             HorizontalDivider()
             SpeechRecognitionSection(
                 uiState = uiState,

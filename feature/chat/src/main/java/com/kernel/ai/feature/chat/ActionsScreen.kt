@@ -153,7 +153,7 @@ fun ActionsScreen(
     onAutoOpenSheetConsumed: () -> Unit = {},
     onAutoStartVoiceConsumed: () -> Unit = {},
     onInitialQueryConsumed: () -> Unit = {},
-    onNavigateToChat: (query: String, speakResponse: Boolean, holdSeq: Int) -> Unit = { _, _, _ -> },
+    onNavigateToChat: (query: String, speakResponse: Boolean, holdSeq: Int, conversationId: String?) -> Unit = { _, _, _, _ -> },
     onNewConversation: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onNavigateToAppPermissions: () -> Unit = {},
@@ -417,7 +417,7 @@ fun ActionsScreen(
                 is ActionsViewModel.UiEvent.NavigateToChat -> {
                     // A voice hand-off keeps its acknowledgement speaking across the navigation (#2290).
                     viewModel.onNavigatingToChat(event)
-                    onNavigateToChat(event.query, event.speakResponse, event.holdSeq)
+                    onNavigateToChat(event.query, event.speakResponse, event.holdSeq, event.conversationId)
                 }
                 ActionsViewModel.UiEvent.RequestMicrophonePermission ->
                     showVoicePermissionPrompt = true

@@ -94,6 +94,7 @@ import javax.inject.Inject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import com.kernel.ai.core.voice.WakeOverlayChannel
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.voice.WAKE_OVERLAY_NOTIFICATION_ID
 import com.kernel.ai.core.voice.WakeOverlayPhase
 import com.kernel.ai.core.voice.AcousticEventType
@@ -112,6 +113,45 @@ const val EXTRA_WAKE_TOKEN = "wake_token"
 
 /** #2081: set on a notification-held wake transcript delivered by tap; see [WakeWordHandoff.takeHeld]. */
 const val EXTRA_WAKE_HELD = "wake_held"
+
+/**
+ * #2673: the overlay opens once to hear the answer to a held locked action's question. Silence, an error or a close is
+ * a no: the hold is cancelled ([LockedActionGate.answerNotHeard]) and there is no "didn't catch that" retry.
+ */
+const val EXTRA_LOCKED_ANSWER = "locked_answer"
+
+/** #2673 (L1): the one-time token [LockedAnswerToken] mints. The activity is exported, so [EXTRA_LOCKED_ANSWER] counts only with it. */
+const val EXTRA_LOCKED_ANSWER_TOKEN = "locked_answer_token"
+
+/** Saved-state key for whether this overlay hears a locked answer, so a recreated activity keeps it. */
+private const val STATE_LOCKED_ANSWER = "locked_answer_state"
+
+/**
+ * #2673 (L1): mints and spends the one-time token for a locked-answer overlay. Only a token minted here is accepted,
+ * and each token opens one overlay. [mint] is called by the assistant service when it opens the overlay.
+ */
+object LockedAnswerToken {
+    private val random = java.security.SecureRandom()
+    private var current: Long? = null
+
+    @Synchronized
+    fun mint(): Long {
+        val token = random.nextLong()
+        current = token
+        return token
+    }
+
+    /** True once for the token [mint] last returned. Any other value, or a second spend, is false. */
+    @Synchronized
+    fun spend(token: Long): Boolean {
+        if (current == null || current != token) return false
+        current = null
+        return true
+    }
+}
+
+/** #2673 (L1): whether a launch asks for the locked answer with a token this process minted and has not spent. */
+fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested && LockedAnswerToken.spend(token)
 
 /** #2178: set by the assistant session when it opens the wake overlay (see JandalVoiceInteractionSession). */
 const val EXTRA_WAKE_ASSISTANT_LAUNCH = "wake_assistant_launch"
@@ -179,6 +219,9 @@ class VoiceCommandActivity : ComponentActivity() {
     private var wakeStartedAtMs = 0L
     private var wakeStartedByAssistantOrKeyguard = false
     private var voiceStartAttemptId = 0L
+    /** #2673: this overlay hears the answer to a held locked action; [lockedAnswerRouted] once a transcript went on. */
+    private var lockedAnswer = false
+    private var lockedAnswerRouted = false
     private var ownedCaptureSessionId: Long? = null
     /** Back closes a wake overlay as X does; enabled only while a wake overlay is shown. */
     private val wakeBackCallback = object : OnBackPressedCallback(false) {
@@ -221,7 +264,22 @@ class VoiceCommandActivity : ComponentActivity() {
             return
         }
 
+        lockedAnswer = if (savedInstanceState != null) {
+            savedInstanceState.getBoolean(STATE_LOCKED_ANSWER, false)
+        } else {
+            lockedAnswerAccepted(
+                requested = intent.getBooleanExtra(EXTRA_LOCKED_ANSWER, false),
+                token = intent.getLongExtra(EXTRA_LOCKED_ANSWER_TOKEN, 0L),
+            )
+        }
+        // The question was spoken with the screen possibly off: the answer overlay turns it on, as a wake overlay does.
+        if (lockedAnswer) setTurnScreenOn(true)
         startVoiceSession()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LOCKED_ANSWER, lockedAnswer)
     }
 
     /**
@@ -535,7 +593,7 @@ class VoiceCommandActivity : ComponentActivity() {
             }
 
             fun mayRetry(): Boolean =
-                !retryAttempted && ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } == null
+                !lockedAnswer && !retryAttempted && ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } == null
 
             val eventCollectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
                 voiceInputController.events.collect { event ->
@@ -548,6 +606,7 @@ class VoiceCommandActivity : ComponentActivity() {
                             val transcript = event.text
                             Log.d(TAG, "VoiceCommandActivity: final transcript=\"$transcript\"")
                             if (transcript.isNotBlank() && !isFinishing) {
+                                lockedAnswerRouted = true
                                 navigator.navigateToActions(this@VoiceCommandActivity, transcript, isVoice = true)
                                 finish()
                             } else if (mayRetry()) {
@@ -657,6 +716,8 @@ class VoiceCommandActivity : ComponentActivity() {
         ownedCaptureSessionId = null
         voiceStartAttemptId++
         if (wakeIntentSeen) WakeOverlayChannel.detachOverlay(wakeToken)
+        // #2673: the answer mic closed without an answer (silence, error, or closed by the user): that is a no.
+        if (lockedAnswer && !lockedAnswerRouted && !isChangingConfigurations) LockedActionGate.answerNotHeard()
         super.onDestroy()
         // #1930: the dismiss paths cancel a wake capture explicitly. onDestroy must not: an OEM stop
         // (noHistory) during a live session would cancel it (#2081, Honor). Configuration changes keep it.
