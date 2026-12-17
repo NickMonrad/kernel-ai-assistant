@@ -54,6 +54,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.collectAsState
 import android.view.HapticFeedbackConstants
 import com.kernel.ai.core.voice.MicHintPolicy
+import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -115,8 +116,8 @@ const val EXTRA_WAKE_TOKEN = "wake_token"
 const val EXTRA_WAKE_HELD = "wake_held"
 
 /**
- * #2673: the overlay opens once to hear the answer to a held locked action's question. Silence, an error or a close is
- * a no: the hold is cancelled ([LockedActionGate.answerNotHeard]) and there is no "didn't catch that" retry.
+ * #2673: the overlay opens once to hear the answer to a held locked action's question. The first silence re-asks once
+ * (#2700); a second silence, an error or a close is a no: the hold is cancelled ([LockedActionGate.answerNotHeard]).
  */
 const val EXTRA_LOCKED_ANSWER = "locked_answer"
 
@@ -152,6 +153,20 @@ object LockedAnswerToken {
 
 /** #2673 (L1): whether a launch asks for the locked answer with a token this process minted and has not spent. */
 fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested && LockedAnswerToken.spend(token)
+
+/**
+ * #2700: whether a locked-answer capture failure re-asks once instead of cancelling the hold. True only for the
+ * locked-answer overlay's first silence: the no-speech category, no re-ask spent yet, and no asr4all hand-off note
+ * (a handed-off capture must not restart the failing native recognizer). The re-ask speaks "Sorry, I didn't catch
+ * that" and reopens the mic while the hold stays live. A second silence, or any other failure, cancels the hold as
+ * before (#2673).
+ */
+internal fun lockedAnswerSilenceReAsk(
+    lockedAnswer: Boolean,
+    category: String?,
+    alreadyReAsked: Boolean,
+    handedOff: Boolean,
+): Boolean = lockedAnswer && category == NO_SPEECH_WINDOW_EXHAUSTED && !alreadyReAsked && !handedOff
 
 /** #2178: set by the assistant session when it opens the wake overlay (see JandalVoiceInteractionSession). */
 const val EXTRA_WAKE_ASSISTANT_LAUNCH = "wake_assistant_launch"
@@ -559,6 +574,8 @@ class VoiceCommandActivity : ComponentActivity() {
             hintVisible = MicHintPolicy.shouldShowHint(voiceInputPreferences.recordMicUseStarted())
         }
         var retryAttempted = false
+        /** #2700: the locked-answer mic has spent its one silence re-ask. */
+        var lockedAnswerReasked = false
         var attemptId = ++voiceStartAttemptId
         ownedCaptureSessionId = null
         var noticeJob: Job? = null
@@ -649,8 +666,11 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.Error -> {
                             phase = phaseAfter(phase, event)
                             Log.w(TAG, "VoiceCommandActivity: voice error — ${event.message}")
-                            if (mayRetry()) {
-                                retryAttempted = true
+                            // #2700: the locked-answer mic re-asks once after silence; a second silence cancels the hold.
+                            val handedOff = ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
+                            val lockedReAsk = lockedAnswerSilenceReAsk(lockedAnswer, event.category, lockedAnswerReasked, handedOff)
+                            if (mayRetry() || lockedReAsk) {
+                                if (lockedReAsk) lockedAnswerReasked = true else retryAttempted = true
                                 partialText = ""
                                 ownedCaptureSessionId = null
                                 attemptId = ++voiceStartAttemptId
