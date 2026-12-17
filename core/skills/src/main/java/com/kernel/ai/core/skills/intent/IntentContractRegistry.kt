@@ -29,9 +29,12 @@ class IntentContractRegistry {
     fun intentsWithRisk(level: IntentRiskLevel): Set<String> =
         CONTRACTS.filter { it.riskLevel == level }.map { it.intentName }.toSet()
 
-    /** Returns the [IntentRiskLevel] for [intentName], or LOW if unknown. */
+    /**
+     * Returns the [IntentRiskLevel] for [intentName]. An intent with no contract counts as HIGH (#2673): the gate
+     * never runs an unlabelled action from a frame, or on a locked phone without a spoken yes.
+     */
     fun riskLevel(intentName: String): IntentRiskLevel =
-        contracts[intentName]?.riskLevel ?: IntentRiskLevel.LOW
+        contracts[intentName]?.riskLevel ?: IntentRiskLevel.HIGH
 
     /**
      * True when running [intentName] changes something: from its contract, else from [RouterIntentClassifications]. An
@@ -293,7 +296,7 @@ class IntentContractRegistry {
                 mutates = true,
                 kind = IntentKind.CONTENT,
             ),
-        )
+        ) + POLICY_CONTRACTS
     }
 
     private fun missingRequiredSlot(

@@ -828,3 +828,9 @@ When building any screen that surfaces models — whether in Settings, Voice Pre
 Agent Configuration, or a dedicated Model Management screen — read
 [`model-availability-ux-patterns.md`](./model-availability-ux-patterns.md) first.
 Do not invent parallel model states or action labels.
+
+## Lock-screen opt-in row (#2673)
+
+- Where: Voice settings, above speech recognition. One switch row, 48dp minimum height.
+- Turning on shows a one-time explanation dialog (Turn on / Cancel). If the phone locks while it is open, the dialog is replaced by "Unlock your phone to turn this on." and nothing is switched on.
+- Turning off is immediate. The opt-in is switched on only while the phone is unlocked.

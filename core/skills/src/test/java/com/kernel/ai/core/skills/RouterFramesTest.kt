@@ -339,6 +339,7 @@ class RouterFramesTest {
         "send_sms" to "text Sarah running late",
         "send_email" to "email Sarah the invoice",
         "remove_important_date" to "remove Sarah's birthday",
+        "remove_from_list" to "remove milk from my shopping list",
     )
 
     @Nested
@@ -347,11 +348,15 @@ class RouterFramesTest {
 
         @Test
         fun `every HIGH contract has a sample phrasing, so the block below covers it`() {
-            assertEquals(HIGH_SAMPLES.keys, IntentContractRegistry().intentsWithRisk(IntentRiskLevel.HIGH))
+            // #2673: forget_memory, confirm_forget_memory and run_js are HIGH but reach the gate from chat or the
+            // model, not from a router regex, so they need no router sample. The frame rule still covers them.
+            val routerHigh = IntentContractRegistry().intentsWithRisk(IntentRiskLevel.HIGH) -
+                setOf("forget_memory", "confirm_forget_memory", "run_js")
+            assertEquals(HIGH_SAMPLES.keys, routerHigh)
         }
 
         @ParameterizedTest(name = "[{index}] {0}")
-        @ValueSource(strings = ["make_call", "send_sms", "send_email", "remove_important_date"])
+        @ValueSource(strings = ["make_call", "send_sms", "send_email", "remove_important_date", "remove_from_list"])
         fun `a HIGH intent is a statement under I need to`(intent: String) {
             val sample = HIGH_SAMPLES.getValue(intent)
             assertEquals("$intent", intentOf(router.route(sample)), "sample for $intent must route to it alone")
@@ -359,7 +364,7 @@ class RouterFramesTest {
         }
 
         @ParameterizedTest(name = "[{index}] {0}")
-        @ValueSource(strings = ["make_call", "send_sms", "send_email", "remove_important_date"])
+        @ValueSource(strings = ["make_call", "send_sms", "send_email", "remove_important_date", "remove_from_list"])
         fun `a HIGH intent is a question under can I`(intent: String) {
             val sample = HIGH_SAMPLES.getValue(intent)
             assertFrame("can I $sample", FallThroughFrame.Question)

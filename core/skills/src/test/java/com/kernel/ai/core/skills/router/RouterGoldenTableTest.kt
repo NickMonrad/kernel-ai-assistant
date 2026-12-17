@@ -31,6 +31,18 @@ class RouterGoldenTableTest {
     /** One routed row: [observed] is the router's result (or the thrown error), [failure] the reason it misses. */
     internal class Observed(val row: GoldenRow, val failure: String?, val observed: String, val elapsedMs: Double)
 
+    /**
+     * #2647 L1: a hold-out row's failure message names only its id. Its phrase, and the result the router gave for
+     * it, are never printed. Every other row keeps the full reason.
+     */
+    internal fun message(row: GoldenRow, text: String): String =
+        if (isHoldout(row)) "hold-out row ${row.id} failed" else text
+
+    private fun isHoldout(row: GoldenRow): Boolean = "holdout" in row.tags
+
+    /** Source prefixes whose hold-out rows are "blind": the router was never tuned against them (#2647 H1). */
+    private val BLIND_PREFIXES = setOf("owner", "harness", "review", "issue")
+
     @TestFactory
     fun golden(): Stream<DynamicTest> {
         val text = javaClass.classLoader?.getResourceAsStream(RouterGolden.RESOURCE)
@@ -56,8 +68,11 @@ class RouterGoldenTableTest {
         val tests: List<DynamicTest> = observed.map { o: Observed ->
             DynamicTest.dynamicTest("${o.row.status} ${o.row.id}") {
                 when (o.row.status) {
-                    "pass" -> assertTrue(o.failure == null, "pass row regressed: \"${o.row.phrase}\": ${o.failure}")
-                    "known_fail" -> RouterGolden.problem(o.row, o.failure, o.observed)?.let { throw AssertionError(it) }
+                    "pass" -> if (o.failure != null) {
+                        val phrase = if (isHoldout(o.row)) "" else "\"${o.row.phrase}\": "
+                        throw AssertionError(message(o.row, "pass row regressed: $phrase${o.failure}"))
+                    }
+                    "known_fail" -> RouterGolden.problem(o.row, o.failure, o.observed)?.let { throw AssertionError(message(o.row, it)) }
                     else -> Assumptions.assumeTrue(false, "decision row: reported, not scored")
                 }
             }
@@ -96,6 +111,14 @@ class RouterGoldenTableTest {
         val holdoutLine = "golden: hold-out pass $holdoutPass/${holdout.size} (${"%.1f".format(pct(holdoutPass, holdout.size))}%)," +
             " tuned pass $tunedPass/${tuned.size} (${"%.1f".format(pct(tunedPass, tuned.size))}%)"
         println(holdoutLine)
+        // Headline: the blind hold-out rate (owner, harness, review, issue), then the split by source prefix (#2647 H1).
+        val blind = holdout.filter { it.row.source.substringBefore(':') in BLIND_PREFIXES }
+        val blindPass = blind.count { it.failure == null }
+        println("golden: blind hold-out pass $blindPass/${blind.size} (${"%.1f".format(pct(blindPass, blind.size))}%)" +
+            " [owner, harness, review, issue]")
+        holdout.groupBy { it.row.source.substringBefore(':') }.toSortedMap().forEach { (prefix, v) ->
+            println("golden: hold-out source $prefix pass ${v.count { it.failure == null }}/${v.size}")
+        }
         // Per-pattern pass rates, split tuned vs hold-out (#2623 owner ruling, 16 Dec).
         val byPattern = JSONObject()
         scored.flatMap { o -> o.row.tags.filter { it.startsWith("pattern:") }.map { it to o } }
@@ -122,8 +145,8 @@ class RouterGoldenTableTest {
                     .put("status", o.row.status)
                     .put("review", o.row.review)
                     .put("pass", o.failure == null)
-                    .put("observed", o.observed)
-                    .put("reason", o.failure ?: "")
+                    .put("observed", if (isHoldout(o.row)) "withheld" else o.observed)
+                    .put("reason", if (isHoldout(o.row)) "withheld" else o.failure ?: "")
                     .put("source", o.row.source)
                     .put("elapsedMs", o.elapsedMs),
             )
@@ -147,6 +170,9 @@ class RouterGoldenTableTest {
                 .put("rate", pct(fallThroughs, scored.size)))
             .put("holdout", JSONObject().put("scored", holdout.size).put("pass", holdoutPass)
                 .put("rate", pct(holdoutPass, holdout.size)))
+            .put("holdoutBlind", JSONObject().put("scored", blind.size).put("pass", blindPass)
+                .put("rate", pct(blindPass, blind.size)))
+            .put("holdoutBySource", rateMap(holdout) { it.row.source.substringBefore(':') })
             .put("tuned", JSONObject().put("scored", tuned.size).put("pass", tunedPass)
                 .put("rate", pct(tunedPass, tuned.size)))
             .put("direct", JSONObject().put("scored", direct.size).put("fallThrough", directFallThrough)
