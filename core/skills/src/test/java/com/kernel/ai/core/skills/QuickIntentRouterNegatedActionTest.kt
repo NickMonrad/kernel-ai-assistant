@@ -178,8 +178,9 @@ class QuickIntentRouterNegatedActionTest {
         /** F1: (input, intent, param key, expected value) on the base branch. A null intent means base falls through. */
         @JvmStatic
         fun payloadInputs(): Stream<Arguments> = Stream.of(
-            Arguments.of("text mum I can't come tonight", "send_sms", "contact", "mum I can't come tonight"),
-            Arguments.of("text dad I won't be home for dinner", "send_sms", "contact", "dad I won't be home for dinner"),
+            // The contact is the name only; the body is the message (ADR 0023 frame 9, #2637).
+            Arguments.of("text mum I can't come tonight", "send_sms", "contact", "mum"),
+            Arguments.of("text dad I won't be home for dinner", "send_sms", "contact", "dad"),
             Arguments.of("message Sam that we don't need milk", "send_sms", "message", "we don't need milk"),
             Arguments.of("remind me at 5pm to tell mum I can't come", "add_reminder", "item", "tell mum I can't come"),
             Arguments.of("remember that Sarah can't play on Saturdays", "save_memory", "content", "Sarah can't play on Saturdays"),

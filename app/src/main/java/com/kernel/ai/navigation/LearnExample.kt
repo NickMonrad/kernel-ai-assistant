@@ -180,7 +180,7 @@ val allLearnExamples: List<LearnExample> = listOf(
         expectedMode = ExpectedLearnMode.QirIntent, expectedRoute = "send_sms"),
     LearnExample("people_email_school", "Email school that Freyja is sick today", category = "People & communication",
         expectedMode = ExpectedLearnMode.QirSlotFill, expectedRoute = "send_email",
-        expectedMissingSlot = "body"),
+        expectedMissingSlot = "subject"),
     LearnExample("people_text_dad", "Text Dad that I'm on my way", category = "People & communication",
         expectedMode = ExpectedLearnMode.QirIntent, expectedRoute = "send_sms"),
     LearnExample("people_call_mum", "Call Mum", category = "People & communication",
