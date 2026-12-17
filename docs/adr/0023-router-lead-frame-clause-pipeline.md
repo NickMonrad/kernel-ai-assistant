@@ -550,7 +550,22 @@ Answered, 13 Dec 2026:
   - **Derived from D2 and D8, not separately ruled:** a timed noun phrase ("don't forget the dentist at 3
     tomorrow") is a reminder, like a timed "don't forget to X".
 
-No decisions are open.
+**Amendments made in PR 4 (#2636, 17 Dec 2026):**
+
+- **Owner ruling, calendar requests in frame 7 (17 Dec 2026, issue #2636).** A task that would create a calendar event
+  on its own (calendar or schedule wording, or a meeting or appointment with a time) creates the event, as rule 1 runs
+  `set_alarm`. The rule reads X's route, not its wording: "remember to put the dentist in my calendar for Friday at 2"
+  and "remember to schedule a meeting with Sarah tomorrow at 10" create the event. "Remember to book the dentist on
+  Friday at 2" is a reminder (rule 4), and "remember to book the dentist" is a to-do (rule 5). Implemented as a rule-1
+  sibling (`create_calendar_event` with a calendar verb at X's first token), so `create_calendar_event` keeps kind CLOCK.
+- **Frame 8 (forget that Q) reads no command.** The recursive `routeUnguarded(query)` veto is removed. It ran the
+  remainder as a command, so "forget that the lamp is on" could switch a device on. The remainder is never routed:
+  the command-head vetoes (`FORGET_COMMAND_START_RE`, `FORGET_AND_COMMAND_RE`) still decide, because dropping them
+  turns "forget that set a timer for 5" into a memory.
+- **Frames 6 and 7 leave named dates to the important-date rules.** "remember that Emily's birthday is 19 November" and
+  "don't forget to add Dad's birthday on 5 May" keep `save_important_date`.
+
+Open for the owner: `clock.remember_wake_me_at_6` (ADR rule 1 and the golden row disagree on "wake me up at 6": alarm path with no am or pm question, or a bare-hour am or pm question).
 
 ## References
 

@@ -69,7 +69,7 @@ class InflectMicroOnnxRunner(
      */
     fun synthesize(
         phonemeText: String,
-        speed: Float = 1.0f,
+        speed: Float,
         variation: Float = 0.667f,
         seed: Long = 0L,
     ): InflectOnnxSynthesis {
