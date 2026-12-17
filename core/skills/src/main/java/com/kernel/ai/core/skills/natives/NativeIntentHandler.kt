@@ -2716,10 +2716,11 @@ class NativeIntentHandler @Inject constructor(
         val triggerAt = targetDate.atTime(targetTime).atZone(clock.zone).toInstant().toEpochMilli()
         val now = clock.millis()
         if (triggerAt <= now) {
-            val message = if (params[DAY_CUE_PARAM] == "tonight" && targetDate == nowDateTime.toLocalDate()) {
-                passedTonightMessage(targetTime)
-            } else {
-                "That time is in the past. Please specify a future date and time."
+            val message = when {
+                params[DAY_CUE_PARAM] == "tonight" && targetDate == nowDateTime.toLocalDate() -> passedTonightMessage(targetTime)
+                // #2698: a time that has passed on a day the user named is asked about, never moved on silently.
+                dayRaw != null -> passedDayMessage(targetTime, isToday = targetDate == nowDateTime.toLocalDate())
+                else -> "That time is in the past. Please specify a future date and time."
             }
             return SkillResult.Failure("add_reminder", message)
         }
@@ -3065,6 +3066,20 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
+
+    /**
+     * The question for a reminder whose named day has passed (#2698). On today it asks whether tomorrow was meant, so a
+     * "today at 9" said after 9 am is not moved on silently. On a later day, which the handler only reaches for a
+     * date already past this year, it asks for a later time.
+     */
+    private fun passedDayMessage(time: LocalTime, isToday: Boolean): String {
+        val formatted = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+        return if (isToday) {
+            "$formatted today has already passed. Did you mean tomorrow at $formatted?"
+        } else {
+            "That time has already passed. Did you mean a later time?"
+        }
+    }
 
     /** "11:00 pm tonight has passed" with the tomorrow suggestion (#2132). */
     private fun passedTonightMessage(time: LocalTime): String {

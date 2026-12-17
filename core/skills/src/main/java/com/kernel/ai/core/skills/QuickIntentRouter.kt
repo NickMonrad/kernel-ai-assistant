@@ -1112,15 +1112,67 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?<!\b(?:the|a|an|this|some|in|to|of|for|with|from|into|my|your|our|his|her|their)\s)(?:next\s+)?(?:mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:this\s+|next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?<!\b(?:the|a|an|this|some|in|to|of|for|with|from|into|my|your|our|his|her|their)\s)(?:next\s+)?(?:mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
-                val dayToken = match.groupValues[2].trim().lowercase().let { if (it.startsWith("this")) "tonight" else it }
+                val dayToken = reminderDayToken(match.groupValues[2])
                 buildMap {
                     put("item", normalizeReminderItem(match.groupValues[1]))
                     put("day", normalizeDayName(dayToken))
                     putAll(reminderTimeParams(timeWithDayPart(match.groupValues[4].trim(), match.groupValues[3]), dayToken, input))
+                }
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        // #2698: a dated reminder keeps its date. "remind me to pay rent on the 20th at 7", "remind me on 3 January at 10 to
+        // pay the power", and "set a reminder for the 3rd of January at 10" (no task: the item is asked). The date is the day
+        // the handler resolves (next occurrence, rolling forward once passed); the time reads by the bare-hour rule.
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = Regex(
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+on\s+($REMIND_DATE)\s+(?:at|by)\s+(\S.*?)[\s.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, input ->
+                val dayToken = reminderDateToken(match.groupValues[2])
+                buildMap {
+                    put("item", normalizeReminderItem(match.groupValues[1]))
+                    put("day", dayToken)
+                    putAll(reminderTimeParams(match.groupValues[3].trim(), dayToken, input))
+                }
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = Regex(
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:on\s+)?($REMIND_DATE)\s+(?:at|by)\s+(\S.*?)\s+to\s+(\S.*)""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, input ->
+                val dayToken = reminderDateToken(match.groupValues[1])
+                buildMap {
+                    put("item", normalizeReminderItem(match.groupValues[3]))
+                    put("day", dayToken)
+                    putAll(reminderTimeParams(match.groupValues[2].trim(), dayToken, input))
+                }
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = Regex(
+                """^(?:set|create|make)\s+(?:an?\s+)?reminder\s+(?:for|on)\s+($REMIND_DATE)\s+(?:at|by)\s+(\S.*?)(?:\s+to\s+(\S.*?))?[\s.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, input ->
+                val dayToken = reminderDateToken(match.groupValues[1])
+                buildMap {
+                    // No task: the item is left out, so the router asks for it (a required slot).
+                    match.groupValues[3].takeIf { it.isNotBlank() }?.let { put("item", normalizeReminderItem(it)) }
+                    put("day", dayToken)
+                    putAll(reminderTimeParams(match.groupValues[2].trim(), dayToken, input))
                 }
             },
             requiredSlots = slotContract("add_reminder"),
@@ -6013,6 +6065,9 @@ class QuickIntentRouter(
      */
     private val REMIND_OWN_TIME_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
 
+    /** A dated time inside a remind task: "on the 20th at 7", "on 3 January by 10" (#2698). */
+    private val REMIND_DATED_TIME_RE = Regex("""\s+on\s+$REMIND_DATE\s+(?:at|by)\s""", RegexOption.IGNORE_CASE)
+
     /** Clock intents that cancel or stop an alarm or timer: a trailing "at T" or "on DAY" belongs to the reminder. */
     private val REMIND_CANCEL_CLOCK_INTENTS = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
 
@@ -6038,6 +6093,8 @@ class QuickIntentRouter(
         // A set or add task keeps its own time in the item. Any other task (a task that is not a clock command, or a
         // cancel or stop) may carry its own time or day, read here. A schedule this reading cannot place is left to the
         // router as before.
+        // #2698: a task with a dated time ("pay rent on the 20th at 7") is read by the dated patterns, which keep the date.
+        if (REMIND_DATED_TIME_RE.containsMatchIn(parts.payload)) return null
         val tail = if (clockIntentOf(parts.payload) in REMIND_OWN_TIME_INTENTS) {
             RouterFrames.RemindTail(parts.payload, null, null)
         } else {
@@ -7197,6 +7254,58 @@ class QuickIntentRouter(
             "minutes" -> amount * 60
             "seconds" -> amount
             else -> amount * 60
+        }
+
+        private const val REMIND_MONTH =
+            "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+        /**
+         * A calendar date said in a reminder (#2698): an ordinal with its suffix ("the 20th"), a day and month ("3rd of
+         * January", "3 January"), a month and day ("January 3"), or "christmas day". Ordinal suffixes are required, so
+         * "the 20 dollars" is not a date. Each form is one group, read by [reminderDateToken].
+         */
+        private const val REMIND_DATE =
+            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?|the\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)\\s+(?:of\\s+)?$REMIND_MONTH|(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|" +
+                "$REMIND_MONTH\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?|christmas(?:\\s+day)?)"
+
+        /**
+         * The day word of a reminder pattern: whitespace collapsed, "this evening" as the evening cue ("tonight"), and
+         * "this <weekday>" kept as said, so the handler reads "this thursday" as today on a Thursday (#2698).
+         */
+        private fun reminderDayToken(raw: String): String {
+            val day = raw.trim().lowercase().replace(Regex("""\s+"""), " ")
+            return if (day == "this evening") "tonight" else day
+        }
+
+        /**
+         * A dated reminder's day ("the 20th", "the 20", "3rd of January", "January 3", "christmas day") as the handler
+         * reads it: the calendar date form, a bare day number given its ordinal suffix, the month capitalised, and "the"
+         * dropped (#2698).
+         */
+        private fun reminderDateToken(raw: String): String {
+            // "next tuesday the 5th": the date is the 5th; the weekday and "this"/"next" are not part of the date (#2698).
+            val words = raw.trim().lowercase().replace(Regex("""\s+"""), " ").split(" ")
+                .filter { it != "the" && it != "this" && it != "next" && it !in WEEKDAY_WORDS_FOR_DATE }
+            if (words == listOf("christmas", "day")) return "Christmas"
+            return words.joinToString(" ") { word ->
+                when {
+                    word == "of" -> word
+                    word.all { it.isDigit() } -> ordinalOf(word.toInt())
+                    word[0].isDigit() -> word
+                    else -> word.replaceFirstChar { it.uppercase() }
+                }
+            }
+        }
+
+        private val WEEKDAY_WORDS_FOR_DATE = setOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+        /** The English ordinal of [day] (1 to 31): "1st", "2nd", "3rd", "11th", "20th". */
+        private fun ordinalOf(day: Int): String = when {
+            day in 11..13 -> "${day}th"
+            day % 10 == 1 -> "${day}st"
+            day % 10 == 2 -> "${day}nd"
+            day % 10 == 3 -> "${day}rd"
+            else -> "${day}th"
         }
 
         private fun normalizeDayName(day: String): String = when (day) {

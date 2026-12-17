@@ -1,0 +1,155 @@
+package com.kernel.ai.core.skills
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import java.time.LocalDateTime
+
+/**
+ * #2698: a reminder's day and date reach the handler. "this <weekday>" keeps its word (so the handler reads a Thursday
+ * as today on a Thursday), a dated phrase keeps its date ("on the 20th at 7", "on 3 January at 10", "christmas day"),
+ * and the bare-hour rule (#2615) still gives the time. Fixed clocks, so every row is the same on any day.
+ */
+class ReminderDayDateRouterTest {
+
+    /** Mon 21 Dec 2026 10:00. */
+    private val monday10 = LocalDateTime.of(2026, 12, 21, 10, 0)
+    /** Fri 18 Dec 2026 21:30. */
+    private val friday2130 = LocalDateTime.of(2026, 12, 18, 21, 30)
+    /** Fri 25 Dec 2026 10:00: a date earlier this month rolls to next month. */
+    private val december25 = LocalDateTime.of(2026, 12, 25, 10, 0)
+    /** Thu 31 Dec 2026 10:00: the last day of the month. */
+    private val lastDay = LocalDateTime.of(2026, 12, 31, 10, 0)
+
+    private fun params(now: LocalDateTime, phrase: String): Map<String, String> {
+        val result = QuickIntentRouter(clock = { now }).route(phrase)
+        return assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result, "route('$phrase')")
+            .intent.params
+    }
+
+    @Test
+    fun `this friday at 3 on a Monday keeps this friday and reads 15 00`() {
+        val p = params(monday10, "remind me this Friday at 3 to call mum")
+        assertEquals("call mum", p["item"])
+        assertEquals("this friday", p["day"])
+        assertEquals("15:00", p["time"])
+    }
+
+    @Test
+    fun `this thursday at 9 on a Thursday keeps this thursday for the handler, which reads it as today`() {
+        val thursday10 = LocalDateTime.of(2026, 12, 17, 10, 0)
+        val p = params(thursday10, "remind me this thursday at 9 to call mum")
+        assertEquals("call mum", p["item"])
+        assertEquals("this thursday", p["day"])
+        assertEquals("09:00", p["time"])
+    }
+
+    @Test
+    fun `this weekday is not absorbed into the task`() {
+        assertEquals("ring Aroha", params(friday2130, "remind me to ring Aroha this Friday at 4")["item"])
+        assertEquals("this friday", params(friday2130, "remind me to ring Aroha this Friday at 4")["day"])
+        assertEquals("call mum", params(monday10, "could you remind me to call mum this friday at 4")["item"])
+        assertEquals("call the dentist", params(monday10, "remind me to call the dentist this monday at 10")["item"])
+    }
+
+    @Test
+    fun `today at 9 on a Friday at 21 30 keeps today, so the handler asks rather than moving it`() {
+        val p = params(friday2130, "remind me today at 9 to take the bins out")
+        assertEquals("today", p["day"])
+        assertEquals("09:00", p["time"])
+    }
+
+    @Test
+    fun `on the 20th at 7 keeps its date and reads the bare hour as pm`() {
+        val p = params(december25, "remind me on the 20th at 7 to pay rent")
+        assertEquals("pay rent", p["item"])
+        assertEquals("20th", p["day"])
+        assertEquals("19:00", p["time"])
+    }
+
+    @ParameterizedTest(name = "{0} -> item={1}, day={2}, time={3}")
+    @CsvSource(
+        "remind me to pay rent on the 20th at 7,pay rent,20th,19:00",
+        "remind me to ring mum on the 20 at 7,ring mum,20th,19:00",
+        "remind me to wash the car on the 2nd at 9 am,wash the car,2nd,9:00",
+        "remind me to pay the power on 3 January at 10,pay the power,3rd January,10:00",
+        "remind me on 3 January at 10 to pay the power,pay the power,3rd January,10:00",
+        "remind me next Tuesday the 5th at 8 to renew the car rego,renew the car rego,5th,08:00",
+        "please remind me on christmas day at 7 to buy a tree,buy a tree,Christmas,19:00",
+    )
+    fun `a dated phrase keeps its date in every word order`(phrase: String, item: String, day: String, time: String) {
+        val p = params(december25, phrase)
+        assertEquals(item, p["item"])
+        assertEquals(day, p["day"])
+        assertEquals(time, p["time"])
+    }
+
+    @Test
+    fun `set a reminder for the 3rd of January at 10 with a task keeps the date`() {
+        val p = params(monday10, "set a reminder for the 3rd of January at 10 to pay the power")
+        assertEquals("pay the power", p["item"])
+        assertEquals("3rd of January", p["day"])
+        assertEquals("10:00", p["time"])
+    }
+
+    @Test
+    fun `set a reminder for a date with no task asks for the item and keeps the date`() {
+        val result = QuickIntentRouter(clock = { monday10 })
+            .route("set a reminder for the 3rd of January at 10")
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("add_reminder", needs.intent.intentName)
+        assertEquals("item", needs.missingSlot.name)
+        assertEquals("3rd of January", needs.intent.params["day"])
+        assertEquals("10:00", needs.intent.params["time"])
+    }
+
+    @Test
+    fun `tomorrow at 2 is still 14 00 and still the alarm route`() {
+        val result = QuickIntentRouter(clock = { monday10 }).route("remind me tomorrow at 2")
+        val intent = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result).intent
+        assertEquals("set_alarm", intent.intentName)
+        assertEquals("14:00", intent.params["time"])
+        assertEquals("tomorrow", intent.params["day"])
+    }
+
+    @ParameterizedTest(name = "{0} stays as it was")
+    @CsvSource(
+        "remind me about the 20 dollars",
+        "remind me to pay 20 dollars",
+    )
+    fun `a number that is not a date is not read as one`(phrase: String) {
+        val result = QuickIntentRouter(clock = { monday10 }).route(phrase)
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("time", needs.missingSlot.name)
+        assertEquals(null, needs.intent.params["day"])
+    }
+
+    @Test
+    fun `a dated phrase on the last day of the month is still read as that date`() {
+        val p = params(lastDay, "remind me to pay rent on the 2nd at 9")
+        assertEquals("2nd", p["day"])
+        assertEquals("09:00", p["time"])
+    }
+
+    @Test
+    fun `this monday at 9 with no task falls through to the model, not to a silent day`() {
+        val result = QuickIntentRouter(clock = { monday10 }).route("remind me this Monday at 9")
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result)
+    }
+
+    @Test
+    fun `remind me in 10 minutes still gives the relative time`() {
+        val p = params(monday10, "remind me in 10 minutes to check the oven")
+        assertEquals("10:10", p["time"])
+    }
+
+    @Test
+    fun `set an alarm for 6 still asks morning or evening`() {
+        val result = QuickIntentRouter(clock = { monday10 }).route("set an alarm for 6")
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("set_alarm", needs.intent.intentName)
+        assertEquals("time_of_day", needs.missingSlot.name)
+    }
+}

@@ -6063,7 +6063,7 @@ class NativeIntentHandlerTest {
             val now = LocalDateTime.of(2026, 11, 27, 20, 0)
             val result = handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "bins", "day" to "today", "time" to "19:00"))
             assertEquals(
-                SkillResult.Failure("add_reminder", "That time is in the past. Please specify a future date and time."),
+                SkillResult.Failure("add_reminder", "7:00 pm today has already passed. Did you mean tomorrow at 7:00 pm?"),
                 result,
             )
         }
@@ -6082,6 +6082,84 @@ class NativeIntentHandlerTest {
                     "11:00 pm tonight has passed. Say 'tomorrow at 11:00 pm' to set it for tomorrow.",
                 ),
                 result,
+            )
+        }
+
+        /** The reminder's due time for a dated handler call on the fixed clock [now] (#2698). */
+        private fun dueAtFor(now: LocalDateTime, day: String, time: String): Long? {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "call mum", "day" to day, "time" to time))
+            return if (insertedItemSlot.isCaptured) insertedItemSlot.captured.dueAt else null
+        }
+
+        private fun zoned(date: LocalDate, time: LocalTime): Long =
+            date.atTime(time).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        @Test
+        fun `add_reminder this thursday at a passed time on that Thursday asks, and does not move to next week`() {
+            val now = LocalDateTime.of(2026, 12, 17, 10, 0)
+            val result = handleIntent(
+                handlerAt(now),
+                "add_reminder",
+                mapOf("item" to "call mum", "day" to "this thursday", "time" to "09:00"),
+            )
+            assertEquals(
+                SkillResult.Failure("add_reminder", "9:00 am today has already passed. Did you mean tomorrow at 9:00 am?"),
+                result,
+            )
+        }
+
+        @Test
+        fun `add_reminder this thursday said on a Monday is the Thursday of this week`() {
+            val now = LocalDateTime.of(2026, 12, 21, 10, 0)
+            assertEquals(
+                zoned(LocalDate.of(2026, 12, 24), LocalTime.of(9, 0)),
+                dueAtFor(now, "this thursday", "09:00"),
+            )
+        }
+
+        @Test
+        fun `add_reminder today at 9 said at 21 30 asks rather than moving to tomorrow`() {
+            val now = LocalDateTime.of(2026, 12, 18, 21, 30)
+            val result = handleIntent(
+                handlerAt(now),
+                "add_reminder",
+                mapOf("item" to "take the bins out", "day" to "today", "time" to "09:00"),
+            )
+            assertEquals(
+                SkillResult.Failure("add_reminder", "9:00 am today has already passed. Did you mean tomorrow at 9:00 am?"),
+                result,
+            )
+        }
+
+        @Test
+        fun `add_reminder on the 20th at 7 said on the 25th rolls to next month`() {
+            val now = LocalDateTime.of(2026, 12, 25, 10, 0)
+            assertEquals(
+                zoned(LocalDate.of(2027, 1, 20), LocalTime.of(19, 0)),
+                dueAtFor(now, "20th", "19:00"),
+            )
+        }
+
+        @Test
+        fun `add_reminder on the 20th at 7 said on the 18th keeps December`() {
+            val now = LocalDateTime.of(2026, 12, 18, 10, 0)
+            assertEquals(
+                zoned(LocalDate.of(2026, 12, 20), LocalTime.of(19, 0)),
+                dueAtFor(now, "20th", "19:00"),
+            )
+        }
+
+        @Test
+        fun `add_reminder 3rd of January at 10 said in December is January of next year`() {
+            val now = LocalDateTime.of(2026, 12, 21, 10, 0)
+            assertEquals(
+                zoned(LocalDate.of(2027, 1, 3), LocalTime.of(10, 0)),
+                dueAtFor(now, "3rd of January", "10:00"),
             )
         }
 
