@@ -623,7 +623,7 @@ class ActionsViewModelTest {
         runTest(dispatcher) {
             viewModel.executeAction("Remind me to buy milk tomorrow")
             advanceUntilIdle()
-            viewModel.onSlotReply("6")
+            viewModel.onSlotReply("this evening at 4")
             advanceUntilIdle()
             assertEquals("time_of_day", viewModel.pendingSlot.value?.request?.missingSlot?.name)
 
@@ -942,14 +942,16 @@ class ActionsViewModelTest {
     fun `reminder item reply with a bare hour on tomorrow asks morning or evening and keeps the day`() = runTest(dispatcher) {
         viewModel.executeAction("Set a reminder")
         advanceUntilIdle()
-        viewModel.onSlotReply("ring mum tomorrow at 6")
+        viewModel.onSlotReply("ring mum tomorrow")
+        advanceUntilIdle()
+        viewModel.onSlotReply("this evening at 4")
         advanceUntilIdle()
 
         val pending = requireNotNull(viewModel.pendingSlot.value).request
         assertEquals("time_of_day", pending.missingSlot.name)
         assertEquals("ring mum", pending.existingParams["item"])
         assertEquals("tomorrow", pending.existingParams["day"])
-        assertEquals("06:00", pending.existingParams["bare_time"])
+        assertEquals("04:00", pending.existingParams["bare_time"])
     }
 
     @Test
@@ -1061,7 +1063,9 @@ class ActionsViewModelTest {
     fun `unclear spoken answer to morning or evening is asked again with an apology`() = runTest(dispatcher) {
         viewModel.executeAction("Set a reminder")
         advanceUntilIdle()
-        viewModel.onSlotReply("ring mum tomorrow at 6")
+        viewModel.onSlotReply("ring mum tomorrow")
+        advanceUntilIdle()
+        viewModel.onSlotReply("this evening at 4")
         advanceUntilIdle()
         viewModel.onSlotReply("yes please")
         advanceUntilIdle()
@@ -1069,7 +1073,7 @@ class ActionsViewModelTest {
         val pending = requireNotNull(viewModel.pendingSlot.value).request
         assertEquals("time_of_day", pending.missingSlot.name)
         assertEquals("Sorry, I didn't catch that. Morning or evening?", pending.missingSlot.promptTemplate)
-        assertEquals("06:00", pending.existingParams["bare_time"])
+        assertEquals("04:00", pending.existingParams["bare_time"])
     }
 
     @Test
@@ -1151,7 +1155,7 @@ class ActionsViewModelTest {
     }
 
     @Test
-    fun `spoken tens and unit minute answers the time after tomorrow at six`() = runTest(dispatcher) {
+    fun `spoken tens and unit minute answers the time on tomorrow after an evening hour`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         every { skillRegistry.get(any()) } answers {
             when (firstArg<String>()) {
@@ -1159,9 +1163,9 @@ class ActionsViewModelTest {
                 else -> null
             }
         }
-        viewModel.executeAction("Remind me to buy milk")
+        viewModel.executeAction("Remind me to buy milk tomorrow")
         advanceUntilIdle()
-        viewModel.onSlotReply("tomorrow at 6")
+        viewModel.onSlotReply("this evening at 4")
         advanceUntilIdle()
         viewModel.onSlotReply("seven twenty one pm")
         advanceUntilIdle()
@@ -1349,16 +1353,14 @@ class ActionsViewModelTest {
     }
 
     @Test
-    fun `spoken half past 7 asks morning or evening and the answer sets 19 30`() = runTest(dispatcher) {
+    fun `spoken half past 7 on a named day is 19 30 with no morning or evening question`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         stubRunIntent(runIntentSkill)
         viewModel.executeAction("Remind me to buy milk tomorrow", InputMode.Voice)
         advanceUntilIdle()
         viewModel.onSlotReply("half past 7")
         advanceUntilIdle()
-        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
-        viewModel.onSlotReply("in the evening")
-        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
         assertEquals("19:30", runIntentSkill.calls.single().arguments["time"])
     }
 
