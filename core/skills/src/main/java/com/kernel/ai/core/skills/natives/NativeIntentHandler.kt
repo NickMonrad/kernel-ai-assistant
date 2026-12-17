@@ -36,6 +36,7 @@ import com.kernel.ai.core.memory.clock.SchedulingWarning
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.dao.ListItemDao
 import com.kernel.ai.core.memory.dao.ListNameDao
+import com.kernel.ai.core.memory.entity.ImportantDateEntity
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
@@ -2841,7 +2842,10 @@ class NativeIntentHandler @Inject constructor(
                 "Could not parse date '$rawDate' — use a date like '15 March' or '22 June 2018'.",
             )
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
-        val storedLabel = resolveStoredImportantDateLabel(label, userName)
+        // #2684: the router's label slot can capture filler prefixes ("called Gate test day");
+        // strip them so the stored label matches later removals.
+        val cleanedLabel = stripImportantDateLabelFiller(label)
+        val storedLabel = resolveStoredImportantDateLabel(cleanedLabel, userName)
         runBlocking {
             importantDateRepository.save(
                 label = storedLabel,
@@ -2852,11 +2856,28 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val displayDate = formatImportantDate(parsed.month, parsed.day, parsed.year)
-        val confirmation = buildImportantDateConfirmation(label, storedLabel, displayDate)
+        val confirmation = buildImportantDateConfirmation(cleanedLabel, storedLabel, displayDate)
         return SkillResult.DirectReply(
             confirmation,
             spokenSummary = confirmation,
         )
+    }
+
+    // #2684: filler prefixes the label slot can capture. ICU-compatible: no lookbehind.
+    private val IMPORTANT_DATE_LABEL_FILLER_PREFIX = Regex(
+        "^(?:(?:that|which|it)\\s+(?:is|was)\\s+)?(?:called|named|known\\s+as|dubbed)\\s+",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun stripImportantDateLabelFiller(label: String): String {
+        val trimmed = label.trim()
+        var cleaned = trimmed
+        var previous: String
+        do {
+            previous = cleaned
+            cleaned = IMPORTANT_DATE_LABEL_FILLER_PREFIX.replace(cleaned, "").trim()
+        } while (cleaned != previous && cleaned.isNotBlank())
+        return cleaned.ifBlank { trimmed }
     }
 
     private fun canonicalSelfImportantDateLabel(label: String): String? =
@@ -2917,19 +2938,94 @@ class NativeIntentHandler @Inject constructor(
         val label = params["label"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("remove_important_date", "No label specified")
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
-        val candidateLabels = importantDateLabelCandidates(label, userName)
-        val removedLabel = runBlocking {
-            candidateLabels.firstNotNullOfOrNull { candidate ->
-                val existing = importantDateRepository.findByLabel(candidate) ?: return@firstNotNullOfOrNull null
-                val deleted = importantDateRepository.deleteByLabel(candidate)
-                existing.label.takeIf { deleted > 0 }
+        val dates = runBlocking { importantDateRepository.getAll() }
+        val matches = matchImportantDates(label, userName, dates)
+        return when {
+            matches.isEmpty() -> importantDateNotFoundReply(label)
+            matches.size > 1 -> SkillResult.DirectReply(
+                "I found more than one matching date. Which date did you mean?",
+            )
+            else -> {
+                val match = matches.single()
+                val deleted = runBlocking { importantDateRepository.deleteByLabel(match.label) }
+                if (deleted > 0) {
+                    SkillResult.DirectReply("Removed important date ${match.label}.")
+                } else {
+                    importantDateNotFoundReply(label)
+                }
             }
         }
-        return if (removedLabel != null) {
-            SkillResult.DirectReply("Removed important date $removedLabel.")
-        } else {
-            SkillResult.DirectReply("I couldn't find an important date named ${label.trim()}.")
+    }
+
+    private fun importantDateNotFoundReply(label: String): SkillResult =
+        SkillResult.DirectReply("I couldn't find a saved date called $label.")
+
+    /** #2684: case-insensitive, typo-tolerant matching of a requested label against stored dates. */
+    private fun matchImportantDates(
+        label: String,
+        userName: String?,
+        dates: List<ImportantDateEntity>,
+    ): List<ImportantDateEntity> {
+        if (dates.isEmpty()) return emptyList()
+        val requestedKey = normalizeContactLookupKey(label)
+        val requestedTokens = tokenizeContactLookupTerms(label)
+        val candidateKeys = importantDateLabelCandidates(label, userName)
+            .mapTo(mutableSetOf()) { normalizeContactLookupKey(it) }
+        val scored = dates.mapNotNull { entity ->
+            scoreImportantDateMatch(requestedKey, requestedTokens, candidateKeys, entity.label)
+                ?.let { entity to it }
         }
+        if (scored.isEmpty()) return emptyList()
+        val bestScore = scored.maxOf { it.second }
+        return scored.filter { it.second == bestScore }.map { it.first }
+    }
+
+    /** Scores one stored label against the request; null when it is not a match. Reuses the contact
+     * lookup normalisation and Levenshtein helpers (#2684). */
+    private fun scoreImportantDateMatch(
+        requestedKey: String,
+        requestedTokens: List<String>,
+        candidateKeys: Set<String>,
+        storedLabel: String,
+    ): Int? {
+        val storedKey = normalizeContactLookupKey(storedLabel)
+        if (storedKey.isBlank() || requestedKey.isBlank()) return null
+        val storedTokens = storedKey.split(" ").filter { it.isNotBlank() }
+        val requestedPhrase = requestedTokens.joinToString(" ")
+        val fuzzyTokenScore = scoreFuzzyContactTokens(requestedTokens, storedTokens)
+        return when {
+            candidateKeys.contains(storedKey) -> 500
+            storedKey == requestedKey -> 500
+            storedKey.startsWith("$requestedPhrase ") -> 420
+            requestedPhrase.startsWith("$storedKey ") -> 400
+            storedKey.contains(requestedPhrase) -> 300
+            requestedPhrase.contains(storedKey) -> 280
+            requestedTokens.all { storedTokens.contains(it) } -> 260
+            fuzzyTokenScore != null -> fuzzyTokenScore
+            isImportantDateTypoMatch(storedKey, requestedKey) -> 200
+            else -> null
+        }
+    }
+
+    /** Tolerates a single small typo in one token ("gate test days" vs "gate test day") without
+     * conflating genuinely different labels ("mum's" vs "dad's"). */
+    private fun isImportantDateTypoMatch(storedKey: String, requestedKey: String): Boolean {
+        val storedTokens = storedKey.split(" ").filter { it.isNotBlank() }
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        if (storedTokens.size != requestedTokens.size) return false
+        var differences = 0
+        for ((storedToken, requestedToken) in storedTokens.zip(requestedTokens)) {
+            if (storedToken == requestedToken) continue
+            differences += 1
+            if (differences > 1 || !isImportantDateTypoPair(storedToken, requestedToken)) return false
+        }
+        return differences == 1
+    }
+
+    private fun isImportantDateTypoPair(left: String, right: String): Boolean {
+        if (left.length < 3 || right.length < 3) return false
+        if (left.startsWith(right) || right.startsWith(left)) return true
+        return left.take(2) == right.take(2) && levenshteinDistance(left, right) <= 2
     }
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
