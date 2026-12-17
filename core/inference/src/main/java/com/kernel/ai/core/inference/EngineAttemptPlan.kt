@@ -70,6 +70,7 @@ internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = whe
     "requested", "float32", "debug_override" -> EngineInitReason.NORMAL
     "default precision" -> if (ramGated) EngineInitReason.RAM_GATE else EngineInitReason.NORMAL
     "float32 memory short" -> EngineInitReason.MEMORY_SHORT
+    "float32 previous init died" -> EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED
     "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
     "cpu fallback" -> EngineInitReason.CPU_FALLBACK
     else -> EngineInitReason.OTHER
@@ -86,10 +87,11 @@ internal fun planEngineAttempts(
     gpuPreferred: ActivationDataType?,
     float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
     debugOverride: Boolean = false,
+    float32PreviousInitDied: Boolean = false,
 ): List<EngineAttempt> {
     if (requested == BackendType.CPU) return listOf(EngineAttempt(BackendType.CPU, null, "requested"))
     val cpu = EngineAttempt(BackendType.CPU, null, "cpu fallback")
-    val gpu = planGpuAttempts(availMem, gpuPreferred, float32MinAvailMem, debugOverride)
+    val gpu = planGpuAttempts(availMem, gpuPreferred, float32MinAvailMem, debugOverride, float32PreviousInitDied)
     // Below the absolute floor GPU is skipped, and NPU is skipped with it (unchanged behaviour).
     if (gpu.isEmpty()) return listOf(cpu)
     val npu = if (requested == BackendType.NPU) {
@@ -105,12 +107,20 @@ internal fun planEngineAttempts(
  * runs at default precision (reason "float32 memory short"), not on the CPU. The CPU only comes after
  * the GPU attempts fail (see [planEngineAttempts]). A debug override (#968) skips the tier gate, so
  * forced FLOAT32 really runs below it; the absolute GPU floor and the fallback still apply.
+ *
+ * [float32PreviousInitDied] is the #2665 kill guard: the previous FLOAT32 init never reached READY
+ * (a possible lmkd kill), so this launch plans default precision only (reason "float32 previous
+ * init died"). The debug override (#2641) wins over the guard: a forced precision is an explicit
+ * developer choice, so the guard never downgrades it. A launch below [float32MinAvailMem] is
+ * memory-short anyway, so the memory-short reason wins and the guarded launch does not count
+ * toward the clean-launch retry (L-a).
  */
 internal fun planGpuAttempts(
     availMem: Long,
     gpuPreferred: ActivationDataType?,
     float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
     debugOverride: Boolean = false,
+    float32PreviousInitDied: Boolean = false,
 ): List<EngineAttempt> {
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES) return emptyList()
     if (gpuPreferred == null) {
@@ -118,6 +128,9 @@ internal fun planGpuAttempts(
     }
     if (!debugOverride && availMem < float32MinAvailMem) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
+    }
+    if (!debugOverride && float32PreviousInitDied) {
+        return listOf(EngineAttempt(BackendType.GPU, null, "float32 previous init died"))
     }
     return listOf(
         EngineAttempt(BackendType.GPU, gpuPreferred, if (debugOverride) "debug_override" else "float32"),
