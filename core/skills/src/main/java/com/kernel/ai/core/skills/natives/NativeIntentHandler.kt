@@ -2985,7 +2985,7 @@ class NativeIntentHandler @Inject constructor(
     private fun importantDateNotFoundReply(label: String): SkillResult =
         SkillResult.DirectReply("I couldn't find a saved date called $label.")
 
-    /** #2689 MED-1: names every candidate and gives the phrase that routes to remove_important_date. */
+    /** #2689 MED-1: names every candidate and gives a real, routable example phrase (no placeholder). */
     private fun importantDateAmbiguousReply(labels: List<String>): SkillResult {
         val names = if (labels.size == 2) {
             "${labels[0]} and ${labels[1]}"
@@ -2993,7 +2993,7 @@ class NativeIntentHandler @Inject constructor(
             labels.dropLast(1).joinToString(", ") + " and " + labels.last()
         }
         return SkillResult.DirectReply(
-            "I found $names. Which one should I remove? Say 'remove <label> from important dates' to remove it.",
+            "I found $names. Which one should I remove? Say, for example, 'remove ${labels.first()} from important dates'.",
         )
     }
 

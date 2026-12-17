@@ -4175,7 +4175,7 @@ class NativeIntentHandlerTest {
 
         assertEquals(
             SkillResult.DirectReply(
-                "I found mum's birthday and dad's birthday. Which one should I remove? Say 'remove <label> from important dates' to remove it.",
+                "I found mum's birthday and dad's birthday. Which one should I remove? Say, for example, 'remove mum's birthday from important dates'.",
             ),
             result,
         )
