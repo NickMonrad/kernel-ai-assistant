@@ -1,10 +1,8 @@
 package com.kernel.ai.feature.settings
 
-import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
-import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -236,53 +234,33 @@ private fun AddAliasDialog(
     var selectedDisplayName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedContactId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPhoneNumber by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickError by rememberSaveable { mutableStateOf<String?>(null) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickContact(),
-    ) { contactUri ->
-        if (contactUri == null) return@rememberLauncherForActivityResult
-        // Resolve display name + phone number from the contact URI
-        val contactId = ContentUris.parseId(contactUri).toString()
-        var displayName: String? = null
-        var phoneNumber: String? = null
-
-        context.contentResolver.query(
-            contactUri,
-            arrayOf(ContactsContract.Contacts.DISPLAY_NAME),
-            null, null, null,
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                displayName = cursor.getString(
-                    cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME)
-                )
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        when (val outcome = phonePickOutcome(result, context.contentResolver)) {
+            is PhonePickOutcome.Picked -> {
+                pickError = null
+                selectedDisplayName = outcome.contact.displayName
+                selectedContactId = outcome.contact.contactId
+                selectedPhoneNumber = outcome.contact.phoneNumber
             }
+            PhonePickOutcome.Cancelled -> Unit
+            PhonePickOutcome.Unreadable -> pickError = "Couldn't read that contact"
         }
+    }
 
-        context.contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-            arrayOf(contactId),
-            null,
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                phoneNumber = cursor.getString(
-                    cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                )
-            }
-        }
-
-        if (displayName != null && phoneNumber != null) {
-            selectedDisplayName = displayName
-            selectedContactId = contactId
-            selectedPhoneNumber = phoneNumber
-        }
+    fun launchPicker() {
+        // No contacts app, or the picker refused to open: show a message instead of crashing.
+        runCatching { contactPickerLauncher.launch(phonePickIntent()) }
+            .onFailure { pickError = "Couldn't open your contacts" }
     }
 
     // Deep link from a failed lookup: open the picker straight away so the user only confirms.
     LaunchedEffect(autoPick) {
         if (autoPick) {
-            contactPickerLauncher.launch(null)
+            launchPicker()
             onAutoPickLaunched()
         }
     }
@@ -310,10 +288,17 @@ private fun AddAliasDialog(
                     )
                 }
                 Button(
-                    onClick = { contactPickerLauncher.launch(null) },
+                    onClick = { launchPicker() },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Pick contact")
+                }
+                pickError?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 if (selectedDisplayName != null) {
                     Text(
