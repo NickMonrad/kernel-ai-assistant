@@ -7,11 +7,11 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
- * #2695: hold-out golden rows must stay blind (router-patterns-blind-holdout). Scans every
- * `core/skills/src/test/**/*Router*Test.kt` file and fails if any string literal equals, or — for a hold-out phrase
- * of at least [MIN_CONTAINMENT_WORDS] words — contains, the phrase of a hold-out row in golden.jsonl. Comparison is
- * normalised: lowercase, punctuation stripped, whitespace collapsed. The failure names only row ids; no phrase is
- * ever printed.
+ * #2695: hold-out golden rows must stay blind (router-patterns-blind-holdout). Walks the repo root and scans every
+ * `.kt` file under any module's `src/test`, `src/androidTest` or `src/sharedTest` whose path or file name contains
+ * `Router` or `QuickIntent`, failing if any string literal equals, or — for a hold-out phrase of at least
+ * [MIN_CONTAINMENT_WORDS] words — contains, the phrase of a hold-out row in golden.jsonl. Comparison is normalised:
+ * lowercase, punctuation stripped, whitespace collapsed. The failure names only row ids; no phrase is ever printed.
  */
 @DisplayName("Router tests hold no hold-out golden phrase (#2695)")
 class RouterFramesHoldoutGuardTest {
@@ -48,18 +48,48 @@ class RouterFramesHoldoutGuardTest {
         assertTrue(leaked.isEmpty(), "Router test literals match hold-out rows: ${leaked.sorted()}")
     }
 
-    /** Every `*Router*Test.kt` under the test source root, resolved from the module dir or the repo root. */
+    /**
+     * Walks the repo root and collects every `.kt` file under a module's `src/test`, `src/androidTest` or
+     * `src/sharedTest` whose path or file name contains `Router` or `QuickIntent`. Build and VCS directories are
+     * skipped. Resolving the root from a marker removes any dependency on the working directory.
+     */
     private fun routerTestSources(): List<File> {
-        val root = listOf("src/test/java", "core/skills/src/test/java")
-            .map(::File)
-            .firstOrNull { it.isDirectory }
-            ?: error("test source root not found; run from the module dir or the repo root")
-        return root.walkTopDown()
-            .filter { it.isFile && it.name.endsWith("Test.kt") && it.name.contains("Router") }
-            .toList()
+        val root = repoRoot()
+        val out = mutableListOf<File>()
+        fun walk(dir: File) {
+            for (child in dir.listFiles() ?: return) {
+                if (child.isDirectory) {
+                    if (child.name !in SKIP_DIRS) walk(child)
+                } else if (child.name.endsWith(".kt")) {
+                    val rel = child.relativeTo(root).invariantSeparatorsPath
+                    val inTestSource = rel.contains("/src/test/") ||
+                        rel.contains("/src/androidTest/") ||
+                        rel.contains("/src/sharedTest/")
+                    if (inTestSource && (rel.contains("Router") || rel.contains("QuickIntent"))) out += child
+                }
+            }
+        }
+        walk(root)
+        check(out.isNotEmpty()) { "no Router/QuickIntent test sources found under $root" }
+        return out
+    }
+
+    /** Nearest ancestor directory containing `settings.gradle.kts`; the repo root regardless of the working dir. */
+    private fun repoRoot(): File {
+        var dir = File("").absoluteFile
+        while (!File(dir, "settings.gradle.kts").exists()) {
+            dir = dir.parentFile ?: break
+        }
+        check(File(dir, "settings.gradle.kts").exists()) {
+            "repo root not found (no settings.gradle.kts above ${File("").absoluteFile})"
+        }
+        return dir
     }
 
     private companion object {
+        /** Directories never scanned for test sources. */
+        val SKIP_DIRS = setOf("build", ".git", ".gradle", ".idea")
+
         /**
          * A hold-out phrase this short is a generic fragment that occurs inside unrelated test sentences; only
          * phrases of at least this many words count for the containment check. Exact equality is always a leak

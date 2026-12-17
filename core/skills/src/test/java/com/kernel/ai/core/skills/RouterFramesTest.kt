@@ -124,8 +124,8 @@ class RouterFramesTest {
         }
 
         @Test
-        fun `I have to set an alarm asks am or pm`() {
-            val result = router.route("I have to set an alarm for 8")
+        fun `I've got to create an alarm asks am or pm`() {
+            val result = router.route("I've got to create an alarm for 9")
             assertTrue(result is RouteResult.NeedsSlot, "got $result")
             assertEquals("set_alarm", (result as RouteResult.NeedsSlot).intent.intentName)
         }

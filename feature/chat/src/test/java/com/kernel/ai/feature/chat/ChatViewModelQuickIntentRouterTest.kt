@@ -356,7 +356,7 @@ class ChatViewModelQuickIntentRouterTest {
         advanceUntilIdle()
         listOf(
             "show my todo list" to "To-do list (1 item):",
-            "read me my grocery list" to "Grocery list (1 item):",
+            "read out my grocery list" to "Grocery list (1 item):",
         ).forEach { (query, expectedReply) ->
             viewModel.onInputChanged(query)
             viewModel.sendMessage()
