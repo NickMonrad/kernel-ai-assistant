@@ -57,6 +57,8 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation("org.json:json:20240303")
+    // #2706: ICU4J parses the Unicode property names the router regexes use (see RouterIcuCompatTest).
+    testImplementation("com.ibm.icu:icu4j:79.1")
 
     androidTestImplementation("androidx.test:runner:1.5.2")
     androidTestImplementation("androidx.test:core:1.5.0")
