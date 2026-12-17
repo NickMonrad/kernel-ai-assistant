@@ -81,8 +81,11 @@ class QuickIntentRouterForgetMemoryTest {
     }
 
     @Test
-    fun aRemainderThatIsItselfACommandFallsThrough() {
-        isNotForgetMemory("forget that weather in Auckland")
+    fun aRemainderThatIsItselfACommandIsNeverRun() {
+        // #2636 (frame 8): the remainder is not routed, so a command-shaped remainder is a memory, not a command. A
+        // timer phrase still falls through, because a command head is vetoed.
+        val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, router.route("forget that weather in Auckland"))
+        assertEquals("forget_memory", match.intent.intentName)
         isNotForgetMemory("forget that timer for 5 minutes")
     }
 

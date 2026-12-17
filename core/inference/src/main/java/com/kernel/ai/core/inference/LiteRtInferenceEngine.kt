@@ -1754,14 +1754,21 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
-        if (generationMutex.isLocked) {
+        // #2674 LOW-4: the LOW_POWER timer and onTrimMemory can both call this. Hold generationMutex across the
+        // flip, so a generation cannot start between the checks and the flip, and claim the ready flag with a
+        // compare-and-set, so only one caller tears the engine down.
+        if (!generationMutex.tryLock()) {
             // A native rebuild or close may be stuck under the mutex. Teardown would wait on the Engine monitor from
             // LlmDispatcher, so skip it: the engine stays loaded and the next memory-pressure event can retry (#2562).
             Log.w(TAG, "releaseForMemoryPressure skipped: generation mutex is held")
             return
         }
-        _isReady.value = false
-        _isGenerating.value = false
+        try {
+            if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
+            _isGenerating.value = false
+        } finally {
+            generationMutex.unlock()
+        }
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
         _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {

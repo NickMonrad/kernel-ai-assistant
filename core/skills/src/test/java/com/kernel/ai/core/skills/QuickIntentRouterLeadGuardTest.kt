@@ -37,8 +37,11 @@ class QuickIntentRouterLeadGuardTest {
     }
 
     @Test
-    fun `a polite don't forget input is stripped by the lead step and asks for the missing list`() {
+    fun `a polite don't forget input is stripped by the lead step and goes to the shopping list`() {
+        // ADR 0023 frame 7 rule 5 (owner D2): a grocery item with no list named goes to the shopping list.
         val result = router.route("kia ora Jandal, please don't forget to add eggs")
-        assertEquals("add_to_list", (result as QuickIntentRouter.RouteResult.NeedsSlot).intent.intentName)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("add_to_list", intent.intentName)
+        assertEquals("shopping list", intent.params["list_name"])
     }
 }

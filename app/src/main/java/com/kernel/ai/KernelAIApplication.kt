@@ -104,6 +104,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
     @Inject lateinit var thermalGovernor: ThermalGovernor
+    @Inject lateinit var backgroundEngineReleaseCoordinator: BackgroundEngineReleaseCoordinator
 
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)
@@ -335,6 +336,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
         )
+        // #2674: on LOW_POWER devices, release the inference engine promptly when the app leaves the
+        // foreground, so background anonymous RSS + swap stays under the 1 GB limit. No-op on other tiers.
+        backgroundEngineReleaseCoordinator.start()
         // Speed gate (#2370): the Sherpa speed measurement runs only while the app is in the foreground. The controller is built
         // on the first foreground change, so a process started for boot or the wake word does not build it.
         GlobalScope.launch(Dispatchers.Default) {
@@ -357,6 +361,14 @@ class KernelAIApplication : Application(), Configuration.Provider {
      * Deliberately excluded: TRIM_MEMORY_UI_HIDDEN (20), which fires the moment the user
      * switches to another app. Releasing here would wipe the KV cache and destroy conversation
      * context on every app switch — not a memory emergency, just a visibility change.
+     *
+     * LOW_POWER background release (#2674): this path is not the only background release. On LOW_POWER
+     * devices [BackgroundEngineReleaseCoordinator] releases the engine on its own timer once the app has
+     * been backgrounded with the engine ready and idle for LOW_POWER_BACKGROUND_RELEASE_DELAY_MS. It does
+     * not wait for BACKGROUND (40+). FLAGSHIP and MID_RANGE have no timer and rely on this path alone.
+     * Both paths call the same [InferenceEngine.releaseForMemoryPressure]. Overlap is safe: the engine claims
+     * its ready flag with a compare-and-set under generationMutex (LOW-4, #2674), so only one caller tears
+     * the engine down, and the other is a no-op.
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

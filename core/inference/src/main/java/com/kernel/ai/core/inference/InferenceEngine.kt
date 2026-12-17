@@ -276,6 +276,12 @@ interface InferenceEngine {
      * Clears the KV cache and unloads model weights so the system can reclaim RAM.
      * The engine will be re-initialised lazily on the next [initialize] call.
      * This is a fire-and-forget, non-suspending call safe to invoke from the main thread.
+     *
+     * Two callers (#2674). The memory-pressure path above, from [android.app.Application.onTrimMemory],
+     * on every tier. And the LOW_POWER background release in the app module, which calls this on its own
+     * timer after the app has been backgrounded with the engine ready and idle, instead of waiting for
+     * TRIM_MEMORY_BACKGROUND. Both are no-ops when the engine is not ready, is generating, or holds the
+     * generation mutex. Embedding and classifier models are not released by either caller.
      */
     fun releaseForMemoryPressure() { /* no-op default for test fakes */ }
 }

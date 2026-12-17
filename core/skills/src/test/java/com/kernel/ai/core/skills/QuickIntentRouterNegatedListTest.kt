@@ -214,14 +214,27 @@ class QuickIntentRouterNegatedListTest {
             strings = [
                 "don't forget I have a dentist appointment",
                 "don't forget that my code is 1234",
-                "don't forget to buy milk",
-                "remember to buy milk",
                 "note that the bins go out Tuesday",
             ],
         )
         fun `other forget, remember and note phrases stay memory writes`(input: String) {
             val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, regexOnlyRouter.route(input), "route for '$input'")
             assertEquals("save_memory", match.intent.intentName, "intent for '$input'")
+        }
+
+        @ParameterizedTest(name = "\"{0}\" goes to the shopping list (frame 7, D2)")
+        @ValueSource(
+            strings = [
+                "don't forget to buy milk",
+                "remember to buy milk",
+                "don't forget to add two cartons of milk",
+                "don't forget to add Mum's chutney",
+            ],
+        )
+        fun `a grocery task goes to the shopping list`(input: String) {
+            val result = regexOnlyRouter.route(input)
+            assertEquals("add_to_list", intentNameOf(result), "intent for '$input'")
+            assertEquals("shopping list", listNameOf(result), "list for '$input'")
         }
 
         @ParameterizedTest(name = "\"{0}\" routes to add_to_list (short grocery item)")
@@ -240,22 +253,20 @@ class QuickIntentRouterNegatedListTest {
         @ParameterizedTest(name = "\"{0}\" is not a list add (person, time, ordinal, for-phrase)")
         @ValueSource(
             strings = [
-                "don't forget to add Mum's chutney",
                 "don't forget to add milk at 5:30",
                 "don't forget to add the 5th",
                 "don't forget to add cat food for Pixel",
             ],
         )
-        fun `person, digit time, ordinal and for-phrase items do not write the list`(input: String) {
-            assertNotEquals("add_to_list", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
+        fun `person, digit time, ordinal and for-phrase items are never a shopping add`(input: String) {
+            assertNotEquals("shopping list", listNameOf(regexOnlyRouter.route(input)), "list for '$input'")
         }
 
         @Test
-        fun `bare don't forget to add milk is a NeedsSlot for list_name`() {
-            val result = regexOnlyRouter.route("don't forget to add milk")
-            val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, "route for bare form")
-            assertEquals("add_to_list", slot.intent.intentName)
-            assertEquals("list_name", slot.missingSlot.name)
+        fun `bare don't forget to add milk goes to the shopping list (D2, 17 Dec)`() {
+            val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, regexOnlyRouter.route("don't forget to add milk"), "route for bare form")
+            assertEquals("add_to_list", match.intent.intentName)
+            assertEquals("shopping list", match.intent.params["list_name"])
         }
 
         @ParameterizedTest(name = "\"{0}\" falls through (negation in the item or the whole prompt)")
@@ -282,23 +293,24 @@ class QuickIntentRouterNegatedListTest {
                 "don't forget to add milk, don't add eggs to my list",
                 "don't forget to add no milk to my list",
                 "don't forget to add milk not eggs",
-                "don't forget to add two cartons of milk",
                 "don't forget to add milk to my notes",
                 "don't forget to add milk to jam",
                 "add eggs to my list, not the shopping list",
                 "add eggs to my list, don't clear the shopping list",
             ],
         )
-        fun `don't forget to add a non-grocery item does not write the list`(input: String) {
-            val name = intentNameOf(regexOnlyRouter.route(input))
-            assertNotEquals("add_to_list", name, "intent for '$input'")
-            assertNotEquals("get_date_diff", name, "intent for '$input'")
+        fun `don't forget to add a non-grocery item is never a shopping add`(input: String) {
+            val result = regexOnlyRouter.route(input)
+            assertNotEquals("shopping list", listNameOf(result), "list for '$input'")
+            assertNotEquals("get_date_diff", intentNameOf(result), "intent for '$input'")
         }
 
-        @ParameterizedTest(name = "\"{0}\" stays save_memory")
+        @ParameterizedTest(name = "\"{0}\" is a to-do item, not a shopping add (frame 7, D2)")
         @ValueSource(strings = ["don't forget to add the kids to the carpool", "don't forget to add eggs to the carpool"])
-        fun `don't forget to add X to a non-list noun stays save_memory`(input: String) {
-            assertEquals("save_memory", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
+        fun `don't forget to add X to a non-list noun is a to-do item`(input: String) {
+            val result = regexOnlyRouter.route(input)
+            assertEquals("add_to_list", intentNameOf(result), "intent for '$input'")
+            assertEquals("to-do list", listNameOf(result), "list for '$input'")
         }
 
         @Test
@@ -316,6 +328,12 @@ class QuickIntentRouterNegatedListTest {
         fun `don't forget to remind me to cancel the alarm for 7 stays add_reminder`() {
             assertEquals("add_reminder", intentNameOf(regexOnlyRouter.route("don't forget to remind me to cancel the alarm for 7")))
         }
+    }
+
+    private fun listNameOf(result: QuickIntentRouter.RouteResult): String? = when (result) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.params["list_name"]
+        is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.params["list_name"]
+        else -> null
     }
 
     private fun intentNameOf(result: QuickIntentRouter.RouteResult): String? = when (result) {
