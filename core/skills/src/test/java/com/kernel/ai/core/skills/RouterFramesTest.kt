@@ -528,4 +528,189 @@ class RouterFramesTest {
             assertEquals("set_timer", intentName(router.route("can you set a timer for 5 minutes")))
         }
     }
+
+    @Nested
+    @DisplayName("Frame 5: remind (#2635, #2615, #2582)")
+    inner class Remind {
+
+        /** The reminder's slot, when the route asks for it: the item and the missing slot name. */
+        private fun askedSlot(input: String): Pair<String, String?> {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.NeedsSlot, "'$input' should ask for a slot, got $result")
+            val asked = result as RouteResult.NeedsSlot
+            assertEquals("add_reminder", asked.intent.intentName, "intent for '$input'")
+            return asked.intent.params["item"].orEmpty() to asked.missingSlot.name
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "remind me to cancel the alarm",
+                "tomorrow remind me to cancel the alarm",
+                "remind me to stop the timer",
+                "remind me to set an alarm for 7",
+                "remind me to ask Tom to set an alarm for 8",
+                "remind me to cancel the alarm for 7",
+                "add a reminder to switch off the alarm",
+                "don't forget to remind me to cancel the alarm",
+                "remember to remind me to stop the timer",
+                "don't let me forget to cancel the alarm",
+            ],
+        )
+        fun `a remind task that is a clock command never runs and the reminder asks its own time`(input: String) {
+            val (_, slot) = askedSlot(input)
+            assertEquals("time", slot, "missing slot for '$input'")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a time-first reminder whose task is a cancel keeps its own time and runs nothing`() {
+            val result = router.route("set a reminder for 5pm to cancel the alarm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName)
+            assertEquals("cancel the alarm", intent.params["item"])
+            assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `a time inside a nested frame stays in the item`() {
+            val (item, slot) = askedSlot("remind me to ask Tom to set an alarm for 8")
+            assertEquals("ask Tom to set an alarm for 8", item)
+            assertEquals("time", slot)
+        }
+
+        @Test
+        fun `a clock task keeps its own time in the item and the reminder asks its own`() {
+            val (item, slot) = askedSlot("remind me to set an alarm for 7")
+            assertEquals("set an alarm for 7", item)
+            assertEquals("time", slot)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} -> {1} {2}")
+        @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = [
+                "remind me to stop the timer at 5pm|stop the timer|17:00",
+                "remind me to stop the timer by 5pm|stop the timer|17:00",
+                "remind me to turn off the alarm at 7pm|turn off the alarm|19:00",
+            ],
+        )
+        fun `a cancel task takes a trailing time as the reminder time`(input: String, item: String, time: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch, "got $result for '$input'")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName, "intent for '$input'")
+            assertEquals(item, intent.params["item"], "item for '$input'")
+            assertEquals(time, intent.params["time"], "time for '$input'")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a cancel task with a trailing day takes the day and asks its time`() {
+            val result = router.route("remind me to cancel the alarm on friday")
+            assertTrue(result is RouteResult.NeedsSlot, "got $result")
+            val asked = result as RouteResult.NeedsSlot
+            assertEquals("add_reminder", asked.intent.intentName)
+            assertEquals("cancel the alarm", asked.intent.params["item"])
+            assertEquals("friday", asked.intent.params["day"])
+            assertEquals("time", asked.missingSlot.name)
+            assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} -> {1} {2}")
+        @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = [
+                "remind me at noon to eat lunch|eat lunch|12:00",
+                "remind me to eat lunch at noon|eat lunch|12:00",
+                "remind me at midnight to lock the back door|lock the back door|0:00",
+            ],
+        )
+        fun `noon and midnight are read as clock times`(input: String, item: String, time: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch, "got $result for '$input'")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName, "intent for '$input'")
+            assertEquals(item, intent.params["item"], "item for '$input'")
+            assertEquals(time, intent.params["time"], "time for '$input'")
+        }
+
+        @Test
+        fun `a get-up or wake-up reminder with a time reaches the old path`() {
+            assertNotFramed("remind me to get up at 6")
+            assertNotFramed("remind me to wake up at 6am")
+        }
+
+        @Test
+        fun `a bare sun after a noun lead is task text and a bare sat after a verb phrase is a day`() {
+            val (item, slot) = askedSlot("remind me to sit in the sun")
+            assertEquals("sit in the sun", item)
+            assertEquals("time", slot)
+            val result = router.route("remind me to sit in the sun at 5pm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("sit in the sun", intent.params["item"])
+            assertNull(intent.params["day"])
+            assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `some before a noun keeps the noun in the item and is not a day`() {
+            val result = router.route("remind me to get some sun at 2pm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("get some sun", intent.params["item"])
+            assertNull(intent.params["day"])
+        }
+
+        @Test
+        fun `on sat is read as saturday`() {
+            val (item, slot) = askedSlot("remind me to go out on sat")
+            assertEquals("go out", item)
+            assertEquals("time", slot)
+            assertEquals("saturday", (router.route("remind me to go out on sat") as RouteResult.NeedsSlot).intent.params["day"])
+        }
+
+        @Test
+        fun `the adjunct day is kept and the time is still asked`() {
+            val result = router.route("tomorrow remind me to cancel the alarm")
+            assertTrue(result is RouteResult.NeedsSlot)
+            assertEquals("tomorrow", (result as RouteResult.NeedsSlot).intent.params["day"])
+        }
+
+        @Test
+        fun `a time-first reminder takes its time and its task`() {
+            val result = router.route("set a reminder for 5pm to call mum")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName)
+            assertEquals("call mum", intent.params["item"])
+            assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `a plain task with a trailing time keeps the reminder time`() {
+            val result = router.route("remind me to buy milk at 5pm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            assertEquals("17:00", (result as RouteResult.RegexMatch).intent.params["time"])
+        }
+
+        @Test
+        fun `a get-up or wake-up task falls through unframed`() {
+            assertNotFramed("remind me to get up at dawn")
+        }
+
+        @Test
+        fun `a reminder with no task keeps the old path`() {
+            assertEquals("add_reminder", (router.route("remind me") as RouteResult.NeedsSlot).intent.intentName)
+        }
+
+        @Test
+        fun `the debug bypass skips the frame and keeps the pre-PR route`() {
+            val result = prePr.route("remind me to cancel the alarm")
+            assertEquals("add_reminder", (result as RouteResult.NeedsSlot).intent.intentName)
+            assertEquals("cancel the alarm", result.intent.params["item"])
+        }
+    }
 }
