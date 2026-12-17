@@ -157,8 +157,12 @@ class NativeIntentHandlerTest {
         )
     }
 
-    private fun handlerWithListMutations(mutations: ListMutationRepository) = NativeIntentHandler(
+    private fun handlerWithListMutations(
+        mutations: ListMutationRepository,
+        clock: java.time.Clock = java.time.Clock.systemDefaultZone(),
+    ) = NativeIntentHandler(
         context = context,
+        clock = clock,
         clockRepository = clockRepository,
         clockAlertController = clockAlertController,
         listItemDao = listItemDao,
@@ -2708,6 +2712,27 @@ class NativeIntentHandlerTest {
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `add_reminder keeps the wall-clock hour across the NZ DST start`() {
+        // Sat 26 Sep 2026 is NZST (+12). Mon 28 Sep is NZDT (+13), after the 27 Sep change. 09:00 must stay 09:00 on the wall clock.
+        val auckland = java.time.ZoneId.of("Pacific/Auckland")
+        val fixed = java.time.Clock.fixed(java.time.ZonedDateTime.of(2026, 9, 26, 10, 0, 0, 0, auckland).toInstant(), auckland)
+        val mutations = mockk<ListMutationRepository>()
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getByNameIgnoreCase(any()) } returns null
+        coEvery { mutations.createCollection(any()) } returns 1L
+        coEvery { mutations.addItem(any(), any(), any(), any()) } returns 5L
+
+        handleIntent(
+            handlerWithListMutations(mutations, fixed),
+            "add_reminder",
+            mapOf("item" to "call mum", "day" to "monday", "time" to "09:00"),
+        )
+
+        val monday9am = java.time.ZonedDateTime.of(2026, 9, 28, 9, 0, 0, 0, auckland).toInstant().toEpochMilli()
+        coVerify(exactly = 1) { mutations.addItem(1L, "call mum", monday9am, monday9am) }
     }
 
     @Test

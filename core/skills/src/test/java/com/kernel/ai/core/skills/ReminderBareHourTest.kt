@@ -5,19 +5,12 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 
 class ReminderBareHourTest {
 
-    private val day = LocalDate.of(2026, 11, 27)
-
-    private fun at(hour: Int, minute: Int = 0, second: Int = 0): LocalDateTime =
-        day.atTime(hour, minute, second)
-
-    private fun nextOccurrence(hour: Int, minute: Int, now: LocalDateTime): LocalTime =
-        resolveBareHour(BareHour(hour, minute), evening = false, now = now)
+    private fun calendarTime(hour: Int, minute: Int): LocalTime =
+        resolveBareHour(BareHour(hour, minute), evening = false)
 
     @Test
     fun `digits and words with no am or pm are bare hours`() {
@@ -53,37 +46,37 @@ class ReminderBareHourTest {
 
     @Test
     fun `evening cue means pm for hours 1 to 11`() {
-        assertEquals(LocalTime.of(19, 0), resolveBareHour(BareHour(7, 0), evening = true, now = at(14)))
-        assertEquals(LocalTime.of(23, 0), resolveBareHour(BareHour(11, 0), evening = true, now = at(9)))
-        assertEquals(LocalTime.of(13, 0), resolveBareHour(BareHour(1, 0), evening = true, now = at(0, 30)))
+        assertEquals(LocalTime.of(19, 0), resolveBareHour(BareHour(7, 0), evening = true))
+        assertEquals(LocalTime.of(23, 0), resolveBareHour(BareHour(11, 0), evening = true))
+        assertEquals(LocalTime.of(13, 0), resolveBareHour(BareHour(1, 0), evening = true))
     }
 
     @Test
     fun `evening cue after the time has passed still gives the pm time for the caller to reject`() {
-        assertEquals(LocalTime.of(23, 0), resolveBareHour(BareHour(11, 0), evening = true, now = at(23, 50)))
+        assertEquals(LocalTime.of(23, 0), resolveBareHour(BareHour(11, 0), evening = true))
     }
 
     @Test
-    fun `no cue picks the nearest future occurrence of the clock hour`() {
-        assertEquals(LocalTime.of(18, 0), nextOccurrence(6, 0, at(14)))
-        assertEquals(LocalTime.of(6, 0), nextOccurrence(6, 0, at(19)))
-        assertEquals(LocalTime.of(7, 0), nextOccurrence(7, 0, at(6, 30)))
-        assertEquals(LocalTime.of(19, 0), nextOccurrence(7, 0, at(7, 30)))
+    fun `no cue reads the hour by the calendar rule - 1 to 7 pm, 8 to 11 am, 12 noon (owner 17 Dec)`() {
+        assertEquals(LocalTime.of(14, 0), calendarTime(2, 0))
+        assertEquals(LocalTime.of(16, 0), calendarTime(4, 0))
+        assertEquals(LocalTime.of(19, 0), calendarTime(7, 0))
+        assertEquals(LocalTime.of(8, 0), calendarTime(8, 0))
+        assertEquals(LocalTime.of(9, 0), calendarTime(9, 0))
+        assertEquals(LocalTime.of(11, 30), calendarTime(11, 30))
     }
 
     @Test
-    fun `a clock time equal to now counts as passed`() {
-        assertEquals(LocalTime.of(18, 0), nextOccurrence(6, 0, at(6, 0, 0)))
+    fun `a N to H phrase reads its spoken hour by the calendar rule, then steps back by its minutes`() {
+        assertEquals(LocalTime.of(12, 45), resolveBareHour(BareHour(0, 45, 1, "quarter to 1"), evening = false))
+        assertEquals(LocalTime.of(7, 40), resolveBareHour(BareHour(7, 40, 8, "twenty to 8"), evening = false))
+        assertEquals(LocalTime.of(11, 45), resolveBareHour(BareHour(11, 45, 12, "quarter to 12"), evening = false))
     }
 
     @Test
-    fun `midnight edges resolve to the occurrence on the correct side of midnight`() {
-        assertEquals(LocalTime.of(11, 0), nextOccurrence(11, 0, at(0, 30)))
-        assertEquals(LocalTime.of(23, 0), nextOccurrence(11, 0, at(11, 30)))
-        assertEquals(LocalTime.of(11, 0), nextOccurrence(11, 0, at(23, 30)))
-        assertEquals(LocalTime.of(1, 0), nextOccurrence(1, 0, at(0, 30)))
-        assertEquals(LocalTime.of(1, 0), nextOccurrence(1, 0, at(23, 30)))
-        assertEquals(LocalTime.of(6, 0), nextOccurrence(6, 0, at(23, 59, 59)))
+    fun `quarter to 1 is 12 45 from its phrase`() {
+        assertEquals(BareHour(0, 45, 1, "quarter to 1"), bareHourIn("quarter to 1"))
+        assertEquals(LocalTime.of(12, 45), resolveBareHour(bareHourIn("quarter to 1")!!, evening = false))
     }
 
     @Test
