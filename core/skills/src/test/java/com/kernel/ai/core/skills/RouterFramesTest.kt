@@ -549,7 +549,7 @@ class RouterFramesTest {
                 "tomorrow remind me to cancel the alarm",
                 "remind me to stop the timer",
                 "remind me to set an alarm for 7",
-                "remind me to tell Sarah to set an alarm for 6",
+                "remind me to ask Tom to set an alarm for 8",
                 "remind me to cancel the alarm for 7",
                 "add a reminder to turn off the alarm",
                 "don't forget to remind me to cancel the alarm",
@@ -575,9 +575,92 @@ class RouterFramesTest {
 
         @Test
         fun `a time inside a nested frame stays in the item`() {
-            val (item, slot) = askedSlot("remind me to tell Sarah to set an alarm for 6")
-            assertEquals("tell Sarah to set an alarm for 6", item)
+            val (item, slot) = askedSlot("remind me to ask Tom to set an alarm for 8")
+            assertEquals("ask Tom to set an alarm for 8", item)
             assertEquals("time", slot)
+        }
+
+        @Test
+        fun `a clock task keeps its own time in the item and the reminder asks its own`() {
+            val (item, slot) = askedSlot("remind me to set an alarm for 7")
+            assertEquals("set an alarm for 7", item)
+            assertEquals("time", slot)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} -> {1} {2}")
+        @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = [
+                "remind me to stop the timer at 5pm|stop the timer|17:00",
+                "remind me to stop the timer by 5pm|stop the timer|17:00",
+                "remind me to turn off the alarm at 7pm|turn off the alarm|19:00",
+            ],
+        )
+        fun `a cancel task takes a trailing time as the reminder time`(input: String, item: String, time: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch, "got $result for '$input'")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName, "intent for '$input'")
+            assertEquals(item, intent.params["item"], "item for '$input'")
+            assertEquals(time, intent.params["time"], "time for '$input'")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a cancel task with a trailing day takes the day and asks its time`() {
+            val result = router.route("remind me to cancel the alarm on friday")
+            assertTrue(result is RouteResult.NeedsSlot, "got $result")
+            val asked = result as RouteResult.NeedsSlot
+            assertEquals("add_reminder", asked.intent.intentName)
+            assertEquals("cancel the alarm", asked.intent.params["item"])
+            assertEquals("friday", asked.intent.params["day"])
+            assertEquals("time", asked.missingSlot.name)
+            assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} -> {1} {2}")
+        @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = [
+                "remind me at noon to eat lunch|eat lunch|12:00",
+                "remind me to eat lunch at noon|eat lunch|12:00",
+                "remind me at midnight to lock the back door|lock the back door|0:00",
+            ],
+        )
+        fun `noon and midnight are read as clock times`(input: String, item: String, time: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch, "got $result for '$input'")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("add_reminder", intent.intentName, "intent for '$input'")
+            assertEquals(item, intent.params["item"], "item for '$input'")
+            assertEquals(time, intent.params["time"], "time for '$input'")
+        }
+
+        @Test
+        fun `a get-up or wake-up reminder with a time reaches the old path`() {
+            assertNotFramed("remind me to get up at 6")
+            assertNotFramed("remind me to wake up at 6am")
+        }
+
+        @Test
+        fun `a bare sun after a noun lead is task text and a bare sat after a verb phrase is a day`() {
+            val (item, slot) = askedSlot("remind me to sit in the sun")
+            assertEquals("sit in the sun", item)
+            assertEquals("time", slot)
+            val result = router.route("remind me to sit in the sun at 5pm")
+            assertTrue(result is RouteResult.RegexMatch, "got $result")
+            val intent = (result as RouteResult.RegexMatch).intent
+            assertEquals("sit in the sun", intent.params["item"])
+            assertNull(intent.params["day"])
+            assertEquals("17:00", intent.params["time"])
+        }
+
+        @Test
+        fun `on sat is read as saturday`() {
+            val (item, slot) = askedSlot("remind me to go out on sat")
+            assertEquals("go out", item)
+            assertEquals("time", slot)
+            assertEquals("saturday", (router.route("remind me to go out on sat") as RouteResult.NeedsSlot).intent.params["day"])
         }
 
         @Test
@@ -606,7 +689,7 @@ class RouterFramesTest {
 
         @Test
         fun `a get-up or wake-up task falls through unframed`() {
-            assertJoinedFallThrough("remind me to get up at dawn")
+            assertNotFramed("remind me to get up at dawn")
         }
 
         @Test

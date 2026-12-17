@@ -187,9 +187,20 @@ internal object RouterFrames {
 
     // ── Frame 5: remind (ADR 0023, #2615, #2582) ────────────────────────────────────────────────────────────────
 
-    private const val REMIND_DAY =
+    private const val REMIND_DAY_FULL =
         "(?:today|tomorrow|tonight|this\\s+(?:morning|afternoon|evening|arvo)|" +
-            "(?:this\\s+|next\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))"
+            "(?:this\\s+|next\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
+    private const val REMIND_DAY_ABBR = "(?:this\\s+|next\\s+)?(?:mon|tues?|wed|thurs?|fri|sat|sun)"
+    private const val REMIND_DAY = "(?:$REMIND_DAY_FULL|$REMIND_DAY_ABBR)"
+    /** Words that make the next word a noun in the task ("the sun", "in sat"), so an abbreviation after one is not a day. */
+    private const val REMIND_NOUN_LEAD = "the|a|an|in|to|of|for|with|from|into|my|your|our|his|her|their"
+    /**
+     * A trailing day (ADR 0023, #2635): a full day word, "on" with any day, or a bare abbreviation that no noun lead
+     * comes before. "sit in the sun" keeps "sun" in the task; "buy milk sat" and "call mum fri at 5pm" keep their day.
+     * Group 2 of the trail regexes holds it, with any "on" in front.
+     */
+    private const val REMIND_TRAIL_DAY =
+        "(?:on\\s+$REMIND_DAY|$REMIND_DAY_FULL|(?<!\\b(?:$REMIND_NOUN_LEAD)\\s)$REMIND_DAY_ABBR)"
     private const val REMIND_DAY_PART = "(?:morning|afternoon|evening|night|arvo)"
     private const val REMIND_CLOCK = "(?:noon|midnight|\\d{1,2}(?::\\d{2})?(?:\\s*[ap]\\.?m\\b\\.?)?)"
 
@@ -224,11 +235,12 @@ internal object RouterFrames {
 
     /** A task that ends in a time and an optional day: "call mum at 5pm", "call mum on friday at 5". */
     private val REMIND_TRAIL_TIME_RE = Regex(
-        "^(\\S.*?)\\s+(?:(?:on\\s+)?($REMIND_DAY)\\s+)?(?:at|by)\\s+($REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)\\s*[.!?]*$",
+        "^(\\S.*?)\\s+(?:($REMIND_TRAIL_DAY)\\s+)?(?:at|by)\\s+($REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)\\s*[.!?]*$",
         RegexOption.IGNORE_CASE,
     )
     /** A task that ends in a day: "call mum tomorrow", "call mum on friday". */
-    private val REMIND_TRAIL_DAY_RE = Regex("^(\\S.*?)\\s+(?:on\\s+)?($REMIND_DAY)\\s*[.!?]*$", RegexOption.IGNORE_CASE)
+    private val REMIND_TRAIL_DAY_RE = Regex("^(\\S.*?)\\s+($REMIND_TRAIL_DAY)\\s*[.!?]*$", RegexOption.IGNORE_CASE)
+    private val REMIND_ON_PREFIX_RE = Regex("^on\\s+", RegexOption.IGNORE_CASE)
     private val REMIND_HOUR_TO_RE = Regex("""^\d{1,2}(?::\d{2})?\s+to\s+""", RegexOption.IGNORE_CASE)
     private val REMIND_DAY_PART_RE = Regex("""\b(?:morning|afternoon|evening|night|arvo)\b""", RegexOption.IGNORE_CASE)
     /** A clock with am or pm, or noon or midnight: a time that needs no am or pm question. */
@@ -281,15 +293,18 @@ internal object RouterFrames {
         REMIND_TRAIL_TIME_RE.matchEntire(payload)?.let {
             val time = it.groupValues[3]
             if (!REMIND_EXPLICIT_TIME_RE.containsMatchIn(time)) return null
-            return RemindTail(it.groupValues[1], it.groupValues[2].lowercase().ifEmpty { null }, time)
+            return RemindTail(it.groupValues[1], trailDay(it.groupValues[2]), time)
         }
         REMIND_TRAIL_DAY_RE.matchEntire(payload)?.let {
             val item = it.groupValues[1]
             return if (REMIND_TRAIL_AT_CLOCK_RE.containsMatchIn(item)) null
-            else RemindTail(item, it.groupValues[2].lowercase(), null)
+            else RemindTail(item, trailDay(it.groupValues[2]), null)
         }
         return if (REMIND_SCHEDULE_WORD_RE.containsMatchIn(payload)) null else RemindTail(payload, null, null)
     }
+
+    /** The day word of a trailing day phrase, without its "on"; null when empty. */
+    private fun trailDay(phrase: String): String? = phrase.replace(REMIND_ON_PREFIX_RE, "").lowercase().ifEmpty { null }
 
     /** The day (normalised: "this evening" is "tonight") and the time of a remind "when" phrase. */
     fun remindWhen(phrase: String?): RemindWhen {

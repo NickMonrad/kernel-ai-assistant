@@ -1124,7 +1124,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?<!\b(?:the|a|an|in|to|of|for|with|from|into|my|your|our|his|her|their)\s)(?:next\s+)?(?:mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
@@ -6014,10 +6014,15 @@ class QuickIntentRouter(
         return read
     }
 
-    /** Clock intents a remind task can be (frame 5): such a task keeps its own time, and the reminder asks its own. */
-    private val REMIND_CLOCK_INTENTS = setOf(
-        "set_alarm", "set_timer", "add_reminder", "cancel_alarm", "cancel_timer", "cancel_timer_named",
-    )
+    /**
+     * Clock intents whose task keeps its own time (frame 5): "set an alarm for 7" and "set a timer for 5" name a time
+     * that belongs to the task, so the reminder asks its own. Cancel and stop tasks have no time of their own (see
+     * [REMIND_CANCEL_CLOCK_INTENTS]).
+     */
+    private val REMIND_OWN_TIME_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
+
+    /** Clock intents that cancel or stop an alarm or timer: a trailing "at T" or "on DAY" belongs to the reminder. */
+    private val REMIND_CANCEL_CLOCK_INTENTS = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
 
     /**
      * Frame 5 (ADR 0023, #2615, #2582): a reminder clause, "remind me (at T) to X", "set a reminder (for T) to X",
@@ -6032,12 +6037,12 @@ class QuickIntentRouter(
         }
         val parts = RouterFrames.remindClause(clause) ?: return null
         if (parts.payload.isEmpty()) return null
-        // A get-up or wake-up task never becomes a reminder: it falls through unframed, as before.
-        if (RouterFrames.isGetOrWakeUp(parts.payload)) return RouteResult.FallThrough(input = clause)
-        val clock = isClockPayload(parts.payload)
-        // A task that is not a clock command may carry its own time or day. A schedule this reading cannot place is left
-        // to the router as before.
-        val tail = if (clock) {
+        // A get-up or wake-up task never becomes a reminder: the old path reads it, as on main.
+        if (RouterFrames.isGetOrWakeUp(parts.payload)) return null
+        // A set or add task keeps its own time in the item. Any other task (a task that is not a clock command, or a
+        // cancel or stop) may carry its own time or day, read here. A schedule this reading cannot place is left to the
+        // router as before.
+        val tail = if (clockIntentOf(parts.payload) in REMIND_OWN_TIME_INTENTS) {
             RouterFrames.RemindTail(parts.payload, null, null)
         } else {
             RouterFrames.remindTail(parts.payload) ?: return null
@@ -6048,21 +6053,28 @@ class QuickIntentRouter(
         val time = head.time ?: tail.time
         val params = linkedMapOf("item" to normalizeReminderItem(tail.item))
         day?.let { params["day"] = normalizeDayName(it) }
-        if (time != null) params.putAll(reminderTimeParams(time, day, clause))
+        if (time != null) params.putAll(reminderTimeParams(clockWord(time), day, clause))
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
         val missing = missingRequiredSlot(slotContract("add_reminder"), params)
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
     }
 
-    /** True when [payload] (a remind task) reads as a clock command, so the reminder must ask its own time. */
-    private fun isClockPayload(payload: String): Boolean {
+    /** The clock intent a remind task reads as (frame 5), or null when the task is not a clock command. */
+    private fun clockIntentOf(payload: String): String? {
         val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
         val name = when (read) {
             is RouteResult.RegexMatch -> read.intent.intentName
             is RouteResult.NeedsSlot -> read.intent.intentName
-            else -> return false
+            else -> return null
         }
-        return name in REMIND_CLOCK_INTENTS
+        return name.takeIf { it in REMIND_OWN_TIME_INTENTS || it in REMIND_CANCEL_CLOCK_INTENTS }
+    }
+
+    /** A remind time word as a clock reading (frame 5): "noon" is 12:00, and "midnight" is 0:00 as "12am" reads. */
+    private fun clockWord(time: String): String = when (time.lowercase()) {
+        "noon" -> "12:00"
+        "midnight" -> "0:00"
+        else -> time
     }
 
     private fun routeUnguarded(
