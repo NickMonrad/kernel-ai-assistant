@@ -597,9 +597,11 @@ Answered, 13 Dec 2026:
   model turn; a false negative would run the action.
 - **Frame 11, politeness.** "if / when / once you can, don't mind, want, like, get a sec / chance / minute, are ready"
   and the like are not conditions. "you" as subject is politeness unless the verb is an event ("you get home").
-  Politeness can sit anywhere in the condition: "if possible please …", "when ready please …", "if possible could you …",
-  "if that's ok …", "if it's not too much trouble …" are not conditions, so the command runs as on main. "when that's done"
-  stays a condition. The command stays with the older path, as on main, so it still runs. The polite phrase is
+  A politeness word after a condition's subject is not part of the condition: "if Sarah calls please cancel the alarm" is a
+  conditional with the condition "Sarah calls" (the head regex takes "please", "could you", "can you", "would you" before
+  the command; the tail form strips a trailing "please"). A condition that is only politeness is not a condition: "if
+  possible", "if that's ok", "if it's not too much trouble" (anchored), as are "if you would / please / are able / are
+  done" and "when ready". Such commands run as on main. "when that's done" stays a condition. The command stays with the older path, as on main, so it still runs. The polite phrase is
   not stripped from the input (no RouterLeads change), because the older path already routes these commands.
 - **Frame 11, tail.** The tail form is "X if C" only. "when" and "once" tails are not conditionals, because "turn on DND
   when you can" is an idiom for "as soon as".
