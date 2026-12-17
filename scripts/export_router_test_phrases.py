@@ -41,6 +41,10 @@ ROUTER_TEST_GLOBS = (
     "ReminderLeadingZeroTimeTest.kt",
     "SpokenClockTest.kt",
     "WeatherOnPlaceRoutingTest.kt",
+    "CalendarAmPmSlotTest.kt",
+    "CalendarBareHourTest.kt",
+    "PlaceMissOfferShapeTest.kt",
+    "SaveMemoryListGuardTest.kt",
 )
 
 
