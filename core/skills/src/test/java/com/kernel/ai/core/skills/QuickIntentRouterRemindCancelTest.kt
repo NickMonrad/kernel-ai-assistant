@@ -68,8 +68,12 @@ class QuickIntentRouterRemindCancelTest {
             else -> null
         }
 
+    /**
+     * #2694: "remind us", "later" and "in N minutes" are remind heads now. Their stop tasks are reminders about the task
+     * (later asks when, the relative time sets the reminder), never an alarm or timer command under any classifier answer.
+     */
     @Test
-    fun remindCancelInputsThatNoReminderPatternTakesFallThroughUnderEveryClassifierAnswer() {
+    fun relativeAndUsRemindStopTasksAreRemindersNeverAlarmOrTimerCommands() {
         listOf(
             "remind me later to cancel the alarm",
             "remind us to stop the timer",
@@ -77,7 +81,7 @@ class QuickIntentRouterRemindCancelTest {
         ).forEach { input ->
             listOf(null, "set_alarm", "cancel_alarm", "cancel_timer", "set_timer").forEach { answer ->
                 val withClassifier = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
-                assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, withClassifier.route(input), "\"$input\" with $answer")
+                assertEquals("add_reminder", routedIntent(withClassifier, input), "\"$input\" with $answer")
             }
         }
     }

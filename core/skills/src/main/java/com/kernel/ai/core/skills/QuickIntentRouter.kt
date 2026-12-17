@@ -6027,10 +6027,14 @@ class QuickIntentRouter(
             val itemSlot = slotContract("add_reminder")["item"] ?: return null
             return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = emptyMap()), itemSlot)
         }
+        // #2694: "remind me in 10 minutes" with no task asks what to remind.
+        RouterFrames.relativeRemindBare(clause)?.let { return relativeReminderRoute(null, it, clause) }
         val parts = RouterFrames.remindClause(clause) ?: return null
         if (parts.payload.isEmpty()) return null
         // A get-up or wake-up task never becomes a reminder: the old path reads it, as on main.
         if (RouterFrames.isGetOrWakeUp(parts.payload)) return null
+        // #2694: a relative time ("in 10 minutes", "later") is the reminder's time, and the task is kept as the item.
+        RouterFrames.relativeWhen(parts.whenText)?.let { return relativeReminderRoute(parts.payload, it, clause) }
         // A set or add task keeps its own time in the item. Any other task (a task that is not a clock command, or a
         // cancel or stop) may carry its own time or day, read here. A schedule this reading cannot place is left to the
         // router as before.
@@ -6049,6 +6053,34 @@ class QuickIntentRouter(
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
         val missing = missingRequiredSlot(slotContract("add_reminder"), params)
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+    }
+
+    /**
+     * Frame 5 with a relative time (#2694). "remind me in 10 minutes to X" is a reminder at now plus 10 minutes, with X kept
+     * verbatim as the item (X is never run, even a clock command such as "set an alarm for 7"). The time is written as
+     * an am or pm clock, so the bare-hour reading never moves it: 06:55 plus 10 minutes is 7:05 am. A day after midnight
+     * is "tomorrow". "later" and a bare "in 5" have no time, so the reminder asks when. A null [payload] (no task) asks
+     * what to remind.
+     */
+    private fun relativeReminderRoute(payload: String?, relative: RouterFrames.RelativeWhen, clause: String): RouteResult {
+        val params = linkedMapOf<String, String>()
+        payload?.let { params["item"] = normalizeReminderItem(it) }
+        if (relative is RouterFrames.RelativeWhen.Minutes) {
+            val now = clock()
+            val target = now.plusMinutes(relative.minutes.toLong())
+            val day = if (target.toLocalDate() != now.toLocalDate()) "tomorrow" else null
+            day?.let { params["day"] = it }
+            params.putAll(reminderTimeParams(amPmClock(target.hour, target.minute), day, clause))
+        }
+        val intent = MatchedIntent(intentName = "add_reminder", params = params)
+        val missing = missingRequiredSlot(slotContract("add_reminder"), params)
+        return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+    }
+
+    /** A 24-hour clock as "7:05 am" or "12:05 pm", so the reading keeps the hour the clock shows (#2694). */
+    private fun amPmClock(hour: Int, minute: Int): String {
+        val hour12 = if (hour % 12 == 0) 12 else hour % 12
+        return "%d:%02d %s".format(hour12, minute, if (hour < 12) "am" else "pm")
     }
 
     /**

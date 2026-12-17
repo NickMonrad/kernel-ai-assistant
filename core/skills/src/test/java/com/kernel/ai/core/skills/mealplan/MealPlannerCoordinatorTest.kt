@@ -12,17 +12,24 @@ import com.kernel.ai.core.memory.mealplan.PendingGenerationKind
 import com.kernel.ai.core.memory.mealplan.RecentMealHistoryEntry
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class MealPlannerCoordinatorTest {
     private val sessionRepository = mockk<MealPlanSessionRepository>(relaxed = true) {
@@ -33,7 +40,10 @@ class MealPlannerCoordinatorTest {
     private val slotExtractor = MealPlannerSlotExtractor()
     private val jsonParser = MealPlanJsonParser()
     private val quantityValidator = MealPlanQuantityValidator()
-    private val inferenceEngine = mockk<InferenceEngine>()
+    private val inferenceEngine = mockk<InferenceEngine>().also {
+        every { it.beginEngineHold() } just Runs // #2692: each meal-plan job holds the engine
+        every { it.endEngineHold() } just Runs
+    }
     private val embeddingEngine = mockk<EmbeddingEngine>()
     private val memoryRepository = mockk<MemoryRepository>(relaxed = true) {
         coEvery { hasEpisodicMemory(any(), any()) } returns false
@@ -1931,6 +1941,86 @@ class MealPlannerCoordinatorTest {
         assertTrue(reply.content.contains("previous draft", ignoreCase = true))
         coVerify(exactly = 5) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
         coVerify(exactly = 1) { sessionRepository.markGenerationFailure("session-1", null, "PLAN_NO_OUTPUT", "The model did not return a plan.") }
+    }
+
+    // ── Engine hold across a meal-plan job (#2692) ────────────────────────────
+
+    /** A collecting session whose last slot completes the plan, so the next turn generates the plan. */
+    private fun stubPlanFromCollecting(generate: suspend () -> String) {
+        val ready = collectingSnapshot().copy(
+            peopleCount = 4,
+            daysCount = 2,
+            dietaryRestrictions = listOf("low lactose"),
+            proteinPreferences = listOf("chicken"),
+        )
+        coEvery { sessionRepository.getActiveSession("conv") } returns collectingSnapshot().copy(peopleCount = 4, daysCount = 2)
+        coEvery {
+            sessionRepository.updateRequiredSlots(
+                sessionId = "session-1",
+                peopleCount = null,
+                daysCount = null,
+                dietaryRestrictions = listOf("low lactose"),
+                proteinPreferences = listOf("chicken"),
+            )
+        } returns ready
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } coAnswers { generate() }
+        coEvery { sessionRepository.savePlanDraft("session-1", any()) } returns planReviewSnapshot()
+    }
+
+    @Test
+    fun `meal plan job holds the engine from its first model call to its last`() = runTest {
+        val events = mutableListOf<String>()
+        every { inferenceEngine.beginEngineHold() } answers { events += "begin" }
+        every { inferenceEngine.endEngineHold() } answers { events += "end" }
+        stubPlanFromCollecting { events += "generate"; planJson() }
+
+        coordinator.ingestUserMessage("conv", "low lactose, chicken")
+
+        assertEquals("begin", events.first())
+        assertEquals("end", events.last())
+        assertTrue(events.contains("generate"))
+    }
+
+    @Test
+    fun `a cancelled meal plan job releases its hold`() = runTest {
+        // The job suspends inside the hold, before its first model call. generateOnce's own CancellationException
+        // handler would swallow a cancel there and return normally, so it cannot show the finally. This read is not
+        // guarded, so the cancellation propagates out of the job's block.
+        val started = CompletableDeferred<Unit>()
+        val neverFinishes = CompletableDeferred<List<RecentMealHistoryEntry>>()
+        stubPlanFromCollecting { "" }
+        coEvery { sessionRepository.getRecentMealHistory(any()) } coAnswers {
+            started.complete(Unit)
+            neverFinishes.await()
+        }
+        val job = backgroundScope.launch { coordinator.ingestUserMessage("conv", "low lactose, chicken") }
+        started.await()
+        verify(exactly = 1) { inferenceEngine.beginEngineHold() }
+        verify(exactly = 0) { inferenceEngine.endEngineHold() }
+
+        job.cancelAndJoin()
+
+        verify(exactly = 1) { inferenceEngine.endEngineHold() }
+    }
+
+    @Test
+    fun `a failing meal plan job still releases its hold on exception`() = runTest {
+        stubPlanFromCollecting { throw IllegalStateException("engine failed") }
+
+        assertThrows<IllegalStateException> { coordinator.ingestUserMessage("conv", "low lactose, chicken") }
+
+        verify(exactly = 1) { inferenceEngine.beginEngineHold() }
+        verify(exactly = 1) { inferenceEngine.endEngineHold() }
+    }
+
+    @Test
+    fun `an ordinary turn that makes no model call does not hold the engine`() = runTest {
+        coEvery { sessionRepository.getActiveSession("conv") } returns collectingSnapshot()
+
+        coordinator.ingestUserMessage("conv", "hi")
+
+        verify(exactly = 0) { inferenceEngine.beginEngineHold() }
+        verify(exactly = 0) { inferenceEngine.endEngineHold() }
     }
 
     private fun collectingSnapshot(): MealPlanSnapshot = MealPlanSnapshot(

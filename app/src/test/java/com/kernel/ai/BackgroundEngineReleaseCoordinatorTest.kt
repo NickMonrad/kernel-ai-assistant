@@ -38,6 +38,7 @@ class BackgroundEngineReleaseCoordinatorTest {
         val foreground: MutableStateFlow<Boolean>,
         val ready: MutableStateFlow<Boolean>,
         val generating: MutableStateFlow<Boolean>,
+        val held: MutableStateFlow<Boolean>,
         val scope: CoroutineScope,
     )
 
@@ -58,10 +59,15 @@ class BackgroundEngineReleaseCoordinatorTest {
      * Engine fake: a release clears [ready], as the real engine does, so a test can reload it by setting
      * [ready] back to true.
      */
-    private fun engine(ready: MutableStateFlow<Boolean>, generating: MutableStateFlow<Boolean>): InferenceEngine =
+    private fun engine(
+        ready: MutableStateFlow<Boolean>,
+        generating: MutableStateFlow<Boolean>,
+        held: MutableStateFlow<Boolean>,
+    ): InferenceEngine =
         mockk<InferenceEngine>(relaxed = true).also {
             every { it.isReady } returns ready
             every { it.isGenerating } returns generating
+            every { it.isHeld } returns held // #2692: a multi-call job between its model calls
             every { it.releaseForMemoryPressure() } answers { ready.value = false }
         }
 
@@ -78,16 +84,17 @@ class BackgroundEngineReleaseCoordinatorTest {
         tier: HardwareTier,
         generating: MutableStateFlow<Boolean> = MutableStateFlow(false),
         speaking: MutableStateFlow<Boolean> = MutableStateFlow(false),
+        held: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ): Handle {
         val ready = MutableStateFlow(true)
-        val engine = engine(ready, generating)
+        val engine = engine(ready, generating, held)
         val coordinator = BackgroundEngineReleaseCoordinator(detector(tier), engine, speech(speaking))
         val foreground = MutableStateFlow(true)
         coordinator.foreground = foreground
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         coordinator.scope = scope
         coordinator.start()
-        return Handle(coordinator, engine, foreground, ready, generating, scope)
+        return Handle(coordinator, engine, foreground, ready, generating, held, scope)
     }
 
     // ── Tier-dependent delay (#2674) ──────────────────────────────────────────
@@ -121,6 +128,53 @@ class BackgroundEngineReleaseCoordinatorTest {
         try {
             runCurrent()
             h.foreground.value = false
+            runCurrent()
+            advanceTimeBy(delayMs - 1)
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+            advanceTimeBy(1)
+            runCurrent()
+            verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    // ── Multi-call job hold (#2692) ───────────────────────────────────────────
+
+    @Test
+    fun `a release requested mid-plan waits until the plan ends, then runs`() = runTest {
+        // A meal plan holds the engine across its sequential model calls. The app is backgrounded mid-plan.
+        val h = start(HardwareTier.LOW_POWER, held = MutableStateFlow(true))
+        try {
+            h.foreground.value = false
+            advanceTimeBy(2 * delayMs) // bounded: the held job must block the release for the whole window
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+            h.held.value = false // the plan ends
+            runCurrent()
+            advanceTimeBy(delayMs - 1)
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+            advanceTimeBy(1)
+            runCurrent()
+            verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            h.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a hold that starts during the background delay cancels the pending release`() = runTest {
+        val h = start(HardwareTier.LOW_POWER)
+        try {
+            h.foreground.value = false
+            advanceTimeBy(delayMs / 2)
+            h.held.value = true
+            advanceTimeBy(2 * delayMs)
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+            h.held.value = false
             runCurrent()
             advanceTimeBy(delayMs - 1)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }

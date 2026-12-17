@@ -205,21 +205,25 @@ internal object RouterFrames {
     private const val REMIND_DAY_PART = "(?:morning|afternoon|evening|night|arvo)"
     private const val REMIND_CLOCK = "(?:noon|midnight|\\d{1,2}(?::\\d{2})?(?:\\s*[ap]\\.?m\\b\\.?)?)"
 
-    /** A reminder's own time or day, said before the task: "for 5pm", "for tomorrow at 9", "on friday", "tomorrow". */
+    /** A duration after "in": "10 minutes", "2 hours", "an hour", "half an hour", or a bare number (#2694). */
+    private const val REMIND_DURATION =
+        "(?:half\\s+an\\s+hour|an?\\s+hour|an?\\s+minute|\\d{1,3}\\s*(?:minutes?|mins?|hours?|hrs?)|\\d{1,3})"
+
+    /** A reminder's own time or day, said before the task: "for 5pm", "for tomorrow at 9", "on friday", "tomorrow", "in 10 minutes", "later". */
     private const val REMIND_WHEN =
-        "(?:(?:at|by|for|on)\\s+)?(?:$REMIND_DAY(?:\\s+(?:at|by|for)\\s+$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)?" +
-            "|$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?(?:\\s+(?:on\\s+)?$REMIND_DAY)?)"
+        "(?:in\\s+$REMIND_DURATION|later|(?:(?:at|by|for|on)\\s+)?(?:$REMIND_DAY(?:\\s+(?:at|by|for)\\s+$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)?" +
+            "|$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?(?:\\s+(?:on\\s+)?$REMIND_DAY)?))"
 
     /**
      * The remind heads. Group 1 is the time or day said before "to" (empty when none); group 2 is the task X. The task
      * is never run: the frame reads it for its clock check and for its own time, then hands the reminder over.
      */
     private val REMIND_HEADS: List<Regex> = listOf(
-        "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?remind\\s+me(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
+        "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?remind\\s+(?:me|us)(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^reminder(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
-        "^(?:please\\s+)?(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\s+remind\\s+me" +
+        "^(?:please\\s+)?(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\s+remind\\s+(?:me|us)" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\s+(?:to|about)\\s+()(\\S.*)$",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
@@ -270,6 +274,15 @@ internal object RouterFrames {
     /** The remind clause of [clause] (frame 5), or null when no remind head starts it or the head's time is not a plain one. */
     fun remindClause(clause: String): RemindClause? {
         val text = clause.replace('’', '\'').replace('‘', '\'').trim()
+        // #2694: a leading relative time, "in 20 minutes remind me to X", is the reminder's time (not a clock adjunct).
+        REMIND_LEADING_RELATIVE_RE.matchEntire(text)?.let { leading ->
+            val relative = leading.groupValues[1]
+            val rest = leading.groupValues[2].trim()
+            val match = REMIND_HEADS.firstNotNullOfOrNull { it.matchEntire(rest) }
+            if (match != null && match.groupValues[1].isEmpty() && !REMIND_HOUR_TO_RE.containsMatchIn(match.groupValues[2])) {
+                return RemindClause(whenText = relative, payload = match.groupValues[2].trim())
+            }
+        }
         val adjunct = ADJUNCT_RE.find(text)?.takeIf { it.range.first == 0 }
         val adjunctText = adjunct?.value?.trim()?.trimEnd(',')?.trim()
         if (adjunct != null && (adjunctText == null || !REMIND_WHEN_WHOLE_RE.matches(adjunctText))) return null
@@ -282,6 +295,53 @@ internal object RouterFrames {
         if (REMIND_DAY_PART_RE.containsMatchIn(adjunctText ?: headWhen.orEmpty())) return null
         return RemindClause(whenText = adjunctText ?: headWhen, payload = match.groupValues[2].trim())
     }
+
+    /**
+     * A relative reminder time (#2694). [Minutes] is a time now + n minutes: "in 10 minutes", "in an hour", "in half an
+     * hour". [Unclear] has no time yet, so the reminder asks when: "later", or a bare number ("in 5", no unit).
+     */
+    sealed class RelativeWhen {
+        class Minutes(val minutes: Int) : RelativeWhen()
+        object Unclear : RelativeWhen()
+    }
+
+    private val REMIND_DURATION_RE = Regex("""^(\d{1,3})\s*(minutes?|mins?|hours?|hrs?)?$""", RegexOption.IGNORE_CASE)
+    /** A leading relative time before the remind head: "in 20 minutes, remind me to X" (group 1 the time, group 2 the rest). */
+    private val REMIND_LEADING_RELATIVE_RE = Regex(
+        """^(in\s+$REMIND_DURATION)(?:,\s*|\s+)(.+)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_BARE_RELATIVE_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(in\s+$REMIND_DURATION)[\s.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The relative time of a remind "when" phrase, or null when [phrase] is not relative ("tomorrow", "for 5pm"). */
+    fun relativeWhen(phrase: String?): RelativeWhen? {
+        val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase() ?: return null
+        if (text == "later") return RelativeWhen.Unclear
+        if (!text.startsWith("in ")) return null
+        val rest = text.removePrefix("in ").trim()
+        val minutes = when (rest) {
+            "half an hour" -> 30
+            "an hour", "a hour" -> 60
+            "a minute", "an minute" -> 1
+            else -> {
+                val match = REMIND_DURATION_RE.matchEntire(rest) ?: return null
+                val amount = match.groupValues[1].toInt()
+                val unit = match.groupValues[2]
+                // A bare number has no unit yet, so the reminder asks when.
+                if (unit.isEmpty() || amount == 0) return RelativeWhen.Unclear
+                if (unit.startsWith("h")) amount * 60 else amount
+            }
+        }
+        // A day or more is not a relative reading: the reminder asks when.
+        return if (minutes > 0 && minutes <= 24 * 60) RelativeWhen.Minutes(minutes) else RelativeWhen.Unclear
+    }
+
+    /** "remind me in 10 minutes" with no task (#2694): the relative time of that clause, or null for any other clause. */
+    fun relativeRemindBare(clause: String): RelativeWhen? =
+        REMIND_BARE_RELATIVE_RE.matchEntire(normalisedApostrophes(clause))?.groupValues?.get(1)?.let(::relativeWhen)
 
     /** True when a remind task is a get-up or wake-up, which never becomes a reminder (it falls through as before). */
     fun isGetOrWakeUp(payload: String): Boolean = GET_OR_WAKE_UP_RE.containsMatchIn(payload)

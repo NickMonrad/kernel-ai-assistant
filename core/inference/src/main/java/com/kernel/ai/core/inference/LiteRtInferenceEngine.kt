@@ -1010,6 +1010,22 @@ class LiteRtInferenceEngine @Inject constructor(
     private val _isGenerating = MutableStateFlow(false)
     override val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
 
+    /**
+     * #2692: nesting count for a multi-call job's hold. The last end runs a release that was refused while held, so
+     * it is not lost. Teardown runs in [releaseForMemoryPressure], on LlmDispatcher, as for any other release.
+     */
+    private val engineHold = EngineHoldCounter(
+        onHoldEndedAfterSkip = { releaseForMemoryPressure() },
+        onHoldEnded = { deferredRelease ->
+            Log.i("KernelAI", "engine hold ended (deferred release: ${if (deferredRelease) "yes" else "no"})")
+        },
+    )
+    override val isHeld: StateFlow<Boolean> get() = engineHold.isHeld
+
+    override fun beginEngineHold() = engineHold.begin()
+
+    override fun endEngineHold() = engineHold.end()
+
     private val _activeBackend = MutableStateFlow<BackendType?>(null)
     override val activeBackend: StateFlow<BackendType?> = _activeBackend.asStateFlow()
 
@@ -1764,6 +1780,11 @@ class LiteRtInferenceEngine @Inject constructor(
             return
         }
         try {
+            if (engineHold.isHeld.value) { // #2692: a multi-call job is between its calls; retry when it ends
+                engineHold.noteSkippedRelease()
+                Log.i(TAG, "releaseForMemoryPressure skipped: a multi-call job holds the engine (#2692)")
+                return
+            }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
             _isGenerating.value = false
         } finally {
