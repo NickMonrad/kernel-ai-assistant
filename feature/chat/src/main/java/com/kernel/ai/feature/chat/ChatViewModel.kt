@@ -6328,6 +6328,20 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        // #2651: speech that starts at CRITICAL heat speaks only the first chunk, then the notice, as the
+        // mid-reply rule does (#2579). The notice's own speech is excluded, so it never re-triggers. A pending
+        // slot or did-you-mean question is spoken in full first: cutting it would reopen the mic for a question
+        // the user never heard. The hand-off ack's stop would end the notice's drain wait and cut sentence 1,
+        // so the start rule waits for the ack (#2290).
+        val criticalAtStart = !heatSpeechHandled &&
+            spokenText != THERMAL_CRITICAL_NOTICE &&
+            !handoffAckMayBePlaying &&
+            thermalGovernor.tier.value == ThermalTier.CRITICAL
+        val slotQuestionPending = conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
+            pendingPlaceDidYouMean != null
+        val heatCut = criticalAtStart && !slotQuestionPending
+        val textToSpeak = if (heatCut) firstSpeechChunk(spokenText) else spokenText
+
         awaitingVoicePlaybackCompletion = true
         // A spoken slot question reopens a one-shot mic once it has played (#2083).
         reopenMicAfterSpeech = _voiceMode.value == VoiceMode.OneShot &&
@@ -6337,14 +6351,18 @@ class ChatViewModel @Inject constructor(
             if (handoffAckMayBePlaying) awaitHandoffAckStop()
             val result = try {
                 val presynthesised = voicePresynthesis.take()
+                val streamed = presynthesised?.streamedChunks.orEmpty()
+                // #2651: the heat cut speaks the first chunk, but when the stream already queued more than one
+                // chunk, speak the streamed chunks as the cut so the held session is used and chunk 1 is not restarted.
+                val spoken = if (heatCut && streamed.size > 1) streamed.joinToString(" ") else textToSpeak
                 // A streamed reply's SpeakingStarted reports only its first sentence: the subtitle shows the whole reply.
-                confirmedSpeechText = presynthesised?.let { spokenText }
+                confirmedSpeechText = presynthesised?.let { spoken }
                 if (presynthesised != null && _voicePlaybackState.value is VoicePlaybackState.Speaking) {
-                    _voicePlaybackState.value = VoicePlaybackState.Speaking(spokenText)
+                    _voicePlaybackState.value = VoicePlaybackState.Speaking(spoken)
                 }
                 speakInSentenceChunks(
                     voiceOutputController,
-                    spokenText,
+                    spoken,
                     presynthesised,
                     dropHeld = voicePresynthesis::cancelTaken,
                 )
@@ -6363,6 +6381,14 @@ class ChatViewModel @Inject constructor(
                 _voicePlaybackState.value = VoicePlaybackState.Idle
                 confirmedSpeechText = null
             }
+        }
+        if (criticalAtStart) {
+            heatSpeechHandled = true
+            val convId = conversationId ?: return
+            // The notice's own speech owns completion and the single re-arm, as the mid-reply path does (#2579).
+            awaitingVoicePlaybackCompletion = false
+            reopenMicAfterSpeech = false
+            launchThermalNotice(convId, voiceTurn = true, awaitPlayback = true)
         }
     }
 

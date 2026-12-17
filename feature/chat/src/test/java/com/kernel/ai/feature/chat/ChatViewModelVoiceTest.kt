@@ -4498,6 +4498,329 @@ class ChatViewModelVoiceTest {
         assertTrue(streamedChunks.any { it.first.contains("too hot") }, "notice after timeout: $streamedChunks")
     }
 
+    // #2651: a reply whose speech starts at CRITICAL heat speaks one sentence, then the notice, once.
+
+    @Test
+    fun `a voice reply whose speech starts at CRITICAL speaks one sentence then the notice once`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("A short story for the walk home in the evening sun. It was long. The day ended quietly."))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        // CRITICAL lands after generation has produced the reply and before its speech starts.
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        // runCurrent, not advanceUntilIdle: the notice's bounded drain wait must not elapse before the stop.
+        runCurrent()
+
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("evening sun"), "the first sentence was not spoken: $streamedChunks")
+        assertFalse(spoken.contains("It was long"), "the reply was not cut to one sentence: $streamedChunks")
+        assertFalse(spoken.contains("too hot"), "the notice spoke before the first sentence ended: $streamedChunks")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        val afterStop = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(afterStop.contains("too hot"), "the notice was not spoken: $streamedChunks")
+        assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the notice must be spoken once: $streamedChunks")
+    }
+
+    @Test
+    fun `a typed turn at CRITICAL heat never speaks the notice`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me a joke") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("A joke for the road. It lands well."),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "a typed turn spoke the notice: $streamedChunks")
+    }
+
+    @Test
+    fun `below CRITICAL the full reply plays as before`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("A short story for the walk home in the evening sun. It was long. The day ended quietly."),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        // SEVERE is below CRITICAL: nothing is cut and no notice is spoken.
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_SEVERE)
+        advanceTimeBy(1_000)
+        runCurrent()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("evening sun"), "the reply was not spoken in full: $streamedChunks")
+        assertTrue(spoken.contains("day ended quietly"), "the reply was not spoken in full: $streamedChunks")
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "a notice was spoken below CRITICAL: $streamedChunks")
+    }
+
+    @Test
+    fun `a pending slot question is spoken in full at CRITICAL, then the notice once`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        // A pending timer slot makes the chat mic a Command capture.
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Sure. I can set that up for you right now. What time should I set the alarm for?"))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("What time should I set the alarm for"), "the slot question was cut: $streamedChunks")
+        assertFalse(spoken.contains("too hot"), "the notice spoke before the question ended: $streamedChunks")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertTrue(streamedChunks.any { it.first.contains("too hot") }, "the notice was not spoken: $streamedChunks")
+        assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the notice must be spoken once: $streamedChunks")
+    }
+
+    @Test
+    fun `the start rule skips during a hand-off ack and the reply plays in full`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Jandals are sandals for the whole walk home in the sun. They dry quickly."))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        // speakResponse=true sets handoffAckMayBePlaying: the reply waits for the ack line to stop.
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        // The reply has not spoken: it is waiting for the hand-off ack, and the start rule is skipped.
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke over the hand-off line: $streamedChunks")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("They dry quickly"), "the reply was cut at CRITICAL start: $streamedChunks")
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "the start rule fired during the hand-off ack: $streamedChunks")
+    }
+
+    @Test
+    fun `the start rule re-arms the mic once for the notice's own speech in BackAndForth`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("A short story for the walk home in the evening sun. It was long. The day ended quietly."))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        // CRITICAL lands after generation and before the reply's speech starts.
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        // runCurrent, not advanceUntilIdle: the notice's bounded drain wait must not elapse before the stop.
+        runCurrent()
+        io.mockk.clearMocks(voiceInputController, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true, exclusionRules = false)
+
+        // The first chunk's stop must not re-arm the mic while the notice waits to speak.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { voiceInputController.startListening(any()) }
+
+        // The notice's own speech ends: exactly one re-arm.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `a one-shot slot question at CRITICAL re-listens once in Command mode after the notice`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        // A pending timer slot makes the chat mic a Command capture.
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Sure. I can set that up for you right now. What time should I set the alarm for?"))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        // The question is spoken in full.
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("What time should I set the alarm for"), "the slot question was cut: $streamedChunks")
+        io.mockk.clearMocks(voiceInputController, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true, exclusionRules = false)
+
+        // The question's stop must not re-listen while the notice waits to speak.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { voiceInputController.startListening(any()) }
+
+        // The notice's own speech ends: exactly one Command re-listen.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    @Test
+    fun `a second voice turn started at CRITICAL is refused and the start rule does not fire again`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        every { quickIntentRouter.route("Tell me a joke") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a joke")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("A short story for the walk home in the evening sun. It was long. The day ended quietly."))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        // First voice turn: generation starts at NORMAL, then CRITICAL lands before the reply's speech starts.
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        val firstSpoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(firstSpoken.contains("evening sun"), "the first reply was not spoken: $streamedChunks")
+        assertFalse(firstSpoken.contains("It was long"), "the first reply was not cut: $streamedChunks")
+        assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the first notice was not spoken once: $streamedChunks")
+        // The notice's own speech ends so the turn state is clean for the second turn.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        // A second voice turn started at CRITICAL is refused by the model gate (#2324): no reply is generated,
+        // the refusal speaks the notice in full, and the start rule does not fire again.
+        streamedChunks.clear()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a joke", captureSessionId = 1L))
+        advanceUntilIdle()
+        val secondSpoken = streamedChunks.joinToString(" ") { it.first }
+        assertFalse(secondSpoken.contains("joke"), "the refused turn generated a reply: $streamedChunks")
+        assertTrue(secondSpoken.contains("too hot"), "the refusal did not speak the notice: $streamedChunks")
+        assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the refusal notice was doubled: $streamedChunks")
+    }
+
+    @Test
+    fun `a model refusal equal to the notice is spoken once, not doubled`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token(THERMAL_CRITICAL_NOTICE))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        // CRITICAL lands after generation has produced the refusal reply and before its speech starts.
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("too hot"), "the notice was not spoken: $streamedChunks")
+        assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the notice was doubled: $streamedChunks")
+    }
+
+    @Test
+    fun `the heat cut speaks two streamed chunks as the cut instead of restarting chunk 1`() = runTest(dispatcher) {
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. "))
+            emit(GenerationResult.Token("The second sentence is long enough to stand on its own as a proper chunk here."))
+            // A third sentence keeps the second sentence end inside the prefix, so the stream queues both chunks.
+            emit(GenerationResult.Token(" The crowd laughed and asked for more."))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        // CRITICAL lands after the stream queued two chunks and before the reply's speech starts.
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        // runCurrent, not advanceUntilIdle: the notice's bounded drain wait must not elapse and speak over the hold.
+        runCurrent()
+
+        // The held session is used: no new session is opened and chunk 1 is not restarted.
+        coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
+        assertTrue(heldChunks.any { it.first.contains("first sentence") }, "the streamed chunks were not spoken: $heldChunks")
+        assertTrue(heldChunks.any { it.first.contains("proper chunk") }, "the second streamed chunk was not spoken: $heldChunks")
+    }
+
     /**
      * #2473 — a real KernelAIToolSet records the action, so the blank reply's confirmations come from the
      * real tool outcome. The toolset's three reply predicates delegate to it; nothing mocks the spoken text.
