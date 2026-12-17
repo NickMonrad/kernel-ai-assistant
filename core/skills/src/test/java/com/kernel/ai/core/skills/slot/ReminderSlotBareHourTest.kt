@@ -17,15 +17,17 @@ class ReminderSlotBareHourTest {
 
     private fun at(hour: Int, minute: Int = 0): LocalDateTime = day.atTime(hour, minute)
 
+    /** [intent] is set_alarm where a test needs the morning-or-evening question: a reminder on a named day no longer asks (#2615). */
     private fun askFor(
         conversationId: String,
         missingSlot: String,
         existing: Map<String, String>,
+        intent: String = "add_reminder",
     ) {
         manager.startSlotFill(
             conversationId,
             PendingSlotRequest(
-                intentName = "add_reminder",
+                intentName = intent,
                 existingParams = existing,
                 missingSlot = SlotSpec(name = missingSlot, promptTemplate = "When?"),
             ),
@@ -36,29 +38,26 @@ class ReminderSlotBareHourTest {
         assertInstanceOf(SlotFillResult.Completed::class.java, result, "expected Completed, got $result").params
 
     @Test
-    fun `bare hour answer on a day other than today asks morning or evening`() {
+    fun `bare hour answer on a named day follows the calendar rule on that day`() {
         askFor("c1", "time", mapOf("item" to "ring mum", "day" to "tomorrow"))
-        val next = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onUserReply("c1", "6", now = at(14))).request
-        assertEquals("time_of_day", next.missingSlot.name)
-        assertEquals("Morning or evening?", next.missingSlot.promptTemplate)
-        val params = completed(manager.onUserReply("c1", "evening", now = at(14)))
+        val params = completed(manager.onUserReply("c1", "6", now = at(14)))
         assertEquals("18:00", params["time"])
         assertEquals("tomorrow", params["day"])
     }
 
     @Test
     fun `morning answer to the morning or evening question gives the am time`() {
-        askFor("c8", "time", mapOf("item" to "ring mum", "day" to "tomorrow"))
+        askFor("c8", "time", mapOf("item" to "ring mum", "day" to "tomorrow"), intent = "set_alarm")
         manager.onUserReply("c8", "6", now = at(14))
         assertEquals("06:00", completed(manager.onUserReply("c8", "morning", now = at(14))).getValue("time"))
     }
 
     @Test
-    fun `bare hour with a day in the reply asks morning or evening`() {
+    fun `bare hour with a day in the reply follows the calendar rule on that day`() {
         askFor("c9", "time", mapOf("item" to "ring mum"))
-        val next = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onUserReply("c9", "at 7 tomorrow", now = at(14))).request
-        assertEquals("time_of_day", next.missingSlot.name)
-        assertEquals("tomorrow", next.existingParams["day"])
+        val params = completed(manager.onUserReply("c9", "at 7 tomorrow", now = at(14)))
+        assertEquals("19:00", params["time"])
+        assertEquals("tomorrow", params["day"])
     }
 
     @Test
@@ -98,23 +97,23 @@ class ReminderSlotBareHourTest {
     }
 
     @Test
-    fun `bare hour answer with no day uses the next occurrence after now`() {
+    fun `bare hour answer with no day is the calendar time, tomorrow once it has passed`() {
         askFor("c2", "time", mapOf("item" to "ring mum"))
-        assertEquals("06:00", completed(manager.onUserReply("c2", "6", now = at(19))).getValue("time"))
+        assertEquals("18:00", completed(manager.onUserReply("c2", "6", now = at(19))).getValue("time"))
     }
 
     @Test
-    fun `bare hour with a day and no at asks morning or evening`() {
+    fun `bare hour with a day and no at follows the calendar rule on that day`() {
         askFor("c13", "time", mapOf("item" to "ring mum"))
-        val next = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onUserReply("c13", "7 tomorrow", now = at(14))).request
-        assertEquals("time_of_day", next.missingSlot.name)
-        assertEquals("tomorrow", next.existingParams["day"])
+        val params = completed(manager.onUserReply("c13", "7 tomorrow", now = at(14)))
+        assertEquals("19:00", params["time"])
+        assertEquals("tomorrow", params["day"])
     }
 
     @Test
-    fun `bare hour answer just before midnight is the morning occurrence`() {
+    fun `bare hour answer just before midnight is the calendar time, tomorrow once it has passed`() {
         askFor("c3", "time", mapOf("item" to "ring mum"))
-        assertEquals("06:00", completed(manager.onUserReply("c3", "6", now = at(23, 30))).getValue("time"))
+        assertEquals("18:00", completed(manager.onUserReply("c3", "6", now = at(23, 30))).getValue("time"))
     }
 
     @Test
@@ -206,7 +205,7 @@ class ReminderSlotBareHourTest {
 
     @Test
     fun `an unclear reply to morning or evening asks the same question again`() {
-        askFor("u1", "time", mapOf("item" to "ring mum", "day" to "tomorrow"))
+        askFor("u1", "time", mapOf("day" to "tomorrow"), intent = "set_alarm")
         manager.onUserReply("u1", "6", now = at(14))
         val again = manager.onUserReply("u1", "yes please", now = at(14)) as SlotFillResult.NeedsMore
         assertEquals("time_of_day", again.request.missingSlot.name)
@@ -218,7 +217,7 @@ class ReminderSlotBareHourTest {
         listOf(
             "half past 7" to "19:30",
             "7.30" to "19:30",
-            "quarter to 8" to "19:45",
+            "quarter to 8" to "07:45",
             "5 past 7" to "19:05",
             "7 in the evening" to "19:00",
         ).forEachIndexed { index, (reply, time) ->
@@ -228,7 +227,7 @@ class ReminderSlotBareHourTest {
     }
 
     private fun afterBareSixOnTomorrow(id: String, reply: String, now: LocalDateTime): Map<String, String> {
-        askFor(id, "time", mapOf("item" to "ring mum", "day" to "tomorrow"))
+        askFor(id, "time", mapOf("day" to "tomorrow"), intent = "set_alarm")
         manager.onUserReply(id, "6", now = now)
         return completed(manager.onUserReply(id, reply, now = now))
     }

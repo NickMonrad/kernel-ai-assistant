@@ -589,39 +589,23 @@ class SlotFillerManagerTest {
     }
 
     @Test
-    fun `reminder item reply with a bare hour on another day asks morning or evening and keeps the day`() {
+    fun `reminder item reply with a bare hour on another day follows the calendar rule and keeps the day`() {
         startItemSlotFill()
-        val needsMore = assertInstanceOf(
-            SlotFillResult.NeedsMore::class.java,
+        val done = assertInstanceOf(
+            SlotFillResult.Completed::class.java,
             manager.onUserReply(conversationOne, "ring mum tomorrow at 6"),
         )
-        assertEquals(
-            mapOf("item" to "ring mum", "day" to "tomorrow", "bare_time" to "06:00"),
-            needsMore.request.existingParams,
-        )
-        assertEquals("time_of_day", needsMore.request.missingSlot.name)
+        assertEquals("18:00", done.params["time"])
+        assertEquals("tomorrow", done.params["day"])
+        assertEquals("ring mum", done.params["item"])
 
         startItemSlotFill()
-        val kidsNeedsMore = assertInstanceOf(
-            SlotFillResult.NeedsMore::class.java,
+        val kids = assertInstanceOf(
+            SlotFillResult.Completed::class.java,
             manager.onUserReply(conversationOne, "pick up the kids on Monday at 3"),
         )
-        assertEquals(
-            mapOf("item" to "pick up the kids", "day" to "monday", "bare_time" to "03:00"),
-            kidsNeedsMore.request.existingParams,
-        )
-        assertEquals("time_of_day", kidsNeedsMore.request.missingSlot.name)
-    }
-
-    private fun startItemSlotFill() {
-        manager.startSlotFill(
-            conversationOne,
-            PendingSlotRequest(
-                intentName = "add_reminder",
-                existingParams = emptyMap(),
-                missingSlot = SlotSpec("item", "What should I remind you about?"),
-            ),
-        )
+        assertEquals("15:00", kids.params["time"])
+        assertEquals("monday", kids.params["day"])
     }
 
     @Test
@@ -900,5 +884,16 @@ class SlotFillerManagerTest {
         val cancel = manager.onUserReply(conversationOne, "")
         assertInstanceOf(SlotFillResult.Cancelled::class.java, cancel)
         assertFalse(manager.hasPending)
+    }
+
+    private fun startItemSlotFill() {
+        manager.startSlotFill(
+            conversationOne,
+            PendingSlotRequest(
+                intentName = "add_reminder",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec("item", "What should I remind you about?"),
+            ),
+        )
     }
 }

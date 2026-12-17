@@ -543,10 +543,11 @@ class QuickIntentRouterTest {
             assertRegexMatch(reminder, "add_reminder", "remind me at eleven to call mum")
             assertEquals("11:00", (reminder as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
             val afternoonReminder = afternoon.route("remind me at eleven to call mum") as QuickIntentRouter.RouteResult.RegexMatch
-            assertEquals("23:00", afternoonReminder.intent.params["time"])
+            assertEquals("11:00", afternoonReminder.intent.params["time"])
+            assertEquals("tomorrow", afternoonReminder.intent.params["day"])
 
             val slottedReminder = morning.route("remind me tomorrow at eleven to call mum")
-            assertEquals("11:00", (slottedReminder as QuickIntentRouter.RouteResult.NeedsSlot).intent.params["bare_time"])
+            assertEquals("11:00", (slottedReminder as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
 
             val alarm = morning.route("wake me at eleven")
             assertRegexMatch(alarm, "set_alarm", "wake me at eleven")

@@ -115,10 +115,26 @@ class QuickIntentRouter(
 
     /**
      * [alarmParams] for a reminder-phrased time ("remind me at 7 tonight"): an evening cue reads as pm through
-     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142).
+     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142), except a bare hour, which
+     * [isCalendarBareHour] sends to [reminderTimeParams] (owner 17 Dec).
      */
     private fun remindAlarmParams(raw: String): Map<String, String> =
         if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
+
+    /**
+     * True for a bare hour in reminder phrasing with no evening cue ("2", "4", "9 am" is not one). Such a time
+     * reads by the calendar's rule, through [reminderTimeParams]: "remind me tomorrow at 2" is 14:00, and
+     * "remind me at 4" said at 17:00 is 16:00 tomorrow, not 04:00.
+     */
+    private fun isCalendarBareHour(timePhrase: String): Boolean =
+        !hasEveningCue(timePhrase) && bareHourIn(timePhrase, evening = false) != null
+
+    /** [reminderTimeParams] for a bare hour, with the hours and minutes keys the set_alarm params have always carried. */
+    private fun calendarBareHourParams(timePhrase: String, dayToken: String?, input: String): Map<String, String> {
+        val params = reminderTimeParams(timePhrase, dayToken, input)
+        val clock = params["time"]?.split(":")?.map { it.toInt() } ?: return params
+        return params + mapOf("hours" to clock[0].toString(), "minutes" to clock[1].toString())
+    }
 
     // ── Result types ──────────────────────────────────────────────────────────
 
@@ -1285,8 +1301,14 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:on\s+)?(tomorrow|today|tonight|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ ->
-                remindAlarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+            paramExtractor = { match, input ->
+                val day = match.groupValues[1]
+                val time = match.groupValues[2]
+                if (day.lowercase() != "tonight" && isCalendarBareHour(time)) {
+                    calendarBareHourParams(time, day.lowercase(), input)
+                } else {
+                    remindAlarmParams("$day $time")
+                }
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -1296,7 +1318,10 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> remindAlarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, input ->
+                val time = match.groupValues[1].trim()
+                if (isCalendarBareHour(time)) calendarBareHourParams(time, null, input) else remindAlarmParams(time)
+            },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(
@@ -6081,6 +6106,63 @@ class QuickIntentRouter(
         return listAdd(payload, "to-do list")
     }
 
+    /**
+     * Frame 9 (ADR 0023, #2637): "text / message / tell / ask / email <contact> (that / to / saying) BODY" drafts a message.
+     * The draft is user-mediated (ACTION_SENDTO, the user presses send), and BODY is never routed, so "text mum that I'll
+     * cancel the alarm" never cancels an alarm. A head with no draft is a framed Message fall-through.
+     */
+    private fun messageFrameRoute(clause: String): RouteResult? {
+        return when (val frame = RouterFrames.messageFrame(clause) ?: return null) {
+            is RouterFrames.MessageFrame.Framed -> RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Message)
+            is RouterFrames.MessageFrame.Unframed -> RouteResult.FallThrough(input = clause.trim())
+            is RouterFrames.MessageFrame.Draft -> {
+                val intentName = if (frame.email) "send_email" else "send_sms"
+                val params = linkedMapOf<String, String>()
+                frame.contact?.let { params["contact"] = it }
+                params[if (frame.email) "body" else "message"] = frame.body
+                val intent = MatchedIntent(intentName = intentName, params = params)
+                val missing = missingRequiredSlot(slotContract(intentName), params)
+                if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+            }
+        }
+    }
+
+    /**
+     * Frames 10a and 10b (ADR 0023, #2637). 10a: "write down X", "save a note (to / that) X" and "note to self X" create a
+     * note with X verbatim. 10b: "add / put X to / on <list>" adds X to that list. Neither runs X, so "save a note to cancel
+     * the alarm" is a note. A joined command in X falls through unframed, as before the clause split (PR 6).
+     */
+    private fun noteOrListFrameRoute(clause: String): RouteResult? {
+        RouterFrames.noteContent(clause)?.let { content ->
+            return RouteResult.RegexMatch(MatchedIntent(intentName = "create_note", params = mapOf("content" to content)))
+        }
+        // "put cancel the alarm on my list": no list name, so the item is held and the list is asked for (NeedsSlot).
+        RouterFrames.listAddBareItem(clause)?.let { item ->
+            if (!RouterFrames.startsWithCommandHead(item)) return null
+            val slot = slotContract("add_to_list")["list_name"] ?: return null
+            return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_to_list", params = mapOf("item" to item)), slot)
+        }
+        val parts = RouterFrames.listAdd(clause) ?: return null
+        // Only an item that starts with a command is framed here. Any other item (quantities, pronouns, "milk and play dough")
+        // keeps the older path.
+        if (!RouterFrames.startsWithCommandHead(parts.item)) return null
+        if (UNSAFE_LIST_NAME_RE.containsMatchIn(parts.list)) return null
+        // The list name is normalised as the older path does: "to-do list" also gives list_name_for_creation "to-do".
+        val base = parts.list.removeSuffix(" list").trim()
+        return RouteResult.RegexMatch(
+            MatchedIntent(intentName = "add_to_list", params = mapOf("item" to parts.item) + listNameWithDescriptor(base, "list")),
+        )
+    }
+
+    /**
+     * Frame 11 (ADR 0023, #2637): a conditional ("if it rains tomorrow set an alarm for 6") is a framed Conditional fall-through.
+     * Neither C nor X runs, and the model answers with no command attached (D4).
+     */
+    private fun conditionalFrameRoute(clause: String): RouteResult? {
+        RouterFrames.conditional(clause) ?: return null
+        return RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Conditional)
+    }
+
     /** A reminder route for [payload] by the existing reminder rules ("remind me to …", frame 5 and the reminder patterns). */
     private fun reminderRoute(payload: String, whenText: String?): RouteResult? {
         val clause = listOfNotNull(whenText, "remind me to $payload").joinToString(" ")
@@ -6179,6 +6261,9 @@ class QuickIntentRouter(
                 null -> {
                     remindFrameRoute(trimmed)?.let { return it }
                     memoryFrameRoute(trimmed)?.let { return it }
+                    messageFrameRoute(trimmed)?.let { return it }
+                    noteOrListFrameRoute(trimmed)?.let { return it }
+                    conditionalFrameRoute(trimmed)?.let { return it }
                 }
             }
         }
