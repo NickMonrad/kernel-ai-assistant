@@ -3883,22 +3883,23 @@ private fun recoverMalformedTime(input: String): String {
 }
 
 internal fun resolveRecurringDate(month: Int, day: Int, today: LocalDate, preferPast: Boolean = false): LocalDate {
-    val candidate = dateInYear(month, day, today.year)
+    // A past answer steps back to an earlier leap year, a future answer steps forward, so "since" never names a future date.
+    val candidate = dateInYear(month, day, today.year, backward = preferPast)
     return if (preferPast) {
-        if (!candidate.isAfter(today)) candidate else dateInYear(month, day, today.year - 1)
+        if (!candidate.isAfter(today)) candidate else dateInYear(month, day, today.year - 1, backward = true)
     } else {
-        if (!candidate.isBefore(today)) candidate else dateInYear(month, day, today.year + 1)
+        if (!candidate.isBefore(today)) candidate else dateInYear(month, day, today.year + 1, backward = false)
     }
 }
 
 /**
- * [month]/[day] in [year]. 29 February in a year that is not a leap year is the next leap year's 29 February (#2698), so
- * a date said as "29 February" resolves instead of failing. Other impossible dates ("31 April") still throw.
+ * [month]/[day] in [year]. 29 February in a year that is not a leap year is the nearest leap year's 29 February (#2698):
+ * the next one when [backward] is false, the previous one when it is true. Other impossible dates ("31 April") still throw.
  */
-private fun dateInYear(month: Int, day: Int, year: Int): LocalDate {
+private fun dateInYear(month: Int, day: Int, year: Int, backward: Boolean): LocalDate {
     if (month == 2 && day == 29 && !java.time.Year.isLeap(year.toLong())) {
-        var leap = year + 1
-        while (!java.time.Year.isLeap(leap.toLong())) leap++
+        var leap = year + if (backward) -1 else 1
+        while (!java.time.Year.isLeap(leap.toLong())) leap += if (backward) -1 else 1
         return LocalDate.of(leap, 2, 29)
     }
     return LocalDate.of(year, month, day)
