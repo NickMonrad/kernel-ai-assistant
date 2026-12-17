@@ -1,6 +1,6 @@
 # Quality Rules
 
-Load this when writing or fixing code, router work especially. These rules stop the repeats seen in #2699, #2701 and #2697: five review rounds each, and a CI failure in tests the author never ran.
+Load this when writing or fixing code, router work especially. These rules stop the repeats seen in #2699, #2701 and #2697: #2699 and #2701 took four to five review rounds each, and #2697 failed CI in tests the author never ran.
 
 ## Positive checks, not exclusion lists
 
@@ -30,7 +30,7 @@ Report the probe results in the PR body: each probe, the phrases tried, and whet
 ## When you loosen a rule, test what it now over-matches
 
 - Re-run every earlier review round's probes before you push a fix.
-- #2701's "please anywhere" fix let "if Sarah calls please cancel the alarm" run. The fix passed its own examples and failed an old probe.
+- #2701's "please anywhere" fix let "if Sarah calls please cancel the alarm" run. The fix broke an earlier round's rule: a framed conditional never runs its command.
 
 ## Run every module the behaviour reaches
 
@@ -51,5 +51,5 @@ Report the probe results in the PR body: each probe, the phrases tried, and whet
 
 ## Speed
 
-- Work in the foreground. Do not spend long deliberating.
+- Work in the foreground.
 - If a choice is unclear after a short look, take the safe option, note it in the PR body, and move on.
