@@ -195,7 +195,29 @@ class RouterFramesMessageTest {
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
-    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights", "when you get a sec play some music", "if you get a sec set a timer for 5 minutes", "turn off the lights if you'd like", "if possible please turn on the lights", "when ready please set a timer for 5 minutes", "if possible could you turn on the lights", "if that's ok turn on the lights", "if you would turn on the lights", "if you please turn on the lights", "when you're able turn on the lights", "when you're done turn on the lights", "if it's not too much trouble turn on the lights"])
+    @ValueSource(strings = [
+        "if Sarah calls please cancel the alarm",
+        "if Sarah calls, please cancel the alarm",
+        "when mum gets home could you turn on the lights",
+        "if it rains can you set an alarm for 6",
+        "if liam rings would you turn off the heater",
+        "if no one's home please turn off the heater",
+        "when the kids are asleep please turn the lights off",
+        "when the baby's asleep would you please turn off the lights",
+        "after the movie ends please turn on the lights",
+        "if mum says that's ok turn on the lights",
+        "if it's not too much trouble for mum turn on the lights",
+        "if it's possible that it rains set an alarm for 6",
+        "if it rains then please set an alarm for 6",
+        "cancel the alarm if Sarah calls please",
+        "turn off the heater if no one's home please",
+    ])
+    fun `a real condition with a politeness word after its subject stays a conditional and never runs`(input: String) {
+        assertFramed(input, FallThroughFrame.Conditional)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = ["set an alarm for 6 if you can", "turn on the torch if you don't mind", "turn on the lights if you could", "play some music if you want", "when you're ready set an alarm for 6", "once you get a chance turn on the lights", "when you get a sec play some music", "if you get a sec set a timer for 5 minutes", "turn off the lights if you'd like", "if possible please turn on the lights", "when ready please set a timer for 5 minutes", "if possible could you turn on the lights", "if that's ok turn on the lights", "if you would turn on the lights", "if you please turn on the lights", "when you're able turn on the lights", "when you're done turn on the lights", "when you're done set a timer for 5 minutes", "if it's not too much trouble turn on the lights"])
     fun `a polite if or when is not a condition and the command still runs as on main`(input: String) {
         val result = router.route(input)
         assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Conditional), "'$input' is framed: $result")

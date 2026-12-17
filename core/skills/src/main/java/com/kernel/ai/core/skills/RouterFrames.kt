@@ -902,12 +902,13 @@ internal object RouterFrames {
     )
 
     /**
-     * Politeness anywhere in the condition: "if possible please …", "when ready please …", "if possible could you …",
-     * "if that's ok …", "if it's not too much trouble …". Such a condition is not a condition, as on main.
+     * Politeness as the whole condition: "if possible …", "if that's ok …", "if it's not too much trouble …". Anchored, so a
+     * real condition that contains such a word ("if mum says that's ok") is still a condition. The politeness words that
+     * follow a condition ("if Sarah calls please …") are taken by the head and tail regexes, not here.
      */
-    private val POLITE_ANYWHERE_RE = Regex(
-        """\b(?:please|possible|could\s+you|can\s+you|would\s+you)\b|\bthat['’]s\s+(?:ok|okay|alright|fine)\b|""" +
-            """\bnot\s+too\s+much\s+trouble\b""",
+    private val POLITE_WHOLE_RE = Regex(
+        """^(?:possible|it['’]s\s+possible|that['’]s\s+(?:ok|okay|alright|fine)|it['’]s\s+not\s+too\s+much\s+trouble|""" +
+            """not\s+too\s+much\s+trouble)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -918,7 +919,7 @@ internal object RouterFrames {
      */
     fun isConditionSubject(condition: String): Boolean {
         val trimmed = condition.trim()
-        if (POLITE_CONDITION_RE.containsMatchIn(trimmed) || POLITE_ANYWHERE_RE.containsMatchIn(trimmed)) return false
+        if (POLITE_CONDITION_RE.containsMatchIn(trimmed) || POLITE_WHOLE_RE.matches(trimmed)) return false
         val words = trimmed.split(Regex("\\s+")).map { cleanWord(it) }.filter { it.isNotEmpty() }
         if (words.size < 2) return false
         val first = words[0]
@@ -928,7 +929,8 @@ internal object RouterFrames {
 
     /** Frame 11, head first: "if / when / once / as soon as / after C(,) (then) X", X starts with a command head. */
     private val CONDITIONAL_HEAD_RE = Regex(
-        """^(?:if|when|once|as\s+soon\s+as|after)\s+(\S.*?)(?:,\s*|\s+)(?:then,?\s+)?((?:$COMMAND_HEAD)\b.*)$""",
+        """^(?:if|when|once|as\s+soon\s+as|after)\s+(\S.*?)(?:,\s*|\s+)(?:then,?\s+)?(?:(?:please|could\s+you|can\s+you|would\s+you)\s+)*""" +
+            """((?:$COMMAND_HEAD)\b.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -937,7 +939,7 @@ internal object RouterFrames {
      * is an idiom for "as soon as", not a condition (the frame-4 and DND rows pin it).
      */
     private val CONDITIONAL_TAIL_RE = Regex(
-        """^((?:$COMMAND_HEAD)\b.*?)\s+if\s+(\S.*)$""",
+        """^((?:$COMMAND_HEAD)\b.*?)\s+if\s+(\S.*?)(?:\s+please)*$""",
         RegexOption.IGNORE_CASE,
     )
 
