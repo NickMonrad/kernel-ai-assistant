@@ -105,3 +105,4 @@ Paths are under `.docs/agents/` unless shown. Read one when its trigger applies:
 - Skills: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
 - Filing issues: `docs/agents/issue-hygiene.md`; domain terms: `GLOSSARY.md` (use these names in issues and docs)
 - Specs, ADRs, roadmap: `docs/SPEC_INDEX.md`, `docs/adr/`, `docs/ROADMAP.md`
+- Writing or fixing code (router especially): `quality-rules.md`
