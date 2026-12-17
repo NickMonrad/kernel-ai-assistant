@@ -115,10 +115,26 @@ class QuickIntentRouter(
 
     /**
      * [alarmParams] for a reminder-phrased time ("remind me at 7 tonight"): an evening cue reads as pm through
-     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142).
+     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142), except a bare hour, which
+     * [isCalendarBareHour] sends to [reminderTimeParams] (owner 17 Dec).
      */
     private fun remindAlarmParams(raw: String): Map<String, String> =
         if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
+
+    /**
+     * True for a bare hour in reminder phrasing with no evening cue ("2", "4", "9 am" is not one). Such a time
+     * reads by the calendar's rule, through [reminderTimeParams]: "remind me tomorrow at 2" is 14:00, and
+     * "remind me at 4" said at 17:00 is 16:00 tomorrow, not 04:00.
+     */
+    private fun isCalendarBareHour(timePhrase: String): Boolean =
+        !hasEveningCue(timePhrase) && bareHourIn(timePhrase, evening = false) != null
+
+    /** [reminderTimeParams] for a bare hour, with the hours and minutes keys the set_alarm params have always carried. */
+    private fun calendarBareHourParams(timePhrase: String, dayToken: String?, input: String): Map<String, String> {
+        val params = reminderTimeParams(timePhrase, dayToken, input)
+        val clock = params["time"]?.split(":")?.map { it.toInt() } ?: return params
+        return params + mapOf("hours" to clock[0].toString(), "minutes" to clock[1].toString())
+    }
 
     // ── Result types ──────────────────────────────────────────────────────────
 
@@ -1285,8 +1301,14 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:on\s+)?(tomorrow|today|tonight|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ ->
-                remindAlarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+            paramExtractor = { match, input ->
+                val day = match.groupValues[1]
+                val time = match.groupValues[2]
+                if (day.lowercase() != "tonight" && isCalendarBareHour(time)) {
+                    calendarBareHourParams(time, day.lowercase(), input)
+                } else {
+                    remindAlarmParams("$day $time")
+                }
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -1296,7 +1318,10 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> remindAlarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, input ->
+                val time = match.groupValues[1].trim()
+                if (isCalendarBareHour(time)) calendarBareHourParams(time, null, input) else remindAlarmParams(time)
+            },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(

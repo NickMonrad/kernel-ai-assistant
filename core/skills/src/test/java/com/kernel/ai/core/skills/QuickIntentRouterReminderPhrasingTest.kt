@@ -306,7 +306,7 @@ class QuickIntentRouterReminderPhrasingTest {
     }
 
     @Test
-    fun `night shift before tomorrow after a bare hour is the morning occurrence on that day`() {
+    fun `night shift before tomorrow after a bare hour is the calendar time on that day`() {
         clocks.forEach { clock ->
             val intent = route(routerAt(clock), "remind me to ring mum at 2 for the night shift tomorrow")
             assertEquals("tomorrow", intent.params["day"], "at $clock")
@@ -389,5 +389,45 @@ class QuickIntentRouterReminderPhrasingTest {
             assertEquals("Morning or night?", needsSlot.missingSlot.promptTemplate, "at $clock")
             assertEquals("friday", needsSlot.intent.params["day"], "at $clock")
         }
+    }
+
+    /** #2615 (owner 17 Dec): a bare hour in reminder phrasing reads by the calendar's rule, 1 to 7 pm, 8 to 11 am, 12 noon. */
+    @Test
+    fun `bare hour on a named future day in a reminder reads by the calendar rule`() {
+        val tomorrowAt2 = route(routerAt("09:00"), "remind me tomorrow at 2")
+        assertEquals("14:00", tomorrowAt2.params["time"])
+        assertEquals("tomorrow", tomorrowAt2.params["day"])
+
+        val fridayAt9 = route(routerAt("09:00"), "remind me on Friday at 9")
+        assertEquals("09:00", fridayAt9.params["time"])
+        assertEquals("friday", fridayAt9.params["day"])
+    }
+
+    @Test
+    fun `bare hour with no day that has passed today rolls to tomorrow at the calendar time`() {
+        val intent = route(routerAt("17:00"), "remind me at 4")
+        assertEquals("16:00", intent.params["time"])
+        assertEquals("tomorrow", intent.params["day"])
+    }
+
+    @Test
+    fun `am or pm on a reminder time always wins over the calendar rule`() {
+        val intent = route(routerAt("17:00"), "remind me tomorrow at 2am")
+        assertEquals("2:00", intent.params["time"])
+        assertEquals("tomorrow", intent.params["day"])
+    }
+
+    @Test
+    fun `set an alarm for a bare hour still asks for the time of day`() {
+        val result = routerAt("17:00").route("set an alarm for 6")
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("set_alarm", needs.intent.intentName)
+        assertEquals("06:00", needs.intent.params["bare_time"])
+    }
+
+    @Test
+    fun `wake me at a bare hour stays at that hour in the morning`() {
+        val intent = route(routerAt("17:00"), "wake me at 7")
+        assertEquals("7:00", intent.params["time"])
     }
 }

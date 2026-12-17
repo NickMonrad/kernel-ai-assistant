@@ -162,9 +162,9 @@ hour.
 A word-form clock time with **no am/pm and no day-part** is read by the calendar's rule: 1 to 7 is pm, 8 to 11 is am,
 and 12 is noon. This applies to reminders with a named day and to reminders with no day. "Remind me tomorrow at 2" is
 14:00, "remind me on Friday at 9" is 09:00, "quarter to 1" is 12:45. With no day, a time that has already passed moves to
-tomorrow. An explicit am or pm always wins. The `time_of_day` question ("Morning or evening?") is asked only when no
-day is given and the reading is not settled, and set_alarm keeps its own question. A day-part said with a day and no
-time is kept as `day_part` for the later time question.
+tomorrow. An explicit am or pm always wins. A reminder with a bare hour is never asked about. Only "tonight at 1 to 4"
+and "this evening at 1 to 4" on another day still ask. set_alarm keeps its own question ("set an alarm for 6" asks
+for the time of day). A day-part said with a day and no time is kept as `day_part` for the later time question.
 
 ### Owner rulings
 
