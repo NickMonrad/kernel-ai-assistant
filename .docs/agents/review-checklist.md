@@ -21,6 +21,7 @@ Review output follows the review brief template in `.docs/agents/delegation.md` 
 - [ ] No secrets, credentials, or hardcoded tokens
 
 ## Tests
+- [ ] Router or text-pattern PR: check the probe results in the PR body first, against `quality-rules.md`
 - [ ] Targeted unit tests added/updated for changed code
 - [ ] Existing tests still pass (regression)
 - [ ] Test evidence attached matches risk tier
