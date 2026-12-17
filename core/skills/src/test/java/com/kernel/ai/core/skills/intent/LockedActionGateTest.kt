@@ -346,6 +346,6 @@ class LockedActionGateTest {
         val outside = runOutside(FakeSkill("make_call"), mapOf("contact" to "Sam"))
 
         assertEquals(LockedActionReplies.OPEN_CHAT, (outside as SkillResult.Failure).error)
-        assertNotNull(LockedActionGate.takeConfirmed("yes", "c1"), "the chat hold must survive an outside call")
+        assertNull(LockedActionGate.takeConfirmed("yes", "c1"), "an outside HIGH request cancels the earlier chat hold (M1)")
     }
 }

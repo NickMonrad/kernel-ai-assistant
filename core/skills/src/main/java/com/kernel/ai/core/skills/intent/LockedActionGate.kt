@@ -221,7 +221,8 @@ object LockedActionGate {
             is LockedActionDecision.Run -> null
             is LockedActionDecision.AskByVoice -> {
                 if (outsideChat) {
-                    // No chat to answer in: say so and hold nothing (#2673).
+                    // No chat to answer in: say so and hold nothing. An earlier chat hold must not survive to a later yes (M1).
+                    cancelPending()
                     return SkillResult.Failure(call.skillName, LockedActionReplies.OPEN_CHAT, technicalDetail = "locked_voice_yes")
                 }
                 val question = LockedActionPolicy.questionFor(intent ?: call.skillName, call.arguments)
