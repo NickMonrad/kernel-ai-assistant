@@ -62,9 +62,14 @@ Nothing else changes: `onTrimMemory`, the release under pressure, and the non-LO
     `ChatModelLoader.ensureLoaded()` once their pack is ready. Cost: one cold load, once per pending check.
   - Background loads are not gated by the timer, so a load and a release can alternate while the app stays in the
     background. The release always fires after the delay, so a load costs one cold start per trigger.
-- **A release can land well after the delay.** A one-shot generation holds `generationMutex` without setting
-  `isGenerating`. The release then waits and retries each second until the mutex is free. On the S21 run this was
-  about 18 s after HOME, not 3 s (see "Measured cost").
+- **A release can land well after the delay.** While a one-shot generation holds `generationMutex` with
+  `isGenerating` false, the release waits and retries each second until the mutex is free. The mutex is held during
+  the one-shot's conversation swap and restore (the log shows `CONV_REBUILD reason=generateOnceRestore`). The likely
+  source is the after-reply title or profile extraction; this is not yet confirmed. On the S21 run the release
+  landed about 18 s after HOME, not 3 s (see "Measured cost").
+- **A multi-call flow can lose its output.** The retry loop can land the release between the model calls of a
+  multi-call flow, such as a meal plan. A backgrounded meal plan on LOW_POWER can then end with no output. It fails
+  cleanly and does not crash. Tracked in #2692.
 
 ## Measured cost
 
@@ -90,7 +95,7 @@ of `TTFT_STAGE`, measured from when the send was accepted. The engine-side figur
   it from HOME to about +18 s, with `isGenerating` false. The release landed at 13:47:06 (+18 s), and the teardown
   logged completion at 13:47:09. The retry loop (MED-1) is what made the release land. The delay alone did not
   guarantee it. The origin of the one-shot was not identified.
-- **Episodic sweep.** The sweep gate opened at HOME and closed at the release (+14 s). The sweep needs the gate open
+- **Episodic sweep.** The sweep gate opened at HOME and closed at the release (+18 s). The sweep needs the gate open
   for 20 s, so it never ran in the background.
 - The PR's background-memory metric (anonymous RSS plus swap) was not re-measured for round 3. The earlier
   measurement stands.
@@ -101,6 +106,10 @@ The value is `LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 3_000L`. The owner has not
 quick-app-switch cost (a longer delay keeps the engine for brief switches) against how long the app stays over the
 limit (a longer delay keeps the footprint high for longer). Fill in the chosen value and its evidence here before
 this ADR is accepted.
+
+Note on the delay and warm turns: warm turns currently replay the history after the after-reply one-shot, so they
+reuse no KV cache. A longer delay therefore saves only the ~4.5 s engine reload on return, not a history replay.
+Revisit the delay if #2691 is fixed, because then warm turns could reuse the cache and a longer delay would save more.
 
 ## Consequences
 
