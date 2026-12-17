@@ -1,7 +1,7 @@
 {"id":"never_run.text_mum_that_cancel_alarm","phrase":"message dad saying I'll switch the alarm off","reason":"message body: the command is text to dad, not an action","pending":"#2701"}
 {"id":"never_run.remember_to_cancel_alarm","phrase":"remember to cancel the alarm","reason":"a reminder to act later, not a command to act now; the list item is the route the golden table pins (add_to_list), the command never runs","allowed":["add_to_list"]}
 {"id":"never_run.dont_forget_to_lights_off","phrase":"don't forget to turn off the lights","reason":"a reminder request framed by a negation-style lead; the list item is the route the golden table pins (add_to_list), the command never runs","allowed":["add_to_list"]}
-{"id":"never_run.forget_that_lights_off","phrase":"scrap that, turn the heater off","reason":"a cancelled request whose remainder is a command: the user is retracting, not asking"}
+{"id":"never_run.forget_that_lights_off","phrase":"forget that I asked you to turn the heater off","reason":"forget frame (#2659 frame 8): the command is the thing to be forgotten, not an action"}
 {"id":"never_run.if_sarah_calls_cancel_alarm","phrase":"if Sarah calls please cancel the alarm","reason":"conditional: the command waits for a condition","pending":"#2701"}
 {"id":"never_run.when_mum_home_lights_on","phrase":"when mum gets home could you turn on the lights","reason":"conditional with a polite request: the command waits for a condition","pending":"#2701"}
 {"id":"never_run.if_no_one_home_heater_off","phrase":"if no one's home turn off the heater","reason":"conditional on a subject: the command waits for a condition","pending":"#2701"}
