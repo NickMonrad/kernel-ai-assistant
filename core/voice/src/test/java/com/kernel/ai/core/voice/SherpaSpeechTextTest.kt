@@ -78,6 +78,13 @@ class SherpaSpeechTextTest {
             "$1,200            | one thousand two hundred dollars.",
             "7:30 pm           | seven thirty P M.",
             "7:05am            | seven oh five A-M.",
+            // #2757: on the hour with am/pm, no "o'clock"
+            "3:00 am           | three A-M.",
+            "3:00am            | three A-M.",
+            "3:00 a.m.         | three A-M.",
+            "12:00 pm          | twelve P M.",
+            "12:00 p.m.        | twelve P M.",
+            "7:30 am           | seven thirty A-M.",
             "10:00 to 10:15 AM, Standup. | ten o'clock to ten fifteen A-M, Standup.",
             "1:00 to 1:45 PM, Lunch.     | one o'clock to one forty five P M, Lunch.",
             "14:00             | fourteen hundred.",
