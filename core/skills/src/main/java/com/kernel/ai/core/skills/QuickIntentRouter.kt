@@ -5952,7 +5952,8 @@ class QuickIntentRouter(
     }
 
     fun route(input: String): RouteResult = try {
-        clauseGate(input) ?: guardSmartHomeTarget(input, routeWithValues(input))
+        val main = guardSmartHomeTarget(input, routeWithValues(input))
+        payloadCommandBlock(input, main) ?: main
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
@@ -6038,54 +6039,47 @@ class QuickIntentRouter(
         return result
     }
 
-    /**
-     * ADR 0023 step 2 (#2638, PR a). A joined input is split into clauses, and every clause is framed before any of them
-     * runs. If any clause is owned by a frame, or is a fragment, or the input has more than [RouterClauses.MAX_CLAUSES]
-     * clauses, the whole input falls through with the strictest verdict (one frame, or UnsafeClauses when the frames
-     * differ). Joined direct requests with no frame keep today's routing (null): PR (b) makes them run in order.
-     */
-    private fun clauseGate(input: String): RouteResult? {
-        if (frameBypass()) return null
-        val text = RouterLeads.strip(input).text.trim()
-        val clauses = RouterClauses.split(text)
-        if (clauses.size < 2) return null
-        if (clauses.size > RouterClauses.MAX_CLAUSES) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
-        // A fragment ("can't sleep. play some rain sounds") joined only to direct clauses keeps today's routing: it is
-        // unsafe only beside a frame, which is the only case where a clause could run beside a framed one.
-        val frames = clauses.mapNotNull(::clauseFrame)
-        if (frames.isEmpty()) return null
-        val strictest = frames.distinct().singleOrNull() ?: FallThroughFrame.UnsafeClauses
-        return RouteResult.FallThrough(input = text, frame = strictest)
-    }
+    /** Intents that a payload frame itself produces (a reminder, a list or memory entry, a draft). They never count as a run. */
+    private val PAYLOAD_OUTPUT_INTENTS = setOf("add_reminder", "add_to_list", "save_memory", "save_important_date", "create_note", "send_sms", "forget_memory")
 
     /**
-     * The frame that owns [clause], or null when the clause is a direct command. A frame that would run a command
-     * (a reminder, a memory, a list add, a message draft, a note) counts as owned: it cannot run beside another clause.
+     * ADR 0023 PR (a), #2638. Owner decision, 18 Dec 2026 (PR #2719 review): the only change to routing is this block. A
+     * command inside a payload clause never runs. When main would run (or open a slot for) an intent that a payload
+     * clause's embedded text also routes to, the whole input falls through with UnsafeClauses. Every other input keeps
+     * main's routing. A clock or calendar request inside a remember or remind payload still runs (owner ruling D3).
      */
-    private fun clauseFrame(clause: String): FallThroughFrame? {
-        val stripped = RouterLeads.strip(clause)
-        val text = stripped.text
-        // A list add with its list named (closed shape, ADR step 2) is owned, so it never runs beside another clause.
-        if (RouterClauses.isListAdd(text)) return FallThroughFrame.UnsafeClauses
-        RouterFrames.verdictOf(text, stripped.politeQuestion)?.let { verdict ->
-            return when (verdict) {
-                is RouterFrames.Verdict.Framed -> verdict.frame
-                RouterFrames.Verdict.Joined -> FallThroughFrame.UnsafeClauses
+    private fun payloadCommandBlock(input: String, main: RouteResult): RouteResult? {
+        if (frameBypass()) return null
+        val intent = (main as? RouteResult.RegexMatch)?.intent ?: (main as? RouteResult.NeedsSlot)?.intent ?: return null
+        val name = intent.intentName
+        if (name in PAYLOAD_OUTPUT_INTENTS) return null
+        val text = RouterLeads.strip(input).text.trim()
+        val blocked = RouterClauses.split(text).any { clause ->
+            payloadTails(clause).any { tail ->
+                val read = guardSmartHomeTarget(tail, routeUnguarded(tail, regexOnly = true))
+                val embedded = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent
+                embedded?.intentName == name && !isDirectRequest(tail, name)
             }
         }
-        // Frame 3 ("I need to / have to / got to X"): a joined clause is a Statement, never a run beside another clause.
-        if (RouterFrames.needToRemainder(text) != null) return FallThroughFrame.Statement
-        val frameRoutes = listOf(
-            remindFrameRoute(text),
-            memoryFrameRoute(text),
-            messageFrameRoute(text),
-            noteOrListFrameRoute(text),
-            conditionalFrameRoute(text),
-        )
-        return frameRoutes.firstOrNull { it != null }?.let { route ->
-            (route as? RouteResult.FallThrough)?.frame ?: FallThroughFrame.UnsafeClauses
+        return if (blocked) RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses) else null
+    }
+
+    /** The text a payload clause holds for a frame: the remind task, the remember or don't-forget task, a note, a message body. */
+    private fun payloadTails(clause: String): List<String> {
+        val text = clause.trim()
+        return buildList {
+            RouterFrames.remindClause(text)?.let { add(it.payload) }
+            RouterFrames.rememberTo(text)?.let { add(it.payload) }
+            RouterFrames.noteContent(text)?.let { add(it) }
+            RouterFrames.rememberThatContent(text)?.let { add(it) }
+            (RouterFrames.messageFrame(text) as? RouterFrames.MessageFrame.Draft)?.let { add(it.body) }
         }
     }
+
+    /** D3: a remember or remind task that starts with a clock or calendar verb is a direct request, and it runs. */
+    private fun isDirectRequest(tail: String, name: String): Boolean =
+        (name in CLOCK_REQUEST_INTENTS && RouterFrames.startsWithClockVerb(tail)) ||
+            (name == "create_calendar_event" && RouterFrames.startsWithCalendarVerb(tail))
 
     /**
      * Routes the lead-stripped copy first, sign-offs kept, so a trailing word that is content ("play the album Sorry")
@@ -6273,11 +6267,7 @@ class QuickIntentRouter(
         // Frame 5 owns "remind me …" tasks: when it left one to the older path, that path reads it (forget-to-remind rewrite).
         if (RouterFrames.isRemindPayload(payload)) return null
         if (RouterFrames.isMessagePayload(payload)) return RouteResult.FallThrough(input = clause.trim())
-        // A joined command in the payload never runs: the payload is saved as a memory, as "remember to X, call Y" always was.
-        if (RouterFrames.joinedToCommand(payload)) {
-            val content = RouterFrames.rememberTail(clause) ?: return null
-            return RouteResult.RegexMatch(MatchedIntent(intentName = "save_memory", params = mapOf("content" to content)))
-        }
+        if (RouterFrames.joinedToCommand(payload)) return null
         val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
         val name = (read as? RouteResult.RegexMatch)?.intent?.intentName ?: (read as? RouteResult.NeedsSlot)?.intent?.intentName
         if (parts.whenText == null) {

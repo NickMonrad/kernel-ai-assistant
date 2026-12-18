@@ -18,8 +18,6 @@ internal object RouterClauses {
     /** A paste longer than this is never split (ADR step 2: paste is checked on the whole input). */
     const val PASTE_CHARS = 200
 
-    /** More clauses than this is UnsafeClauses (ADR step 2). */
-    const val MAX_CLAUSES = 3
 
     private const val LEAD =
         "(?:(?:and|but|please|just|now|also|so|then|can\\s+you|could\\s+you|would\\s+you|can\\s+i|i\\s+need\\s+to|i\\s+have\\s+to" +
@@ -45,7 +43,12 @@ internal object RouterClauses {
     /** Payload frames: a bare connector never ends them. */
     private val PAYLOAD_RE = Regex(
         "^$LEAD(?:remind\\s+(?:me|us)\\b|reminder\\b|(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder\\b" +
-            "|(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\b|(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\b)",
+            "|(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\b)",
+    )
+
+    /** "remember to X" / "don't forget to X": a bare "and" also ends the payload (owner ruling D1, 16 Dec 2026). */
+    private val REMEMBER_RE = Regex(
+        "^$LEAD(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -66,13 +69,8 @@ internal object RouterClauses {
 
     private val ABBREVIATIONS = setOf("st", "mt", "dr", "no", "rd", "ave", "mr", "mrs", "ms", "vs", "a.m", "p.m", "e.g", "i.e", "etc")
 
-    /** "add / put X to <my or the> … list": a list add whose list is named. Owned by the gate, never run beside a clause. */
-    private val LIST_ADD_RE = Regex("^$LEAD(?:add|put)\\b.*\\s(?:to|on)\\s+.*\\blist\\b", RegexOption.IGNORE_CASE)
 
-    /** True when [clause] is a list add with its list named ("add milk to my shopping list"). */
-    fun isListAdd(clause: String): Boolean = LIST_ADD_RE.containsMatchIn(RouterLeads.strip(clause).text)
-
-    private enum class Mode { FREE, PAYLOAD, PLAY, OWNING }
+    private enum class Mode { FREE, PAYLOAD, REMEMBER, PLAY, OWNING }
 
     /**
      * The clauses of [text], in order. A single clause (or an input the rules leave whole) is a one-element list.
@@ -92,6 +90,7 @@ internal object RouterClauses {
             val sentenceStop = m.value.first() in ".?!"
             val strong = sentenceStop || m.value.first() == ';' || m.value.first() == ','
             if (mode == Mode.PAYLOAD && !strong) continue
+            if (mode == Mode.REMEMBER && !strong && m.value.trim().lowercase() != "and") continue
             if (mode == Mode.PLAY && !strong) continue
             if (sentenceStop && isAbbreviation(s, m.range.first)) continue
             val rest = s.substring(m.range.last + 1)
@@ -117,6 +116,7 @@ internal object RouterClauses {
         return when {
             OWNING_RE.containsMatchIn(rest) -> Mode.OWNING
             PAYLOAD_RE.containsMatchIn(rest) -> Mode.PAYLOAD
+            REMEMBER_RE.containsMatchIn(rest) -> Mode.REMEMBER
             PLAY_RE.containsMatchIn(rest) -> Mode.PLAY
             else -> Mode.FREE
         }

@@ -171,26 +171,24 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
-        // The stop clause after the comma is saved as part of the memory, not run as a timer cancel: save_memory keeps it.
-        // The comma form is a joined request: it falls through, and no timer is cancelled.
-        assertEquals(null, routedIntent("remember to buy milk, and stop the timer"))
+        // PR (a), owner decision 18 Dec 2026: main's routing is kept for a joined remember and command (the to-do split is PR a2).
+        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
         assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
     }
 
     @Test
     fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
-        // ADR 0023 step 2 (#2638): a bare "and" does not end a payload, so "remember to X and set a timer" is one memory.
-        // The timer never runs from a remember frame; the whole tail is saved (the payload is never a timer command).
+        // Owner ruling D1: a bare "and" ends the remember payload, so the timer is outside it. The joined input falls through.
         val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
-        assertEquals("save_memory", routed, "the timer must not run, was $routed")
+        assertEquals(null, routed, "the timer must not run from a remember frame, was $routed")
     }
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        // A bare comma is not a separator: one memory of the tail. The timer does not run (#2638).
-        assertEquals("save_memory", routedIntent("remember to clear the table, set a timer for 10 minutes"))
-        // A semicolon is a strong separator (ADR step 2): the remember frame and the timer are two clauses, so the turn falls through.
-        assertEquals(null, routedIntent("remember to clear the table; set a timer for 10 minutes"))
+        // A comma after a remember payload is a strong connector here: the timer inside the payload never runs (#2638).
+        assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        // A semicolon is a strong separator (ADR step 2): the timer is its own clause, so main's routing applies (PR a).
+        assertEquals("set_timer", routedIntent("remember to clear the table; set a timer for 10 minutes"))
     }
 
     @Test

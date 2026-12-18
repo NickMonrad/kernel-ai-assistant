@@ -102,12 +102,17 @@ class RouterClausesTest {
         "remember that the bins go out on Tuesday, then ring the landlord",
         "remind me to turn off the oven and call mum",
         "remind me to pick up the kids then call mum",
-        "remind me to ring Aroha and turn off the heater",
-        "remember to buy milk and stop the timer",
+        "remind me to water the basil and feed the cat",
         "remind me to call Mum and Dad",
     )
     fun `payload and owning frames keep their rest together`(phrase: String) {
         assertEquals(1, split(phrase).size, "clauses: ${split(phrase)}")
+    }
+
+    /** Owner ruling D1 (16 Dec 2026): a bare "and" ends a "remember to" payload, so the command after it is its own clause. */
+    @Test
+    fun `remember to with a bare and ends the payload`() {
+        assertEquals(2, split("remember to buy milk and stop the timer").size, "clauses: ${split("remember to buy milk and stop the timer")}")
     }
 
     @Test
@@ -123,8 +128,7 @@ class RouterClausesTest {
     }
 
     @Test
-    fun `a payload never splits at a bare connector`() {
-        assertEquals(1, split("remember to buy milk and stop the timer").size)
+    fun `a remind payload never splits at a bare connector`() {
         assertEquals(1, split("remind me to ring Aroha and turn off the heater").size)
     }
 
@@ -156,36 +160,13 @@ class RouterClausesTest {
         (router.route(phrase) as? RouteResult.FallThrough)?.frame
 
     @Test
-    fun `a payload with a joined command falls through, never runs the command`() {
-        assertEquals(FallThroughFrame.UnsafeClauses, fallFrame("remind me to buy milk, and stop the timer"))
-        assertEquals(FallThroughFrame.UnsafeClauses, fallFrame("remember to buy milk, and stop the timer"))
+    fun `a command inside a payload clause never runs`() {
+        assertEquals(FallThroughFrame.UnsafeClauses, fallFrame("remember to clear the table, set a timer for 10 minutes"))
+        assertEquals(FallThroughFrame.UnsafeClauses, fallFrame("remember to buy milk then set an alarm for 7"))
+        assertEquals(FallThroughFrame.UnsafeClauses, fallFrame("don't forget to buy milk, cancel the alarm"))
         // A note owns the rest of the input (ADR step 2): the note is one clause and nothing is cancelled or set.
         val note = router.route("note that we need to cancel the alarm, and set a timer")
         assertTrue(note !is RouteResult.RegexMatch || note.intent.intentName !in setOf("cancel_alarm", "set_timer"), "note ran: $note")
-    }
-
-    @Test
-    fun `a negated clause with a command makes the strictest verdict`() {
-        assertEquals(FallThroughFrame.Negation, fallFrame("don't cancel the alarm, and set a timer for 5 minutes"))
-        assertEquals(FallThroughFrame.Negation, fallFrame("set a timer for 5 minutes, and don't cancel it"))
-        assertEquals(FallThroughFrame.Negation, fallFrame("don't call mum. call dad"))
-        assertEquals(FallThroughFrame.Question, fallFrame("should I set an alarm? set one for 7"))
-        // A bare comma or "so" is not a separator: these are one clause, so no clause gate applies (main's routing).
-        assertEquals(null, fallFrame("call mum, don't text her"))
-    }
-
-    @Test
-    fun `more than three clauses is UnsafeClauses`() {
-        assertEquals(
-            FallThroughFrame.UnsafeClauses,
-            fallFrame("turn on the lights, then set a timer, and play jazz, and call mum"),
-        )
-    }
-
-    @Test
-    fun `a fragment beside a framed clause makes the whole input unsafe`() {
-        assertEquals(FallThroughFrame.UnsafeClauses, fallFrame("good morning, and remind me to buy milk"))
-        assertEquals(null, fallFrame("can't sleep. play some rain sounds"))
     }
 
     @Test
@@ -195,30 +176,12 @@ class RouterClausesTest {
     }
 
     @Test
-    fun `a remember payload with a joined command is saved, never run`() {
-        for (phrase in listOf("remember to buy milk and set a timer for 10 minutes", "remember to buy milk and set an alarm for 7",
-            "don't forget to buy milk and set a timer for 10 minutes", "remember to buy milk and stop the timer")) {
-            val result = router.route(phrase)
-            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "save_memory", "$phrase -> $result")
-        }
-    }
-
-    @Test
     fun `a message body keeps its embedded command, with or without punctuation`() {
         for (phrase in listOf("text dad happy birthday and call me later", "text dad happy birthday, and call me later",
             "tell mum I'm on my way and set a timer for 10 minutes", "tell mum i'm on my way and set a timer for 10 minutes",
             "text mum on my way. Call me if you need anything", "text mum on my way Call me if you need anything")) {
             val result = router.route(phrase)
             assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "send_sms", "$phrase -> $result")
-        }
-    }
-
-    @Test
-    fun `a list add joined to a command never runs the list command`() {
-        for (phrase in listOf("add milk to my shopping list and then set a timer for 10 minutes",
-            "add milk to my list and set a timer for 5 minutes", "add eggs to my shopping list, then set an alarm for 7")) {
-            val result = router.route(phrase)
-            assertTrue(result is RouteResult.FallThrough, "$phrase -> $result")
         }
     }
 

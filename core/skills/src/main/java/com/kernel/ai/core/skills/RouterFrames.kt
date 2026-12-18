@@ -125,12 +125,6 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** The text a "remember to X" / "don't forget to X" clause keeps: "to X" (the verb is dropped), or null. */
-    fun rememberTail(clause: String): String? =
-        REMEMBER_TAIL_RE.matchEntire(clause.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
-
-    private val REMEMBER_TAIL_RE = Regex("""^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
-
     /** True when [text] holds a separator followed by a command head (see [JOINED_COMMAND_RE]). */
     fun joinedToCommand(text: String): Boolean = JOINED_COMMAND_RE.containsMatchIn(text)
 
