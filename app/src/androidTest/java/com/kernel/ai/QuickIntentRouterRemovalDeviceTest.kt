@@ -40,6 +40,14 @@ class QuickIntentRouterRemovalDeviceTest {
         assertRegexRoute("can you please remove walk the dog from my reminders please", "remove_from_list")
     }
 
+    /** #2747 — "delete the reminder to X" is a regex route on the Android engine too. */
+    @Test
+    fun deleteTheReminderToCallTheVetRoutesToRemoveFromList() {
+        assertRegexRoute("delete the reminder to call the vet", "remove_from_list")
+        assertRegexRoute("cancel the reminder to call the vet", "remove_from_list")
+        assertRegexRoute("delete the reminder to call the vet please", "remove_from_list")
+    }
+
     @Test
     fun removingATimerNeverCreatesOne() {
         assertRegexRoute("Remove the 5 minute timer", "cancel_timer_named")
