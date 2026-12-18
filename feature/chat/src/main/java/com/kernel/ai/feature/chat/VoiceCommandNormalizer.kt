@@ -1,0 +1,380 @@
+package com.kernel.ai.feature.chat
+
+import com.kernel.ai.core.skills.QuickIntentRouter
+
+/**
+ * Voice-transcript normalisation shared by Quick Actions and Chat (#2762).
+ *
+ * Pure Kotlin, no Android types: [normalize] turns spoken number words, spoken times and known mishears into the
+ * digits and phrases the deterministic routes expect. Both screens route voice input through it, so "what is the
+ * square root of twenty one" runs the same route on either screen. Chat keeps the user's own words for everything
+ * except routing; see [routeVoiceTranscript].
+ */
+internal object VoiceCommandNormalizer {
+    internal fun normalize(text: String, log: (String) -> Unit = {}): String {
+        val original = text.trim()
+        val normalized = normalizeAlarmTimeFragments(
+            normalizeCommonVoiceMishears(
+                normalizeSpokenNumbers(normalizeSpokenTimes(original))
+            )
+        )
+        if (normalized != original) {
+            log("normalized voice command \"$original\" -> \"$normalized\"")
+        }
+        val normalizedListCommand = normalizeListVoiceMishears(normalized)
+        if (normalizedListCommand != normalized) {
+            log("normalized list voice command \"$normalized\" -> \"$normalizedListCommand\"")
+        }
+        val listEllipsisMatch = VOICE_ADD_TO_LIST_WITHOUT_VERB.matchEntire(normalizedListCommand)
+        if (listEllipsisMatch != null) {
+            val item = listEllipsisMatch.groupValues[1].trim()
+            val listName = listEllipsisMatch.groupValues[2].trim()
+            val firstWord = item.substringBefore(' ').lowercase()
+            if (item.isNotBlank() && listName.isNotBlank() && firstWord !in NON_LIST_ITEM_LEAD_WORDS) {
+                return "add $item to $listName list"
+            }
+        }
+        return normalizedListCommand
+    }
+
+    private fun normalizeAlarmTimeFragments(text: String): String {
+        if (!ALARM_TIME_CONTEXT.containsMatchIn(text)) return text
+        var normalized = text
+        normalized = SPACED_DIGIT_TIME.replace(normalized) { match ->
+            val hour = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+            val minute = match.groupValues[2].toIntOrNull() ?: return@replace match.value
+            val meridiem = match.groupValues[3].lowercase()
+            if (hour !in 1..12 || minute !in 0..59) return@replace match.value
+            "$hour:${minute.toString().padStart(2, '0')} $meridiem"
+        }
+        normalized = COMPACT_DIGIT_TIME.replace(normalized) { match ->
+            val digits = match.groupValues[1]
+            val meridiem = match.groupValues[2].lowercase()
+            val (hour, minute) = when (digits.length) {
+                3 -> digits.take(1).toInt() to digits.drop(1).toInt()
+                4 -> digits.take(2).toInt() to digits.drop(2).toInt()
+                else -> return@replace match.value
+            }
+            if (hour !in 1..12 || minute !in 0..59) return@replace match.value
+            "$hour:${minute.toString().padStart(2, '0')} $meridiem"
+        }
+        normalized = FLATTENED_THIRTY_TIME.replace(normalized) { match ->
+            val flattened = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+            val hour = flattened - 30
+            val meridiem = match.groupValues[2].lowercase()
+            if (hour !in 1..12) return@replace match.value
+            "$hour:30 $meridiem"
+        }
+        normalized = SPACED_THIRTY_WORD_TIME.replace(normalized) { match ->
+            val hour = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+            val meridiem = match.groupValues[2].trim().lowercase()
+            if (hour !in 0..23) return@replace match.value
+            buildString {
+                append(hour)
+                append(":30")
+                if (meridiem.isNotBlank()) {
+                    append(' ')
+                    append(meridiem)
+                }
+            }
+        }
+        normalized = TO_THIRTY_TIME.replace(normalized, "2:30")
+        normalized = FLATTENED_BARE_THIRTY_TIME.replace(normalized) { match ->
+            val flattened = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+            val hour = flattened - 30
+            if (hour !in 1..23) return@replace match.value
+            "$hour:30"
+        }
+        return normalized
+    }
+
+    private fun normalizeSpokenTimes(text: String): String {
+        return SPOKEN_TIME_PHRASE.replace(text) { match ->
+            val hourWord = match.groupValues[1].lowercase()
+            val minutePhrase = match.groupValues[2].trim()
+            val meridiem = match.groupValues[3].trim()
+            val hour = parseSpokenHour(hourWord) ?: return@replace match.value
+            val minute = parseSpokenMinutePhrase(minutePhrase) ?: return@replace match.value
+            buildString {
+                append(hour)
+                append(':')
+                append(minute.toString().padStart(2, '0'))
+                if (meridiem.isNotBlank()) {
+                    append(' ')
+                    append(meridiem.lowercase())
+                }
+            }
+        }
+    }
+
+    private fun parseSpokenMinutePhrase(phrase: String): Int? {
+        val normalized = phrase.trim().lowercase()
+        if (normalized.isBlank()) return null
+        val minute = parseSpokenNumberPhrase(normalized)?.toIntOrNull() ?: return null
+        return minute.takeIf { it in 0..59 }
+    }
+
+    private fun parseSpokenHour(raw: String): Int? {
+        val normalized = raw.trim().lowercase()
+        return normalized.toIntOrNull()
+            ?.takeIf { it in 1..12 }
+            ?: BASIC_SPOKEN_NUMBERS[normalized]?.takeIf { it in 1..12 }
+    }
+
+    private fun normalizeCommonVoiceMishears(text: String): String {
+        var normalized = text
+        COMMON_VOICE_PHRASE_REPLACEMENTS.forEach { (regex, replacement) ->
+            normalized = regex.replace(normalized, replacement)
+        }
+        return normalized
+    }
+
+    private fun normalizeListVoiceMishears(text: String): String {
+        VOICE_ADD_BRIDGE_ITEM_TO_LIST.matchEntire(text)?.let { match ->
+            return "add bread to ${match.groupValues[1]}list"
+        }
+        VOICE_ADD_BRED_TO_LIST_MISHEAR.matchEntire(text)?.let { match ->
+            return "add bread to ${match.groupValues[1]}list"
+        }
+        VOICE_ADD_BREAD_TO_LIST_MISHEAR.matchEntire(text)?.let { match ->
+            return "add bread to ${match.groupValues[1]}list"
+        }
+        VOICE_ADD_TO_LIST_LEADING_AT.matchEntire(text)?.let { match ->
+            return "add ${match.groupValues[1].trim()} to ${match.groupValues[2]}list"
+        }
+        val addToListLastMatch = VOICE_ADD_TO_LIST_ENDING_LAST.matchEntire(text) ?: return text
+        return addToListLastMatch.groupValues[1] + "list"
+    }
+
+    internal fun looksLikeStandaloneNumberPhrase(text: String): Boolean {
+        val words = text.lowercase()
+            .replace(Regex("[^a-z\\s-]"), " ")
+            .trim()
+            .split(Regex("\\s+"))
+            .filter(String::isNotBlank)
+        return words.isNotEmpty() && words.all { SPOKEN_NUMBER_WORDS.contains(it) }
+    }
+
+    internal fun normalizeSpokenNumbers(text: String): String {
+        val pattern = Regex(
+            "\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock))(?:[ -]+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock)))*\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        return pattern.replace(text) { match ->
+            parseSpokenNumberPhrase(match.value) ?: match.value
+        }
+    }
+
+    private fun parseSpokenNumberPhrase(phrase: String): String? {
+        val tokens = phrase.lowercase()
+            .split(Regex("[ -]+"))
+            .filter(String::isNotBlank)
+        if (tokens.isEmpty()) return null
+
+        if (tokens.size >= 2 && tokens.all { SINGLE_DIGIT_SPOKEN_NUMBERS.containsKey(it) }) {
+            return tokens.joinToString(separator = "") { SINGLE_DIGIT_SPOKEN_NUMBERS.getValue(it).toString() }
+        }
+
+        var total = 0
+        var current = 0
+        var sawValue = false
+        for (token in tokens) {
+            when {
+                BASIC_SPOKEN_NUMBERS.containsKey(token) -> {
+                    current += BASIC_SPOKEN_NUMBERS.getValue(token)
+                    sawValue = true
+                }
+                TENS_SPOKEN_NUMBERS.containsKey(token) -> {
+                    current += TENS_SPOKEN_NUMBERS.getValue(token)
+                    sawValue = true
+                }
+                token == "hundred" -> {
+                    current = if (current == 0) 100 else current * 100
+                    sawValue = true
+                }
+                token == "thousand" -> {
+                    val group = if (current == 0) 1 else current
+                    total += group * 1000
+                    current = 0
+                    sawValue = true
+                }
+                else -> return null
+            }
+        }
+        return if (sawValue) (total + current).toString() else null
+    }
+
+
+    private val VOICE_ADD_TO_LIST_WITHOUT_VERB = Regex(
+        """^(.+?)\s+to\s+(?:(?:my|the)\s+)?(.+?)\s+list$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val VOICE_ADD_BRIDGE_ITEM_TO_LIST = Regex(
+        """^add\s+a\s+bridge\s+to\s+((?:(?:my|the)\s+)?)list$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val VOICE_ADD_BRED_TO_LIST_MISHEAR = Regex(
+        """^(?:and|add)\s+bred\s+to\s+((?:(?:my|the)\s+)?)last$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val VOICE_ADD_BREAD_TO_LIST_MISHEAR = Regex(
+        """^at\s+bridge\s+to\s+((?:(?:my|the)\s+)?)last$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val VOICE_ADD_TO_LIST_LEADING_AT = Regex(
+        """^(?:at|and)\s+(.+?)\s+to\s+((?:(?:my|the)\s+)?)last$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val VOICE_ADD_TO_LIST_ENDING_LAST = Regex(
+        """^((?:add\s+.+?\s+to|put\s+.+?\s+on|(?:chuck|stick|bung|pop|toss)\s+.+?\s+on)\s+(?:(?:my|the)\s+)?)last$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SPOKEN_TIME_PHRASE = Regex(
+        """\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+((?:oh|o|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s*(am|pm|a\.m\.|p\.m\.)?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ALARM_TIME_CONTEXT = Regex(
+        """\b(?:alarm|wake\s+me|remind\s+me)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SPACED_DIGIT_TIME = Regex(
+        """\b(\d{1,2})\s+(\d{2})\s*(am|pm|a\.m\.|p\.m\.)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val COMPACT_DIGIT_TIME = Regex(
+        """\b(\d{3,4})\s*(am|pm|a\.m\.|p\.m\.)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FLATTENED_THIRTY_TIME = Regex(
+        """\b(3[1-9]|4[0-2])\s*(am|pm|a\.m\.|p\.m\.)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SPACED_THIRTY_WORD_TIME = Regex(
+        """\b(\d{1,2})\s+(?:thirty|dirty)\s*(am|pm|a\.m\.|p\.m\.)?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FLATTENED_BARE_THIRTY_TIME = Regex(
+        """(?<![:\d])(3[1-9]|4\d|5[0-3])(?![:\d])""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TO_THIRTY_TIME = Regex(
+        """\b(?:to|too)\s+30\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val COMMON_VOICE_PHRASE_REPLACEMENTS = listOf(
+        Regex("""^add\s+and\s+""", RegexOption.IGNORE_CASE) to "add ",
+        Regex("""^cole\s+""", RegexOption.IGNORE_CASE) to "call ",
+        Regex("""^cold\s+""", RegexOption.IGNORE_CASE) to "call ",
+        Regex("""\bsure\s+i\s+mean\b""", RegexOption.IGNORE_CASE) to "show me",
+        Regex("""\bsure\s+me\b""", RegexOption.IGNORE_CASE) to "show me",
+        Regex("""\bsarah\s+a\b""", RegexOption.IGNORE_CASE) to "set a",
+        Regex("""\bsit\s+a\b""", RegexOption.IGNORE_CASE) to "set a",
+        Regex("""\bsit\s+on\s+the\s+lam\b""", RegexOption.IGNORE_CASE) to "set an alarm",
+        Regex("""\bcancel\s+the\s+time\s+of\b""", RegexOption.IGNORE_CASE) to "cancel the timer",
+        Regex("""\bminute\s+time\b""", RegexOption.IGNORE_CASE) to "minute timer",
+        Regex("""\bstart\s+time\s+for\b""", RegexOption.IGNORE_CASE) to "start timer for",
+        Regex("""\bwhy\s+fine\b""", RegexOption.IGNORE_CASE) to "wifi",
+        Regex("""\bwhy\s+fi\b""", RegexOption.IGNORE_CASE) to "wifi",
+        Regex("""\bday\s+in\s+day\b""", RegexOption.IGNORE_CASE) to "dnd",
+        Regex("""\bnext\s+drink\b""", RegexOption.IGNORE_CASE) to "next track",
+        Regex("""\bget\s+system\s+far\b""", RegexOption.IGNORE_CASE) to "get system info",
+        Regex(
+            """\b((?:create|make|start|new)(?:\s+(?:a|an))?(?:\s+new)?)\s+lust\b""",
+            RegexOption.IGNORE_CASE,
+        ) to "$1 list",
+        Regex("""\bhuge\s+your\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
+        Regex("""\byou\s+tube\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
+        Regex("""\bnujood\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
+        Regex("""\bnew\s+job\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
+        Regex("""\bplay\s+exam\b""", RegexOption.IGNORE_CASE) to "plexamp",
+        Regex("""\bplex\s+amp\b""", RegexOption.IGNORE_CASE) to "plexamp",
+        Regex("""\bcomplex\s+amp\b""", RegexOption.IGNORE_CASE) to "plexamp",
+        Regex("""\bplagues\s+amp\b""", RegexOption.IGNORE_CASE) to "plexamp",
+        Regex("""\bpen\s+adult\b""", RegexOption.IGNORE_CASE) to "panadol",
+        Regex("""\bspaghetti\s+pastor\b""", RegexOption.IGNORE_CASE) to "spaghetti pasta",
+        Regex("""\bpowerpoint\s+dick\b""", RegexOption.IGNORE_CASE) to "powerpoint deck",
+        Regex("""\bwhat(?:'s| is)\s+the\s+day\s+today\b""", RegexOption.IGNORE_CASE) to "what's the date today",
+    )
+    private val NON_LIST_ITEM_LEAD_WORDS = setOf(
+        "add", "put", "show", "open", "go", "take", "remove", "delete", "clear",
+        "display", "read", "create", "make", "start", "what", "what's", "whats",
+    )
+    private val BASIC_SPOKEN_NUMBERS = mapOf(
+        "zero" to 0,
+        "one" to 1,
+        "two" to 2,
+        "three" to 3,
+        "four" to 4,
+        "five" to 5,
+        "six" to 6,
+        "seven" to 7,
+        "eight" to 8,
+        "nine" to 9,
+        "ten" to 10,
+        "eleven" to 11,
+        "twelve" to 12,
+        "thirteen" to 13,
+        "fourteen" to 14,
+        "fifteen" to 15,
+        "sixteen" to 16,
+        "seventeen" to 17,
+        "eighteen" to 18,
+        "nineteen" to 19,
+    )
+    private val TENS_SPOKEN_NUMBERS = mapOf(
+        "twenty" to 20,
+        "thirty" to 30,
+        "forty" to 40,
+        "fifty" to 50,
+        "sixty" to 60,
+        "seventy" to 70,
+        "eighty" to 80,
+        "ninety" to 90,
+    )
+    private val SINGLE_DIGIT_SPOKEN_NUMBERS = BASIC_SPOKEN_NUMBERS
+        .filterValues { it in 0..9 }
+        .toMutableMap()
+        .apply {
+            put("oh", 0)
+            put("o", 0)
+        }
+    private val SPOKEN_NUMBER_WORDS = BASIC_SPOKEN_NUMBERS.keys +
+        TENS_SPOKEN_NUMBERS.keys +
+        setOf("hundred", "thousand", "oh", "o")
+
+    /**
+     * Routing for a Chat voice transcript (#2762). The payload rule (PR #2762 body):
+     *
+     * - The raw transcript routes first, exactly as typed Chat input does. If it matches anything, that route wins.
+     * - Only when the raw transcript falls through to the model (no frame) is the normalised text routed, and the
+     *   normalised route is used only if it is one of [PAYLOAD_FREE_VOICE_ROUTE_INTENTS] (a regex or confident classifier
+     *   match). Those intents carry numbers, times or places, never dictated words, so normalising them cannot change
+     *   a payload.
+     * - Every other case returns the raw route. Dictated payloads (SMS and email bodies, notes, memories, list and
+     *   reminder items) therefore keep the user's own words.
+     *
+     * The message bubble, history, model prompt and fall-through text always use the raw transcript; only the routing
+     * decision reads this result.
+     */
+    fun routeVoiceTranscript(router: QuickIntentRouter, transcript: String): QuickIntentRouter.RouteResult {
+        val raw = router.route(transcript)
+        if (raw !is QuickIntentRouter.RouteResult.FallThrough || raw.frame != null) return raw
+        val normalised = normalize(transcript)
+        if (normalised == transcript) return raw
+        val candidate = router.route(normalised)
+        val intent = when (candidate) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> candidate.intent
+            is QuickIntentRouter.RouteResult.ClassifierMatch ->
+                if (candidate.needsConfirmation) return raw else candidate.intent
+            else -> return raw
+        }
+        return if (intent.intentName in PAYLOAD_FREE_VOICE_ROUTE_INTENTS) candidate else raw
+    }
+
+    /** Intents whose parameters hold numbers, times, units or places only, never dictated words. */
+    private val PAYLOAD_FREE_VOICE_ROUTE_INTENTS = setOf(
+        "calculate_arithmetic", "convert_units", "convert_currency", "get_date_diff", "get_time", "get_weather",
+        "set_timer", "cancel_timer", "cancel_timer_named", "get_timer_remaining", "list_timers",
+        "set_alarm", "cancel_alarm", "toggle_dnd_on", "toggle_dnd_off", "set_volume", "set_brightness", "get_battery",
+    )
+}
