@@ -29,7 +29,9 @@ internal object ArithmeticExpressionEvaluator {
         parser.skipWhitespace()
         require(parser.isAtEnd()) { "Unexpected token near '${parser.remainingInput()}'" }
 
-        return Result(value.number.normalizeForOutput(), isApproximate = !value.exact, fixedScale = value.fixedScale)
+        // An explicit round(x, n) keeps its trailing zeros (round(0.99999, 4) shows 1.0000).
+        val shown = if (value.fixedScale != null) value.number else value.number.normalizeForOutput()
+        return Result(shown, isApproximate = !value.exact, fixedScale = value.fixedScale)
     }
 
     private fun normalizeInput(rawInput: String): String {
@@ -134,7 +136,7 @@ internal object ArithmeticExpressionEvaluator {
                 consume('+') -> parseUnary()
                 consume('-') -> {
                     val nested = parseUnary()
-                    EvaluatedNumber(nested.number.negate(), nested.exact)
+                    EvaluatedNumber(nested.number.negate(), nested.exact, nested.fixedScale)
                 }
                 else -> parsePrimary()
             }
@@ -197,7 +199,7 @@ internal object ArithmeticExpressionEvaluator {
         private fun applyFunction(name: String, arguments: List<EvaluatedNumber>): EvaluatedNumber = when (name) {
             "abs" -> {
                 require(arguments.size == 1) { "abs() takes exactly 1 argument" }
-                EvaluatedNumber(arguments[0].number.abs(), arguments[0].exact)
+                EvaluatedNumber(arguments[0].number.abs(), arguments[0].exact, arguments[0].fixedScale)
             }
             "floor" -> {
                 require(arguments.size == 1) { "floor() takes exactly 1 argument" }

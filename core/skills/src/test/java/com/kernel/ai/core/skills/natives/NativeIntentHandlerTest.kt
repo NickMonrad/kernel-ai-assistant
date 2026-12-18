@@ -4992,9 +4992,36 @@ class NativeIntentHandlerTest {
     @Test
     fun `calculate_arithmetic switches to whole numbers at one billion`() {
         assertEquals("The result is approximately 999999999.6667.", arithmeticContent("999999999 + 2 / 3"))
-        assertEquals("The result is approximately 999999999.67.", arithmeticSpoken("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 1 billion.", arithmeticSpoken("999999999 + 2 / 3"))
         assertEquals("The result is approximately 1000000001.", arithmeticContent("1000000000 + 2 / 3"))
-        assertEquals("The result is approximately 1000000001.", arithmeticSpoken("1000000000 + 2 / 3"))
+        assertEquals("The result is approximately 1 billion.", arithmeticSpoken("1000000000 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks millions and billions with scale words`() {
+        assertEquals("The result is approximately 3.33 million.", arithmeticSpoken("10000000 / 3"))
+        assertEquals("The result is approximately 1 million.", arithmeticSpoken("1000000 + 1 / 3"))
+        assertEquals("The result is approximately 14.1 billion.", arithmeticSpoken("sqrt(2) * 10000000000"))
+        assertEquals("The result is approximately 1 million.", arithmeticSpoken("999999.999 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact large results with scale words`() {
+        assertEquals("The result is 2000000.", arithmeticContent("2 * 1000000"))
+        assertEquals("The result is 2 million.", arithmeticSpoken("2 * 1000000"))
+        assertEquals("The result is about 123 billion.", arithmeticSpoken("123456789 * 1000"))
+        assertEquals("The result is 1.5 trillion.", arithmeticSpoken("1.5 * 1000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps explicit round scale through unary minus and abs`() {
+        assertEquals("The result is approximately -3.333333.", arithmeticContent("-round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticContent("abs(round(-10/3, 6))"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps trailing zeros of explicit round scale`() {
+        assertEquals("The result is 1.0000.", arithmeticContent("round(0.99999, 4)"))
     }
 
     @Test
