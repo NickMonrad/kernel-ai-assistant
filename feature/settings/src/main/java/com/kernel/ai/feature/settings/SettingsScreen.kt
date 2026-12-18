@@ -238,7 +238,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clickable { onNavigateToVoice() },
                 headlineContent = { Text("Voice & assistant") },
-                supportingContent = { Text("Speech, wake word, default assistant, locked-screen actions") },
+                supportingContent = { Text("Speech, wake word, default assistant and lock-screen actions") },
                 leadingContent = { Icon(Icons.Default.Tune, contentDescription = null) },
                 trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
             )

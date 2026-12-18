@@ -100,7 +100,7 @@ private val allToolSearchEntries = listOf(
         keywords = listOf("profile", "name", "about me", "preferences")),
     ToolSearchEntry("memory", "Memory", "Manage stored memories", "Personalisation",
         keywords = listOf("remember", "memories", "storage")),
-    ToolSearchEntry("voice", "Voice & assistant", "Speech, wake word, default assistant, locked-screen actions", "Personalisation",
+    ToolSearchEntry("voice", "Voice & assistant", "Speech, wake word, default assistant and lock-screen actions", "Personalisation",
         keywords = listOf("speech", "tts", "stt", "spoken", "audio", "wake word", "assistant", "default assistant", "locked screen")),
     ToolSearchEntry("chat_preferences", "Chat Preferences", "Archive, themes, wallpaper, and copy options", "Personalisation",
         keywords = listOf("archive", "theme", "wallpaper", "copy", "chat")),
@@ -454,7 +454,7 @@ fun ToolsHubScreen(
                     testTag = "tools_row_voice",
                     icon = Icons.Default.Tune,
                     title = "Voice & assistant",
-                    subtitle = "Speech, wake word, default assistant, locked-screen actions",
+                    subtitle = "Speech, wake word, default assistant and lock-screen actions",
                     onClick = { onNavigateToRoute(ROUTE_VOICE) },
                 )
                 HorizontalDivider()

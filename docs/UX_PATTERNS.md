@@ -116,7 +116,7 @@ Example row copy:
 - **Clock** — Alarms, timers, stopwatch, and world clock
 - **People & Contacts** — Contact aliases and people Jandal can recognise
 - **Convert** — Units, currency, and quick calculations
-- **Voice & assistant** — Speech, wake word, default assistant, locked-screen actions
+- **Voice & assistant** — Speech, wake word, default assistant and lock-screen actions
 - **Models** — Downloads, availability, and inference preferences
 
 Any Tools row or summary related to models / Model Management must follow
@@ -175,7 +175,7 @@ Future search should be able to produce matches such as:
 |---|---|
 | `timer` | Clock, `set a timer for 5 minutes` |
 | `shopping` | Lists, `add milk to shopping list` |
-| `voice` | Voice settings, spoken responses |
+| `voice` | Voice & assistant settings, spoken responses |
 | `model` | Model Management, model availability |
 | `contacts` | People & Contacts |
 | `convert cups` | Convert |
