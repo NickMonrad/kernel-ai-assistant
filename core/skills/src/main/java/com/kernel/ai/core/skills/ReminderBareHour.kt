@@ -33,6 +33,12 @@ internal const val TIME_OF_DAY_SLOT = "time_of_day"
 /** Param set to "tonight" when the reminder's day was said as tonight; the past-time message uses it. */
 internal const val DAY_CUE_PARAM = "day_cue"
 
+/**
+ * Param set when a reminder's weekday and its date disagree ("next wednesday the 5th"). The handler answers with the
+ * question in it and saves nothing (#2698 review).
+ */
+internal const val DAY_CONFLICT_PARAM = "day_conflict"
+
 /** Param holding the day part ("morning", "night") said with a day and no time, for the later time question. */
 internal const val DAY_PART_PARAM = "day_part"
 

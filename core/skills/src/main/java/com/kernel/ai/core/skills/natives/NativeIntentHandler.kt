@@ -48,6 +48,7 @@ import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -2698,6 +2699,8 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun addReminder(params: Map<String, String>): SkillResult {
+        // #2698: a weekday that contradicts the date is asked, and nothing is saved.
+        params[DAY_CONFLICT_PARAM]?.takeIf { it.isNotBlank() }?.let { return SkillResult.DirectReply(it) }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")
         val rawListName = (params["list_name"] ?: "to-do list").trim()
@@ -2711,15 +2714,20 @@ class NativeIntentHandler @Inject constructor(
         val targetDate = if (dayRaw == null) {
             defaultReminderDate(targetTime, nowDateTime)
         } else {
-            resolveDate(dayRaw) ?: return SkillResult.Failure("add_reminder", "Could not parse day: $dayRaw")
+            resolveDate(dayRaw) ?: return SkillResult.DirectReply(
+                "I couldn't read \"$dayRaw\" as a date. Say the day and month, such as \"20 January\".",
+            )
         }
         val triggerAt = targetDate.atTime(targetTime).atZone(clock.zone).toInstant().toEpochMilli()
         val now = clock.millis()
         if (triggerAt <= now) {
-            val message = if (params[DAY_CUE_PARAM] == "tonight" && targetDate == nowDateTime.toLocalDate()) {
-                passedTonightMessage(targetTime)
-            } else {
-                "That time is in the past. Please specify a future date and time."
+            val message = when {
+                params[DAY_CUE_PARAM] == "tonight" && targetDate == nowDateTime.toLocalDate() -> passedTonightMessage(targetTime)
+                // #2698: a time that has passed on a day the user named is asked about, never moved on silently.
+                dayRaw != null && isCalendarDateWord(dayRaw) && targetDate == nowDateTime.toLocalDate() ->
+                    passedDateMessage(targetTime, dayRaw) ?: passedDayMessage(targetTime, isToday = true)
+                dayRaw != null -> passedDayMessage(targetTime, isToday = targetDate == nowDateTime.toLocalDate())
+                else -> "That time is in the past. Please specify a future date and time."
             }
             return SkillResult.Failure("add_reminder", message)
         }
@@ -3065,6 +3073,39 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
+
+    /** True for a day said as a calendar date ("20th", "3 January"), not a day word or a weekday (#2698). */
+    private fun isCalendarDateWord(raw: String): Boolean {
+        val lower = raw.trim().lowercase()
+        if (lower in setOf("today", "tonight", "tomorrow", "this evening")) return false
+        if (lower.startsWith("this ") || lower.startsWith("next ")) return false
+        return DayOfWeek.entries.none { lower == it.name.lowercase() }
+    }
+
+    /**
+     * The instruction for a dated reminder whose time has passed on that day (#2698): the next occurrence of the date,
+     * as an instruction the user can say (there is no yes handler). Null when the date cannot be read.
+     */
+    private fun passedDateMessage(time: LocalTime, dateRaw: String): String? {
+        val next = resolveCalendarDate(dateRaw, Clock.offset(clock, java.time.Duration.ofDays(1))) ?: return null
+        val formatted = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+        val dateText = next.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH))
+        return "$formatted on the ${dateRaw.trim()} has already passed. Say '$dateText at $formatted' to set it for the next one."
+    }
+
+    /**
+     * The question for a reminder whose named day has passed (#2698). On today it asks whether tomorrow was meant, so a
+     * "today at 9" said after 9 am is not moved on silently. On a later day, which the handler only reaches for a
+     * date already past this year, it asks for a later time.
+     */
+    private fun passedDayMessage(time: LocalTime, isToday: Boolean): String {
+        val formatted = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+        return if (isToday) {
+            "$formatted today has already passed. Did you mean tomorrow at $formatted?"
+        } else {
+            "That time has already passed. Did you mean a later time?"
+        }
+    }
 
     /** "11:00 pm tonight has passed" with the tomorrow suggestion (#2132). */
     private fun passedTonightMessage(time: LocalTime): String {
@@ -3842,12 +3883,26 @@ private fun recoverMalformedTime(input: String): String {
 }
 
 internal fun resolveRecurringDate(month: Int, day: Int, today: LocalDate, preferPast: Boolean = false): LocalDate {
-    val candidate = LocalDate.of(today.year, month, day)
+    // A past answer steps back to an earlier leap year, a future answer steps forward, so "since" never names a future date.
+    val candidate = dateInYear(month, day, today.year, backward = preferPast)
     return if (preferPast) {
-        if (!candidate.isAfter(today)) candidate else LocalDate.of(today.year - 1, month, day)
+        if (!candidate.isAfter(today)) candidate else dateInYear(month, day, today.year - 1, backward = true)
     } else {
-        if (!candidate.isBefore(today)) candidate else LocalDate.of(today.year + 1, month, day)
+        if (!candidate.isBefore(today)) candidate else dateInYear(month, day, today.year + 1, backward = false)
     }
+}
+
+/**
+ * [month]/[day] in [year]. 29 February in a year that is not a leap year is the nearest leap year's 29 February (#2698):
+ * the next one when [backward] is false, the previous one when it is true. Other impossible dates ("31 April") still throw.
+ */
+private fun dateInYear(month: Int, day: Int, year: Int, backward: Boolean): LocalDate {
+    if (month == 2 && day == 29 && !java.time.Year.isLeap(year.toLong())) {
+        var leap = year + if (backward) -1 else 1
+        while (!java.time.Year.isLeap(leap.toLong())) leap += if (backward) -1 else 1
+        return LocalDate.of(leap, 2, 29)
+    }
+    return LocalDate.of(year, month, day)
 }
 
 /**
