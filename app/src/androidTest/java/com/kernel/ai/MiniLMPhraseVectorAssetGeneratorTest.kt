@@ -224,6 +224,7 @@ class MiniLMPhraseVectorAssetGeneratorTest {
         is QuickIntentRouter.RouteResult.ClassifierMatch -> "classifier" to (result.intent to result.needsConfirmation)
         is QuickIntentRouter.RouteResult.FallThrough -> "fall-through" to result.bestGuess
         is QuickIntentRouter.RouteResult.NeedsSlot -> "needs-slot" to (result.intent to result.missingSlot)
+        is QuickIntentRouter.RouteResult.Clauses -> "clauses" to result.clauses.map { it.text }
     }
 
     private fun route(

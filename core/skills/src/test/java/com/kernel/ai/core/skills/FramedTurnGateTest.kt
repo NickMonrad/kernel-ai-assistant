@@ -337,4 +337,39 @@ class FramedTurnGateTest {
             assertFalse(result["error"] == FramedTurnGate.REFUSAL)
         }
     }
+
+    /** ADR 0023 step 2: an unframed hand-off after a joined request ran some clauses (readOnly = false). */
+    @Nested
+    inner class UnframedHandOffAfterClauses {
+
+        private val gate = FramedTurnGate(
+            contracts,
+            framedIntents = setOf("cancel_timer"),
+            readOnly = false,
+            ranIntents = setOf("set_timer"),
+        )
+
+        @Test
+        fun `a clause that already ran is refused for the model, by skill and by run_intent`() {
+            assertEquals(FramedTurnGate.ALREADY_DONE, gate.refusalForSkill("run_intent", "set_timer"))
+            assertEquals(FramedTurnGate.ALREADY_DONE, gate.refusalForSkill("set_timer"))
+        }
+
+        @Test
+        fun `a framed intent is refused, and an unrelated mutating intent is still allowed`() {
+            assertEquals(FramedTurnGate.REFUSAL, gate.refusalForSkill("run_intent", "cancel_timer"))
+            assertNull(gate.refusalForSkill("run_intent", "toggle_flashlight_on"))
+        }
+
+        @Test
+        fun `an unframed hand-off may still use an ordinary tool`() {
+            assertNull(gate.refusalForSkill("save_memory"))
+            assertNull(gate.refusalForSkill("get_weather"))
+        }
+
+        @Test
+        fun `a run_intent with no intent name is refused`() {
+            assertEquals(FramedTurnGate.REFUSAL, gate.refusalForSkill("run_intent", null))
+        }
+    }
 }

@@ -3857,6 +3857,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 is QuickIntentRouter.RouteResult.FallThrough -> null
+                // Not produced until a2.2; a2.1b runs joined requests here.
+                is QuickIntentRouter.RouteResult.Clauses -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
                     reaskEchoPrompt = null
@@ -3988,6 +3990,7 @@ class ChatViewModel @Inject constructor(
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=needs_slot intent=${routeResult.intent.intentName}")
                 }
+                is QuickIntentRouter.RouteResult.Clauses -> Unit
             }
             // ── Intent Recovery Orchestrator ───────────────────────────────────
             // When FallThrough has a bestGuess above the soft threshold, try to

@@ -35,8 +35,14 @@ class RouterNeverRunTest {
 
     /** The mutating intent a phrase regex-matches, or null when the router does not regex-match one. */
     private fun mutatingMatch(phrase: String, allowed: Set<String>): String? {
-        val matched = (router.route(phrase) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
-        return matched?.takeIf { it in mutating && it !in allowed }
+        // A joined request checks every clause: "as? RegexMatch" on the whole result would pass a clause that runs.
+        val results = when (val routed = router.route(phrase)) {
+            is QuickIntentRouter.RouteResult.Clauses -> routed.clauses.map { it.result }
+            else -> listOf(routed)
+        }
+        return results.asSequence()
+            .mapNotNull { (it as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName }
+            .firstOrNull { it in mutating && it !in allowed }
     }
 
     @ParameterizedTest(name = "{0}")

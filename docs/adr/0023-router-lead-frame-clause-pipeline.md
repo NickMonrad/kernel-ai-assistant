@@ -246,6 +246,18 @@ first words after its own leads decide how far it reaches:
     dropped too, and the reply names them: "I didn't set the timer".
   - Relative times in a queued clause ("in 10 minutes") resolve when that clause runs, not when it was said.
 
+**Owner answers (owner, 18 Dec 2026, a2 design review).** These override the defaults in this step and in the open
+questions of the a2 design. They apply to PR a2 and later:
+
+1. **Reply shape.** One chat card per action, plus one combined spoken line.
+2. **High-risk clauses run in order.** A call, a text or email draft, or the removal of a list item or a date runs in
+   its place in the order said, each with exactly the confirmation and flow it has when said alone. There is no "at
+   most one HIGH clause, and it must be last" rule. The 3-clause cap and the payload never-run rules still apply.
+3. **Lock screen.** Each part follows the lock rule it would follow alone.
+4. **Slot before the queue (PR b).** The parts before a question run, and the question is asked. Later parts are named
+   and not done. The Actions screen and the widget open chat, which runs the joined request. A failed part does not
+   stop the others, and the reply names it.
+
 ### Step 3: Frame
 
 **Where a frame head can be.** A frame head can sit at the start of the clause, or after a leading adjunct:

@@ -1890,7 +1890,8 @@ class ActionsViewModel @Inject constructor(
                     }
                 }
                 when (routeResult) {
-                    is QuickIntentRouter.RouteResult.FallThrough -> {
+                    // A joined request (Clauses) is not produced until a2.2; it hands off to chat like a fall-through.
+                    is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> {
                         Log.d(TAG, "ActionsViewModel: FallThrough for \"$normalizedQuery\" → navigating to chat")
                         handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                     }
@@ -2603,6 +2604,7 @@ class ActionsViewModel @Inject constructor(
     /** Routes that start a chat turn: that turn inherits the quick action's hold (#2000). */
     private fun QuickIntentRouter.RouteResult.handsOffToChat(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.FallThrough -> true
+        is QuickIntentRouter.RouteResult.Clauses -> true
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"
