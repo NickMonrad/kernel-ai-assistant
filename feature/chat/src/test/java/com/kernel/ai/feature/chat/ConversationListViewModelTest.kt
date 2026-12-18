@@ -149,6 +149,14 @@ class ConversationListViewModelTest {
     }
 
     @Test
+    fun `togglePin delegates the pin toggle to the repository`() {
+        val viewModel = ConversationListViewModel(repository, chatPreferences, downloadManager, setupWizardPreferences, termsAcceptancePreferences)
+        viewModel.togglePin("conv-1")
+        dispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { repository.togglePin("conv-1") }
+    }
+
+    @Test
     fun `dismissing tab hints persists only the tab-hint flag`() {
         val viewModel = ConversationListViewModel(repository, chatPreferences, downloadManager, setupWizardPreferences, termsAcceptancePreferences)
         viewModel.dismissTabHints()
