@@ -131,7 +131,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         var trailingHour: String? = null
         REGEX_DATE_ORDINAL.find(input)?.let { match ->
             if (monthDayReplacesDate(match.groupValues[3])) {
-                val day = match.groupValues[1]
+                val day = SpokenDayOrdinals.dayDigits(match.groupValues[1])
                 val month = match.groupValues[2].lowercase()
                     .replaceFirstChar { c -> c.uppercase() }
                 val trailing = readTrailingNumber(match.groupValues[3], nowYear)
@@ -144,7 +144,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             if (monthDayReplacesDate(match.groupValues[3])) {
                 val month = match.groupValues[1].lowercase()
                     .replaceFirstChar { c -> c.uppercase() }
-                val day = match.groupValues[2]
+                val day = SpokenDayOrdinals.dayDigits(match.groupValues[2])
                 val trailing = readTrailingNumber(match.groupValues[3], nowYear)
                 params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
                 trailingTime = trailing.time ?: meridiemAfter(input, match.range.last + 1)
@@ -242,12 +242,12 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         private const val DATE_TRAILING_NUMBER =
             """(?:,?\s+(['’]\d{2}|\d{4}|\d{1,2})(?![\d:.]|\s*(?:am|pm|a\.m|p\.m|st|nd|rd|th|hours?|hrs?|mins?|minutes?|people|days?|weeks?)\b))?"""
         private val REGEX_DATE_ORDINAL = Regex(
-            """\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b""" +
+            """\b(?:the\s+)?(\d{1,2}|${SpokenDayOrdinals.PATTERN})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b""" +
                 DATE_TRAILING_NUMBER,
             RegexOption.IGNORE_CASE,
         )
         private val REGEX_DATE_MONTH_FIRST = Regex(
-            """\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b""" +
+            """\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2}|${SpokenDayOrdinals.PATTERN})(?:st|nd|rd|th)?\b""" +
                 DATE_TRAILING_NUMBER,
             RegexOption.IGNORE_CASE,
         )

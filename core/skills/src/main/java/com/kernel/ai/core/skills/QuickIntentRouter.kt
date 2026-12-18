@@ -20,6 +20,7 @@ import com.kernel.ai.core.skills.intent.ExtractionResult
 import com.kernel.ai.core.skills.intent.IntentContract
 import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
+import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
 internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 internal const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
@@ -7496,18 +7497,27 @@ class QuickIntentRouter(
          * January", "3 January"), a month and day ("January 3"), or "christmas day". Ordinal suffixes are required, so
          * "the 20 dollars" is not a date. Each form is one group, read by [reminderDateToken].
          */
+        /** A spoken day ordinal, "first" to "thirty-first" (#2729). See [SpokenDayOrdinals]. */
+        private const val DAY_WORD = SpokenDayOrdinals.PATTERN
+
+        /** A day of the month as a digit ordinal ("20th", "20") or a spoken ordinal (#2729). */
+        private const val REMIND_DAY = "(?:\\d{1,2}(?:st|nd|rd|th)?|$DAY_WORD)"
+
+        /** A day of the month that needs its ordinal suffix, or a spoken ordinal (#2729). */
+        private const val DAY_ORD = "(?:\\d{1,2}(?:st|nd|rd|th)|$DAY_WORD)"
+
         private const val REMIND_DATE =
-            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|the\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)\\s+(?:of\\s+)?$REMIND_MONTH|(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|" +
-                "$REMIND_MONTH\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?|christmas(?:\\s+day)?)"
+            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?$REMIND_DAY(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|the\\s+$REMIND_DAY|$DAY_ORD\\s+(?:of\\s+)?$REMIND_MONTH|(?:the\\s+)?$REMIND_DAY\\s+(?:of\\s+)?$REMIND_MONTH|" +
+                "$REMIND_MONTH\\s+(?:the\\s+)?$REMIND_DAY|christmas(?:\\s+day)?)"
 
         /** A clock the dated reminder forms accept: a digit clock with an optional am/pm, noon or midnight (#2698). */
         private const val TIME_STRICT = """(?:noon|midnight|\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?)"""
 
         /** A date that needs no "on": an ordinal with its suffix, a day and month, a month and day, or christmas (#2698). */
         private const val DATE_STRICT =
-            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|" +
-                "the\\s+\\d{1,2}(?:st|nd|rd|th)|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|" +
-                "(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?$REMIND_MONTH|$REMIND_MONTH\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)|christmas(?:\\s+day)?)"
+            "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?$DAY_ORD(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|" +
+                "the\\s+$DAY_ORD|$REMIND_DAY\\s+(?:of\\s+)?$REMIND_MONTH|" +
+                "(?:the\\s+)?$REMIND_DAY\\s+(?:of\\s+)?$REMIND_MONTH|$REMIND_MONTH\\s+(?:the\\s+)?$DAY_ORD|christmas(?:\\s+day)?)"
 
         private const val REMIND_PREFIX = """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+"""
         private const val REMIND_TASK = """(?!(?:get|wake)\s+up\b)(.+?)"""
@@ -7573,7 +7583,9 @@ class QuickIntentRouter(
          */
         private fun reminderDateToken(raw: String): String {
             // "next tuesday the 5th": the date is the 5th; the weekday and "this"/"next" are not part of the date (#2698).
-            val words = raw.trim().lowercase().replace(Regex("""\s+"""), " ").split(" ")
+            // A spoken ordinal ("the twentieth") reads as its digit ordinal ("the 20th"), so both forms give one reply (#2729).
+            val spoken = raw.trim().lowercase().replace(Regex("""\s+"""), " ")
+            val words = SpokenDayOrdinals.withDayDigits(spoken).split(" ")
                 .filter { it != "the" && it != "this" && it != "next" && it !in WEEKDAY_WORDS_FOR_DATE }
             if (words == listOf("christmas", "day")) return "Christmas"
             return words.joinToString(" ") { word ->
