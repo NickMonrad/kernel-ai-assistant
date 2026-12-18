@@ -3995,224 +3995,215 @@ class ChatViewModel @Inject constructor(
             // ── Intent Recovery Orchestrator ───────────────────────────────────
             // When FallThrough has a bestGuess above the soft threshold, try to
             // recover deterministically before falling back to Gemma.
-            if (
-                !isPersonalMemoryRecall &&
-                !isCurrentConversationRecall &&
-                matchedIntent == null &&
-                routeResult is QuickIntentRouter.RouteResult.FallThrough
-            ) {
-                val bestGuess = routeResult.bestGuess
-                if (bestGuess != null && routeResult.bestConfidence >= IntentContractRegistry.SOFT_FALLBACK_THRESHOLD) {
-                    val recovery = intentRecoveryOrchestrator.recover(
-                        conversationId = convId,
-                        input = effectiveText,
-                        candidate = IntentCandidate(
-                            intentName = bestGuess.intentName,
-                            confidence = routeResult.bestConfidence,
-                            source = bestGuess.source,
-                        ),
-                    )
-                    when (recovery) {
-                        is RecoveryResult.Execute -> {
-                            isDeviceActionExchange = true
-                            val directSkill = skillRegistry.get(recovery.intentName)
-                            val (skill, callParams) = when {
-                                directSkill != null -> directSkill to recovery.params
-                                else -> {
-                                    val runIntent = skillRegistry.get("run_intent")
-                                    runIntent to (mapOf("intent_name" to recovery.intentName) + recovery.params)
-                                }
-                            }
-                            if (skill != null) {
-                                if (!validateBeforeDispatch(recovery.intentName, callParams, convId)) {
-                                    Log.d("KernelAI", "RecoveryOrchestrator: slot_validation_blocked intent=${recovery.intentName}")
-                                    return@launch
-                                }
-                                Log.d("KernelAI", "RecoveryOrchestrator.Execute: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
-                                if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
-                                val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY)
-                                when (skillResult) {
-                                    is SkillResult.DirectReply -> {
-                                        appendAssistantMessageWithToolCall(
-                                            convId = convId,
-                                            content = skillResult.content,
-                                            skillName = "Recovered: ${recovery.intentName}",
-                                            requestJson = "",
-                                            isSuccess = true,
-                                            presentation = skillResult.presentation,
-                                            spokenSummary = spokenSummaryFrom(skillResult),
-                                        )
-                                        return@launch
-                                    }
-                                    is SkillResult.Success -> {
-                                        appendAssistantMessageWithToolCall(
-                                            convId = convId,
-                                            content = skillResult.content,
-                                            skillName = "Recovered: ${recovery.intentName}",
-                                            requestJson = "",
-                                            isSuccess = true,
-                                            presentation = skillResult.presentation,
-                                            spokenSummary = spokenSummaryFrom(skillResult),
-                                        )
-                                        return@launch
-                                    }
-                                    is SkillResult.Failure -> {
-                                        showSettingsActionsFor(skillResult)
-                                        appendAssistantMessage(
-                                            convId,
-                                            skillResult.error,
-                                            shouldIndex = false,
-                                            spokenSummary = skillResult.error,
-                                        )
-                                        return@launch
-                                    }
-                                    is SkillResult.CapabilityRequired -> {
-                                        presentCapabilityRequired(
-                                            convId = convId,
-                                            query = text,
-                                            intentName = recovery.intentName,
-                                            params = recovery.params,
-                                            submitMode = submitMode,
-                                            result = skillResult,
-                                        )
-                                        Log.d(
-                                            "KernelAI",
-                                            "RecoveryOrchestrator.Execute: capability_required_no_llm intent=${UnknownIntentReplies.loggableName(recovery.intentName)}",
-                                        )
-                                        return@launch
-                                    }
-                                    else -> { /* fall through to E4B unchanged */ }
-                                }
-                            }
-                        }
-                        is RecoveryResult.AskSlot -> {
-                            Log.d("KernelAI", "RecoveryOrchestrator.AskSlot: intent=${recovery.intentName} missing=${recovery.missingSlot.name}")
-                            slotFillerManager.markRecovery(convId)
-                            reaskEchoPrompt = null
-                            slotFillerManager.startSlotFill(convId, PendingSlotRequest(
-                                intentName = recovery.intentName,
-                                existingParams = recovery.existingParams,
-                                missingSlot = recovery.missingSlot,
-                                isRecovery = true,
-                            ))
-                            val prompt = recovery.missingSlot.buildPrompt(recovery.existingParams)
-                            appendAssistantMessage(convId, prompt, shouldIndex = false)
-                            return@launch
-                        }
-                        is RecoveryResult.AskConfirmation -> {
-                            Log.d("KernelAI", "RecoveryOrchestrator.AskConfirmation: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(recovery.params.keys)}")
-                            if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_confirm_params: ${recovery.params}")
-                            pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
-                                intentName = recovery.intentName,
-                                params = recovery.params,
-                                source = "recovery",
-                            )
-                            appendAssistantMessage(convId, recovery.message, shouldIndex = false)
-                            return@launch
-                        }
-                        is RecoveryResult.AskClarification -> {
-                            Log.d("KernelAI", "RecoveryOrchestrator.AskClarification")
-                            appendAssistantMessage(convId, recovery.message, shouldIndex = false)
-                            return@launch
-                        }
-                        is RecoveryResult.NotActionable -> {
-                            Log.d("KernelAI", "RecoveryOrchestrator.NotActionable")
-                            /* fall through to Gemma */
-                        }
-                    }
-                }
-            }
-            // ── End Intent Recovery Orchestrator ───────────────────────────────
-            if (matchedIntent != null) {
-                // Calendar intent matched by classifier or regex but params not fully extractable —
-                // skip immediate execution. Only inject the structured hint when there is actionable
-                // date/time info (extractable or already in params). Pure capability queries
-                // ("do you know how to create calendar events") fall through naturally to E4B.
-                if (matchedIntent.intentName == "create_calendar_event" &&
-                    matchedIntent.params["title"].isNullOrBlank()
+            suspend fun runIntentRecoveryOrchestrator(): Boolean {
+                if (
+                    !isPersonalMemoryRecall &&
+                    !isCurrentConversationRecall &&
+                    matchedIntent == null &&
+                    routeResult is QuickIntentRouter.RouteResult.FallThrough
                 ) {
-                    val rawQuery = matchedIntent.params["raw_query"] ?: text
-                    // Use extractCalendarHints on the raw query to detect actionable
-                    // date/time info — classifier matches carry empty params, so we
-                    // must inspect the query text itself, not matchedIntent.params.
-                    // Note: gating on extractability means requests like "schedule
-                    // something for next week" (where the regex doesn't match "next
-                    // week") won't get the steer. That's intentional — the steer is
-                    // a convenience for the model, not a necessity, and removing it
-                    // for edge cases is the safer failure mode compared to injecting
-                    // it into unrelated conversations.
-                    val hints = QuickIntentRouter.extractCalendarHints(rawQuery)
-                    val hasDateHint = hints["date"]?.isNotBlank() == true
-                    val hasTimeHint = hints["time"]?.isNotBlank() == true
-                    if (hasDateHint || hasTimeHint) {
-                        systemContext = "[System: User wants to create a calendar event. " +
-                            "Their request: \"$rawQuery\". " +
-                            "Extract the event title, date, and time, then call " +
-                            "runIntent(intentName=\"create_calendar_event\", parameters={...}). " +
-                            "Pass the date in the 'date' field using a relative term (e.g. 'tomorrow', " +
-                            "'next friday') or a plain date ('9 June'), and the clock time separately " +
-                            "in the 'time' field as HH:MM. If you have YYYY-MM-DDTHH:MM, send " +
-                            "date=YYYY-MM-DD and time=HH:MM. A bare hour with no am/pm is pm for 1 to 7, " +
-                            "am for 8 to 11, and noon for 12. An explicit am or pm, morning, tonight or evening wins, " +
-                            "so 'at 3' is 15:00.]"
-                    }
-                    // fall through to E4B — do NOT execute now
-                } else {
-                // Router intent names (e.g. "toggle_flashlight_on") are sub-intent values
-                // handled by the run_intent skill — they aren't top-level skill names.
-                // Resolve: direct skill match first, then fall back to run_intent.
-                isDeviceActionExchange = true
-                val directSkill = skillRegistry.get(matchedIntent.intentName)
-                val (skill, callParams) = when {
-                    directSkill != null -> directSkill to matchedIntent.params
-                    else -> {
-                        val runIntent = skillRegistry.get("run_intent")
-                        runIntent to (mapOf("intent_name" to matchedIntent.intentName) + matchedIntent.params)
-                    }
-                }
-                if (!validateBeforeDispatch(matchedIntent.intentName, callParams, convId)) {
-                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=slot_validation_blocked intent=${matchedIntent.intentName}")
-                    Log.d("KernelAI", "llm_tools_route: result=slot_validation_blocked intent=${matchedIntent.intentName}")
-                    return@launch
-                }
-                if (skill != null) {
-                    Log.d("KernelAI", "NativeIntentHandler.handle: intent=${UnknownIntentReplies.loggableName(matchedIntent.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
-                    if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_params: intent=${matchedIntent.intentName} params=$callParams")
-                    val skillResult = SkillOutcomeEvents.execute(
-                        skill,
-                        callParams,
-                        when (routeResult) {
-                            is QuickIntentRouter.RouteResult.RegexMatch -> IntentRoute.QUICK_REGEX
-                            is QuickIntentRouter.RouteResult.ClassifierMatch -> IntentRoute.QUICK_CLASSIFIER
-                            else -> IntentRoute.OTHER
-                        },
-                    )
-                    // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
-                    // DirectReply below, and the question waits for yes/no on the next turn.
-                    placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
-                    // #2581 — a forget_memory question that found a memory waits for a yes. The yes is routed to
-                    // confirm_forget_memory, which deletes that memory; the skill deletes nothing on its own.
-                    if (matchedIntent.intentName == "forget_memory") rearmForgetQuestion()
-                    when (skillResult) {
-                        is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
-                            // Skill produced a complete, self-contained reply — show it verbatim
-                            // and bypass the LLM entirely to avoid number/unit corruption.
-                            Log.d("KernelAI", "DirectReply: len=${skillResult.content.length}")
-                            if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_direct_reply: ${skillResult.content}")
-                            appendAssistantMessageWithToolCall(
-                                convId = convId,
-                                content = skillResult.content,
-                                skillName = matchedIntent.intentName,
-                                requestJson = callParams.toString(),
-                                isSuccess = true,
-                                presentation = skillResult.presentation,
-                                spokenSummary = spokenSummaryFrom(skillResult),
-                            )
-                            Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=direct_reply")
-                            return@launch
+                    val bestGuess = routeResult.bestGuess
+                    if (bestGuess != null && routeResult.bestConfidence >= IntentContractRegistry.SOFT_FALLBACK_THRESHOLD) {
+                        val recovery = intentRecoveryOrchestrator.recover(
+                            conversationId = convId,
+                            input = effectiveText,
+                            candidate = IntentCandidate(
+                                intentName = bestGuess.intentName,
+                                confidence = routeResult.bestConfidence,
+                                source = bestGuess.source,
+                            ),
+                        )
+                        when (recovery) {
+                            is RecoveryResult.Execute -> {
+                                isDeviceActionExchange = true
+                                val directSkill = skillRegistry.get(recovery.intentName)
+                                val (skill, callParams) = when {
+                                    directSkill != null -> directSkill to recovery.params
+                                    else -> {
+                                        val runIntent = skillRegistry.get("run_intent")
+                                        runIntent to (mapOf("intent_name" to recovery.intentName) + recovery.params)
+                                    }
+                                }
+                                if (skill != null) {
+                                    if (!validateBeforeDispatch(recovery.intentName, callParams, convId)) {
+                                        Log.d("KernelAI", "RecoveryOrchestrator: slot_validation_blocked intent=${recovery.intentName}")
+                                        return true
+                                    }
+                                    Log.d("KernelAI", "RecoveryOrchestrator.Execute: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
+                                    if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
+                                    val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY)
+                                    when (skillResult) {
+                                        is SkillResult.DirectReply -> {
+                                            appendAssistantMessageWithToolCall(
+                                                convId = convId,
+                                                content = skillResult.content,
+                                                skillName = "Recovered: ${recovery.intentName}",
+                                                requestJson = "",
+                                                isSuccess = true,
+                                                presentation = skillResult.presentation,
+                                                spokenSummary = spokenSummaryFrom(skillResult),
+                                            )
+                                            return true
+                                        }
+                                        is SkillResult.Success -> {
+                                            appendAssistantMessageWithToolCall(
+                                                convId = convId,
+                                                content = skillResult.content,
+                                                skillName = "Recovered: ${recovery.intentName}",
+                                                requestJson = "",
+                                                isSuccess = true,
+                                                presentation = skillResult.presentation,
+                                                spokenSummary = spokenSummaryFrom(skillResult),
+                                            )
+                                            return true
+                                        }
+                                        is SkillResult.Failure -> {
+                                            showSettingsActionsFor(skillResult)
+                                            appendAssistantMessage(
+                                                convId,
+                                                skillResult.error,
+                                                shouldIndex = false,
+                                                spokenSummary = skillResult.error,
+                                            )
+                                            return true
+                                        }
+                                        is SkillResult.CapabilityRequired -> {
+                                            presentCapabilityRequired(
+                                                convId = convId,
+                                                query = text,
+                                                intentName = recovery.intentName,
+                                                params = recovery.params,
+                                                submitMode = submitMode,
+                                                result = skillResult,
+                                            )
+                                            Log.d(
+                                                "KernelAI",
+                                                "RecoveryOrchestrator.Execute: capability_required_no_llm intent=${UnknownIntentReplies.loggableName(recovery.intentName)}",
+                                            )
+                                            return true
+                                        }
+                                        else -> { /* fall through to E4B unchanged */ }
+                                    }
+                                }
+                            }
+                            is RecoveryResult.AskSlot -> {
+                                Log.d("KernelAI", "RecoveryOrchestrator.AskSlot: intent=${recovery.intentName} missing=${recovery.missingSlot.name}")
+                                slotFillerManager.markRecovery(convId)
+                                reaskEchoPrompt = null
+                                slotFillerManager.startSlotFill(convId, PendingSlotRequest(
+                                    intentName = recovery.intentName,
+                                    existingParams = recovery.existingParams,
+                                    missingSlot = recovery.missingSlot,
+                                    isRecovery = true,
+                                ))
+                                val prompt = recovery.missingSlot.buildPrompt(recovery.existingParams)
+                                appendAssistantMessage(convId, prompt, shouldIndex = false)
+                                return true
+                            }
+                            is RecoveryResult.AskConfirmation -> {
+                                Log.d("KernelAI", "RecoveryOrchestrator.AskConfirmation: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(recovery.params.keys)}")
+                                if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_confirm_params: ${recovery.params}")
+                                pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
+                                    intentName = recovery.intentName,
+                                    params = recovery.params,
+                                    source = "recovery",
+                                )
+                                appendAssistantMessage(convId, recovery.message, shouldIndex = false)
+                                return true
+                            }
+                            is RecoveryResult.AskClarification -> {
+                                Log.d("KernelAI", "RecoveryOrchestrator.AskClarification")
+                                appendAssistantMessage(convId, recovery.message, shouldIndex = false)
+                                return true
+                            }
+                            is RecoveryResult.NotActionable -> {
+                                Log.d("KernelAI", "RecoveryOrchestrator.NotActionable")
+                                /* fall through to Gemma */
+                            }
                         }
-                        is com.kernel.ai.core.skills.SkillResult.Success -> {
-                            if (matchedIntent.intentName == "save_memory" || matchedIntent.intentName == "create_calendar_event") {
+                    }
+                }
+                return false
+            }
+            if (runIntentRecoveryOrchestrator()) return@launch
+            // ── End Intent Recovery Orchestrator ───────────────────────────────
+            suspend fun runMatchedIntentTurn(): Boolean {
+                if (matchedIntent != null) {
+                    // Calendar intent matched by classifier or regex but params not fully extractable —
+                    // skip immediate execution. Only inject the structured hint when there is actionable
+                    // date/time info (extractable or already in params). Pure capability queries
+                    // ("do you know how to create calendar events") fall through naturally to E4B.
+                    if (matchedIntent.intentName == "create_calendar_event" &&
+                        matchedIntent.params["title"].isNullOrBlank()
+                    ) {
+                        val rawQuery = matchedIntent.params["raw_query"] ?: text
+                        // Use extractCalendarHints on the raw query to detect actionable
+                        // date/time info — classifier matches carry empty params, so we
+                        // must inspect the query text itself, not matchedIntent.params.
+                        // Note: gating on extractability means requests like "schedule
+                        // something for next week" (where the regex doesn't match "next
+                        // week") won't get the steer. That's intentional — the steer is
+                        // a convenience for the model, not a necessity, and removing it
+                        // for edge cases is the safer failure mode compared to injecting
+                        // it into unrelated conversations.
+                        val hints = QuickIntentRouter.extractCalendarHints(rawQuery)
+                        val hasDateHint = hints["date"]?.isNotBlank() == true
+                        val hasTimeHint = hints["time"]?.isNotBlank() == true
+                        if (hasDateHint || hasTimeHint) {
+                            systemContext = "[System: User wants to create a calendar event. " +
+                                "Their request: \"$rawQuery\". " +
+                                "Extract the event title, date, and time, then call " +
+                                "runIntent(intentName=\"create_calendar_event\", parameters={...}). " +
+                                "Pass the date in the 'date' field using a relative term (e.g. 'tomorrow', " +
+                                "'next friday') or a plain date ('9 June'), and the clock time separately " +
+                                "in the 'time' field as HH:MM. If you have YYYY-MM-DDTHH:MM, send " +
+                                "date=YYYY-MM-DD and time=HH:MM. A bare hour with no am/pm is pm for 1 to 7, " +
+                                "am for 8 to 11, and noon for 12. An explicit am or pm, morning, tonight or evening wins, " +
+                                "so 'at 3' is 15:00.]"
+                        }
+                        // fall through to E4B — do NOT execute now
+                    } else {
+                    // Router intent names (e.g. "toggle_flashlight_on") are sub-intent values
+                    // handled by the run_intent skill — they aren't top-level skill names.
+                    // Resolve: direct skill match first, then fall back to run_intent.
+                    isDeviceActionExchange = true
+                    val directSkill = skillRegistry.get(matchedIntent.intentName)
+                    val (skill, callParams) = when {
+                        directSkill != null -> directSkill to matchedIntent.params
+                        else -> {
+                            val runIntent = skillRegistry.get("run_intent")
+                            runIntent to (mapOf("intent_name" to matchedIntent.intentName) + matchedIntent.params)
+                        }
+                    }
+                    if (!validateBeforeDispatch(matchedIntent.intentName, callParams, convId)) {
+                        Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=slot_validation_blocked intent=${matchedIntent.intentName}")
+                        Log.d("KernelAI", "llm_tools_route: result=slot_validation_blocked intent=${matchedIntent.intentName}")
+                        return true
+                    }
+                    if (skill != null) {
+                        Log.d("KernelAI", "NativeIntentHandler.handle: intent=${UnknownIntentReplies.loggableName(matchedIntent.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
+                        if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_params: intent=${matchedIntent.intentName} params=$callParams")
+                        val skillResult = SkillOutcomeEvents.execute(
+                            skill,
+                            callParams,
+                            when (routeResult) {
+                                is QuickIntentRouter.RouteResult.RegexMatch -> IntentRoute.QUICK_REGEX
+                                is QuickIntentRouter.RouteResult.ClassifierMatch -> IntentRoute.QUICK_CLASSIFIER
+                                else -> IntentRoute.OTHER
+                            },
+                        )
+                        // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
+                        // DirectReply below, and the question waits for yes/no on the next turn.
+                        placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
+                        // #2581 — a forget_memory question that found a memory waits for a yes. The yes is routed to
+                        // confirm_forget_memory, which deletes that memory; the skill deletes nothing on its own.
+                        if (matchedIntent.intentName == "forget_memory") rearmForgetQuestion()
+                        when (skillResult) {
+                            is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
+                                // Skill produced a complete, self-contained reply — show it verbatim
+                                // and bypass the LLM entirely to avoid number/unit corruption.
+                                Log.d("KernelAI", "DirectReply: len=${skillResult.content.length}")
+                                if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_direct_reply: ${skillResult.content}")
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
                                     content = skillResult.content,
@@ -4222,230 +4213,251 @@ class ChatViewModel @Inject constructor(
                                     presentation = skillResult.presentation,
                                     spokenSummary = spokenSummaryFrom(skillResult),
                                 )
-                                Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=success")
-                                return@launch
+                                Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=direct_reply")
+                                return true
                             }
-                            // #1313: deterministic regex-matched native routes are terminal — display
-                            // the result directly and skip E4B to prevent the model from overriding
-                            // the correct intent with a converged/stale tool call (e.g. play_netflix
-                            // after play_plex was already executed via run_intent).
-                            if (routeResult is QuickIntentRouter.RouteResult.RegexMatch) {
-                                appendAssistantMessage(
-                                    convId = convId,
-                                    content = skillResult.content,
-                                    shouldIndex = false,
-                                    spokenSummary = spokenSummaryFrom(skillResult),
-                                )
-                                Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=success_no_llm")
-                                return@launch
-                            }
-                            systemContext = "[System: ${matchedIntent.intentName} — ${skillResult.content}]"
-                            // E4B not loaded yet: show action result directly and skip the wrapper.
-                            // #2437: a Wikipedia turn waits for Gemma like any other turn (initGemma4 below); the
-                            // fetched result is kept as the fallback if the model cannot load.
-                            if (!inferenceEngine.isReady.value && matchedIntent.intentName == "query_wikipedia") {
-                                wikipediaFallbackText = com.kernel.ai.core.skills.wikipediaModelFallback(skillResult.content)
-                            } else if (!inferenceEngine.isReady.value) {
-                                appendAssistantMessage(
-                                    convId,
-                                    skillResult.content,
-                                    shouldIndex = false,
-                                    spokenSummary = spokenSummaryFrom(skillResult),
-                                )
-                                Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=success_no_llm")
-                                return@launch
-                            }
-                        }
-                        is com.kernel.ai.core.skills.SkillResult.Failure -> {
-                            if (skillResult.fallThroughToModel) {
-                                // Preserve the original request for named-list model fallthrough.
-                                isDeviceActionExchange = false
-                                // #2431: a weather phrase whose place no lookup found. The model gets the original
-                                // text plus this hint, so it answers the question instead of calling get_weather again.
-                                if (matchedIntent.intentName == "get_weather") {
-                                    val place = callParams["location"].orEmpty()
-                                    systemContext = "[System: The weather service found no place called \"$place\". " +
-                                        "If $place looks like a real place, say you couldn't find it for weather and suggest " +
-                                        "checking the spelling; never state current conditions or a forecast. If it is fictional " +
-                                        "or not a place, answer the question as asked. Do not call get_weather for it.]"
-                                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_weather")
+                            is com.kernel.ai.core.skills.SkillResult.Success -> {
+                                if (matchedIntent.intentName == "save_memory" || matchedIntent.intentName == "create_calendar_event") {
+                                    appendAssistantMessageWithToolCall(
+                                        convId = convId,
+                                        content = skillResult.content,
+                                        skillName = matchedIntent.intentName,
+                                        requestJson = callParams.toString(),
+                                        isSuccess = true,
+                                        presentation = skillResult.presentation,
+                                        spokenSummary = spokenSummaryFrom(skillResult),
+                                    )
+                                    Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=success")
+                                    return true
                                 }
-                                // #2436: a date phrase whose target no date lookup resolved. The model answers it as asked.
-                                if (matchedIntent.intentName == "get_date_diff") {
-                                    val target = callParams["target_date"].orEmpty()
-                                    systemContext = "[System: \"$target\" is not a date the date tool can resolve. " +
-                                        "Answer the question as asked; do not call get_date_diff for it.]"
-                                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_date_diff")
+                                // #1313: deterministic regex-matched native routes are terminal — display
+                                // the result directly and skip E4B to prevent the model from overriding
+                                // the correct intent with a converged/stale tool call (e.g. play_netflix
+                                // after play_plex was already executed via run_intent).
+                                if (routeResult is QuickIntentRouter.RouteResult.RegexMatch) {
+                                    appendAssistantMessage(
+                                        convId = convId,
+                                        content = skillResult.content,
+                                        shouldIndex = false,
+                                        spokenSummary = spokenSummaryFrom(skillResult),
+                                    )
+                                    Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=success_no_llm")
+                                    return true
                                 }
-                            } else {
-                                val missingListReply = if (
-                                    matchedIntent.intentName == "get_list_items" &&
-                                    skillResult.error.startsWith("I couldn't find a list called")
-                                ) {
-                                    val requestedListName = (
-                                        callParams["list_name_for_creation"]
-                                            ?: callParams["list_name"]?.removeSuffix(" list")
-                                        )?.trim()?.takeIf { it.isNotBlank() }
-                                    val displayName = when (requestedListName?.lowercase()) {
-                                        "todo", "to do", "to-do" -> "to-do"
-                                        else -> requestedListName
+                                systemContext = "[System: ${matchedIntent.intentName} — ${skillResult.content}]"
+                                // E4B not loaded yet: show action result directly and skip the wrapper.
+                                // #2437: a Wikipedia turn waits for Gemma like any other turn (initGemma4 below); the
+                                // fetched result is kept as the fallback if the model cannot load.
+                                if (!inferenceEngine.isReady.value && matchedIntent.intentName == "query_wikipedia") {
+                                    wikipediaFallbackText = com.kernel.ai.core.skills.wikipediaModelFallback(skillResult.content)
+                                } else if (!inferenceEngine.isReady.value) {
+                                    appendAssistantMessage(
+                                        convId,
+                                        skillResult.content,
+                                        shouldIndex = false,
+                                        spokenSummary = spokenSummaryFrom(skillResult),
+                                    )
+                                    Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=success_no_llm")
+                                    return true
+                                }
+                            }
+                            is com.kernel.ai.core.skills.SkillResult.Failure -> {
+                                if (skillResult.fallThroughToModel) {
+                                    // Preserve the original request for named-list model fallthrough.
+                                    isDeviceActionExchange = false
+                                    // #2431: a weather phrase whose place no lookup found. The model gets the original
+                                    // text plus this hint, so it answers the question instead of calling get_weather again.
+                                    if (matchedIntent.intentName == "get_weather") {
+                                        val place = callParams["location"].orEmpty()
+                                        systemContext = "[System: The weather service found no place called \"$place\". " +
+                                            "If $place looks like a real place, say you couldn't find it for weather and suggest " +
+                                            "checking the spelling; never state current conditions or a forecast. If it is fictional " +
+                                            "or not a place, answer the question as asked. Do not call get_weather for it.]"
+                                        Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_weather")
                                     }
-                                    displayName?.let { "You don't have a $it list yet." }
+                                    // #2436: a date phrase whose target no date lookup resolved. The model answers it as asked.
+                                    if (matchedIntent.intentName == "get_date_diff") {
+                                        val target = callParams["target_date"].orEmpty()
+                                        systemContext = "[System: \"$target\" is not a date the date tool can resolve. " +
+                                            "Answer the question as asked; do not call get_date_diff for it.]"
+                                        Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_date_diff")
+                                    }
                                 } else {
-                                    null
+                                    val missingListReply = if (
+                                        matchedIntent.intentName == "get_list_items" &&
+                                        skillResult.error.startsWith("I couldn't find a list called")
+                                    ) {
+                                        val requestedListName = (
+                                            callParams["list_name_for_creation"]
+                                                ?: callParams["list_name"]?.removeSuffix(" list")
+                                            )?.trim()?.takeIf { it.isNotBlank() }
+                                        val displayName = when (requestedListName?.lowercase()) {
+                                            "todo", "to do", "to-do" -> "to-do"
+                                            else -> requestedListName
+                                        }
+                                        displayName?.let { "You don't have a $it list yet." }
+                                    } else {
+                                        null
+                                    }
+                                    if (missingListReply != null) {
+                                        appendAssistantMessage(
+                                            convId,
+                                            missingListReply,
+                                            shouldIndex = false,
+                                            spokenSummary = missingListReply,
+                                        )
+                                        Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=get_list_items result=failure_no_llm")
+                                        return true
+                                    }
+                                    // #1313: deterministic regex-matched native routes are terminal even on
+                                    // failure. Email failures are also terminal because retrying through E4B
+                                    // can invoke an unrelated tool instead of showing the email limitation.
+                                    skillResult.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return true }
+                                    if (routeResult is QuickIntentRouter.RouteResult.RegexMatch ||
+                                        skillResult.skillName == "send_email") {
+                                        showSettingsActionsFor(skillResult)
+                                        appendAssistantMessage(
+                                            convId,
+                                            skillResult.error,
+                                            shouldIndex = false,
+                                            spokenSummary = skillResult.error,
+                                        )
+                                        Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=failure_no_llm")
+                                        return true
+                                    }
+                                    if (!inferenceEngine.isReady.value) {
+                                        showSettingsActionsFor(skillResult)
+                                        appendAssistantMessage(
+                                            convId,
+                                            skillResult.error,
+                                            shouldIndex = false,
+                                            spokenSummary = skillResult.error,
+                                        )
+                                        return true
+                                    }
+                                    // Action failed — inject error context so E4B can explain naturally.
+                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.error}]"
                                 }
-                                if (missingListReply != null) {
-                                    appendAssistantMessage(
-                                        convId,
-                                        missingListReply,
-                                        shouldIndex = false,
-                                        spokenSummary = missingListReply,
-                                    )
-                                    Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=get_list_items result=failure_no_llm")
-                                    return@launch
-                                }
-                                // #1313: deterministic regex-matched native routes are terminal even on
-                                // failure. Email failures are also terminal because retrying through E4B
-                                // can invoke an unrelated tool instead of showing the email limitation.
-                                skillResult.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return@launch }
-                                if (routeResult is QuickIntentRouter.RouteResult.RegexMatch ||
-                                    skillResult.skillName == "send_email") {
-                                    showSettingsActionsFor(skillResult)
-                                    appendAssistantMessage(
-                                        convId,
-                                        skillResult.error,
-                                        shouldIndex = false,
-                                        spokenSummary = skillResult.error,
-                                    )
-                                    Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=failure_no_llm")
-                                    return@launch
-                                }
-                                if (!inferenceEngine.isReady.value) {
-                                    showSettingsActionsFor(skillResult)
-                                    appendAssistantMessage(
-                                        convId,
-                                        skillResult.error,
-                                        shouldIndex = false,
-                                        spokenSummary = skillResult.error,
-                                    )
-                                    return@launch
-                                }
-                                // Action failed — inject error context so E4B can explain naturally.
-                                systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.error}]"
                             }
+                            is com.kernel.ai.core.skills.SkillResult.CapabilityRequired -> {
+                                presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = matchedIntent.intentName,
+                                    params = callParams,
+                                    submitMode = submitMode,
+                                    result = skillResult,
+                                )
+                                Log.d(
+                                    "KernelAI",
+                                    "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=${if (skillResult.capabilityKey == CapabilityKey.WeatherCurrentLocation) "capability_required_weather_permission" else "capability_required_no_llm"}",
+                                )
+                                return true
+                            }
+                            else -> { /* UnknownSkill/ParseError — fall through to E4B unchanged */ }
                         }
-                        is com.kernel.ai.core.skills.SkillResult.CapabilityRequired -> {
-                            presentCapabilityRequired(
-                                convId = convId,
-                                query = text,
-                                intentName = matchedIntent.intentName,
-                                params = callParams,
-                                submitMode = submitMode,
-                                result = skillResult,
-                            )
-                            Log.d(
-                                "KernelAI",
-                                "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=${if (skillResult.capabilityKey == CapabilityKey.WeatherCurrentLocation) "capability_required_weather_permission" else "capability_required_no_llm"}",
-                            )
-                            return@launch
-                        }
-                        else -> { /* UnknownSkill/ParseError — fall through to E4B unchanged */ }
+                    }
+                    } // end else (non-calendar or calendar with params)
+                }
+                return false
+            }
+            if (runMatchedIntentTurn()) return@launch
+
+            suspend fun runDirectBypassAndNzTurns(): Boolean {
+                val directBypassHistory = if (safeRunIntentTest) {
+                    emptyList()
+                } else {
+                    _messages.value.dropLast(1) // exclude just-added user message
+                }
+                val previousBypassUser = directBypassHistory.lastOrNull { it.role == ChatMessage.Role.USER }?.content
+                val priorImportantDateIntent = if (safeRunIntentTest) {
+                    null
+                } else {
+                    when (val priorRoute = previousBypassUser?.let { quickIntentRouter.routePayload(it, QuickIntentRouter.PayloadKind.PreviousTurn) }) {
+                        is QuickIntentRouter.RouteResult.RegexMatch ->
+                            priorRoute.intent.takeIf { it.intentName == "save_important_date" }
+                        else -> null
                     }
                 }
-                } // end else (non-calendar or calendar with params)
-            }
-
-            val directBypassHistory = if (safeRunIntentTest) {
-                emptyList()
-            } else {
-                _messages.value.dropLast(1) // exclude just-added user message
-            }
-            val previousBypassUser = directBypassHistory.lastOrNull { it.role == ChatMessage.Role.USER }?.content
-            val priorImportantDateIntent = if (safeRunIntentTest) {
-                null
-            } else {
-                when (val priorRoute = previousBypassUser?.let { quickIntentRouter.routePayload(it, QuickIntentRouter.PayloadKind.PreviousTurn) }) {
-                    is QuickIntentRouter.RouteResult.RegexMatch ->
-                        priorRoute.intent.takeIf { it.intentName == "save_important_date" }
+                val anaphoricIntent = when {
+                    !isAnaphoricSaveRequest(text) || previousBypassUser == null -> null
+                    priorImportantDateIntent != null -> priorImportantDateIntent
+                    looksLikeImportantDateFact(previousBypassUser) -> null
+                    looksLikePersonalFact(previousBypassUser) ->
+                        QuickIntentRouter.MatchedIntent(
+                            intentName = "save_memory",
+                            params = mapOf("content" to previousBypassUser),
+                        )
                     else -> null
                 }
-            }
-            val anaphoricIntent = when {
-                !isAnaphoricSaveRequest(text) || previousBypassUser == null -> null
-                priorImportantDateIntent != null -> priorImportantDateIntent
-                looksLikeImportantDateFact(previousBypassUser) -> null
-                looksLikePersonalFact(previousBypassUser) ->
-                    QuickIntentRouter.MatchedIntent(
-                        intentName = "save_memory",
-                        params = mapOf("content" to previousBypassUser),
-                    )
-                else -> null
-            }
-            if (anaphoricIntent != null) {
-                val directSkill = skillRegistry.get(anaphoricIntent.intentName)
-                val (skill, callParams) = when {
-                    directSkill != null -> directSkill to anaphoricIntent.params
-                    else -> {
-                        val runIntent = skillRegistry.get("run_intent")
-                        runIntent to (mapOf("intent_name" to anaphoricIntent.intentName) + anaphoricIntent.params)
-                    }
-                }
-                if (skill != null) {
-                    if (!validateBeforeDispatch(anaphoricIntent.intentName, callParams, convId)) {
-                        Log.d("KernelAI", "AnaphoricIntent: slot_validation_blocked intent=${anaphoricIntent.intentName}")
-                        return@launch
-                    }
-                    val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)
-                    when (skillResult) {
-                        is SkillResult.DirectReply -> {
-                            appendAssistantMessageWithToolCall(
-                                convId = convId,
-                                content = skillResult.content,
-                                skillName = anaphoricIntent.intentName,
-                                requestJson = callParams.toString(),
-                                isSuccess = true,
-                                presentation = skillResult.presentation,
-                                spokenSummary = spokenSummaryFrom(skillResult),
-                            )
-                            return@launch
+                if (anaphoricIntent != null) {
+                    val directSkill = skillRegistry.get(anaphoricIntent.intentName)
+                    val (skill, callParams) = when {
+                        directSkill != null -> directSkill to anaphoricIntent.params
+                        else -> {
+                            val runIntent = skillRegistry.get("run_intent")
+                            runIntent to (mapOf("intent_name" to anaphoricIntent.intentName) + anaphoricIntent.params)
                         }
-                        is SkillResult.Success -> {
-                            appendAssistantMessageWithToolCall(
-                                convId = convId,
-                                content = skillResult.content,
-                                skillName = anaphoricIntent.intentName,
-                                requestJson = callParams.toString(),
-                                isSuccess = true,
-                                presentation = skillResult.presentation,
-                                spokenSummary = spokenSummaryFrom(skillResult),
-                            )
-                            return@launch
+                    }
+                    if (skill != null) {
+                        if (!validateBeforeDispatch(anaphoricIntent.intentName, callParams, convId)) {
+                            Log.d("KernelAI", "AnaphoricIntent: slot_validation_blocked intent=${anaphoricIntent.intentName}")
+                            return true
                         }
-                        is SkillResult.Failure -> {
-                            skillResult.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return@launch }
-                            if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
-                                showSettingsActionsFor(skillResult)
-                                appendAssistantMessage(convId, skillResult.error, shouldIndex = false, spokenSummary = skillResult.error)
-                                return@launch
+                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)
+                        when (skillResult) {
+                            is SkillResult.DirectReply -> {
+                                appendAssistantMessageWithToolCall(
+                                    convId = convId,
+                                    content = skillResult.content,
+                                    skillName = anaphoricIntent.intentName,
+                                    requestJson = callParams.toString(),
+                                    isSuccess = true,
+                                    presentation = skillResult.presentation,
+                                    spokenSummary = spokenSummaryFrom(skillResult),
+                                )
+                                return true
                             }
-                            systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.error}]"
+                            is SkillResult.Success -> {
+                                appendAssistantMessageWithToolCall(
+                                    convId = convId,
+                                    content = skillResult.content,
+                                    skillName = anaphoricIntent.intentName,
+                                    requestJson = callParams.toString(),
+                                    isSuccess = true,
+                                    presentation = skillResult.presentation,
+                                    spokenSummary = spokenSummaryFrom(skillResult),
+                                )
+                                return true
+                            }
+                            is SkillResult.Failure -> {
+                                skillResult.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return true }
+                                if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
+                                    showSettingsActionsFor(skillResult)
+                                    appendAssistantMessage(convId, skillResult.error, shouldIndex = false, spokenSummary = skillResult.error)
+                                    return true
+                                }
+                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.error}]"
+                            }
+                            else -> Unit
                         }
-                        else -> Unit
                     }
                 }
+                // #1074 deterministic local NZ answer (before Gemma init, see answerDeterministicNzTurn).
+                if (answerDeterministicNzTurn(
+                        convId = convId,
+                        text = text,
+                        indexText = turnGate?.handOffText ?: text,
+                        savedUserMsgId = savedUserMsgId,
+                        eligible = !safeRunIntentTest && !isLoadSkillAbortProbeFollowUp &&
+                            !isPersonalMemoryRecall && explicitWikipediaQuery == null && matchedIntent == null,
+                    )
+                ) {
+                    return true
+                }
+                return false
             }
-            // #1074 deterministic local NZ answer (before Gemma init, see answerDeterministicNzTurn).
-            if (answerDeterministicNzTurn(
-                    convId = convId,
-                    text = text,
-                    indexText = turnGate?.handOffText ?: text,
-                    savedUserMsgId = savedUserMsgId,
-                    eligible = !safeRunIntentTest && !isLoadSkillAbortProbeFollowUp &&
-                        !isPersonalMemoryRecall && explicitWikipediaQuery == null && matchedIntent == null,
-                )
-            ) {
-                return@launch
-            }
+            if (runDirectBypassAndNzTurns()) return@launch
             // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
             if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) return@launch
             // _isLoadingModel is always cleared by the outer finally block below.
