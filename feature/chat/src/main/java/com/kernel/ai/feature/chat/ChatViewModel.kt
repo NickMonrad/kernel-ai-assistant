@@ -456,7 +456,8 @@ class ChatViewModel @Inject constructor(
 
     /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
     private fun applyOrchTestOverride(text: String, route: QuickIntentRouter.RouteResult): Pair<QuickIntentRouter.RouteResult, String> {
-        // Fail-safe (ADR 0023 step 2, a2.1a): every real route passes here, so a joined request is never run from this path.
+        // Second guard (ADR 0023 step 2, a2.1a). The route is already made safe where it is computed (mealPlannerRoute),
+        // so this does nothing on the normal path. It keeps this function safe when called on its own.
         failSafeJoinedRoute(route, text)?.let { return it }
         if (!BuildConfig.DEBUG || !text.startsWith("__orchtest:")) return route to text
         val clean = text.removePrefix("__orchtest:")
@@ -3645,7 +3646,9 @@ class ChatViewModel @Inject constructor(
             val mealPlannerRoute = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                 QuickIntentRouter.RouteResult.FallThrough(input = text)
             } else {
-                quickIntentRouter.route(routedText)
+                // Fail-safe (ADR 0023 step 2, a2.1a): a joined route is made a framed fall-through here, before any
+                // meal-planner or framed check reads it.
+                quickIntentRouter.route(routedText).let { route -> failSafeJoinedRoute(route, routedText)?.first ?: route }
             }
             logTurnStage("route_done")
             val explicitMealPlannerStart = when (mealPlannerRoute) {
@@ -3858,8 +3861,8 @@ class ChatViewModel @Inject constructor(
                         routeResult.intent
                     }
                 }
-                // A Clauses never reaches this branch: applyOrchTestOverride turns it into a framed fall-through first
-                // (ADR 0023 step 2, a2.1a). The branch exists only so the when is exhaustive.
+                // Unreachable for a Clauses: mealPlannerRoute is made safe where the router is called, and
+                // applyOrchTestOverride checks again. The branch exists only so the when is exhaustive.
                 is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
