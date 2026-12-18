@@ -2917,6 +2917,100 @@ class NativeIntentHandlerTest {
         coVerify(exactly = 1) { mutations.deleteItem(7L) }
     }
 
+    // #2747 — "delete the reminder to call the vet" after add_reminder made the reminder as a to-do item with a time.
+
+    private fun reminderFixtures(vararg todoItems: ListItemEntity) {
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(todo)
+        coEvery { listItemDao.getByList(2L) } returnsMany listOf(todoItems.toList(), emptyList())
+    }
+
+    @Test
+    fun `remove_from_list finds an add_reminder reminder by name with no fallback list and cancels its notification`() {
+        val reminder = ListItemEntity(id = 11L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
+        reminderFixtures(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(11L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals("Removed call the vet from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(11L) }
+        verify(exactly = 1) { listNotificationScheduler.cancel(11L) }
+    }
+
+    @Test
+    fun `remove_from_list matches a reminder case-insensitively and ignores a leading to`() {
+        val reminder = ListItemEntity(id = 12L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
+        reminderFixtures(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(12L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "To Call The Vet", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        coVerify(exactly = 1) { mutations.deleteItem(12L) }
+    }
+
+    @Test
+    fun `remove_from_list asks which reminder when two reminders share the text`() {
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_100_000_000L)
+        reminderFixtures(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean?",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+        verify(exactly = 0) { listNotificationScheduler.cancel(any()) }
+    }
+
+    @Test
+    fun `remove_from_list says not found when no reminder matches, as before`() {
+        reminderFixtures(ListItemEntity(id = 15L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list never removes an ordinary to-do item without a reminder time for a reminder removal`() {
+        reminderFixtures(ListItemEntity(id = 16L, listId = 2L, text = "Call the vet", createdAt = 0L, updatedAt = 0L))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
     @Test
     fun `reading a long list speaks a summary instead of every bullet`() {
         val hierarchy = com.kernel.ai.core.memory.entity.ListNameEntity(

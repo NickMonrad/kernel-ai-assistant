@@ -73,7 +73,7 @@ class QuickIntentRouterRemovalTest {
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" falls through when the classifier says set_timer")
-    @ValueSource(strings = ["Remove my reminders", "um remove my reminders", "Delete the reminder to walk the dog"])
+    @ValueSource(strings = ["Remove my reminders", "um remove my reminders"])
     fun `classifier set_timer answer is discarded for a removal lead`(input: String) {
         val router = QuickIntentRouter(classifier = classifierReturning("set_timer"))
 
