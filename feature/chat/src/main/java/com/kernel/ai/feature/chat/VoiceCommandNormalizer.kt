@@ -371,10 +371,13 @@ internal object VoiceCommandNormalizer {
         return if (intent.intentName in PAYLOAD_FREE_VOICE_ROUTE_INTENTS) candidate else raw
     }
 
-    /** Intents whose parameters hold numbers, times, units or places only, never dictated words. */
+    /**
+     * Read-only intents whose parameters hold numbers, units, dates or places, never dictated words, and which never
+     * change device state. A misheard or question-shaped transcript must not cause an action through the normalised
+     * route, so timers, alarms, DND, volume and brightness are not here: they route only from the raw transcript.
+     */
     private val PAYLOAD_FREE_VOICE_ROUTE_INTENTS = setOf(
         "calculate_arithmetic", "convert_units", "convert_currency", "get_date_diff", "get_time", "get_weather",
-        "set_timer", "cancel_timer", "cancel_timer_named", "get_timer_remaining", "list_timers",
-        "set_alarm", "cancel_alarm", "toggle_dnd_on", "toggle_dnd_off", "set_volume", "set_brightness", "get_battery",
+        "get_battery", "get_timer_remaining",
     )
 }

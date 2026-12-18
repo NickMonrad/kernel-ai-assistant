@@ -78,4 +78,46 @@ class VoiceCommandNormalizerTest {
         val result = VoiceCommandNormalizer.routeVoiceTranscript(router, spoken)
         assertTrue(result == router.route(spoken)) { "payload route must equal the raw route: $result" }
     }
+
+    /** #2762 review: a normalised route must never run a timer, alarm or DND action from a misheard or question transcript. */
+    private fun assertRoutesAsRaw(spoken: String) {
+        assertEquals(router.route(spoken), VoiceCommandNormalizer.routeVoiceTranscript(router, spoken), spoken)
+    }
+
+    @Test
+    fun `misheard timer label keeps its words`() = assertRoutesAsRaw("sarah a timer for ten minutes called twenty one pilots")
+
+    @Test
+    fun `misheard timer label with the three bears keeps its words`() =
+        assertRoutesAsRaw("sit a timer for five minutes called the three bears")
+
+    @Test
+    fun `misheard alarm phrase with a time keeps its words`() = assertRoutesAsRaw("set a twenty five minute time called two eggs")
+
+    @Test
+    fun `question about a timer does not set one`() = assertRoutesAsRaw("is a twenty minute timer enough for rice")
+
+    @Test
+    fun `how long question about a timer does not set one`() = assertRoutesAsRaw("how long is a forty five minute timer")
+
+    @Test
+    fun `why question about a timer does not set one`() = assertRoutesAsRaw("why is a forty five minute timer too long")
+
+    @Test
+    fun `misheard cancel of a song title does not cancel a timer`() = assertRoutesAsRaw("cancel the time of my life song")
+
+    @Test
+    fun `what-is question about a timer does not list timers`() = assertRoutesAsRaw("what is a forty five minute timer")
+
+    @Test
+    fun `what's-a question about a timer song does not set one`() = assertRoutesAsRaw("what's a good twenty minute timer song")
+
+    @Test
+    fun `weather place with a number word keeps its words`() = assertRoutesAsRaw("weather in one tree hill")
+
+    @Test
+    fun `place name that contains a number word keeps its words`() = assertRoutesAsRaw("what's the weather in Twentyman")
+
+    @Test
+    fun `street name with number words keeps its words`() = assertRoutesAsRaw("weather on twenty first street")
 }
