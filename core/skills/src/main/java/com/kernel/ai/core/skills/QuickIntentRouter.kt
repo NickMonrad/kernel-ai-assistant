@@ -6261,8 +6261,52 @@ class QuickIntentRouter(
      */
     private fun routeWithValues(input: String): RouteResult {
         val valued = routeUnguarded(RouterLeads.strip(input).text, stripTrailing = false)
-        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return valued
+        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return endSlotsAtBoundary(valued)
         return routeUnguarded(input)
+    }
+
+    /**
+     * Slot params that name a thing, and their values end where the content ends (`pattern:slot_boundary`, #2657):
+     * - `device`: the smart-home device (smart_home_on / smart_home_off).
+     * - `location`: the place of a weather or time question.
+     * - `label`: an alarm or timer label, and an important-date label (save_important_date / remove_important_date).
+     * Dictated text (message bodies, memory and note text, call contacts, media queries, list and reminder items) is not
+     * listed, so it keeps the user's words. A label that really ends in a sign-off word loses it (accepted trade-off).
+     */
+    private val SLOT_BOUNDARY_PARAMS = setOf("device", "location", "label")
+
+    /**
+     * pattern:slot_boundary (ADR-0023 step 4, slot, #2657): a trailing sign-off or filler is not part of a named slot value.
+     * The valued copy keeps sign-offs so content words stay (see [routeWithValues]), so this drops only a trailing
+     * sign-off from the listed params, with the [RouterLeads] word list and binding guard. "turn on the garage lights cheers"
+     * gives device "garage lights". The text the user said, and every other param, is unchanged.
+     */
+    private fun endSlotsAtBoundary(result: RouteResult): RouteResult {
+        val intent = when (result) {
+            is RouteResult.RegexMatch -> result.intent
+            is RouteResult.NeedsSlot -> result.intent
+            else -> return result
+        }
+        if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS }) return result
+        val ended = intent.params.mapValues { (key, value) ->
+            if (key !in SLOT_BOUNDARY_PARAMS) return@mapValues value
+            val stripped = RouterLeads.stripTrailingSignOffs(value)
+            // The weather location was cleaned of its time words before the sign-off was removed ("Auckland tomorrow cheers").
+            // Clean it again, and keep the value if that would leave nothing.
+            val retimed = if (intent.intentName == "get_weather" && stripped != value) {
+                stripWeatherTemporal(stripped).takeIf { it.isNotBlank() } ?: stripped
+            } else {
+                stripped
+            }
+            retimed
+        }
+        if (ended == intent.params) return result
+        val endedIntent = intent.copy(params = ended)
+        return when (result) {
+            is RouteResult.RegexMatch -> result.copy(intent = endedIntent)
+            is RouteResult.NeedsSlot -> result.copy(intent = endedIntent)
+            else -> result
+        }
     }
 
     /** The contracted risk of [intentName] (LOW when unknown), from the injected registry or the default one. */
