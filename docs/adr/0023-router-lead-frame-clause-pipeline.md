@@ -180,6 +180,11 @@ first words after its own leads decide how far it reaches:
   - "text mum that I'll pick up the kids then call the dentist" is one `send_sms` draft. It never dials.
   - "note that the plumber comes at 9. Turn off the water main first" is one note.
   - A dictated message with several sentences stays one body.
+  - Message bodies are owning for "send a message / text / email to X saying|that …", "send X a message / text
+    saying|that …" and "text / message X …". "send a message to Aroha saying I'll cancel the alarm and turn on the
+    torch" is one draft, and the cancel never runs (coordinator decision, 18 Dec 2026, PR #2730).
+  - Open-content notes are owning too: "make a note saying|that …", "create / add a note saying|that …"
+    (coordinator decision, 18 Dec 2026, PR #2730).
 - **Payload frames end only at a strong separator followed by a head.** These are frames 5 (remind) and 7 (remember
   to / don't forget to). A **strong separator** is a sentence stop, "; ", or a comma-led connector (", and", ", also",
   ", then"). A bare " and" ends a remember/don't-forget payload (D1, owner ruling 16 Dec 2026,
@@ -223,15 +228,32 @@ first words after its own leads decide how far it reaches:
 
 **3. Frame every clause before any clause runs** (step 3). Then:
 
-- **Fragments make the split unsafe.** A fragment is a clause with no command head and no frame head, a closed
-  check. If any clause is a fragment, the whole input falls through as one, with frame `UnsafeClauses` and no best
-  guess. It is a non-tool turn.
-  - "tell me a joke and then remind me to cancel the alarm" is not a fragment case, because "tell me" is a command
-    head. It is two clauses: a fall-through ("tell me a joke"), then a reminder whose item is "cancel the alarm".
-    The alarm is never cancelled (see the hand-off rule).
-- **More than three clauses** also gives `UnsafeClauses`.
+- **No fragment rule.** A clause with no head that falls through (a sign-off, a statement) does not make the
+  split unsafe. If any part does not route as a command, the whole input routes as one request, as on main
+  (coordinator decision, 18 Dec 2026, PR #2730). "thanks, and set a timer" and "turn off the lights. Goodnight" keep
+  main's routing.
+  - "tell me a joke and then remind me to cancel the alarm" is two clauses only if both parts route as commands. The
+    joke is not a command, so the whole input routes as main does. The alarm is never cancelled.
+- **More than three clauses, or more than three command heads,** gives `UnsafeClauses`. Heads are counted after commas,
+  semicolons and bare connectors, so "turn on the torch, set a timer, stop the music and open the camera" (four heads)
+  is handed to the model rather than losing two commands. A bare comma is still not a separator
+  (coordinator decision, 18 Dec 2026, PR #2730).
+- **A negated clause is dropped.** A clause with "don't", "do not", "dont" or "never" anywhere (not only at its start)
+  never runs and is not handed to the model. "stop, don't cancel the alarm, and set a timer for 5 minutes" runs only
+  the timer (coordinator decision, 18 Dec 2026, PR #2730). "don't forget" and "never mind" are not negations here.
+  - **Said, not run (owner, 18 Dec 2026, PR #2730 review).** Jandal says so briefly: "don't cancel the alarm and turn off
+    the lights" → "Lights off. I won't cancel the alarm." Each dropped part is carried on `Clauses.skipped`. A joined
+    request with one command left is still a `Clauses` (one clause, with a skipped part), so the note reaches the reply.
+    Chat adds one line per skipped part, "I won't <rest>.", after the parts that ran and before the not-run line, and
+    the line goes into the spoken line too.
+- **"make sure I X" is a payload.** X never runs as a command: it is read as a reminder-style payload
+  (coordinator decision, 18 Dec 2026, PR #2730).
+- **`forget_memory` is never joined** (#2581 veto kept): a joined request with a forget clause routes as main does.
 - **Clauses with a deterministic result run in order.** A list add, a reminder, an alarm and a message draft all
   have one.
+- **Superseded for PR a2.2 (coordinator decision, 18 Dec 2026, PR #2730): a joined request no longer builds a
+  hand-off.** A part that does not route as a command sends the whole input to the main route, and `Clauses.handOff` is
+  null. The rest of this bullet is the earlier design, kept for reference.
 - **The model gets the rest as one hand-off.** The clauses that fall through go to the model together, after the
   deterministic clauses, with the **strictest verdict** among them:
   - any frame verdict makes it a non-tool turn;

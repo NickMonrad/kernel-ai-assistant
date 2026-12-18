@@ -172,7 +172,8 @@ class QuickIntentRouterRemindCancelTest {
     @Test
     fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
         // ADR 0023 PR a2.2: a remember payload joined to a command is split; the command is its own clause.
-        // Owner ruling D1 (joined requests do both): the stop is its own clause, the remembered task stays a memory.
+        // Owner ruling D1 (joined requests do both): the stop is its own clause; the remembered task is an add_to_list
+        // (a to-do item), not a memory.
         assertEquals(listOf("add_to_list", "cancel_timer"), clauseIntents(router.route("remember to buy milk, and stop the timer")))
         assertEquals(listOf("add_to_list", "cancel_timer"), clauseIntents(router.route("remember to buy milk and stop the timer")))
     }
@@ -187,11 +188,13 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        // A comma after a remember payload that is not a command keeps main's routing (ADR 0023 PR a2.2).
-        // "remember to clear the table" is not a command, so the request keeps main's routing (no joined clauses).
+        // A bare comma is not a separator (ADR 0023 PR a2.2), so the comma case stays one clause and keeps main's routing.
         assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
-        // A semicolon is a strong separator (ADR step 2): the timer is its own clause, after the list add (ADR 0023 PR a2.2).
-        assertEquals("set_timer", clauseIntents(router.route("remember to clear the table; set a timer for 10 minutes")).last())
+        // A semicolon is a strong separator (ADR step 2): the list add and the timer are each a clause (ADR 0023 PR a2.2).
+        assertEquals(
+            listOf("add_to_list", "set_timer"),
+            clauseIntents(router.route("remember to clear the table; set a timer for 10 minutes")),
+        )
     }
 
     @Test

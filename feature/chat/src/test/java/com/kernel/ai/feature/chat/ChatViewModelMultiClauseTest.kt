@@ -175,7 +175,8 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         vararg clauses: RouteResult.Clauses.Clause,
         input: String = joinedInput,
         handOff: RouteResult.FallThrough? = null,
-    ) = RouteResult.Clauses(input, clauses.toList(), handOff)
+        skipped: List<String> = emptyList(),
+    ) = RouteResult.Clauses(input, clauses.toList(), handOff, skipped)
 
     /** A skill that needs a calendar permission the first time, with [contextParams] as the real handler gives them. */
     private class PermissionSkill(
@@ -284,6 +285,20 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         assertTrue(cards[0].contains("set_timer"))
         assertTrue(cards[1].contains("toggle_flashlight_on"))
         assertTrue(vm.assistantTexts().containsAll(listOf("Timer set for 5 minutes.", "Torch is on.")))
+    }
+
+    @Test
+    fun `a dropped negated part is said as I won't in the reply, and never runs`() = runTest(dispatcher) {
+        val torch = FakeSkill("toggle_flashlight_off", SkillResult.DirectReply("Torch is off."))
+        val route = joined(
+            clause("turn off the torch", regex("toggle_flashlight_off")),
+            skipped = listOf("don't cancel the alarm"),
+        )
+
+        val vm = sendTurn(route, listOf(torch))
+
+        assertEquals(1, torch.runs)
+        assertTrue(vm.assistantTexts().contains("I won't cancel the alarm."), "replies: ${vm.assistantTexts()}")
     }
 
     @Test

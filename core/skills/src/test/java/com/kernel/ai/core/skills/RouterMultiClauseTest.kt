@@ -27,7 +27,7 @@ class RouterMultiClauseTest {
 
     /** Every golden row whose result is a joined request routes each clause as the clause routes alone. */
     @Test
-    fun `each clause of every golden joined request routes exactly as said alone`() {
+    fun `clauses dont re-split - each golden joined clause routes as it does when said alone`() {
         val text = javaClass.classLoader?.getResourceAsStream(RouterGolden.RESOURCE)
             ?.bufferedReader()?.use { it.readText() }
         assertNotNull(text, "missing ${RouterGolden.RESOURCE}")
@@ -122,6 +122,31 @@ class RouterMultiClauseTest {
         assertEquals(
             listOf("RegexMatch(set_timer, {duration_seconds=600})", "RegexMatch(smart_home_on, {device=lights})"),
             names(router.route("set a timer for 10 minutes and turn on the lights")),
+        )
+    }
+
+    @Test
+    fun `a negated part is dropped, named as I won't, and the other command routes alone`() {
+        val router = QuickIntentRouter()
+        val result = router.route("don't cancel the alarm and turn off the torch")
+        assertEquals(listOf("don't cancel the alarm"), (result as RouteResult.Clauses).skipped)
+        assertEquals(listOf("toggle_flashlight_off"), clauseIntents(result))
+        assertEquals("I won't cancel the alarm.", QuickIntentRouter.wontLine("don't cancel the alarm"))
+        assertEquals("I won't cancel the alarm.", QuickIntentRouter.wontLine("stop, don't cancel the alarm"))
+    }
+
+    @Test
+    fun `a mid-clause negation never runs its cancel, and the timer is set`() {
+        val names = clauseIntents(QuickIntentRouter().route("stop, don't cancel the alarm, and set a timer for 5 minutes"))
+        assertEquals(listOf("set_timer"), names)
+    }
+
+    @Test
+    fun `four command heads after commas are UnsafeClauses, not a silent loss`() {
+        val result = QuickIntentRouter().route("turn on the torch, set a timer for 5 minutes, stop the music and open the camera")
+        assertEquals(
+            FallThroughFrame.UnsafeClauses,
+            (result as RouteResult.FallThrough).frame,
         )
     }
 }

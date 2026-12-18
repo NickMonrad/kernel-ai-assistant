@@ -109,7 +109,7 @@ class QuickIntentRouterAlarmCancelTest {
     @ParameterizedTest(name = "[{index}] \"{0}\" keeps its set intent")
     @ValueSource(strings = ["stop the music and set an alarm for 7", "set an alarm for 19:30"])
     fun `a set phrasing with a cancel word is still a set`(input: String) {
-        assertTrue("set_alarm" in clauseIntents(regexRouter.route(input)), "names for '$input'")
+        assertEquals("set_alarm", clauseIntents(regexRouter.route(input)).last(), "names for '$input'")
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" keeps the cancel of the next alarm")

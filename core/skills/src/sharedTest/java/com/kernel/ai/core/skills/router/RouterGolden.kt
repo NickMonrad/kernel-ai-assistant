@@ -222,7 +222,10 @@ object RouterGolden {
         "write down ", "remind me to ",
     )
 
-    private fun checkExpect(expect: Expect, result: RouteResult): String? {
+    private fun checkExpect(expect: Expect, raw: RouteResult): String? {
+        // A one-clause joined request that dropped a negated part ("set a timer, and don't cancel it") routes as its clause.
+        val result = (raw as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 && it.skipped.isNotEmpty() }
+            ?.clauses?.single()?.result ?: raw
         val got = describe(result)
         val seen = intentOf(result)
         if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"

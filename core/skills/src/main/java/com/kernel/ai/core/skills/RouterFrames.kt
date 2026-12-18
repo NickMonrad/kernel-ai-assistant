@@ -764,6 +764,21 @@ internal object RouterFrames {
     )
 
     /** A keyword head with no recipient named ("text someone saying hello"): the draft asks who (group 1 verb, 2 body). */
+    /**
+     * "send a message / text / email to X saying|that …" and "send X a message / text saying|that …": the body is text in a
+     * draft, never a command (coordinator decision, 18 Dec 2026, PR #2730). Groups: kind, contact, body (form 1); contact,
+     * kind, body (form 2).
+     */
+    private val SEND_TO_BODY_RE = Regex(
+        """^send\s+(?:a|an)\s+(message|text|sms|email)\s+to\s+($MESSAGE_CONTACT)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SEND_CONTACT_BODY_RE = Regex(
+        """^send\s+($MESSAGE_CONTACT)\s+(?:a|an)\s+(message|text|sms|email)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val MESSAGE_NOBODY_RE = Regex(
         """^(text|sms|message|tell|ask)\s+(?:someone|somebody|anyone|everyone)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg)\s+)?""" +
             """(?:to|that|saying)\s+(\S.*)$""",
@@ -852,6 +867,13 @@ internal object RouterFrames {
      * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
      * "text size bigger" and "message notifications off" are not drafts.
      */
+    private fun sendBodyFrame(kind: String, contact: String, body: String): MessageFrame =
+        if (isRecipientPhrase(contact)) {
+            MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
+        } else {
+            MessageFrame.Framed
+        }
+
     fun messageFrame(clause: String): MessageFrame? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
         MESSAGE_BODY_RE.matchEntire(text)?.let { match ->
@@ -864,6 +886,12 @@ internal object RouterFrames {
         }
         MESSAGE_NOBODY_RE.matchEntire(text)?.let { match ->
             return MessageFrame.Draft(email = false, contact = null, body = match.groupValues[2].trim())
+        }
+        SEND_TO_BODY_RE.matchEntire(text)?.let { match ->
+            return sendBodyFrame(kind = match.groupValues[1], contact = match.groupValues[2].trim(), body = match.groupValues[3].trim())
+        }
+        SEND_CONTACT_BODY_RE.matchEntire(text)?.let { match ->
+            return sendBodyFrame(kind = match.groupValues[2], contact = match.groupValues[1].trim(), body = match.groupValues[3].trim())
         }
         BARE_HEAD_RE.matchEntire(text)?.let { match ->
             val verb = match.groupValues[1].lowercase()
