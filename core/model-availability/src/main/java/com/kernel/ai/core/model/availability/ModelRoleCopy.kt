@@ -112,13 +112,13 @@ object ModelRoleCopy {
     // ── Voice sections (read-only; managed in Voice settings) ──────────────
     const val STT_SECTION_TITLE = "Speech recognition: turns your voice into text, offline"
     const val TTS_SECTION_TITLE = "Voice output: reads replies aloud"
-    const val MANAGE_VOICE_ACTION = "Manage in Voice settings"
+    const val MANAGE_VOICE_ACTION = "Manage in Voice & assistant settings"
     const val VOICE_READY = "Ready"
     const val VOICE_PREPARING = "Preparing"
     const val VOICE_DOWNLOADING = "Downloading"
     const val VOICE_NOT_DOWNLOADED = "Not downloaded"
-    const val VOICE_TERMS_NEEDED = "Accept the Terms of Use in Voice settings"
+    const val VOICE_TERMS_NEEDED = "Accept the Terms of Use in Voice & assistant settings"
     const val VOICE_BUILT_IN = "Using Android's built-in voice"
-    const val VOICE_OTHER_ENGINE = "Another voice is selected in Voice settings"
+    const val VOICE_OTHER_ENGINE = "Another voice is selected in Voice & assistant settings"
     const val NOT_ON_THIS_PHONE = "Not available on this phone"
 }
