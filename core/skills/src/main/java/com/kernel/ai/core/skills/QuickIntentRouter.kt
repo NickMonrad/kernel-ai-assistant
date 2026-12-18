@@ -5993,7 +5993,14 @@ class QuickIntentRouter(
      * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
-    internal fun routeSingle(input: String): RouteResult = try {
+    internal fun routeSingle(input: String): RouteResult =
+        correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+
+    /**
+     * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard
+     * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
+     */
+    internal fun routeSingleUncorrected(input: String): RouteResult = try {
         val main = guardSmartHomeTarget(input, routeWithValues(input))
         payloadCommandBlock(input, main) ?: main
     } catch (_: StackOverflowError) {
@@ -6002,6 +6009,45 @@ class QuickIntentRouter(
         Log.w("QuickIntentRouter", "route: StackOverflowError, falling through (len=${input.length})")
         RouteResult.FallThrough(input = input.trim())
     }
+
+    /**
+     * pattern:self_correction (#2659): a clause whose time slot is corrected ("set an alarm for 6 no sorry 7") routes with
+     * the corrected time, but only when the corrected clause routes to an alarm, timer or reminder. Any other intent
+     * (text, email, memory, note, call, media, list) keeps the user's words and the plain route, so this returns null and
+     * [routeSingle] routes the input as typed. Nothing here changes the input text the model or a hand-off receives.
+     */
+    private fun correctedTimeRoute(input: String): RouteResult? {
+        val corrected = RouterCorrections.resolve(input)
+        if (corrected == input.trim()) return null
+        val routed = routeSingleUncorrected(corrected)
+        // Only a valid time counts: a complete match with a time, or a bare hour that asks am/pm (NeedsSlot time_of_day with
+        // bare_time set, as the app's registry gives). Any other NeedsSlot, such as an invalid time, keeps the plain route.
+        val intent = when (routed) {
+            is RouteResult.RegexMatch ->
+                routed.intent.takeIf { m -> m.params.keys.any { it in SELF_CORRECTED_TIME_KEYS } }
+            is RouteResult.NeedsSlot ->
+                routed.intent.takeIf { routed.missingSlot.name == TIME_OF_DAY_SLOT && it.params.containsKey(BARE_TIME_PARAM) }
+            else -> null
+        } ?: return null
+        if (intent.intentName !in SELF_CORRECTED_TIME_INTENTS) return null
+        val plain = routeSingleUncorrected(input)
+        val plainIntent = (plain as? RouteResult.RegexMatch)?.intent ?: (plain as? RouteResult.NeedsSlot)?.intent
+            // No plain match: an alarm or timer time may be corrected, but a reminder's item text is never rebuilt.
+            ?: return routed.takeIf { intent.intentName != "add_reminder" }
+        if (plainIntent.intentName != intent.intentName) return null
+        // Every param other than the time must match the plain route, so the item or any other text stays as typed.
+        val plainOther = plainIntent.params.filterKeys { it !in SELF_CORRECTED_TIME_KEYS }
+        val routedOther = intent.params.filterKeys { it !in SELF_CORRECTED_TIME_KEYS }
+        return routed.takeIf { plainOther == routedOther }
+    }
+
+    private val SELF_CORRECTED_TIME_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
+
+    /** The params that carry a time or duration; the only params a self-correction may change (#2659). */
+    private val SELF_CORRECTED_TIME_KEYS = setOf(
+        "time", "hours", "minutes", "time_ambiguous", "duration_seconds", "day",
+        BARE_TIME_PARAM, BARE_SPOKEN_PARAM, DAY_PART_PARAM,
+    )
 
     /**
      * ADR 0023 step 2 (#2638, PR a2.2): splits a joined request into clauses and routes each one as it would be said
