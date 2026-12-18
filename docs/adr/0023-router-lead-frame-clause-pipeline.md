@@ -182,10 +182,15 @@ first words after its own leads decide how far it reaches:
   - A dictated message with several sentences stays one body.
 - **Payload frames end only at a strong separator followed by a head.** These are frames 5 (remind) and 7 (remember
   to / don't forget to). A **strong separator** is a sentence stop, "; ", or a comma-led connector (", and", ", also",
-  ", then"). A bare " and", " then" or " and then" never ends a payload.
+  ", then"). A bare " and" ends a remember/don't-forget payload (D1, owner ruling 16 Dec 2026,
+  docs/testing/router-golden-table.md:69-70). A bare " then" or " and then" never ends any payload. A "remind me to"
+  payload is not ended by a bare " and" either. In PR (a), owner decisions 18 Dec 2026 (PR #2719 review): a command inside
+  a payload clause never runs (the payload-command gate, decision 1), and a joined "remember to / don't forget to X and
+  <command>" keeps main's result (decision 2). The to-do split is PR (a2).
   - "remind me to turn off the oven and call mum" is one reminder.
   - "remind me to pick up the kids then call mum" is one reminder. It never dials.
-  - "remember to buy milk, and stop the timer" is a list add, then a timer cancel (D1).
+  - "remember to buy milk, and stop the timer" is a list add, then a timer cancel (D1). Owner decision, 18 Dec 2026, PR
+    #2719 review: in PR (a) this keeps main's result; the list add half is PR (a2).
 - **Direct clauses** split at any separator followed by a head.
 - **Closed shapes** never split before their end. A closed shape is "add / put X to / on <list>" (frame 10b), which
   ends at the list name. After that, a separator plus a head starts a new clause.

@@ -1,0 +1,144 @@
+package com.kernel.ai.core.skills
+
+/**
+ * ADR 0023 step 2 (#2638, PR a): splits a lead-stripped input into clauses. Pure regex, Android ICU-safe, no lookbehind.
+ *
+ * The rules, in order:
+ * - a paste over [PASTE_CHARS] and a conditional head ("if / when / once / as soon as") are never split;
+ * - an owning frame (text … that, note, write, remember that, don't forget that) takes the rest of the input;
+ * - a payload frame (remind, remember to, don't forget to) ends only at a strong separator (a sentence stop, ";" or a
+ *   comma-led connector) followed by a head; a bare " and" or " then" never ends a payload;
+ * - a media title ("play …") ends only at a strong separator;
+ * - "add / put X to <list>" is closed at the list name, so "add milk, bread, and play dough to the shopping list" is one;
+ * - a sentence stop after an abbreviation ("St.", "a.m.", "Dr.") never splits;
+ * - a connector ("and", "then", ", and", ", also") splits only when a command or frame head follows.
+ */
+internal object RouterClauses {
+
+    /** A paste longer than this is never split (ADR step 2: paste is checked on the whole input). */
+    const val PASTE_CHARS = 200
+
+
+    private const val LEAD =
+        "(?:(?:and|but|please|just|now|also|so|then|can\\s+you|could\\s+you|would\\s+you|can\\s+i|i\\s+need\\s+to|i\\s+have\\s+to" +
+            "|i\\s+want\\s+to|i'd\\s+like\\s+to)\\s+)*"
+
+    /** A command head or a frame head, after any leads. */
+    private val HEAD_RE = Regex(
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|remind|remember|forget|don't|do\\s+not|never|if|note|write|save|message|text)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
+
+    /** Owning frames: nothing after their head is split. */
+    private val OWNING_RE = Regex(
+        "^$LEAD(?:(?:text|message|email|send)\\b[^,.;?!]*?\\bthat\\b" +
+            "|(?:text|message)\\s+(?!me\\b|us\\b)\\S" +
+            "|tell\\s+(?!me\\b|us\\b)\\S" +
+            "|(?:note|write|save)\\b|(?:remember|don't\\s+forget|do\\s+not\\s+forget)\\s+that\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Payload frames: a bare connector never ends them. */
+    private val PAYLOAD_RE = Regex(
+        "^$LEAD(?:remind\\s+(?:me|us)\\b|reminder\\b|(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder\\b" +
+            "|(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "remember to X" / "don't forget to X": a bare "and" also ends the payload (owner ruling D1, 16 Dec 2026). */
+    private val REMEMBER_RE = Regex(
+        "^$LEAD(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val PLAY_RE = Regex("^$LEAD(?:play)\\b", RegexOption.IGNORE_CASE)
+
+    /** "add X to my shopping list": the closed shape ends at the list name. */
+    private val ADD_LIST_SPAN_RE = Regex(
+        "^$LEAD(?:add|put)\\b.*?\\s(?:to|on)\\s+(?:(?:my|the|our)\\s+)?[a-z'\\s]+?\\s+list\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Separators: sentence stops, ";", comma-led connectors (", and", ", also", ", then"), and bare connectors. */
+    private val SEPARATOR_RE = Regex(
+        "[.?!]\\s+|;\\s+|,\\s*(?:and|also|then)\\s+|\\s+(?:and\\s+then|then|and)\\s+",
+        RegexOption.IGNORE_CASE,
+    )
+
+
+    private val ABBREVIATIONS = setOf("st", "mt", "dr", "no", "rd", "ave", "mr", "mrs", "ms", "vs", "a.m", "p.m", "e.g", "i.e", "etc")
+
+
+    private enum class Mode { FREE, PAYLOAD, REMEMBER, PLAY, OWNING }
+
+    /**
+     * The clauses of [text], in order. A single clause (or an input the rules leave whole) is a one-element list.
+     * Separators are removed; each clause is trimmed.
+     */
+    fun split(text: String): List<String> {
+        val s = text.trim()
+        if (s.isEmpty()) return emptyList()
+        if (s.length > PASTE_CHARS || CONDITIONAL_START_RE.containsMatchIn(s)) return listOf(s)
+        val protectedEnd = ADD_LIST_SPAN_RE.find(s)?.range?.last?.plus(1) ?: 0
+        val cuts = mutableListOf<IntRange>()
+        var clauseStart = 0
+        var mode = modeAt(s, 0)
+        for (m in SEPARATOR_RE.findAll(s)) {
+            if (mode == Mode.OWNING) break
+            if (m.range.first < protectedEnd) continue
+            val sentenceStop = m.value.first() in ".?!"
+            val strong = sentenceStop || m.value.first() == ';' || m.value.first() == ','
+            if (mode == Mode.PAYLOAD && !strong) continue
+            if (mode == Mode.REMEMBER && !strong && m.value.trim().lowercase() != "and") continue
+            if (mode == Mode.PLAY && !strong) continue
+            if (sentenceStop && isAbbreviation(s, m.range.first)) continue
+            val rest = s.substring(m.range.last + 1)
+            // A sentence stop splits without a head; every other separator needs a head after it. A bare connector
+            // also needs a command before it: "what do I need from Pack and Save" is one question, not two clauses.
+            if (!sentenceStop && !HEAD_RE.containsMatchIn(rest)) continue
+            if (!strong && !commandBefore(s.substring(clauseStart, m.range.first).trim())) continue
+            if (rest.isBlank()) continue
+            cuts += m.range
+            clauseStart = m.range.last + 1
+            mode = modeAt(s, clauseStart)
+        }
+        return segments(s, cuts)
+    }
+
+    /** A command head, or a frame head ("I need to", "don't", "should I"), starts the clause before a bare connector. */
+    private fun commandBefore(clause: String): Boolean =
+        HEAD_RE.containsMatchIn(clause) || RouterFrames.needToRemainder(clause) != null ||
+            RouterFrames.verdictOf(clause, politeQuestion = false) != null
+
+    private fun modeAt(s: String, start: Int): Mode {
+        val rest = s.substring(start)
+        return when {
+            OWNING_RE.containsMatchIn(rest) -> Mode.OWNING
+            PAYLOAD_RE.containsMatchIn(rest) -> Mode.PAYLOAD
+            REMEMBER_RE.containsMatchIn(rest) -> Mode.REMEMBER
+            PLAY_RE.containsMatchIn(rest) -> Mode.PLAY
+            else -> Mode.FREE
+        }
+    }
+
+    /** True when the full stop at [dot] ends an abbreviation ("St.", "Dr.", "7 a.m.", a single capital letter). */
+    private fun isAbbreviation(s: String, dot: Int): Boolean {
+        val word = s.substring(0, dot).substringAfterLast(' ').trimStart('(', '"', '\'')
+        val lower = word.lowercase()
+        return lower in ABBREVIATIONS || (word.length == 1 && word[0].isLetter())
+    }
+
+    private fun segments(s: String, cuts: List<IntRange>): List<String> {
+        if (cuts.isEmpty()) return listOf(s)
+        val out = mutableListOf<String>()
+        var start = 0
+        for (cut in cuts) {
+            out += s.substring(start, cut.first).trim()
+            start = cut.last + 1
+        }
+        out += s.substring(start).trim()
+        return out.filter { it.isNotEmpty() }
+    }
+}

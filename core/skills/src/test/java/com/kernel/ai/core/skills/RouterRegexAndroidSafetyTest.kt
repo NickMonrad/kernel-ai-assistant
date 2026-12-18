@@ -23,7 +23,7 @@ import java.util.regex.Pattern
 class RouterRegexAndroidSafetyTest {
 
     private val sourceDir = File("src/main/java/com/kernel/ai/core/skills")
-    private val files = listOf("RouterFrames.kt", "RouterLeads.kt", "QuickIntentRouter.kt")
+    private val files = listOf("RouterFrames.kt", "RouterLeads.kt", "QuickIntentRouter.kt", "RouterClauses.kt")
 
     // Group 1 is the opening quote(s), or empty when the argument is not a string literal.
     private val regexCall = Regex("""Regex\(\s*""")
