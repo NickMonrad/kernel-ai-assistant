@@ -288,6 +288,25 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `in voice mode a dropped negated part is in the same spoken line, after the part that ran`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val route = joined(
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+            skipped = listOf("don't cancel the alarm"),
+        )
+
+        sendTurn(route, listOf(torch), voice = true)
+
+        coVerify(exactly = 1) {
+            voiceOutputController.openStreamingSession(
+                VoiceSpeakRequest(clauseSpeechLine(listOf("Torch is on.", "I won't cancel the alarm."))),
+            )
+        }
+    }
+
+    @Test
     fun `a dropped negated part is said as I won't in the reply, and never runs`() = runTest(dispatcher) {
         val torch = FakeSkill("toggle_flashlight_off", SkillResult.DirectReply("Torch is off."))
         val route = joined(
