@@ -100,6 +100,9 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
+import io.mockk.coEvery
+import io.mockk.coVerify
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -200,6 +203,11 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `the spoken line adds a full stop to a part that does not end a sentence`() {
+        assertEquals("Timer set for 5 minutes. Torch is on! Mum is called?", clauseSpeechLine(listOf("Timer set for 5 minutes", "Torch is on!", "Mum is called?")))
+    }
+
+    @Test
     fun `two deterministic clauses run in order, one card each`() = runTest(dispatcher) {
         val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
         val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
@@ -220,7 +228,7 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a slot in clause 2 stops the run, names clause 3, and answering it does not re-run clause 1`() = runTest(dispatcher) {
+    fun `a slot in clause 2 stops the run and names clause 3, and a later turn that answers it runs no earlier clause again`() = runTest(dispatcher) {
         val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
         val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
         val route = joined(
@@ -340,18 +348,109 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a high-risk clause is held while locked, and the low-risk clause before it still runs`() = runTest(dispatcher) {
+    fun `a refused locked clause fails with its unlock line, and the parts after it still run`() = runTest(dispatcher) {
         val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
         val remove = FakeSkill("remove_important_date", SkillResult.Success("Removed the date."))
         val route = joined(
-            clause("turn on the torch", regex("toggle_flashlight_on")),
             clause("remove the gate test day", regex("remove_important_date", mapOf("label" to "gate test day"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
         )
 
-        sendTurn(route, listOf(torch, remove), locked = true, optIn = false)
+        val vm = sendTurn(route, listOf(torch, remove), locked = true, optIn = false)
+
+        assertEquals(0, remove.runs)
+        assertEquals(1, torch.runs)
+        assertEquals(1, vm.cards().size)
+        assertFalse(vm.assistantTexts().any { it.contains("haven't done the rest") })
+    }
+
+    @Test
+    fun `a locked clause the user is asked about stops the run, and the clauses after it are not run`() = runTest(dispatcher) {
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val remove = FakeSkill("remove_important_date", SkillResult.Success("Removed the date."))
+        val route = joined(
+            clause("remove the gate test day", regex("remove_important_date", mapOf("label" to "gate test day"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+        )
+
+        val vm = sendTurn(route, listOf(torch, remove), locked = true, optIn = true)
+
+        assertEquals(0, remove.runs)
+        assertEquals(0, torch.runs)
+        assertTrue(vm.assistantTexts().any { it.contains("turn on the torch") && it.contains("haven't done the rest") })
+    }
+
+    @Test
+    fun `a list that does not exist yet is answered as a plain reply, the way the single path answers it`() = runTest(dispatcher) {
+        val lists = FakeSkill(
+            "get_list_items",
+            SkillResult.Failure("get_list_items", "I couldn't find a list called packing."),
+        )
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val route = joined(
+            clause("what is on my packing list", regex("get_list_items", mapOf("list_name" to "packing"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+        )
+
+        val vm = sendTurn(route, listOf(lists, torch))
+
+        assertTrue(vm.assistantTexts().contains("You don't have a packing list yet."))
+        assertEquals(1, torch.runs)
+        assertFalse(vm.assistantTexts().any { it.contains("couldn't find a list") })
+    }
+
+    @Test
+    fun `a navigate clause opens another app, so the call after it is named and not run`() = runTest(dispatcher) {
+        val navigate = FakeSkill("navigate_to", SkillResult.Success("Opening home."))
+        val call = FakeSkill("make_call", SkillResult.Success("Calling Mum."))
+        val route = joined(
+            clause("navigate home", regex("navigate_to", mapOf("destination" to "home"))),
+            clause("call mum", regex("make_call", mapOf("contact" to "mum"))),
+        )
+
+        val vm = sendTurn(route, listOf(navigate, call))
+
+        assertEquals(1, navigate.runs)
+        assertEquals(0, call.runs)
+        assertTrue(vm.assistantTexts().any { it.contains("call mum") && it.contains("haven't done the rest") })
+    }
+
+    @Test
+    fun `a joined request in an active meal plan goes to the planner, and no clause runs`() = runTest(dispatcher) {
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation(any()) } returns true
+        val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val route = joined(
+            clause("set a timer for 5 minutes", regex("set_timer", mapOf("duration" to "5 minutes"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+        )
+
+        sendTurn(route, listOf(timer, torch))
+
+        assertEquals(0, timer.runs)
+        assertEquals(0, torch.runs)
+        coVerify(exactly = 1) { mealPlannerCoordinator.ingestUserMessage(any(), joinedInput, any(), any()) }
+    }
+
+    @Test
+    fun `a hand-off to the model names the failed part, and leaves out the clauses that ran`() = runTest(dispatcher) {
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val timer = FakeSkill("set_timer", SkillResult.Failure("set_timer", "Timer length is not clear."))
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+        val route = joined(
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+            clause("set a timer for some time", regex("set_timer", mapOf("duration" to "some time"))),
+            clause("forget that I like jazz", regex("forget_memory")),
+        )
+
+        // Not modelReply: that would replace the capturing stub above.
+        sendTurn(route, listOf(torch, timer))
 
         assertEquals(1, torch.runs)
-        assertEquals(0, remove.runs)
+        val handOffPrompt = prompts.last()
+        assertTrue(handOffPrompt.contains("Timer length is not clear."))
+        assertFalse(handOffPrompt.contains("Torch is on."))
     }
 
     @Test
@@ -366,6 +465,40 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
         assertEquals(0, remove.runs)
         assertTrue(LockedActionGate.isHeldIn("conv-existing"))
+    }
+
+    @Test
+    fun `a calendar clause that needs permission keeps its full params for the retry after the grant`() = runTest(dispatcher) {
+        val seen = mutableListOf<Map<String, String>>()
+        val calendar = object : Skill {
+            override val name = "create_calendar_event"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                seen += call.arguments
+                return if (seen.size == 1) {
+                    SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, name, call.arguments)
+                } else {
+                    SkillResult.Success("Added the dentist.")
+                }
+            }
+        }
+        val params = mapOf("title" to "dentist", "date" to "2026-12-24", "time" to "09:30")
+        val route = joined(
+            clause("book the dentist on the 24th at 9:30", regex("create_calendar_event", params)),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+        )
+
+        val vm = sendTurn(route, listOf(calendar, FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))))
+        assertEquals(1, seen.size)
+        assertEquals(params, seen.single())
+
+        vm.onCalendarPermissionGranted()
+        advanceUntilIdle()
+
+        assertEquals(2, seen.size)
+        assertEquals("2026-12-24", seen[1]["date"])
+        assertEquals("09:30", seen[1]["time"])
     }
 
     @Test

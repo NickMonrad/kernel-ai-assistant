@@ -32,7 +32,14 @@ sealed interface ClauseOutcome {
     data class Held(val text: String) : ClauseOutcome
 
     /** A permission is needed first. The permission card stops the run, as a question does (owner, 18 Dec 2026, PR #2723). */
-    data class NeedsCapability(val result: SkillResult.CapabilityRequired) : ClauseOutcome
+    data class NeedsCapability(
+        val result: SkillResult.CapabilityRequired,
+        val intentName: String,
+        val params: Map<String, String>,
+    ) : ClauseOutcome
+
+    /** A plain answer that is not a failure, such as "You don't have a packing list yet." It is shown as a bubble, not a card. */
+    data class Answered(val intentName: String, val text: String) : ClauseOutcome
 
     /**
      * The clause opened another app: an SMS or email draft, or a call. The run stops after it, and the rest are named
@@ -116,6 +123,7 @@ class ClauseTurnRunner {
                             stopAt = index
                         }
                         is ClauseOutcome.Failed -> failedIntents += outcome.intentName
+                        is ClauseOutcome.Answered -> ranIntents += outcome.intentName
                         ClauseOutcome.HandOff -> handIndexes += index
                         is ClauseOutcome.AskSlot, is ClauseOutcome.Held, is ClauseOutcome.NeedsCapability -> {
                             stop = outcome

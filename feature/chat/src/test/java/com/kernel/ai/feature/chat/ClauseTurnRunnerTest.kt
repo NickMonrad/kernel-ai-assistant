@@ -107,7 +107,7 @@ class ClauseTurnRunnerTest {
         )
         val exec = FakeExecutor(
             mapOf(
-                "set_timer" to ClauseOutcome.NeedsCapability(needed),
+                "set_timer" to ClauseOutcome.NeedsCapability(needed, "set_timer", emptyMap()),
                 "toggle_flashlight_on" to done("toggle_flashlight_on"),
             ),
         )
@@ -242,14 +242,14 @@ class ClauseTurnRunnerTest {
         )
         val exec = FakeExecutor(
             mapOf(
-                "get_weather_gps" to ClauseOutcome.NeedsCapability(needed),
+                "get_weather_gps" to ClauseOutcome.NeedsCapability(needed, "get_weather_gps", emptyMap()),
                 "set_timer" to done("set_timer"),
             ),
         )
         val weather = RouteResult.Clauses.Clause("what's the weather", RouteResult.RegexMatch(MatchedIntent("get_weather_gps", emptyMap())))
         val report = ClauseTurnRunner().run("perm1", clauses(weather, timerClause), exec)!!
         assertEquals(listOf("get_weather_gps"), exec.calls)
-        assertEquals(ClauseOutcome.NeedsCapability(needed), report.stop)
+        assertEquals(ClauseOutcome.NeedsCapability(needed, "get_weather_gps", emptyMap()), report.stop)
         assertEquals(listOf("set a timer for 5 minutes"), report.notRun)
     }
 
