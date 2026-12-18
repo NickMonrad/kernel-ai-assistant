@@ -27,7 +27,10 @@ class QuickIntentRouterNegatedActionTest {
     }
 
     private fun routedIntent(router: QuickIntentRouter, input: String): String? =
-        when (val result = router.route(input)) {
+        when (val result = router.route(input).let { r ->
+            // A one-clause joined request with a dropped negated part routes as its clause.
+            (r as? QuickIntentRouter.RouteResult.Clauses)?.takeIf { it.clauses.size == 1 }?.clauses?.single()?.result ?: r
+        }) {
             is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.intentName
             is QuickIntentRouter.RouteResult.ClassifierMatch -> result.intent.intentName
             is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
@@ -85,7 +88,10 @@ class QuickIntentRouterNegatedActionTest {
     fun `non-vetoed inputs route as base`(input: String, intent: String, paramKey: String?, paramValue: String?) {
         assertEquals(intent, routedIntent(regexRouter, input), "intent for \"$input\"")
         if (paramKey != null) {
-            val params = when (val result = regexRouter.route(input)) {
+            val params = when (val result = regexRouter.route(input).let { r ->
+                // A one-clause joined request with a dropped negated part routes as its clause.
+                (r as? QuickIntentRouter.RouteResult.Clauses)?.takeIf { it.clauses.size == 1 }?.clauses?.single()?.result ?: r
+            }) {
                 is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.params
                 is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.params
                 else -> emptyMap()

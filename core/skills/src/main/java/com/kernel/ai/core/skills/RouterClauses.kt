@@ -25,15 +25,51 @@ internal object RouterClauses {
 
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|remind|remember|forget|don't|do\\s+not|never|if|note|write|save|message|text)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
         RegexOption.IGNORE_CASE,
     )
+
+    /** True when [clause] opens with a command or a frame head (after any leads): the clause can stand as a request. */
+    fun hasHead(clause: String): Boolean = HEAD_RE.containsMatchIn(clause.trim())
+
+    /**
+     * A negation at the START of a clause: "don't", "do not", "dont" or "never", after optional interjections ("stop,",
+     * "no,", "wait,", "and", "but", "please"). A negation later in a clause is not one ("turn on do not disturb",
+     * "remind me to never leave the oven on", "add never again to my list", "play never gonna give you up" keep their
+     * commands). "don't forget", "never mind" and "do not disturb" are not negations of a command. A negated clause never
+     * runs: the router drops it (coordinator decisions, 18 Dec 2026, PR #2730).
+     */
+    private val NEGATION_RE = Regex(
+        "^(?:(?:stop|no|wait|and|but|please|just|now|so|then|also|ok|okay|yes|hey|right)\\s*,?\\s+)*" +
+            "(?:don['\u2019]t|do\\s+not|dont|never)\\s+(?!forget\\b|let\\s+me\\s+forget\\b|mind\\b|disturb\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun hasNegation(clause: String): Boolean = NEGATION_RE.containsMatchIn(clause.trim())
+
+    /** The text after the negation of [clause] ("don't cancel the alarm" → "cancel the alarm"), or null when there is none. */
+    fun negatedRest(clause: String): String? {
+        val match = NEGATION_RE.find(clause.trim()) ?: return null
+        return clause.trim().substring(match.range.last + 1).trim().trimEnd('.', '!', '?').trim().takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The number of command or frame heads in [text], counting each head after a comma, semicolon or bare connector
+     * ("turn on the torch, set a timer, stop the music and open the camera" has four). A bare comma is not a separator
+     * for [split]; this count only decides whether a joined request is too large to route (coordinator decision,
+     * 18 Dec 2026, PR #2730).
+     */
+    fun headCount(text: String): Int =
+        HEAD_SPLIT_RE.split(text.trim()).count { it.isNotBlank() && hasHead(it) }
+
+    private val HEAD_SPLIT_RE = Regex("[,;]\\s*|\\s+(?:and|then|also)\\s+", RegexOption.IGNORE_CASE)
 
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 
     /** Owning frames: nothing after their head is split. */
     private val OWNING_RE = Regex(
-        "^$LEAD(?:(?:text|message|email|send)\\b[^,.;?!]*?\\bthat\\b" +
+        "^$LEAD(?:(?:text|message|email|send)\\b[^,.;?!]*?\\b(?:that|saying)\\b" +
+            "|(?:make\\s+a|create\\s+a|add\\s+a)\\s+note\\s+(?:that|saying|to)\\b" +
             "|(?:text|message)\\s+(?!me\\b|us\\b)\\S" +
             "|tell\\s+(?!me\\b|us\\b)\\S" +
             "|(?:note|write|save)\\b|(?:remember|don't\\s+forget|do\\s+not\\s+forget)\\s+that\\b)",
@@ -43,7 +79,7 @@ internal object RouterClauses {
     /** Payload frames: a bare connector never ends them. */
     private val PAYLOAD_RE = Regex(
         "^$LEAD(?:remind\\s+(?:me|us)\\b|reminder\\b|(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder\\b" +
-            "|(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\b)",
+            "|(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\b|make\\s+sure\\s+(?:i|we|you)\\b)",
         RegexOption.IGNORE_CASE,
     )
 

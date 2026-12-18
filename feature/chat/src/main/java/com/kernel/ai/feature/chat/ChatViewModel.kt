@@ -6897,6 +6897,13 @@ class ChatViewModel @Inject constructor(
                     else -> Unit
                 }
             }
+            // A negated part the router dropped ("don't cancel the alarm") never runs. The reply and the spoken line say so, after
+            // the parts that ran (owner, 18 Dec 2026, PR #2730 review).
+            clauses.skipped.forEach { part ->
+                val line = QuickIntentRouter.wontLine(part)
+                appendAssistantMessage(convId, line, shouldIndex = false, speak = false)
+                spoken += line
+            }
             // The clauses not run are named in the reply, before any question or hold, and go into the spoken line too.
             report.notRun.takeIf { it.isNotEmpty() }?.let {
                 val notDone = "I haven't done the rest yet: ${it.joinToString(", ")}. Ask me again after this."

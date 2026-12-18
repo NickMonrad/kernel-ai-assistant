@@ -175,8 +175,7 @@ object RouterGolden {
      * [spyArgs] are the arguments the spy classifier received while routing the row.
      *
      * Spy rule. A single-clause `frame:*` row fails if the router called classify() at all: a framed clause must never
-     * reach the classifier. A `clauses` row fails only if an argument equals the text of a framed clause, approximated
-     * as the phrase with its wake lead and frame head removed (the router does not expose its clauses until ADR PR 2a).
+     * reach the classifier. A `clauses` row fails only if an argument equals the text of a framed clause of the result.
      */
     fun check(row: GoldenRow, result: RouteResult, spyArgs: List<String>): String? {
         if (row.tags.any { it.startsWith("frame:") }) {
@@ -185,8 +184,15 @@ object RouterGolden {
                     return "classify() was called ${spyArgs.size} time(s) on a single-clause frame row, first \"${spyArgs.first()}\""
                 }
             } else {
-                val framed = framedText(row.phrase)
-                val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed }
+                // The real clause texts of a joined result: a framed clause (a fall-through with a frame) never reaches
+                // the classifier. A result that is not Clauses (the router did not split) keeps the phrase estimate.
+                val framed = if (result is RouteResult.Clauses) {
+                    result.clauses.filter { (it.result as? RouteResult.FallThrough)?.frame != null }
+                        .map { it.text.trim().lowercase() }.toSet()
+                } else {
+                    setOf(framedText(row.phrase))
+                }
+                val hit = spyArgs.firstOrNull { it.trim().lowercase() in framed }
                 if (hit != null) return "classify() received framed clause \"$hit\""
             }
         }
@@ -216,7 +222,10 @@ object RouterGolden {
         "write down ", "remind me to ",
     )
 
-    private fun checkExpect(expect: Expect, result: RouteResult): String? {
+    private fun checkExpect(expect: Expect, raw: RouteResult): String? {
+        // A one-clause joined request that dropped a negated part ("set a timer, and don't cancel it") routes as its clause.
+        val result = (raw as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 && it.skipped.isNotEmpty() }
+            ?.clauses?.single()?.result ?: raw
         val got = describe(result)
         val seen = intentOf(result)
         if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"

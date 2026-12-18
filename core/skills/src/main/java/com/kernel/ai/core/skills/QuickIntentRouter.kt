@@ -190,16 +190,22 @@ class QuickIntentRouter(
          * ADR 0023 step 2 (owner decision D1: do both): a joined request, two or three clauses in the order said. Each
          * clause carries its own result, as if said alone. Clauses that fall through or classify are handed to the model
          * together as [handOff]. The chat runs the rest in order (ClauseTurnRunner). Clauses never nest.
+         *
+         * [skipped] holds the texts of the negated clauses that were dropped ("don't cancel the alarm"). They never run;
+         * chat says so in the reply ("I won't cancel the alarm."). A single clause with a skipped part is still a Clauses
+         * (coordinator decision, 18 Dec 2026, PR #2730), so that note reaches the reply; its one clause runs as it would alone.
          */
         data class Clauses(
             val input: String,
             val clauses: List<Clause>,
             val handOff: FallThrough?,
+            val skipped: List<String> = emptyList(),
         ) : RouteResult() {
             data class Clause(val text: String, val result: RouteResult)
 
             init {
-                require(clauses.size in 2..MAX_CLAUSES) { "a joined request has 2 to $MAX_CLAUSES clauses" }
+                require(clauses.size in 1..MAX_CLAUSES) { "a joined request has 1 to $MAX_CLAUSES clauses" }
+                require(clauses.size >= 2 || skipped.isNotEmpty()) { "one clause is a joined request only with a skipped part" }
                 require(clauses.none { it.result is Clauses }) { "clauses never nest" }
                 require(handOff == null || handOff.bestGuess == null) { "a hand-off has no best guess" }
             }
@@ -5972,10 +5978,22 @@ class QuickIntentRouter(
      * narrowing needs no caller change.
      */
     fun routePayload(text: String, kind: PayloadKind): RouteResult = when (kind) {
-        PayloadKind.UserTurn, PayloadKind.PreviousTurn, PayloadKind.MemoryContent -> route(text)
+        PayloadKind.UserTurn -> route(text)
+        // A payload is read, never run as a request: it never joins clauses (ADR 0023 step 2), so it routes as one clause.
+        PayloadKind.PreviousTurn, PayloadKind.MemoryContent -> routeSingle(text)
     }
 
-    fun route(input: String): RouteResult = try {
+    /**
+     * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
+     * else routes as one request ([routeSingle]).
+     */
+    fun route(input: String): RouteResult = routeClauses(input) ?: routeSingle(input)
+
+    /**
+     * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
+     * command block. A clause routes through here too, so each clause gets the result it would get said alone.
+     */
+    internal fun routeSingle(input: String): RouteResult = try {
         val main = guardSmartHomeTarget(input, routeWithValues(input))
         payloadCommandBlock(input, main) ?: main
     } catch (_: StackOverflowError) {
@@ -5983,6 +6001,73 @@ class QuickIntentRouter(
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
         Log.w("QuickIntentRouter", "route: StackOverflowError, falling through (len=${input.length})")
         RouteResult.FallThrough(input = input.trim())
+    }
+
+    /**
+     * ADR 0023 step 2 (#2638, PR a2.2): splits a joined request into clauses and routes each one as it would be said
+     * alone. Returns null when the input is one clause (or a framed bypass), so the single route runs as before.
+     *
+     * Only these produce [FallThroughFrame.UnsafeClauses]: more than [RouteResult.Clauses.MAX_CLAUSES] clauses or command
+     * heads (coordinator decision, 18 Dec 2026, PR #2730); and a payload clause whose command would run (its own single
+     * route is UnsafeClauses). A part that does not route as a command keeps the whole input on the main route, as on
+     * main: there is no fragment rule (coordinator decision, 18 Dec 2026, PR #2730). A clause with a negation anywhere is
+     * dropped, never run. "forget_memory" is never joined (#2581). High-risk clauses are not limited: they run in order,
+     * each with its own confirmation.
+     */
+    private fun routeClauses(input: String): RouteResult? = try {
+        routeClausesUnchecked(input)
+    } catch (_: StackOverflowError) {
+        null
+    }
+
+    private fun routeClausesUnchecked(input: String): RouteResult? {
+        if (frameBypass()) return null
+        val text = RouterLeads.strip(input).text.trim()
+        val parts = RouterClauses.split(text)
+        if (parts.size <= 1) return null
+        // More than three clauses, or more than three command heads (a bare comma is not a separator, so
+        // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
+        // model handles it.
+        if (parts.size > RouteResult.Clauses.MAX_CLAUSES || RouterClauses.headCount(text) > RouteResult.Clauses.MAX_CLAUSES) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
+        // A clause that still holds more than one command head ("turn on the torch, set a timer for 5 minutes and open the
+        // camera") would lose a command: the model handles it (coordinator decision, 18 Dec 2026, PR #2730). A negated
+        // clause is dropped, so its heads do not count.
+        if (parts.any { !RouterClauses.hasNegation(it) && RouterClauses.headCount(it) > 1 }) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
+        // A clause with a negation anywhere ("stop, don't cancel the alarm") never runs: it is dropped, never routed.
+        val results = parts.map { part ->
+            if (RouterClauses.hasNegation(part)) {
+                RouteResult.FallThrough(input = part, frame = FallThroughFrame.Negation)
+            } else {
+                routeSingle(part)
+            }
+        }
+        // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
+        // the whole request routes as one request, as on main.
+        if (parts.indices.any { !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
+        if (parts.indices.any { (results[it] as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses }) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
+        // A negated clause ("don't cancel it") never runs and is not handed to the model: it is dropped.
+        val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
+        // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
+        // one request, exactly as before. Only joined commands join.
+        if (kept.any { results[it] is RouteResult.FallThrough }) return null
+        // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
+        if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
+        if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
+        // A single kept clause routes as it would alone, unless a negated part was dropped: then it is a Clauses, so the
+        // skipped part is said in the reply.
+        val skipped = parts.indices.filter { results[it].let { r -> r is RouteResult.FallThrough && r.frame == FallThroughFrame.Negation } }
+            .map { parts[it] }
+        if (kept.size == 1 && skipped.isEmpty()) return results[kept.single()]
+        val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], results[it]) }
+        // handOff stays null: nothing reads Clauses.handOff (the chat runs each clause itself, ClauseTurnRunner), so no
+        // hand-off text is built here. The field is kept for the a2.1 type contract.
+        return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
     }
 
     // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
@@ -6092,6 +6177,8 @@ class QuickIntentRouter(
     private fun payloadTails(clause: String): List<String> {
         val text = clause.trim()
         return buildList {
+            // "make sure we cancel the alarm": the task after "make sure I/we/you" is a payload, never a command (PR #2730).
+            MAKE_SURE_TAIL_RE.matchEntire(text)?.let { add(it.groupValues[1].trim()) }
             RouterFrames.remindClause(text)?.let { add(it.payload) }
             RouterFrames.rememberTo(text)?.let { add(it.payload) }
             RouterFrames.noteContent(text)?.let { add(it) }
@@ -6099,6 +6186,8 @@ class QuickIntentRouter(
             (RouterFrames.messageFrame(text) as? RouterFrames.MessageFrame.Draft)?.let { add(it.body) }
         }
     }
+
+    private val MAKE_SURE_TAIL_RE = Regex("^make\\s+sure\\s+(?:i|we|you)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
     /** D3: a remember or remind task that starts with a clock or calendar verb is a direct request, and it runs. */
     private fun isDirectRequest(tail: String, name: String): Boolean =
@@ -6860,6 +6949,26 @@ class QuickIntentRouter(
 
     companion object {
         /**
+         * The chat line for a negated part a joined request dropped: "don't cancel the alarm" → "I won't cancel the alarm."
+         * (owner, 18 Dec 2026, PR #2730 review.)
+         */
+        fun wontLine(skippedClause: String): String {
+            val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
+            // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
+            val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()
+            if (rest.isNullOrBlank() || first == null || !PLAIN_WORD_RE.matches(first) || first in NOT_A_VERB) {
+                return "I won't do that."
+            }
+            return "I won't ${rest.replace(MY_RE, "your").replace(MYSELF_RE, "yourself").replace(ME_RE, "you")}."
+        }
+
+        private val YOU_DARE_RE = Regex("^you\\s+dare\\s+", RegexOption.IGNORE_CASE)
+        private val PLAIN_WORD_RE = Regex("^[a-z]+$")
+        private val MY_RE = Regex("\\bmy\\b", RegexOption.IGNORE_CASE)
+        private val MYSELF_RE = Regex("\\bmyself\\b", RegexOption.IGNORE_CASE)
+        private val ME_RE = Regex("\\bme\\b", RegexOption.IGNORE_CASE)
+        private val NOT_A_VERB = setOf("the", "a", "an", "it", "that", "this", "to", "my", "your", "me", "you", "him", "her", "them", "us", "everything", "anything", "something", "any", "some", "all", "one", "i", "we", "he", "she")
+        /**
          * #2574 — [input] without its leading app-name lead. Public so feature:chat strips the same lead before its
          * deterministic replies (pronunciation, NZ terms) that the router never sees. The rule lives in [RouterLeads].
          */
@@ -7531,7 +7640,7 @@ class QuickIntentRouter(
          * Returns [QuickIntent] when a regex pattern matches, or null otherwise.
          */
         fun matchQuickIntent(input: String): QuickIntent? {
-            return when (val result = QuickIntentRouter().route(input)) {
+            return when (val result = QuickIntentRouter().routeSingle(input)) {
                 is RouteResult.RegexMatch -> QuickIntent(result.intent.intentName, result.intent.params)
                 // NeedsSlot is still a successful regex match — intent is known, slot fill pending.
                 is RouteResult.NeedsSlot -> QuickIntent(result.intent.intentName, result.intent.params)

@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
@@ -20,10 +21,11 @@ class RouteResultClausesTest {
     }
 
     @Test
-    fun `one clause and four clauses are rejected`() {
+    fun `one clause is a joined request only with a skipped part, and four clauses are rejected`() {
         assertThrows(IllegalArgumentException::class.java) {
             RouteResult.Clauses("a", listOf(clause("a", timer())), handOff = null)
         }
+        assertEquals(listOf("don't cancel the alarm"), RouteResult.Clauses("a", listOf(clause("a", timer())), null, listOf("don't cancel the alarm")).skipped)
         assertThrows(IllegalArgumentException::class.java) {
             RouteResult.Clauses("a", List(4) { clause("c$it", timer()) }, handOff = null)
         }
