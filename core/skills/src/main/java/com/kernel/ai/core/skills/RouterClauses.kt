@@ -104,6 +104,12 @@ internal object RouterClauses {
     )
 
 
+    /** A frame verb at the end of a clause fragment, with the head punctuation of [RouterFrames]. */
+    private val FRAME_VERB_END_RE = Regex(
+        "(?:^|\\s)(?:remember|forget|note|keep\\s+in\\s+mind)\\s*(?:[,:;]|\\u2026|\\.+)?$",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val ABBREVIATIONS = setOf("st", "mt", "dr", "no", "rd", "ave", "mr", "mrs", "ms", "vs", "a.m", "p.m", "e.g", "i.e", "etc")
 
 
@@ -124,6 +130,9 @@ internal object RouterClauses {
         for (m in SEPARATOR_RE.findAll(s)) {
             if (mode == Mode.OWNING) break
             if (m.range.first < protectedEnd) continue
+            // A frame verb with its own punctuation ("remember; cancel", "remember... cancel", "don't forget, ...") is one
+            // head, not a clause before the separator (#2622 review). The separator stays inside that clause.
+            if (FRAME_VERB_END_RE.containsMatchIn(s.substring(clauseStart, m.range.first))) continue
             val sentenceStop = m.value.first() in ".?!"
             val strong = sentenceStop || m.value.first() == ';' || m.value.first() == ','
             if (mode == Mode.PAYLOAD && !strong) continue
