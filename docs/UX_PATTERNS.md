@@ -480,8 +480,8 @@ delete the vector entries first to avoid orphaned RAG vectors.
 | **Swipe left** | Archive. Green background + archive icon. Snap-back if cancelled; confirmation dialog before commit. |
 | **Swipe right** | Delete. Confirmation dialog required. |
 | **Long-press** | Enter multi-select mode. Replace `TopAppBar` with a selection-mode bar showing Archive/Restore + Delete icon buttons and a count badge. |
-| **Trailing ⋮ icon** per row | Context menu: Archive/Restore, Rename, Delete. |
-| **Pin button** (trailing `IconButton`) | Filled pushpin = pinned; outline pushpin = unpinned. |
+| **Trailing ⋮ icon** per row | Context menu: Rename, Pin or Unpin, Archive/Restore, Delete. |
+| **Pin button** (trailing `IconButton`) | Shown only on pinned rows (filled pushpin, tappable to unpin); the archived view has no pin. |
 | **Drag handle** | Drag-to-reorder. Use `sh.calvin.reorderable:2.4.3`. Persist new `sortOrder` on drop. |
 | **Overflow menu** (top-right of screen) | "Show Archived" / "Show Active" toggle. |
 
