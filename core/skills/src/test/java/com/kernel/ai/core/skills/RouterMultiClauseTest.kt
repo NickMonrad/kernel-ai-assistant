@@ -5,6 +5,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.router.RouterGolden
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -148,5 +149,28 @@ class RouterMultiClauseTest {
             FallThroughFrame.UnsafeClauses,
             (result as RouteResult.FallThrough).frame,
         )
+    }
+
+    @Test
+    fun `the I won't line flips my and me, strips you dare, and falls back when no plain verb follows`() {
+        assertEquals("I won't cancel your alarm.", QuickIntentRouter.wontLine("don't cancel my alarm"))
+        assertEquals("I won't call you.", QuickIntentRouter.wontLine("don't call me"))
+        assertEquals("I won't cancel the alarm.", QuickIntentRouter.wontLine("don't you dare cancel the alarm"))
+        assertEquals("I won't do that.", QuickIntentRouter.wontLine("don't the lights"))
+    }
+
+    @Test
+    fun `a negation later in a clause is not a negation, so its command runs`() {
+        assertEquals(listOf("toggle_dnd_on", "set_alarm"), clauseIntents(QuickIntentRouter().route("turn on do not disturb and set an alarm")))
+        assertFalse(RouterClauses.hasNegation("play never gonna give you up"))
+        assertFalse(RouterClauses.hasNegation("add never again to my list"))
+        assertFalse(RouterClauses.hasNegation("remind me to never leave the oven on"))
+        assertTrue(RouterClauses.hasNegation("stop, don't cancel the alarm"))
+    }
+
+    @Test
+    fun `a comma list whose clause holds two command heads is UnsafeClauses, not a silent loss`() {
+        val result = QuickIntentRouter().route("turn on the torch, set a timer for 5 minutes and open the camera")
+        assertEquals(FallThroughFrame.UnsafeClauses, (result as RouteResult.FallThrough).frame)
     }
 }

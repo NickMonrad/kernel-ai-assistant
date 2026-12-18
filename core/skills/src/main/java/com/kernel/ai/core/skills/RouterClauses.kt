@@ -25,7 +25,7 @@ internal object RouterClauses {
 
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|remind|remember|forget|don't|do\\s+not|never|if|note|write|save|message|text)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -33,21 +33,24 @@ internal object RouterClauses {
     fun hasHead(clause: String): Boolean = HEAD_RE.containsMatchIn(clause.trim())
 
     /**
-     * A negation anywhere in a clause ("don't", "do not", "dont", "never"), not only at its start. "don't forget" and
-     * "never mind" are not negations of a command. A negated clause never runs: the router drops it (coordinator
-     * decision, 18 Dec 2026, PR #2730).
+     * A negation at the START of a clause: "don't", "do not", "dont" or "never", after optional interjections ("stop,",
+     * "no,", "wait,", "and", "but", "please"). A negation later in a clause is not one ("turn on do not disturb",
+     * "remind me to never leave the oven on", "add never again to my list", "play never gonna give you up" keep their
+     * commands). "don't forget", "never mind" and "do not disturb" are not negations of a command. A negated clause never
+     * runs: the router drops it (coordinator decisions, 18 Dec 2026, PR #2730).
      */
     private val NEGATION_RE = Regex(
-        "\\b(?:don['\u2019]t|do\\s+not|dont|never)\\s+(?!forget\\b|let\\s+me\\s+forget\\b|mind\\b)",
+        "^(?:(?:stop|no|wait|and|but|please|just|now|so|then|also|ok|okay|yes|hey|right)\\s*,?\\s+)*" +
+            "(?:don['\u2019]t|do\\s+not|dont|never)\\s+(?!forget\\b|let\\s+me\\s+forget\\b|mind\\b|disturb\\b)",
         RegexOption.IGNORE_CASE,
     )
 
-    fun hasNegation(clause: String): Boolean = NEGATION_RE.containsMatchIn(clause)
+    fun hasNegation(clause: String): Boolean = NEGATION_RE.containsMatchIn(clause.trim())
 
     /** The text after the negation of [clause] ("don't cancel the alarm" → "cancel the alarm"), or null when there is none. */
     fun negatedRest(clause: String): String? {
-        val match = NEGATION_RE.find(clause) ?: return null
-        return clause.substring(match.range.last + 1).trim().trimEnd('.', '!', '?').trim().takeIf { it.isNotEmpty() }
+        val match = NEGATION_RE.find(clause.trim()) ?: return null
+        return clause.trim().substring(match.range.last + 1).trim().trimEnd('.', '!', '?').trim().takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -66,7 +69,7 @@ internal object RouterClauses {
     /** Owning frames: nothing after their head is split. */
     private val OWNING_RE = Regex(
         "^$LEAD(?:(?:text|message|email|send)\\b[^,.;?!]*?\\b(?:that|saying)\\b" +
-            "|(?:make\\s+a|create\\s+a|add\\s+a)\\s+note\\s+(?:that|saying)\\b" +
+            "|(?:make\\s+a|create\\s+a|add\\s+a)\\s+note\\s+(?:that|saying|to)\\b" +
             "|(?:text|message)\\s+(?!me\\b|us\\b)\\S" +
             "|tell\\s+(?!me\\b|us\\b)\\S" +
             "|(?:note|write|save)\\b|(?:remember|don't\\s+forget|do\\s+not\\s+forget)\\s+that\\b)",

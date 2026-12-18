@@ -763,7 +763,6 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** A keyword head with no recipient named ("text someone saying hello"): the draft asks who (group 1 verb, 2 body). */
     /**
      * "send a message / text / email to X saying|that …" and "send X a message / text saying|that …": the body is text in a
      * draft, never a command (coordinator decision, 18 Dec 2026, PR #2730). Groups: kind, contact, body (form 1); contact,
@@ -779,6 +778,7 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /** A keyword head with no recipient named ("text someone saying hello"): the draft asks who (group 1 verb, 2 body). */
     private val MESSAGE_NOBODY_RE = Regex(
         """^(text|sms|message|tell|ask)\s+(?:someone|somebody|anyone|everyone)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg)\s+)?""" +
             """(?:to|that|saying)\s+(\S.*)$""",
@@ -862,18 +862,18 @@ internal object RouterFrames {
     }
 
     /**
-     * The frame 9 verdict of [clause], or null when the older path keeps it. Keyword heads draft when the recipient parses,
-     * and are framed otherwise. A bare head drafts only when a recipient parses ("text mum I'm late", "tell Sam happy
-     * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
-     * "text size bigger" and "message notifications off" are not drafts.
-     */
-    /**
      * A "send … to X saying|that" head names its recipient, so the draft takes the contact as written ("sam" included, as on
      * main). Only the body is framed: it is text in the draft and never runs.
      */
     private fun sendBodyFrame(kind: String, contact: String, body: String): MessageFrame =
         MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
 
+    /**
+     * The frame 9 verdict of [clause], or null when the older path keeps it. Keyword heads draft when the recipient parses,
+     * and are framed otherwise. A bare head drafts only when a recipient parses ("text mum I'm late", "tell Sam happy
+     * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
+     * "text size bigger" and "message notifications off" are not drafts.
+     */
     fun messageFrame(clause: String): MessageFrame? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
         MESSAGE_BODY_RE.matchEntire(text)?.let { match ->

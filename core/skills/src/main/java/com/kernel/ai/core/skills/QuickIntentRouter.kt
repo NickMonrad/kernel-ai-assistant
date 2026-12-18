@@ -6030,6 +6030,12 @@ class QuickIntentRouter(
         if (parts.size > RouteResult.Clauses.MAX_CLAUSES || RouterClauses.headCount(text) > RouteResult.Clauses.MAX_CLAUSES) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
+        // A clause that still holds more than one command head ("turn on the torch, set a timer for 5 minutes and open the
+        // camera") would lose a command: the model handles it (coordinator decision, 18 Dec 2026, PR #2730). A negated
+        // clause is dropped, so its heads do not count.
+        if (parts.any { !RouterClauses.hasNegation(it) && RouterClauses.headCount(it) > 1 }) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
         // A clause with a negation anywhere ("stop, don't cancel the alarm") never runs: it is dropped, never routed.
         val results = parts.map { part ->
             if (RouterClauses.hasNegation(part)) {
@@ -6170,6 +6176,8 @@ class QuickIntentRouter(
     private fun payloadTails(clause: String): List<String> {
         val text = clause.trim()
         return buildList {
+            // "make sure we cancel the alarm": the task after "make sure I/we/you" is a payload, never a command (PR #2730).
+            MAKE_SURE_TAIL_RE.matchEntire(text)?.let { add(it.groupValues[1].trim()) }
             RouterFrames.remindClause(text)?.let { add(it.payload) }
             RouterFrames.rememberTo(text)?.let { add(it.payload) }
             RouterFrames.noteContent(text)?.let { add(it) }
@@ -6177,6 +6185,8 @@ class QuickIntentRouter(
             (RouterFrames.messageFrame(text) as? RouterFrames.MessageFrame.Draft)?.let { add(it.body) }
         }
     }
+
+    private val MAKE_SURE_TAIL_RE = Regex("^make\\s+sure\\s+(?:i|we|you)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
     /** D3: a remember or remind task that starts with a clock or calendar verb is a direct request, and it runs. */
     private fun isDirectRequest(tail: String, name: String): Boolean =
@@ -6942,9 +6952,21 @@ class QuickIntentRouter(
          * (owner, 18 Dec 2026, PR #2730 review.)
          */
         fun wontLine(skippedClause: String): String {
-            val rest = RouterClauses.negatedRest(skippedClause) ?: return "I won't do that."
-            return "I won't $rest."
+            val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
+            // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
+            val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()
+            if (rest.isNullOrBlank() || first == null || !PLAIN_WORD_RE.matches(first) || first in NOT_A_VERB) {
+                return "I won't do that."
+            }
+            return "I won't ${rest.replace(MY_RE, "your").replace(MYSELF_RE, "yourself").replace(ME_RE, "you")}."
         }
+
+        private val YOU_DARE_RE = Regex("^you\\s+dare\\s+", RegexOption.IGNORE_CASE)
+        private val PLAIN_WORD_RE = Regex("^[a-z]+$")
+        private val MY_RE = Regex("\\bmy\\b", RegexOption.IGNORE_CASE)
+        private val MYSELF_RE = Regex("\\bmyself\\b", RegexOption.IGNORE_CASE)
+        private val ME_RE = Regex("\\bme\\b", RegexOption.IGNORE_CASE)
+        private val NOT_A_VERB = setOf("the", "a", "an", "it", "that", "this", "to", "my", "your", "me", "you", "him", "her", "them", "us", "everything", "anything", "something", "any", "some", "all", "one", "i", "we", "he", "she")
         /**
          * #2574 — [input] without its leading app-name lead. Public so feature:chat strips the same lead before its
          * deterministic replies (pronunciation, NZ terms) that the router never sees. The rule lives in [RouterLeads].
