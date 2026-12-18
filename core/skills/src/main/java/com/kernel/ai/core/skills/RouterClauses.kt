@@ -44,6 +44,7 @@ internal object RouterClauses {
     private val PAYLOAD_RE = Regex(
         "^$LEAD(?:remind\\s+(?:me|us)\\b|reminder\\b|(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder\\b" +
             "|(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\b)",
+        RegexOption.IGNORE_CASE,
     )
 
     /** "remember to X" / "don't forget to X": a bare "and" also ends the payload (owner ruling D1, 16 Dec 2026). */

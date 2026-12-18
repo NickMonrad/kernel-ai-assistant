@@ -177,8 +177,9 @@ class QuickIntentRouterRemindCancelTest {
     }
 
     @Test
-    fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
-        // Owner ruling D1: a bare "and" ends the remember payload, so the timer is outside it. The joined input falls through.
+    fun aRememberToWithAnAndCommandFallsThroughAndNoTimerRuns() {
+        // Owner ruling D1: a bare "and" ends the remember payload. The joined input is not routed as a set_timer here: it
+        // falls through (null), so no timer runs from this turn.
         val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
         assertEquals(null, routed, "the timer must not run from a remember frame, was $routed")
     }

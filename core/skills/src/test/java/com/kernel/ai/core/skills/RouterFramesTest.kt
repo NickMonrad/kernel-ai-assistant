@@ -222,6 +222,8 @@ class RouterFramesTest {
                 "I have to leave at 7, can you remind me at 6:30",
                 "I have to wake up at 6, set an alarm",
                 "don't remind me, just set a timer",
+                "don't call mum. call dad",
+                "should I set an alarm? set one for 7",
             ],
         )
         fun `joined to a command falls through unframed`(input: String) {

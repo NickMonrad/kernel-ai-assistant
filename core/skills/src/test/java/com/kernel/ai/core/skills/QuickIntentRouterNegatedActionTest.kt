@@ -215,6 +215,7 @@ class QuickIntentRouterNegatedActionTest {
             Arguments.of("can't sleep. play some rain sounds", "play_media", "query", "some rain sounds"),
             Arguments.of("set an alarm for 6am, I can't be late", "set_alarm", "hours", "6"),
             Arguments.of("set a timer for 5 minutes, not 10", "set_timer", "duration_seconds", "300"),
+            Arguments.of("set a timer for 5 minutes, and don't cancel it", "set_timer", "duration_seconds", "300"),
             Arguments.of("remind me to call mum, not dad", "add_reminder", "item", "call mum, not dad"),
             Arguments.of("turn off the torch, it's not needed", "toggle_flashlight_off", null, null),
             Arguments.of("what time is it, my alarm didn't set", "get_time", null, null),

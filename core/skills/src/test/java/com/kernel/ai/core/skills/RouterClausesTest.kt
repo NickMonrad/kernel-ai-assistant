@@ -128,6 +128,11 @@ class RouterClausesTest {
     }
 
     @Test
+    fun `a capitalised remind payload with a bare then is one payload`() {
+        assertEquals(1, split("Remind me to buy milk then cancel the alarm").size, "clauses: ${split("Remind me to buy milk then cancel the alarm")}")
+    }
+
+    @Test
     fun `a remind payload never splits at a bare connector`() {
         assertEquals(1, split("remind me to ring Aroha and turn off the heater").size)
     }
