@@ -10,7 +10,15 @@ internal object ArithmeticExpressionEvaluator {
     private const val APPROXIMATE_SCALE = 16
     private const val MAX_ROUND_SCALE = 16
     private const val MAX_EXPONENT = 1000
-    private val SQRT_CONTEXT = MathContext.DECIMAL128
+
+    // Inexact values carry rounding noise (10/3*3 is 9.99999...); floor/ceil snap to this many
+    // decimal places first so the noise does not drop a whole number (#2765).
+    private const val INEXACT_SNAP_SCALE = 12
+
+    // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap them
+    // at this many significant figures (#2765).
+    private const val MAX_EXACT_PRECISION = 16
+    private val APPROXIMATE_CONTEXT = MathContext.DECIMAL128
 
     data class Result(
         val value: BigDecimal,
@@ -29,9 +37,20 @@ internal object ArithmeticExpressionEvaluator {
         parser.skipWhitespace()
         require(parser.isAtEnd()) { "Unexpected token near '${parser.remainingInput()}'" }
 
+        // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap
+        // them at MAX_EXACT_PRECISION significant figures. The rounded value is no longer exact.
+        // Explicit round(x, n) results keep their scale and are never capped (#2765).
+        val capped = value.fixedScale == null && value.exact &&
+            value.number.scale() > 0 && value.number.precision() > MAX_EXACT_PRECISION
+        val number = if (capped) {
+            value.number.round(MathContext(MAX_EXACT_PRECISION, RoundingMode.HALF_UP))
+        } else {
+            value.number
+        }
+
         // An explicit round(x, n) keeps its trailing zeros (round(0.99999, 4) shows 1.0000).
-        val shown = if (value.fixedScale != null) value.number else value.number.normalizeForOutput()
-        return Result(shown, isApproximate = !value.exact, fixedScale = value.fixedScale)
+        val shown = if (value.fixedScale != null) number else number.normalizeForOutput()
+        return Result(shown, isApproximate = !(value.exact && !capped), fixedScale = value.fixedScale)
     }
 
     private fun normalizeInput(rawInput: String): String {
@@ -203,11 +222,26 @@ internal object ArithmeticExpressionEvaluator {
             }
             "floor" -> {
                 require(arguments.size == 1) { "floor() takes exactly 1 argument" }
-                EvaluatedNumber(arguments[0].number.setScale(0, RoundingMode.FLOOR), arguments[0].exact)
+                val argument = arguments[0]
+                // Inexact values carry rounding noise (10/3*3 is 9.99999...); snap to
+                // INEXACT_SNAP_SCALE decimal places first so the noise does not drop a whole
+                // number (#2765).
+                val snapped = if (argument.exact) {
+                    argument.number
+                } else {
+                    argument.number.setScale(INEXACT_SNAP_SCALE, RoundingMode.HALF_UP)
+                }
+                EvaluatedNumber(snapped.setScale(0, RoundingMode.FLOOR), argument.exact)
             }
             "ceil" -> {
                 require(arguments.size == 1) { "ceil() takes exactly 1 argument" }
-                EvaluatedNumber(arguments[0].number.setScale(0, RoundingMode.CEILING), arguments[0].exact)
+                val argument = arguments[0]
+                val snapped = if (argument.exact) {
+                    argument.number
+                } else {
+                    argument.number.setScale(INEXACT_SNAP_SCALE, RoundingMode.HALF_UP)
+                }
+                EvaluatedNumber(snapped.setScale(0, RoundingMode.CEILING), argument.exact)
             }
             "round" -> round(arguments)
             "sqrt" -> sqrt(arguments)
@@ -238,7 +272,7 @@ internal object ArithmeticExpressionEvaluator {
             require(arguments.size == 1) { "sqrt() takes exactly 1 argument" }
             val value = arguments[0].number
             require(value.signum() >= 0) { "sqrt() is undefined for negative numbers" }
-            val result = value.sqrt(SQRT_CONTEXT)
+            val result = value.sqrt(APPROXIMATE_CONTEXT)
             val exact = arguments[0].exact && result.multiply(result).compareTo(value) == 0
             return EvaluatedNumber(result, exact)
         }
@@ -266,10 +300,16 @@ internal object ArithmeticExpressionEvaluator {
             return try {
                 EvaluatedNumber(left.number.divide(right.number), left.exact && right.exact)
             } catch (_: ArithmeticException) {
-                EvaluatedNumber(
-                    left.number.divide(right.number, APPROXIMATE_SCALE, RoundingMode.HALF_UP),
-                    exact = false,
-                )
+                val approximate = left.number.divide(right.number, APPROXIMATE_SCALE, RoundingMode.HALF_UP)
+                // A quotient below the fixed scale rounds away to zero (1 / (3 * 10^20)); keep
+                // significant figures instead so the written formatter still has digits to show
+                // (#2765).
+                val shown = if (approximate.signum() == 0) {
+                    left.number.divide(right.number, APPROXIMATE_CONTEXT)
+                } else {
+                    approximate
+                }
+                EvaluatedNumber(shown, exact = false)
             }
         }
 

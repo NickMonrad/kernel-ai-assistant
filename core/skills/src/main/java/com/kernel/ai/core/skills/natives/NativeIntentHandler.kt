@@ -3266,7 +3266,15 @@ class NativeIntentHandler @Inject constructor(
                 "The result is ${result.value.toPlainString()}."
             }
             val spokenSummary = when {
-                result.isApproximate -> "The result is approximately ${formatSpokenApproximateArithmetic(result.value)}."
+                result.isApproximate -> {
+                    // An explicit round(x, n) speaks its own scale instead of re-rounding (#2765 review).
+                    val spoken = if (result.fixedScale != null) {
+                        result.value.toPlainString()
+                    } else {
+                        formatSpokenApproximateArithmetic(result.value)
+                    }
+                    "The result is approximately $spoken."
+                }
                 result.value.abs() >= ARITHMETIC_MILLION -> {
                     // Exact large figures get scale words so the digits are not read one by one (#2761 review).
                     val spokenLarge = formatSpokenLargeArithmetic(result.value)
@@ -3322,6 +3330,8 @@ class NativeIntentHandler @Inject constructor(
         val rounded = value.round(MathContext(3, RoundingMode.HALF_UP))
         val magnitude = rounded.abs()
         val (exponent, word) = when {
+            magnitude >= ARITHMETIC_QUINTILLION -> 18 to "quintillion"
+            magnitude >= ARITHMETIC_QUADRILLION -> 15 to "quadrillion"
             magnitude >= ARITHMETIC_TRILLION -> 12 to "trillion"
             magnitude >= ARITHMETIC_BILLION -> 9 to "billion"
             else -> 6 to "million"
@@ -3334,6 +3344,8 @@ class NativeIntentHandler @Inject constructor(
     private val ARITHMETIC_MILLION = BigDecimal("1000000")
     private val ARITHMETIC_BILLION = BigDecimal("1000000000")
     private val ARITHMETIC_TRILLION = BigDecimal("1000000000000")
+    private val ARITHMETIC_QUADRILLION = BigDecimal("1000000000000000")
+    private val ARITHMETIC_QUINTILLION = BigDecimal("1000000000000000000")
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
     // source/target keys (#2176). The first non-blank alias wins.

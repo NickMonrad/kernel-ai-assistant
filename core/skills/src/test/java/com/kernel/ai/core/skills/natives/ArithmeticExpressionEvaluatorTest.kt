@@ -48,6 +48,30 @@ class ArithmeticExpressionEvaluatorTest {
     }
 
     @Test
+    fun `evaluate floors inexact products without dropping whole numbers`() {
+        val result = ArithmeticExpressionEvaluator.evaluate("floor(10/3*3)")
+
+        assertEquals("10", result.value.toPlainString())
+        assertTrue(result.isApproximate)
+    }
+
+    @Test
+    fun `evaluate caps exact fractional results at sixteen significant figures`() {
+        val result = ArithmeticExpressionEvaluator.evaluate("2^-50")
+
+        assertEquals("8.881784197001252E-16", result.value.toString())
+        assertTrue(result.isApproximate)
+    }
+
+    @Test
+    fun `evaluate keeps significant figures for quotients below the approximate scale`() {
+        val result = ArithmeticExpressionEvaluator.evaluate("1 / (3 * 10^20)")
+
+        assertEquals("3.333333333333333333333333333333333E-21", result.value.toString())
+        assertTrue(result.isApproximate)
+    }
+
+    @Test
     fun `evaluate rejects malformed expressions cleanly`() {
         val error = assertThrows(IllegalArgumentException::class.java) {
             ArithmeticExpressionEvaluator.evaluate("2 + )")

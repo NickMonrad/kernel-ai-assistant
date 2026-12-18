@@ -5121,7 +5121,26 @@ class NativeIntentHandlerTest {
     @Test
     fun `calculate_arithmetic shows explicit round scale without re-rounding`() {
         assertEquals("The result is approximately 3.333333.", arithmeticContent("round(10/3, 6)"))
-        assertEquals("The result is approximately 3.33.", arithmeticSpoken("round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticSpoken("round(10/3, 6)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact results above trillion with scale words`() {
+        assertEquals("The result is 10 quadrillion.", arithmeticSpoken("10000000000000000"))
+        assertEquals("The result is 1 quintillion.", arithmeticSpoken("1000000000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic floors inexact products without dropping whole numbers`() {
+        assertEquals("The result is approximately 10.", arithmeticContent("floor(10/3*3)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny quotients readable instead of rounding to zero`() {
+        assertEquals(
+            "The result is approximately 0.000000000000000000003333.",
+            arithmeticContent("1 / (3 * 10^20)"),
+        )
     }
 
     @Test
