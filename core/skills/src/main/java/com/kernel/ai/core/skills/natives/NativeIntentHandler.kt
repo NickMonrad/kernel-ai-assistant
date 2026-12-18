@@ -56,6 +56,7 @@ import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.ImportantDateRecovery
+import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 import com.kernel.ai.core.skills.intent.CalendarHour
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.permissions.CapabilityKey
@@ -4175,49 +4176,23 @@ internal fun correctMonthSpelling(input: String): String {
     }
 }
 
+/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. */
+private const val DATE_MONTH_WORD =
+    "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+private val SPOKEN_DAY_AT_START = Regex("""(?i)^${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b|$)""")
+private val SPOKEN_DAY_BEFORE_MONTH = Regex("""(?i)\b${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b)""")
+private val SPOKEN_DAY_AFTER_MONTH = Regex("""(?i)\b($DATE_MONTH_WORD)\s+(${SpokenDayOrdinals.PATTERN})(?=\s|$)""")
+
+/**
+ * A spoken day ordinal in a date, read as its day number (#2729): at the start ("twentieth of december", "twenty-fifth
+ * december"), before a month ("the twentieth of december"), or after a month ("december twenty fifth"). Any other word
+ * is left as it is, so "first" elsewhere in a date string is not a day.
+ */
 internal fun normalizeOrdinalWordDatePrefix(input: String): String {
-    val normalized = input.lowercase()
-        .replace("-", " ")
-        .replace(Regex("""\s+"""), " ")
-        .trim()
-    val ordinalWords = mapOf(
-        "first" to 1,
-        "second" to 2,
-        "third" to 3,
-        "fourth" to 4,
-        "fifth" to 5,
-        "sixth" to 6,
-        "seventh" to 7,
-        "eighth" to 8,
-        "ninth" to 9,
-        "tenth" to 10,
-        "eleventh" to 11,
-        "twelfth" to 12,
-        "thirteenth" to 13,
-        "fourteenth" to 14,
-        "fifteenth" to 15,
-        "sixteenth" to 16,
-        "seventeenth" to 17,
-        "eighteenth" to 18,
-        "nineteenth" to 19,
-        "twentieth" to 20,
-        "twenty first" to 21,
-        "twenty second" to 22,
-        "twenty third" to 23,
-        "twenty fourth" to 24,
-        "twenty fifth" to 25,
-        "twenty sixth" to 26,
-        "twenty seventh" to 27,
-        "twenty eighth" to 28,
-        "twenty ninth" to 29,
-        "thirtieth" to 30,
-        "thirty first" to 31,
-    )
-    val matched = ordinalWords.entries
-        .sortedByDescending { it.key.length }
-        .firstOrNull { normalized == it.key || normalized.startsWith("${it.key} ") }
-        ?: return input
-    return input.replaceFirst(Regex("""(?i)^${Regex.escape(matched.key)}\b"""), matched.value.toString())
+    val atStart = SPOKEN_DAY_AT_START.replace(input) { SpokenDayOrdinals.dayDigits(it.value) }
+    val beforeMonth = SPOKEN_DAY_BEFORE_MONTH.replace(atStart) { SpokenDayOrdinals.dayDigits(it.value) }
+    return SPOKEN_DAY_AFTER_MONTH.replace(beforeMonth) { "${it.groupValues[1]} ${SpokenDayOrdinals.dayDigits(it.groupValues[2])}" }
 }
 
 internal fun parseImportantDateInput(input: String): ParsedImportantDateInput? {

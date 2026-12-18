@@ -20,6 +20,7 @@ import com.kernel.ai.core.skills.intent.ExtractionResult
 import com.kernel.ai.core.skills.intent.IntentContract
 import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
+import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
 internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 internal const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
@@ -7387,15 +7388,8 @@ class QuickIntentRouter(
          * January", "3 January"), a month and day ("January 3"), or "christmas day". Ordinal suffixes are required, so
          * "the 20 dollars" is not a date. Each form is one group, read by [reminderDateToken].
          */
-        /**
-         * A spoken day ordinal, "first" to "thirty-first", with or without a space or hyphen ("twenty first", "twenty-first",
-         * "twentyfirst"). Speech-to-text writes day ordinals as words (#2729). A bare word is read only in a date position
-         * (after "the", next to a month, or before "of"), so "first thing tomorrow" is not a date.
-         */
-        private const val DAY_WORD =
-            "(?:twenty[\\s-]?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirty[\\s-]?first|twentieth|thirtieth|" +
-                "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|" +
-                "sixteenth|seventeenth|eighteenth|nineteenth)"
+        /** A spoken day ordinal, "first" to "thirty-first" (#2729). See [SpokenDayOrdinals]. */
+        private const val DAY_WORD = SpokenDayOrdinals.PATTERN
 
         /** A day of the month as a digit ordinal ("20th", "20") or a spoken ordinal (#2729). */
         private const val REMIND_DAY = "(?:\\d{1,2}(?:st|nd|rd|th)?|$DAY_WORD)"
@@ -7482,7 +7476,7 @@ class QuickIntentRouter(
             // "next tuesday the 5th": the date is the 5th; the weekday and "this"/"next" are not part of the date (#2698).
             // A spoken ordinal ("the twentieth") reads as its digit ordinal ("the 20th"), so both forms give one reply (#2729).
             val spoken = raw.trim().lowercase().replace(Regex("""\s+"""), " ")
-            val words = DAY_WORD_RE.replace(spoken) { ordinalOf(DAY_WORD_VALUES.getValue(it.value)) }.split(" ")
+            val words = SpokenDayOrdinals.withDayDigits(spoken).split(" ")
                 .filter { it != "the" && it != "this" && it != "next" && it !in WEEKDAY_WORDS_FOR_DATE }
             if (words == listOf("christmas", "day")) return "Christmas"
             return words.joinToString(" ") { word ->
@@ -7492,23 +7486,6 @@ class QuickIntentRouter(
                     word[0].isDigit() -> word
                     else -> word.replaceFirstChar { it.uppercase() }
                 }
-            }
-        }
-
-        /** A spoken day ordinal in a date, as [DAY_WORD] matches it (#2729). */
-        private val DAY_WORD_RE = Regex("""\b$DAY_WORD\b""", RegexOption.IGNORE_CASE)
-
-        /** The day number of each spoken ordinal in [DAY_WORD], keyed by the text as said (#2729). */
-        private val DAY_WORD_VALUES: Map<String, Int> = buildMap {
-            val units = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth")
-            units.forEachIndexed { i, word -> put(word, i + 1) }
-            listOf("tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth")
-                .forEachIndexed { i, word -> put(word, i + 10) }
-            put("twentieth", 20)
-            put("thirtieth", 30)
-            for (sep in listOf(" ", "-", "")) {
-                units.forEachIndexed { i, word -> put("twenty$sep$word", 21 + i) }
-                put("thirty${sep}first", 31)
             }
         }
 
