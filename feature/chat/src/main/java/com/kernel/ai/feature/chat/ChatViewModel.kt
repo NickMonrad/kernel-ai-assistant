@@ -456,6 +456,8 @@ class ChatViewModel @Inject constructor(
 
     /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
     private fun applyOrchTestOverride(text: String, route: QuickIntentRouter.RouteResult): Pair<QuickIntentRouter.RouteResult, String> {
+        // Fail-safe (ADR 0023 step 2, a2.1a): every real route passes here, so a joined request is never run from this path.
+        failSafeJoinedRoute(route, text)?.let { return it }
         if (!BuildConfig.DEBUG || !text.startsWith("__orchtest:")) return route to text
         val clean = text.removePrefix("__orchtest:")
         val colon = clean.indexOf(':')
@@ -3856,8 +3858,8 @@ class ChatViewModel @Inject constructor(
                         routeResult.intent
                     }
                 }
-                // ADR 0023 step 2 (a2.1a): the router does not emit a joined request yet, and chat does not run one until
-                // a2.1b. A Clauses here would be a bug. A framed fail-safe here would overflow sendMessage's JVM method size.
+                // A Clauses never reaches this branch: applyOrchTestOverride turns it into a framed fall-through first
+                // (ADR 0023 step 2, a2.1a). The branch exists only so the when is exhaustive.
                 is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
@@ -7320,3 +7322,21 @@ internal fun SkillResult.lockGateHoldText(): String? =
     (this as? SkillResult.Failure)
         ?.takeIf { it.technicalDetail == "locked_refused" || it.technicalDetail == "locked_voice_yes" }
         ?.error
+
+/**
+ * The fail-safe for a joined request that reaches chat before a2.1b runs it (ADR 0023 step 2, a2.1a). It becomes an
+ * unsafe framed fall-through, so the framed gate arms and the model gets no mutating tool. Null when [route] is not a
+ * joined request. It sits outside sendMessage, so it does not add to that method's size.
+ */
+internal fun failSafeJoinedRoute(
+    route: QuickIntentRouter.RouteResult,
+    text: String,
+): Pair<QuickIntentRouter.RouteResult, String>? =
+    if (route is QuickIntentRouter.RouteResult.Clauses) {
+        QuickIntentRouter.RouteResult.FallThrough(
+            input = route.input,
+            frame = QuickIntentRouter.FallThroughFrame.UnsafeClauses,
+        ) to text
+    } else {
+        null
+    }

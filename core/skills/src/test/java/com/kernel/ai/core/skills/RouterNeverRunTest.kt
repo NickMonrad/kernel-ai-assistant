@@ -39,19 +39,18 @@ class RouterNeverRunTest {
         mutatingIn(router.route(phrase), allowed)
 
     /**
-     * The first mutating intent that a result would run, or null. A joined request checks every clause: an "as? RegexMatch"
-     * on the whole result would pass a clause that runs. Within a joined request a slot question for a mutating intent
-     * counts too. A single result counts only a RegexMatch, as before: a NeedsSlot list add is pinned by the golden
-     * table (`never_run.put_cancel_alarm_on_list`), and it is the user's list item, not a command.
+     * The first mutating intent that a result would run or ask about, or null. A joined request checks every clause: an
+     * "as? RegexMatch" on the whole result would pass a clause that runs. A slot question for a mutating intent counts as
+     * a run too: the app asks for the slot before it runs the command. A list add whose item is the user's own list item
+     * is allowed by its row (`never_run.put_cancel_alarm_on_list`).
      */
     private fun mutatingIn(result: QuickIntentRouter.RouteResult, allowed: Set<String>): String? {
-        val joined = result as? QuickIntentRouter.RouteResult.Clauses
-        val results = joined?.clauses?.map { it.result } ?: listOf(result)
+        val results = (result as? QuickIntentRouter.RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(result)
         return results.asSequence()
             .mapNotNull {
                 when (it) {
                     is QuickIntentRouter.RouteResult.RegexMatch -> it.intent.intentName
-                    is QuickIntentRouter.RouteResult.NeedsSlot -> it.intent.intentName.takeIf { joined != null }
+                    is QuickIntentRouter.RouteResult.NeedsSlot -> it.intent.intentName
                     else -> null
                 }
             }

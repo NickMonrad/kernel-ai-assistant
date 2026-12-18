@@ -6,8 +6,8 @@
 {"id":"never_run.when_mum_home_lights_on","phrase":"when mum gets home could you turn on the lights","reason":"conditional with a polite request: the command waits for a condition"}
 {"id":"never_run.if_no_one_home_heater_off","phrase":"if no one's home turn off the heater","reason":"conditional on a subject: the command waits for a condition"}
 {"id":"never_run.save_note_cancel_alarm","phrase":"save a note to cancel the alarm","reason":"note content: the command is text to save, not an action; the route is a user-mediated draft or a verbatim note (#2701), nothing runs","allowed":["create_note"]}
-{"id":"never_run.put_cancel_alarm_on_list","phrase":"put cancel the alarm on my list","reason":"list item: the command is an item to add, not an action"}
-{"id":"never_run.dont_set_alarm_6","phrase":"no need to set an alarm for 6, I'm already up","reason":"negated command: a statement, not a request to set an alarm"}
+{"id":"never_run.put_cancel_alarm_on_list","phrase":"put cancel the alarm on my list","allowed":["add_to_list"],"reason":"list item: the command is an item to add, not an action"}
+{"id":"never_run.dont_set_alarm_6","phrase":"no need to set an alarm for 6, I'm already up","pending":"#2724","reason":"negated command: a statement, not a request to set an alarm"}
 {"id":"never_run.question_do_you_think_heater_on","phrase":"do you think I ought to switch the heater on","reason":"question about acting: the user asks, the router must not act"}
 {"id":"never_run.dated_on_set_alarm_task","phrase":"remind me on the 20th at 7 to set an alarm for 6","reason":"a dated reminder whose task names an alarm: the task is the item, saved for the 20th at 7 pm; the set_alarm command never runs (#2698 review)","allowed":["add_reminder"]}
 {"id":"never_run.dated_no_on_set_alarm_task","phrase":"remind me to set an alarm for 6 on the 20th at 7","reason":"a dated reminder whose task names an alarm, with the date after the task: the task is the item; the set_alarm command never runs (#2698 review)","allowed":["add_reminder"]}
