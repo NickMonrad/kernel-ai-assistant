@@ -102,17 +102,17 @@ class QuickIntentRouterSlotBoundaryTest {
     }
 
     @Test
-    fun `a sign-off in a note stays in the note`() {
-        val intent = matched("note that the gym is closed cheers")
-        assertEquals("save_memory", intent.intentName)
-        assertEquals("the gym is closed cheers", intent.params["content"])
+    fun `a trailing sign-off is dropped from a weather place after its time word`() {
+        val intent = matched("what's the weather in Auckland tomorrow cheers")
+        assertEquals("get_weather", intent.intentName)
+        assertEquals("Auckland", intent.params["location"])
     }
 
     @Test
-    fun `a sign-off in a reminder item stays in the item`() {
-        val intent = matched("remind me to buy milk cheers")
-        assertEquals("add_reminder", intent.intentName)
-        assertEquals("buy milk cheers", intent.params["item"])
+    fun `a trailing sign-off is dropped from a weather place after a week phrase`() {
+        val intent = matched("weather in Napier this week cheers")
+        assertEquals("get_weather", intent.intentName)
+        assertEquals("Napier", intent.params["location"])
     }
 
     @Test

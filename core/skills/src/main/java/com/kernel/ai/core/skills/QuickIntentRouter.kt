@@ -6252,7 +6252,7 @@ class QuickIntentRouter(
     }
 
     /**
-     * Slot params that name a thing: a smart-home device and a weather place. Their values end where the content ends.
+     * Slot params that name a thing: a smart-home device and a place (weather or time). Their values end where the content ends.
      * Dictated text (message bodies, memory and note text, call contacts, media queries, list and reminder items) is not
      * listed, so it keeps the user's words (`pattern:slot_boundary`, #2657). A label is not listed yet (#2657 follow-up).
      */
@@ -6272,7 +6272,16 @@ class QuickIntentRouter(
         }
         if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS }) return result
         val ended = intent.params.mapValues { (key, value) ->
-            if (key in SLOT_BOUNDARY_PARAMS) RouterLeads.stripTrailingSignOffs(value) else value
+            if (key !in SLOT_BOUNDARY_PARAMS) return@mapValues value
+            val stripped = RouterLeads.stripTrailingSignOffs(value)
+            // The weather location was cleaned of its time words before the sign-off was removed ("Auckland tomorrow cheers").
+            // Clean it again, and keep the value if that would leave nothing.
+            val retimed = if (intent.intentName == "get_weather" && stripped != value) {
+                stripWeatherTemporal(stripped).takeIf { it.isNotBlank() } ?: stripped
+            } else {
+                stripped
+            }
+            retimed
         }
         if (ended == intent.params) return result
         val endedIntent = intent.copy(params = ended)
