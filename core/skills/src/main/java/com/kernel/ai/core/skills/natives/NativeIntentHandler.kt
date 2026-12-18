@@ -4272,6 +4272,41 @@ internal fun correctMonthSpelling(input: String): String {
     }
 }
 
+/**
+ * Canonicalises abbreviated month names to their full form (#2774). The router's important-date value pattern
+ * accepts "jan fifth" and "sept 20th", but the MMMM formatters in [parseImportantDateInput] only read full month
+ * names, so those dates routed and then failed with "Could not parse date". Each abbreviation is matched as a whole
+ * word, with or without a trailing full stop ("Dec. 25"), and only inside [parseImportantDateInput] — a value
+ * already routed as a date — so a "jan" or "mar" that is not a month is never rewritten anywhere else. Exact
+ * matches only: short words are never fuzzy-corrected here.
+ */
+internal fun canonicaliseMonthAbbreviations(input: String): String =
+    MONTH_ABBREVIATION_RE.replace(input) { match ->
+        MONTH_ABBREVIATIONS[match.groupValues[1].lowercase()] ?: match.value
+    }
+
+private val MONTH_ABBREVIATIONS = mapOf(
+    "jan" to "January",
+    "feb" to "February",
+    "mar" to "March",
+    "apr" to "April",
+    "jun" to "June",
+    "jul" to "July",
+    "aug" to "August",
+    "sept" to "September",
+    "sep" to "September",
+    "oct" to "October",
+    "nov" to "November",
+    "dec" to "December",
+)
+
+/** Whole-word abbreviations only: the trailing `\b` keeps "january", "jane" and "march" out, and the optional full
+ * stop reads "Dec. 25". "sept" precedes "sep" so the longer abbreviation wins. ICU-compatible: no lookaround. */
+private val MONTH_ABBREVIATION_RE = Regex(
+    """\b(jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b\.?""",
+    RegexOption.IGNORE_CASE,
+)
+
 /** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. Shared with the router's
  * important-date value pattern (#2741) so a month-then-spoken-ordinal date routes and parses the same everywhere. */
 internal const val DATE_MONTH_WORD =
@@ -4294,7 +4329,7 @@ internal fun normalizeOrdinalWordDatePrefix(input: String): String {
 
 internal fun parseImportantDateInput(input: String): ParsedImportantDateInput? {
     val sanitized = normalizeOrdinalWordDatePrefix(
-        correctMonthSpelling(input).trim()
+        correctMonthSpelling(canonicaliseMonthAbbreviations(input)).trim()
             .replace(Regex("""\b(\d{1,2})(st|nd|rd|th)\b""", RegexOption.IGNORE_CASE), "$1")
             .replace(",", "")
             .replace(Regex("""^(the|a|an)\s+""", RegexOption.IGNORE_CASE), ""),
