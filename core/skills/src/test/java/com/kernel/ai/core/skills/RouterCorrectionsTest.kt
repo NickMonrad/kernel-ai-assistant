@@ -1,33 +1,54 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.router.RouterGolden
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * pattern:self_correction (#2659): the last value wins. A value-only correction after "no sorry", "I mean" or "actually"
- * replaces the last value before the marker. Anything else is left as typed.
+ * pattern:self_correction (#2659): the last value wins for a time slot. A value-only correction after "no sorry", "I mean"
+ * or "actually" replaces the time before the marker. Payloads and every other intent keep the user's words.
  */
 class RouterCorrectionsTest {
 
-    private fun assertRoutesLike(expected: String, corrected: String) {
-        val router = QuickIntentRouter()
+    private val router = QuickIntentRouter()
+
+    /** [input] routes the same as [expected] said alone. */
+    private fun assertRoutesLike(expected: String, input: String) {
         assertEquals(
             RouterGolden.describe(router.route(expected)),
-            RouterGolden.describe(router.route(corrected)),
-            "\"$corrected\" should route as \"$expected\"",
+            RouterGolden.describe(router.route(input)),
+            "\"$input\" should route as \"$expected\"",
         )
     }
+
+    /**
+     * [input] routes exactly as it does on the plain (uncorrected) route. With [checkResolve], the resolver leaves it as typed
+     * too; a payload may be resolved (its text is never used, because only a time intent accepts a correction).
+     */
+    private fun assertUnchanged(input: String, checkResolve: Boolean = true) {
+        if (checkResolve) assertEquals(input.trim(), RouterCorrections.resolve(input))
+        assertEquals(
+            RouterGolden.describe(router.routeSingleUncorrected(input)),
+            RouterGolden.describe(router.route(input)),
+            "\"$input\" must route as typed",
+        )
+    }
+
+    // ── time slots are corrected ────────────────────────────────────────────
 
     @Test
     fun `no sorry replaces the alarm time with the value after it`() {
         assertEquals("set an alarm for 7", RouterCorrections.resolve("set an alarm for 6 no sorry 7"))
+        assertRoutesLike("set an alarm for 7", "set an alarm for 6 no sorry 7")
     }
 
     @Test
-    fun `actually with make it replaces a spoken timer duration and keeps its unit as digits`() {
+    fun `actually with make it replaces a spoken timer duration and keeps its unit`() {
         assertEquals("set a timer for 15 minutes", RouterCorrections.resolve("set a timer for ten minutes actually make it fifteen"))
+        assertRoutesLike("set a timer for 15 minutes", "set a timer for ten minutes actually make it fifteen")
     }
 
     @Test
@@ -36,38 +57,130 @@ class RouterCorrectionsTest {
     }
 
     @Test
+    fun `I mean with a comma before the value replaces the duration`() {
+        assertRoutesLike("set a timer for 10 minutes", "set a timer for 5 minutes, I mean, 10")
+    }
+
+    @Test
+    fun `i mean in lower case replaces a reminder time`() {
+        assertRoutesLike("remind me to buy eggs at 7", "remind me to buy eggs at 6 i mean 7")
+    }
+
+    @Test
+    fun `the whole clock value is replaced, not its fraction`() {
+        assertEquals("set an alarm for 7", RouterCorrections.resolve("set an alarm for 6.30 actually 7"))
+        assertRoutesLike("set an alarm for 7", "set an alarm for 6.30 actually 7")
+    }
+
+    @Test
+    fun `the meridiem of the replaced value is kept when the correction has none`() {
+        assertEquals("set an alarm for 8am", RouterCorrections.resolve("set an alarm for 7:30am actually 8"))
+        assertRoutesLike("set an alarm for 8am", "set an alarm for 7:30am actually 8")
+    }
+
+    @Test
+    fun `the meridiem of the correction is used when it has one`() {
+        assertEquals("set an alarm for 7pm", RouterCorrections.resolve("set an alarm for 6 no sorry 7pm"))
+        assertRoutesLike("set an alarm for 7pm", "set an alarm for 6 no sorry 7pm")
+    }
+
+    @Test
+    fun `a correction keeps the meridiem of the value it replaces`() {
+        assertEquals("set an alarm for 8am", RouterCorrections.resolve("set an alarm for 7am no sorry 8"))
+        assertRoutesLike("set an alarm for 8am", "set an alarm for 7am no sorry 8")
+    }
+
+    @Test
     fun `the last marker wins when two corrections are said`() {
         assertEquals("set an alarm for 8", RouterCorrections.resolve("set an alarm for 6 no sorry 7 actually 8"))
     }
 
     @Test
-    fun `a correction that is a command, not a value, is left as typed`() {
-        assertEquals("set an alarm for 6 actually I need to get up", RouterCorrections.resolve("set an alarm for 6 actually I need to get up"))
+    fun `a correction inside a joined request replaces only its own clause time`() {
+        val result = router.route("add milk to my shopping list and set a timer for 10 minutes actually 15")
+        val clauses = assertInstanceOf(RouteResult.Clauses::class.java, result)
+        assertEquals(
+            RouterGolden.describe(router.route("set a timer for 15 minutes")),
+            RouterGolden.describe(clauses.clauses.last().result),
+        )
+    }
+
+    // ── non-time payloads and ambiguous shapes stay as typed ────────────────
+
+    @Test
+    fun `a text body keeps the words the user said`() {
+        assertUnchanged("text Sam I'll be there at 6 I mean 7", checkResolve = false)
     }
 
     @Test
-    fun `actually used in a sentence with no value before it is left as typed`() {
-        assertEquals("I actually want an alarm for 7", RouterCorrections.resolve("I actually want an alarm for 7"))
+    fun `an email body keeps the words the user said`() {
+        assertUnchanged("email Jo the meeting is at 3 I mean 4", checkResolve = false)
     }
 
     @Test
-    fun `a marker with no corrected value after it changes nothing`() {
-        assertEquals("set an alarm for 6 no sorry", RouterCorrections.resolve("set an alarm for 6 no sorry"))
+    fun `a memory keeps the words the user said`() {
+        assertUnchanged("remember my pin is 4 actually 5", checkResolve = false)
     }
 
     @Test
-    fun `an input with no marker is unchanged`() {
-        assertEquals("set a timer for 5 minutes", RouterCorrections.resolve("  set a timer for 5 minutes  "))
+    fun `a note keeps the words the user said`() {
+        assertUnchanged("note that the score was 3 no sorry 4", checkResolve = false)
     }
 
     @Test
-    fun `a corrected alarm routes as the corrected alarm said alone`() {
-        assertRoutesLike("set an alarm for 7", "set an alarm for 6 no sorry 7")
+    fun `a media query keeps the words the user said`() {
+        assertUnchanged("play track 3 no sorry 4", checkResolve = false)
     }
 
     @Test
-    fun `a corrected timer routes as the corrected timer said alone`() {
-        assertRoutesLike("set a timer for 15 minutes", "set a timer for ten minutes actually make it fifteen")
+    fun `a call keeps the number the user said`() {
+        assertUnchanged("call 021 555 12 actually 13", checkResolve = false)
+    }
+
+    @Test
+    fun `a label with no before the value is not a time slot`() {
+        assertUnchanged("set an alarm for 7 for no one actually 8")
+    }
+
+    @Test
+    fun `a label that ends in one is not a time slot`() {
+        assertUnchanged("set a timer for 5 minutes for the big one actually 10")
+    }
+
+    @Test
+    fun `one inside a list item is not a value`() {
+        assertUnchanged("add one apple to my shopping list actually two")
+    }
+
+    @Test
+    fun `a calculation keeps its words`() {
+        assertUnchanged("what's 5 times 6 actually 7")
+    }
+
+    @Test
+    fun `a reminder whose value is not at the end before the marker is ambiguous and stays as typed`() {
+        assertUnchanged("remind me at 5 to take 2 pills actually 6")
+    }
+
+    @Test
+    fun `actually as a sentence adverb is not a correction`() {
+        assertUnchanged("actually, what's the weather")
+    }
+
+    @Test
+    fun `I mean as a phrase after a command is not a value correction`() {
+        assertUnchanged("remind me to call Mum, I mean it")
+    }
+
+    @Test
+    fun `actually in a note is not a correction`() {
+        assertUnchanged("note that I actually like coffee")
+    }
+
+    @Test
+    fun `a paste over the paste limit is never corrected`() {
+        val input = "set an alarm for 6 no sorry 7 " + "x ".repeat(RouterClauses.PASTE_CHARS)
+        assertEquals(input.trim(), RouterCorrections.resolve(input))
     }
 
     @Test

@@ -1,22 +1,28 @@
 package com.kernel.ai.core.skills
 
 /**
- * Pattern `pattern:self_correction` (#2659, catalogue 16 Dec 2026): the last value wins. A speaker corrects a value they
- * have just said: "set an alarm for 6 no sorry 7" is "set an alarm for 7". Runs on the lead-stripped input, before the
- * clause split, so every later step sees the corrected text.
+ * Pattern `pattern:self_correction` (#2659, catalogue 16 Dec 2026): the last value wins. A speaker corrects a time or
+ * duration they have just said: "set an alarm for 6 no sorry 7" is "set an alarm for 7".
  *
- * The rule. The correction markers are "no sorry", "I mean" and "actually", said mid-utterance. When the text after the
- * last marker is only a value ("7", "make it fifteen", "fifteen minutes"), the last value before the marker is replaced
- * by it. Any other tail (a command, a longer sentence) leaves the input unchanged, so a real "actually" stays as typed.
- * Each applied correction removes one marker, so the loop ends.
+ * The rule runs per clause, inside `QuickIntentRouter.routeSingle`, and only changes the time slot of an alarm, timer
+ * or reminder. It never rewrites the user's text for any other intent: payloads (texts, emails, memories, notes, calls,
+ * media queries, list items, sums) keep the words the user said, and so does any hand-off to the model.
+ *
+ * The rule. The correction markers are "no sorry", "I mean" and "actually", said mid-utterance. The text after the last
+ * marker must be only a value, with an optional unit and meridiem ("7", "make it fifteen", "7pm", "fifteen minutes").
+ * The value it replaces must sit at the END of the text before the marker, right after a time preposition ("for",
+ * "at", "until", "till", "by", "past"), so "for no one" or "for the big one" or "at 5 to take 2 pills" are never
+ * corrected. The whole value ("6.30", "ten minutes") is replaced; the unit and meridiem are kept unless the correction
+ * gives its own. Each applied correction removes one marker, so the loop ends. Inputs over the paste limit are never
+ * corrected.
  *
  * Android ICU-safe: no lookbehind, no inline flags, no Unicode character class (#1968).
  */
 internal object RouterCorrections {
 
-    /** A value that a slot can take: digits (with an optional clock colon), or a spoken number up to sixty. */
+    /** A value that a time slot can take: digits (with a clock colon or point), or a spoken number up to sixty. */
     private const val VALUE =
-        "(?:\\d{1,2}(?::\\d{2})?" +
+        "(?:\\d{1,2}(?:[:.]\\d{2})?" +
             "|(?:twenty|thirty|forty|fifty|sixty)(?:[\\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?" +
             "|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen" +
             "|sixteen|seventeen|eighteen|nineteen|twenty)"
@@ -24,18 +30,29 @@ internal object RouterCorrections {
     /** A duration unit after a value ("ten minutes"). */
     private const val UNIT = "(?:\\s+(?:seconds?|minutes?|mins?|hours?|hrs?)\\b)"
 
+    /** A meridiem after a clock value ("7pm", "7 am"). */
+    private const val MERIDIEM = "(?:\\s*(?:a\\.m\\.|p\\.m\\.|am|pm))"
+
     /** The correction marker, said mid-utterance: "no sorry", "I mean" or "actually", then the corrected value. */
     private val MARKER_RE = Regex("\\s(?:no,?\\s+sorry|i\\s+mean|actually)\\b,?\\s*", RegexOption.IGNORE_CASE)
 
-    /** The value and its unit in the text before a marker: the candidates the correction replaces. */
-    private val HEAD_VALUE_RE = Regex("\\b($VALUE\\b)($UNIT)?", RegexOption.IGNORE_CASE)
+    /**
+     * The time slot at the end of the text before a marker: a time preposition (or an earlier marker word, so a chain of
+     * corrections works: "6 no sorry 7 actually 8"), the value (group 1), an optional unit (group 2) and an optional
+     * meridiem (group 3).
+     */
+    private val SLOT_AT_END_RE = Regex(
+        "(?:^|\\s)(?:for|at|until|till|by|past|sorry|mean|actually)\\s+($VALUE)($UNIT)?($MERIDIEM)?$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
-     * A value-only correction: optional filler ("make it", "it's", "at", "for"), then the value, an optional unit and an
-     * optional "instead". Anything else after a marker is not a correction.
+     * A value-only correction: optional filler ("make it", "it's", "at", "for"), then the value (group 1), an optional
+     * unit (group 2), an optional meridiem (group 3) and an optional "instead". Anything else after a marker is not a
+     * correction.
      */
     private val CORRECTION_RE = Regex(
-        "^(?:(?:make\\s+it|it['\\u2019]s|it\\s+is|at|for|to|just|say)\\s+)*($VALUE\\b)($UNIT)?(?:\\s+instead)?[.!?]?$",
+        "^(?:(?:make\\s+it|it['\\u2019]s|it\\s+is|at|for|to|just|say)\\s+)*($VALUE)($UNIT)?($MERIDIEM)?(?:\\s+instead)?[.!?]?$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -48,27 +65,31 @@ internal object RouterCorrections {
 
     /** The value as digits, so the routing regexes (which read digits) take a spoken correction: "fifteen" → "15". */
     private fun digits(value: String): String {
-        if (value.all { it.isDigit() || it == ':' }) return value
+        if (value.all { it.isDigit() || it == ':' || it == '.' }) return value
         val words = value.lowercase().split(Regex("[\\s-]+"))
         return words.sumOf { NUMBER_WORDS[it] ?: 0 }.toString()
     }
 
     /**
-     * [input] with each self-correction applied. Input with no marker, or whose tail after the last marker is not a value,
-     * comes back unchanged (trimmed).
+     * [input] with each self-correction of a time slot applied. Input with no marker, a tail that is not a value, or a
+     * marker with no time slot before it comes back unchanged (trimmed). Input over [RouterClauses.PASTE_CHARS] is
+     * returned unchanged: it is a paste, not a dictated command.
      */
     fun resolve(input: String): String {
-        var text = input.trim()
+        val start = input.trim()
+        if (start.length > RouterClauses.PASTE_CHARS) return start
+        var text = start
         while (true) {
             val marker = MARKER_RE.findAll(text).lastOrNull() ?: return text
             val head = text.substring(0, marker.range.first).trimEnd(',', ';')
             val tail = text.substring(marker.range.last + 1).trim()
             val correction = CORRECTION_RE.matchEntire(tail) ?: return text
-            val target = HEAD_VALUE_RE.findAll(head).lastOrNull() ?: return text
-            // A unit that the correction does not give keeps the unit of the value it replaces ("ten minutes" → "fifteen minutes").
-            val unit = correction.groups[2]?.value ?: target.groups[2]?.value ?: ""
-            val replacement = digits(correction.groupValues[1]) + unit
-            text = head.substring(0, target.range.first) + replacement + head.substring(target.range.last + 1)
+            val slot = SLOT_AT_END_RE.find(head) ?: return text
+            val value = slot.groups[1] ?: return text
+            // A unit or meridiem the correction does not give keeps the one the replaced value had.
+            val unit = correction.groups[2]?.value ?: slot.groups[2]?.value ?: ""
+            val meridiem = correction.groups[3]?.value ?: slot.groups[3]?.value ?: ""
+            text = head.substring(0, value.range.first) + digits(correction.groupValues[1]) + unit + meridiem
         }
     }
 }
