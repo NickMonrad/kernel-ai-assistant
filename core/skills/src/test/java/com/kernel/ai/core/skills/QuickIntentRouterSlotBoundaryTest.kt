@@ -122,4 +122,39 @@ class QuickIntentRouterSlotBoundaryTest {
         assertEquals("milk", intent.params["item"])
         assertEquals("shopping list", intent.params["list_name"])
     }
+
+    @Test
+    fun `a trailing sign-off is dropped from a timer label`() {
+        val intent = matched("set a timer for 5 minutes called pasta cheers")
+        assertEquals("set_timer", intent.intentName)
+        assertEquals("pasta", intent.params["label"])
+    }
+
+    @Test
+    fun `a trailing sign-off is dropped from an alarm label`() {
+        val intent = matched("set an alarm for 7 called brekkie cheers")
+        assertEquals("set_alarm", intent.intentName)
+        assertEquals("brekkie", intent.params["label"])
+    }
+
+    @Test
+    fun `a label that would be empty after stripping is kept`() {
+        val intent = matched("set a timer for 5 minutes called cheers")
+        assertEquals("set_timer", intent.intentName)
+        assertEquals("cheers", intent.params["label"])
+    }
+
+    @Test
+    fun `a sign-off word in the middle of a timer label is kept`() {
+        val intent = matched("set a timer for 5 minutes called thanks bowl")
+        assertEquals("set_timer", intent.intentName)
+        assertEquals("thanks bowl", intent.params["label"])
+    }
+
+    @Test
+    fun `a sign-off word in the middle of an alarm label is kept`() {
+        val intent = matched("set an alarm for 7 called ta bowl")
+        assertEquals("set_alarm", intent.intentName)
+        assertEquals("ta bowl", intent.params["label"])
+    }
 }

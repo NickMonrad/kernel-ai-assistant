@@ -6256,7 +6256,7 @@ class QuickIntentRouter(
      * Dictated text (message bodies, memory and note text, call contacts, media queries, list and reminder items) is not
      * listed, so it keeps the user's words (`pattern:slot_boundary`, #2657). A label is not listed yet (#2657 follow-up).
      */
-    private val SLOT_BOUNDARY_PARAMS = setOf("device", "location")
+    private val SLOT_BOUNDARY_PARAMS = setOf("device", "location", "label")
 
     /**
      * pattern:slot_boundary (ADR-0023 step 4, slot, #2657): a trailing sign-off or filler is not part of a named slot value.
