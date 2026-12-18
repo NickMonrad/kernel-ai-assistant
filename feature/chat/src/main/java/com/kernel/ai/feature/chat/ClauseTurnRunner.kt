@@ -80,7 +80,16 @@ data class ClauseReport(
 class ClauseTurnRunner {
     private val startedTurns = mutableSetOf<String>()
 
-    suspend fun run(turnId: String, clauses: RouteResult.Clauses, exec: ClauseExecutor): ClauseReport? {
+    /**
+     * [isCancelled] is the chat's Stop for this turn. It is checked before each clause, as the coroutine's cancellation is:
+     * Stop ends the clauses not yet run, and names them.
+     */
+    suspend fun run(
+        turnId: String,
+        clauses: RouteResult.Clauses,
+        exec: ClauseExecutor,
+        isCancelled: () -> Boolean = { false },
+    ): ClauseReport? {
         if (!startedTurns.add(turnId)) return null
         val list = clauses.clauses
         val ran = mutableListOf<ClauseOutcome>()
@@ -91,7 +100,7 @@ class ClauseTurnRunner {
         var stop: ClauseOutcome? = null
         var stopAt = -1
         for ((index, clause) in list.withIndex()) {
-            if (!currentCoroutineContext().isActive) {
+            if (!currentCoroutineContext().isActive || isCancelled()) {
                 return ClauseReport(ran, ranIntents, failedIntents, null, list.drop(index).map { it.text }, null, cancelled = true)
             }
             when (val result = clause.result) {
