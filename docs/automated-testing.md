@@ -96,9 +96,14 @@ python3 scripts/adb_skill_test.py --post-pr
 
 # Include cases that set a timer over 10 s, an alarm or a reminder (the run may not cancel them)
 python3 scripts/adb_skill_test.py --allow-long-clock
+
+# Include cases that create a calendar event (the teardown does not delete them)
+python3 scripts/adb_skill_test.py --allow-calendar
 ```
 
 Without `--allow-long-clock`, the harness skips every case tagged `sets_clock` except a timer of 10 s or less. The teardown then clears timers, reminders and this run's alarms; reminder removal deletes the first exact text match in the to-do list.
+
+Without `--allow-calendar`, the harness skips every case tagged `sets_calendar`. Those cases create real calendar events, and the teardown does not delete them.
 
 Supported harness phases today:
 
