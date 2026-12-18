@@ -222,12 +222,17 @@ class RouterFramesTest {
                 "I have to leave at 7, can you remind me at 6:30",
                 "I have to wake up at 6, set an alarm",
                 "don't remind me, just set a timer",
-                "don't call mum. call dad",
                 "should I set an alarm? set one for 7",
             ],
         )
         fun `joined to a command falls through unframed`(input: String) {
             assertJoinedFallThrough(input)
+        }
+
+        @Test
+        fun `a negated sentence before a command drops the negation and runs only the command`() {
+            // ADR 0023 PR a2.2: "don't call mum" never runs; "call dad" is the one clause left, with its own confirmation.
+            assertEquals(listOf("make_call"), clauseIntents(router.route("don't call mum. call dad")))
         }
     }
 

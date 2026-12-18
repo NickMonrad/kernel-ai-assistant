@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
@@ -157,18 +158,18 @@ class QuickIntentRouterRemovalTest {
         assertFalse(routedIntent(setTimerRouter, input) == "set_timer", "classifier path routed \"$input\" to set_timer")
     }
 
-    @ParameterizedTest(name = "[{index}] \"{0}\" falls through with both routers, never cancels")
+    @ParameterizedTest(name = "[{index}] \"{0}\" joins the set timer and never cancels")
     @ValueSource(
         strings = [
             "don't stop the music and set a timer for 5 minutes",
             "stop the music and set a timer for 5 minutes",
         ],
     )
-    fun `stop joined to a set-timer clause by and falls through instead of naming a timer`(input: String) {
-        val setTimerRouter = QuickIntentRouter(classifier = classifierReturning("set_timer"))
-
-        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, regexRouter.route(input))
-        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, setTimerRouter.route(input))
+    fun `stop joined to a set-timer clause by and never cancels, and the timer is set`(input: String) {
+        // Owner ruling D1: "stop the music" runs as its own clause; a negated stop ("don't stop") never runs.
+        val names = clauseIntents(regexRouter.route(input))
+        assertTrue("set_timer" in names, "names for '$input': $names")
+        assertTrue(names.none { it == "cancel_timer" || it == "cancel_alarm" }, "names for '$input': $names")
     }
 
     @Test

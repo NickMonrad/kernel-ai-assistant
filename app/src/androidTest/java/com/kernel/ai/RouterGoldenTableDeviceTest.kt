@@ -40,6 +40,7 @@ class RouterGoldenTableDeviceTest {
         var knownFail = 0
         var decision = 0
         var fallThrough = 0
+        var joined = 0
         var directScored = 0
         var directFallThrough = 0
         var holdoutScored = 0
@@ -66,6 +67,7 @@ class RouterGoldenTableDeviceTest {
             if (row.status == "known_fail") knownFail++
             if (failure == null) passing++
             if (RouterGolden.isFallThrough(got)) fallThrough++
+            if (got.startsWith("Clauses[")) joined++
             if ("holdout" in row.tags) {
                 holdoutScored++
                 if (failure == null) holdoutPassing++
@@ -79,6 +81,7 @@ class RouterGoldenTableDeviceTest {
         val line = "golden: pass $passing/$scored, known_fail $knownFail, decision $decision"
         Log.i(TAG, line)
         Log.i(TAG, "golden: fall-through $fallThrough/$scored (${"%.1f".format(fallThrough * 100.0 / scored)}%)")
+        Log.i(TAG, "golden: clauses $joined")
         Log.i(TAG, "golden: direct rows that fall through $directFallThrough/$directScored")
         Log.i(TAG, "golden: hold-out pass $holdoutPassing/$holdoutScored")
         problems.forEach { Log.e(TAG, it) }

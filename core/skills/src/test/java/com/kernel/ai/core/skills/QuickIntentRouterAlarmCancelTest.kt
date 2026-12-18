@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -108,7 +109,7 @@ class QuickIntentRouterAlarmCancelTest {
     @ParameterizedTest(name = "[{index}] \"{0}\" keeps its set intent")
     @ValueSource(strings = ["stop the music and set an alarm for 7", "set an alarm for 19:30"])
     fun `a set phrasing with a cancel word is still a set`(input: String) {
-        assertEquals("set_alarm", routedIntent(regexRouter, input))
+        assertTrue("set_alarm" in clauseIntents(regexRouter.route(input)), "names for '$input'")
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" keeps the cancel of the next alarm")

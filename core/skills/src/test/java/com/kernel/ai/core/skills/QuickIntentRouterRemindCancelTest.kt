@@ -171,9 +171,10 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
-        // PR (a), owner decision 18 Dec 2026: main's routing is kept for a joined remember and command (the to-do split is PR a2).
-        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
-        assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
+        // ADR 0023 PR a2.2: a remember payload joined to a command is split; the command is its own clause.
+        // Owner ruling D1 (joined requests do both): the stop is its own clause, the remembered task stays a memory.
+        assertEquals(listOf("add_to_list", "cancel_timer"), clauseIntents(router.route("remember to buy milk, and stop the timer")))
+        assertEquals(listOf("add_to_list", "cancel_timer"), clauseIntents(router.route("remember to buy milk and stop the timer")))
     }
 
     @Test
@@ -186,10 +187,11 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        // A comma after a remember payload is a strong connector here: the timer inside the payload never runs (#2638).
+        // A comma after a remember payload that is not a command keeps main's routing (ADR 0023 PR a2.2).
+        // "remember to clear the table" is not a command, so the request keeps main's routing (no joined clauses).
         assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
-        // A semicolon is a strong separator (ADR step 2): the timer is its own clause, so main's routing applies (PR a).
-        assertEquals("set_timer", routedIntent("remember to clear the table; set a timer for 10 minutes"))
+        // A semicolon is a strong separator (ADR step 2): the timer is its own clause, after the list add (ADR 0023 PR a2.2).
+        assertEquals("set_timer", clauseIntents(router.route("remember to clear the table; set a timer for 10 minutes")).last())
     }
 
     @Test

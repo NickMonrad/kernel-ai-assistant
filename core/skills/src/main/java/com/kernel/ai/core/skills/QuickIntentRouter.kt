@@ -5971,10 +5971,22 @@ class QuickIntentRouter(
      * narrowing needs no caller change.
      */
     fun routePayload(text: String, kind: PayloadKind): RouteResult = when (kind) {
-        PayloadKind.UserTurn, PayloadKind.PreviousTurn, PayloadKind.MemoryContent -> route(text)
+        PayloadKind.UserTurn -> route(text)
+        // A payload is read, never run as a request: it never joins clauses (ADR 0023 step 2), so it routes as one clause.
+        PayloadKind.PreviousTurn, PayloadKind.MemoryContent -> routeSingle(text)
     }
 
-    fun route(input: String): RouteResult = try {
+    /**
+     * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
+     * else routes as one request ([routeSingle]).
+     */
+    fun route(input: String): RouteResult = routeClauses(input) ?: routeSingle(input)
+
+    /**
+     * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
+     * command block. A clause routes through here too, so each clause gets the result it would get said alone.
+     */
+    internal fun routeSingle(input: String): RouteResult = try {
         val main = guardSmartHomeTarget(input, routeWithValues(input))
         payloadCommandBlock(input, main) ?: main
     } catch (_: StackOverflowError) {
@@ -5982,6 +5994,63 @@ class QuickIntentRouter(
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
         Log.w("QuickIntentRouter", "route: StackOverflowError, falling through (len=${input.length})")
         RouteResult.FallThrough(input = input.trim())
+    }
+
+    /**
+     * ADR 0023 step 2 (#2638, PR a2.2): splits a joined request into clauses and routes each one as it would be said
+     * alone. Returns null when the input is one clause (or a framed bypass), so the single route runs as before.
+     *
+     * Only these produce [FallThroughFrame.UnsafeClauses] (owner ruling, 18 Dec 2026): more than
+     * [RouteResult.Clauses.MAX_CLAUSES] clauses; a fragment (a clause with no command or frame head that does not route);
+     * and a payload clause whose command would run (its own single route is UnsafeClauses). High-risk clauses are not
+     * limited: they run in order, each with its own confirmation.
+     */
+    private fun routeClauses(input: String): RouteResult? = try {
+        routeClausesUnchecked(input)
+    } catch (_: StackOverflowError) {
+        null
+    }
+
+    private fun routeClausesUnchecked(input: String): RouteResult? {
+        if (frameBypass()) return null
+        val text = RouterLeads.strip(input).text.trim()
+        val parts = RouterClauses.split(text)
+        if (parts.size <= 1) return null
+        if (parts.size > RouteResult.Clauses.MAX_CLAUSES) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
+        val results = parts.map { routeSingle(it) }
+        // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
+        // the whole request routes as one request, as on main.
+        if (parts.indices.any { !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
+        if (parts.indices.any { (results[it] as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses }) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
+        // A negated clause ("don't cancel it") never runs and is not handed to the model: it is dropped.
+        val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
+        // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
+        // one request, exactly as before. Only joined commands join.
+        if (kept.any { results[it] is RouteResult.FallThrough }) return null
+        // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
+        if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
+        if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
+        if (kept.size == 1) return results[kept.single()]
+        val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], results[it]) }
+        val handed = clauses.filter { it.result is RouteResult.ClassifierMatch }
+        val handOff = if (handed.isEmpty()) null else RouteResult.FallThrough(
+            input = handed.joinToString(". ") { it.text },
+            frame = handed.firstNotNullOfOrNull { (it.result as? RouteResult.FallThrough)?.frame },
+            framedIntents = handed.flatMapTo(mutableSetOf()) { c ->
+                (c.result as? RouteResult.FallThrough)?.framedIntents.orEmpty() + payloadReadIntents(c.text)
+            },
+        )
+        return RouteResult.Clauses(input = text, clauses = clauses, handOff = handOff)
+    }
+
+    /** The intents a payload clause reads to (its embedded text, read as a regex when it runs). */
+    private fun payloadReadIntents(clause: String): Set<String> = payloadTails(clause).mapNotNullTo(mutableSetOf()) { tail ->
+        val read = guardSmartHomeTarget(tail, routeUnguarded(tail, regexOnly = true))
+        (read as? RouteResult.RegexMatch)?.intent?.intentName ?: (read as? RouteResult.NeedsSlot)?.intent?.intentName
     }
 
     // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
@@ -7519,7 +7588,7 @@ class QuickIntentRouter(
          * Returns [QuickIntent] when a regex pattern matches, or null otherwise.
          */
         fun matchQuickIntent(input: String): QuickIntent? {
-            return when (val result = QuickIntentRouter().route(input)) {
+            return when (val result = QuickIntentRouter().routeSingle(input)) {
                 is RouteResult.RegexMatch -> QuickIntent(result.intent.intentName, result.intent.params)
                 // NeedsSlot is still a successful regex match — intent is known, slot fill pending.
                 is RouteResult.NeedsSlot -> QuickIntent(result.intent.intentName, result.intent.params)

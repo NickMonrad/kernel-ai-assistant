@@ -29,6 +29,9 @@ internal object RouterClauses {
         RegexOption.IGNORE_CASE,
     )
 
+    /** True when [clause] opens with a command or a frame head (after any leads): the clause can stand as a request. */
+    fun hasHead(clause: String): Boolean = HEAD_RE.containsMatchIn(clause.trim())
+
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 
     /** Owning frames: nothing after their head is split. */
