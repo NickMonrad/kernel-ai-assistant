@@ -5251,6 +5251,20 @@ class QuickIntentRouter(
                     mapOf("fallback_list_name" to "to-do list")
             },
         ),
+        // "delete the reminder to call the vet" (#2747) — a reminder from "remind me to … at <time>" is a to-do item
+        // with a notification, so the removal searches the to-do list for it. Only reminders are removed this way.
+        IntentPattern(
+            intentName = "remove_from_list",
+            regex = Regex(
+                """${REMOVAL_LEAD}(?:remove|delete|cancel)\s+(?:the|my|that|this)\s+reminder\s+to\s+(.+?)(?:\s+please)?[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf("item" to match.groupValues[1].trim()) +
+                    listNameWithDescriptor("reminders", "list") +
+                    mapOf("fallback_list_name" to "to-do list")
+            },
+        ),
         // "display list called shopping" / "show list called groceries"
         IntentPattern(
             intentName = "get_list_items",
