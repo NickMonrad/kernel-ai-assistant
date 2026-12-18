@@ -69,4 +69,57 @@ class QuickIntentRouterSlotBoundaryTest {
         assertEquals("send_sms", intent.intentName)
         assertTrue(intent.params.values.any { it.endsWith("see you soon cheers") }, intent.params.toString())
     }
+
+    @Test
+    fun `a time adjunct after a label is not part of the label`() {
+        val intent = matched("set an alarm for 7:30 tomorrow called school run")
+        assertEquals("set_alarm", intent.intentName)
+        assertEquals("school run", intent.params["label"])
+        assertEquals("tomorrow", intent.params["day"])
+        assertEquals("07:30", intent.params["bare_time"])
+    }
+
+    @Test
+    fun `a time adjunct before a label keeps the time and the label`() {
+        val intent = matched("wake me at half six for footy")
+        assertEquals("set_alarm", intent.intentName)
+        assertEquals("footy", intent.params["label"])
+        assertEquals("6:30", intent.params["time"])
+    }
+
+    @Test
+    fun `a sign-off after a message recipient stays in the message body`() {
+        val intent = matched("text Sam thanks mate")
+        assertEquals("send_sms", intent.intentName)
+        assertEquals("thanks mate", intent.params["message"])
+    }
+
+    @Test
+    fun `a sign-off in an email body stays in the body`() {
+        val intent = matched("email Sam saying thanks mate")
+        assertEquals("send_email", intent.intentName)
+        assertEquals("thanks mate", intent.params["body"])
+    }
+
+    @Test
+    fun `a sign-off in a note stays in the note`() {
+        val intent = matched("note that the gym is closed cheers")
+        assertEquals("save_memory", intent.intentName)
+        assertEquals("the gym is closed cheers", intent.params["content"])
+    }
+
+    @Test
+    fun `a sign-off in a reminder item stays in the item`() {
+        val intent = matched("remind me to buy milk cheers")
+        assertEquals("add_reminder", intent.intentName)
+        assertEquals("buy milk cheers", intent.params["item"])
+    }
+
+    @Test
+    fun `a list add ends the list name at the list shape and keeps the item`() {
+        val intent = matched("add milk to the shopping list cheers")
+        assertEquals("add_to_list", intent.intentName)
+        assertEquals("milk", intent.params["item"])
+        assertEquals("shopping list", intent.params["list_name"])
+    }
 }
