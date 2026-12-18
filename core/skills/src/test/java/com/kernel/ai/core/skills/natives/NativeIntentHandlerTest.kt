@@ -740,6 +740,7 @@ class NativeIntentHandlerTest {
     fun `make_call named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
 
         val result = handleIntent("make_call", mapOf("contact" to "Susan Monrad"))
 
@@ -808,6 +809,7 @@ class NativeIntentHandlerTest {
     fun `send_sms named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
 
         val result = handleIntent(
             "send_sms",
@@ -816,6 +818,48 @@ class NativeIntentHandlerTest {
 
         val required = assertCapabilityRequired(result, CapabilityKey.ContactLookup, "send_sms")
         assertEquals(mapOf("contact" to "Susan Monrad"), required.contextParams)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms and make_call resolve a saved nickname with contacts permission denied`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_DENIED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+            alias = "wife",
+            displayName = "Alice Smith",
+            contactId = "42",
+            phoneNumber = "021111222",
+        )
+
+        for (name in listOf("my wife", "wife")) {
+            val sms = handleIntent("send_sms", mapOf("contact" to name, "message" to "hi"))
+            assertInstanceOf(SkillResult.Success::class.java, sms, "send_sms $name")
+
+            val call = handleIntent("make_call", mapOf("contact" to name))
+            assertInstanceOf(SkillResult.Success::class.java, call, "make_call $name")
+        }
+
+        verify(exactly = 4) { context.startActivity(any()) }
+        verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
+    }
+
+    @Test
+    fun `send_sms and make_call still require contacts permission for an unknown name`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_DENIED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+
+        val sms = handleIntent("send_sms", mapOf("contact" to "my wife", "message" to "hi"))
+        assertCapabilityRequired(sms, CapabilityKey.ContactLookup, "send_sms")
+
+        val call = handleIntent("make_call", mapOf("contact" to "my wife"))
+        assertCapabilityRequired(call, CapabilityKey.ContactLookup, "make_call")
+
         verify(exactly = 0) { context.startActivity(any()) }
     }
 
