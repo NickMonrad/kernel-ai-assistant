@@ -4218,7 +4218,8 @@ internal data class ParsedImportantDateInput(
 /**
  * Corrects common month name misspellings (e.g. "Jone" → "June", "Febuary" → "February").
  * Uses Levenshtein edit distance on each word-boundary token:
- *  - words < 4 chars: no correction (too risky — "day", "of", "the" etc.)
+ *  - words < 4 chars: no fuzzy correction (too risky — "day", "of", "the" etc.); an exact month name is
+ *    still canonicalised at any length, so a lower-case "may" reads as May (#2741)
  *  - words 4–5 chars: correct only at distance 1; blocklisted common words are excluded
  *  - words ≥ 6 chars: correct at distance ≤ 2
  * Also requires the word to start with the same letter as the matched month.
@@ -4252,11 +4253,14 @@ internal fun correctMonthSpelling(input: String): String {
         return dp[a.length][b.length]
     }
 
-    return input.replace(Regex("""\b([A-Za-z]{4,})\b""")) { match ->
+    return input.replace(Regex("""\b([A-Za-z]{3,})\b""")) { match ->
         val word = match.groupValues[1]
         months.firstOrNull { it.equals(word, ignoreCase = true) }?.let { canonicalMonth ->
             return@replace canonicalMonth
         }
+        // Fuzzy correction stays at 4+ chars: "May" is the only 3-char month, and 3-char words within
+        // distance 1 of it ("map", "man", "mat") are common words, not misspellings (#2741).
+        if (word.length < 4) return@replace word
         if (word.lowercase() in blocklist) return@replace word
         val maxDist = if (word.length >= 6) 2 else 1
         val best = months
@@ -4268,18 +4272,19 @@ internal fun correctMonthSpelling(input: String): String {
     }
 }
 
-/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. */
-private const val DATE_MONTH_WORD =
+/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. Shared with the router's
+ * important-date value pattern (#2741) so a month-then-spoken-ordinal date routes and parses the same everywhere. */
+internal const val DATE_MONTH_WORD =
     "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 
 private val SPOKEN_DAY_AT_START = Regex("""(?i)^${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b|$)""")
 private val SPOKEN_DAY_BEFORE_MONTH = Regex("""(?i)\b${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b)""")
-private val SPOKEN_DAY_AFTER_MONTH = Regex("""(?i)\b($DATE_MONTH_WORD)\s+(${SpokenDayOrdinals.PATTERN})(?=\s|$)""")
+private val SPOKEN_DAY_AFTER_MONTH = Regex("""(?i)\b($DATE_MONTH_WORD)\s+(?:the\s+)?(${SpokenDayOrdinals.PATTERN})(?=\s|$)""")
 
 /**
  * A spoken day ordinal in a date, read as its day number (#2729): at the start ("twentieth of december", "twenty-fifth
- * december"), before a month ("the twentieth of december"), or after a month ("december twenty fifth"). Any other word
- * is left as it is, so "first" elsewhere in a date string is not a day.
+ * december"), before a month ("the twentieth of december"), or after a month ("december twenty fifth", "may the
+ * twentieth" #2741). Any other word is left as it is, so "first" elsewhere in a date string is not a day.
  */
 internal fun normalizeOrdinalWordDatePrefix(input: String): String {
     val atStart = SPOKEN_DAY_AT_START.replace(input) { SpokenDayOrdinals.dayDigits(it.value) }
