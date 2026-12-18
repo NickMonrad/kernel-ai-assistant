@@ -186,6 +186,13 @@ internal object RouterFrames {
     /** True when [text] starts with a negated command head (frame 2). The bypass uses it for the pre-PR negation check. */
     fun negatedHead(text: String): Boolean = NEGATED_COMMAND_HEAD_RE.containsMatchIn(text)
 
+    /**
+     * The punctuation a frame head may carry after its verb (#2622 review): a comma, colon or semicolon, an ellipsis
+     * character or three dots. "remember, cancel the alarm", "remember; cancel the alarm" and "remember... cancel the
+     * alarm" are all the same head. ICU-safe: the ellipsis is written as a \u escape.
+     */
+    private const val HEAD_PUNCT = "(?:\\s*(?:[,:;]|\\u2026|\\.\\.\\.))?"
+
     // ── Frame 5: remind (ADR 0023, #2615, #2582) ────────────────────────────────────────────────────────────────
 
     private const val REMIND_DAY_FULL =
@@ -223,14 +230,14 @@ internal object RouterFrames {
         "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^reminder(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
-        "^(?:please\\s+)?(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\s+remind\\s+(?:me|us)" +
+        "^(?:please\\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\\s+not)\\s+forget$HEAD_PUNCT)\\s+to\\s+remind\\s+(?:me|us)" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
-        "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\s+(?:to|about)\\s+()(\\S.*)$",
+        "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget$HEAD_PUNCT\\s+(?:to|about)\\s+()(\\S.*)$",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
 
     /** "remember to remind me" / "don't forget to remind me" with no task: the reminder asks for its item. */
     private val REMIND_BARE_FORGET_RE = Regex(
-        """^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+remind\s+me[\s.!?]*$""",
+        """^(?:please\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\s+not)\s+forget$HEAD_PUNCT)\s+to\s+remind\s+me[\s.!?]*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -404,7 +411,7 @@ internal object RouterFrames {
      * other frames.
      */
     private val REMEMBER_THAT_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:remember(?:\s+that)?|(?:don't|do\s+not)\s+forget\s+that|note\s+that|keep\s+in\s+mind(?:\s+that)?)""" +
+        """^(?:please\s+)?(?:remember$HEAD_PUNCT(?:\s+that)?|(?:don't|do\s+not)\s+forget$HEAD_PUNCT\s+that|note$HEAD_PUNCT\s+that|keep\s+in\s+mind$HEAD_PUNCT(?:\s+that)?)""" +
             """\s+(?!(?:this|these|those|it|that|to|about|when|what|where|how|who|why|which|me|us|you|something|anything|everything|nothing)\b)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
@@ -427,7 +434,7 @@ internal object RouterFrames {
      * that starts with "to" or "that" is frame 7 or 6, so it is not matched here.
      */
     private val DONT_FORGET_NOUN_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:don't|do\s+not)\s+forget\s+(?!(?:to|that|about|me|us|you|i|it|this)\b)(\S.*)$""",
+        """^(?:please\s+)?(?:don't|do\s+not)\s+forget$HEAD_PUNCT\s+(?!(?:to|that|about|me|us|you|i|it|this)\b)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -438,7 +445,7 @@ internal object RouterFrames {
 
     /** Frame 7: "remember to X" or "don't forget to X" (with a leading adjunct allowed). Group 1 is X. */
     private val REMEMBER_TO_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+(\S.*)$""",
+        """^(?:please\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\s+not)\s+forget$HEAD_PUNCT)\s+to\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 

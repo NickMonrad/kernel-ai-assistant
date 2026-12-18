@@ -104,6 +104,15 @@ internal object RouterClauses {
     )
 
 
+    /**
+     * A whole frame head with its punctuation: "remember;", "remember...", "don't forget:". Anchored on the whole fragment,
+     * so "make a note." and "take a note, then" never match (#2622 review).
+     */
+    private val FRAME_VERB_HEAD_RE = Regex(
+        "^\\s*(?:please\\s+)?(?:(?:don['\u2019]t|do\\s+not)\\s+forget|remember|note|keep\\s+in\\s+mind)\\s*(?:[,:;\\u2026]|\\.{3})?$",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val ABBREVIATIONS = setOf("st", "mt", "dr", "no", "rd", "ave", "mr", "mrs", "ms", "vs", "a.m", "p.m", "e.g", "i.e", "etc")
 
 
@@ -124,6 +133,11 @@ internal object RouterClauses {
         for (m in SEPARATOR_RE.findAll(s)) {
             if (mode == Mode.OWNING) break
             if (m.range.first < protectedEnd) continue
+            // A frame verb with its own punctuation ("remember; cancel", "remember... cancel", "don't forget, ...") is one
+            // head, not a clause before the separator (#2622 review). The separator stays inside that clause.
+            // The fragment must be the whole frame head plus its punctuation ("remember;", "remember...").
+            val sep = m.value.first()
+            if (sep != ',' && FRAME_VERB_HEAD_RE.matches(s.substring(clauseStart, m.range.first) + sep)) continue
             val sentenceStop = m.value.first() in ".?!"
             val strong = sentenceStop || m.value.first() == ';' || m.value.first() == ','
             if (mode == Mode.PAYLOAD && !strong) continue
