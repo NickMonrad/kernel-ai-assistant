@@ -625,7 +625,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
                         _events.tryEmit(
                             VoiceInputEvent.Error(
                                 mode,
-                                "I didn't catch anything — please try again.",
+                                SILENCE_MESSAGE_NO_SPEECH,
                                 captureSessionId,
                             ),
                         )
@@ -748,7 +748,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
                     _events.tryEmit(
                         VoiceInputEvent.Error(
                             mode,
-                            "I didn't catch anything — please try again.",
+                            SILENCE_MESSAGE_NO_SPEECH,
                             captureSessionId,
                         ),
                     )
@@ -758,7 +758,7 @@ class SherpaOnnxVoiceInputController @Inject constructor(
                 _events.tryEmit(
                     VoiceInputEvent.Error(
                         mode,
-                        "I didn't catch anything — please try again.",
+                        SILENCE_MESSAGE_NO_SPEECH,
                         captureSessionId,
                     ),
                 )

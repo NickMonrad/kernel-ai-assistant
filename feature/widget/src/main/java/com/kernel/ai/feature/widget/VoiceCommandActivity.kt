@@ -55,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import android.view.HapticFeedbackConstants
 import com.kernel.ai.core.voice.MicHintPolicy
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.SILENCE_MESSAGES
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -158,23 +159,15 @@ object LockedAnswerToken {
 fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested && LockedAnswerToken.spend(token)
 
 /**
- * #2700 (MED-2): the no-category silence messages the controllers emit when the mic heard nothing: Sherpa's
- * online and offline no-speech, and the native recognizer's speech timeout.
- */
-private val LOCKED_ANSWER_SILENCE_MESSAGES = setOf(
-    "I didn't catch anything — please try again.",
-    "I didn't catch anything before Android speech recognition timed out.",
-)
-
-/**
  * #2700 (MED-2): whether the capture heard nothing — silence, not a real failure. The standing silence rule
  * (ChatViewModel.onSilentChatCapture) re-asks on any of these: the no-speech category, the no-category silence
- * messages above, and a blank final transcript. A stall, the capture deadline or any other error is a real
- * failure and cancels at once.
+ * messages the controllers emit (#2712: Sherpa's no-speech, the native speech timeout, the native no-match and
+ * blank result, matched via [SILENCE_MESSAGES] so a reword cannot silently stop the re-ask), and a blank final
+ * transcript. A stall, the capture deadline or any other error is a real failure and cancels at once.
  */
 internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (event) {
     is VoiceInputEvent.Error ->
-        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in LOCKED_ANSWER_SILENCE_MESSAGES
+        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in SILENCE_MESSAGES
     is VoiceInputEvent.Transcript -> event.text.isBlank()
     else -> false
 }
