@@ -1010,7 +1010,8 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
               timeout_engine: float | None = None,
               cumulative_reset_interval: int | None = None,
               allow_real_calls: bool = False,
-              allow_long_clock: bool = False) -> int:
+              allow_long_clock: bool = False,
+              allow_calendar: bool = False) -> int:
 
     """Execute all test cases. Returns non-zero on failures.
 
@@ -1041,6 +1042,7 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
             case_ids=case_ids,
             allow_real_calls=allow_real_calls,
             allow_long_clock=allow_long_clock,
+        allow_calendar=allow_calendar,
         )
 
         # Print filter summary
@@ -1343,6 +1345,7 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
         allow_long_clock=allow_long_clock,
+        allow_calendar=allow_calendar,
     )
 
     # Print filter summary if any non-phase filter is active
@@ -2304,7 +2307,8 @@ def _run_isolated_body(dry_run: bool = False,
                          timeout_download: float | None = None,
                          timeout_engine: float | None = None,
                          allow_real_calls: bool = False,
-                         allow_long_clock: bool = False) -> int:
+                         allow_long_clock: bool = False,
+                         allow_calendar: bool = False) -> int:
     """Run each selected phase as an isolated unit with app restart between phases.
 
     Each phase gets its own warmup, test execution, and cleanup cycle.
@@ -2330,6 +2334,7 @@ def _run_isolated_body(dry_run: bool = False,
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
         allow_long_clock=allow_long_clock,
+        allow_calendar=allow_calendar,
     )
 
     if not selected_tests:

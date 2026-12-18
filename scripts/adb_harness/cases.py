@@ -352,10 +352,10 @@ PHASES: list[tuple[str, list[TestCase]]] = [
     ]),
     ("misc", [
         # calendar
-        TestCase("create a meeting for tomorrow at 2pm", "create_calendar_event"),
-        TestCase("schedule a dentist appointment Friday at 10", "create_calendar_event"),
-        TestCase("book a dentist appointment for next Thursday at 2pm", "create_calendar_event"),
-        TestCase("add a meeting to my calendar for Friday at 3pm", "create_calendar_event"),
+        TestCase("create a meeting for tomorrow at 2pm", "create_calendar_event", tags=["sets_calendar"]),
+        TestCase("schedule a dentist appointment Friday at 10", "create_calendar_event", tags=["sets_calendar"]),
+        TestCase("book a dentist appointment for next Thursday at 2pm", "create_calendar_event", tags=["sets_calendar"]),
+        TestCase("add a meeting to my calendar for Friday at 3pm", "create_calendar_event", tags=["sets_calendar"]),
         # email
         TestCase("send an email to John about the project update", "send_email",
                  category="fixture",
@@ -537,12 +537,14 @@ PHASES: list[tuple[str, list[TestCase]]] = [
             "__orchtest:create_calendar_event:schedule a dentist visit next Thursday at 2pm",
             expect_intent="",
             expect_log_contains="RecoveryOrchestrator.AskConfirmation: intent=create_calendar_event",
+            tags=["orchestrator_recovery", "sets_calendar"],
         ),
         # ── Scenario 4: Missing slots → AskSlot ──
         TestCase(
             "__orchtest:create_calendar_event:schedule a meeting",
             expect_intent="",
             expect_log_contains="RecoveryOrchestrator.AskSlot: intent=create_calendar_event",
+            tags=["orchestrator_recovery", "sets_calendar"],
         ),
         # ── Scenario 5: No extractor → NotActionable ──
         TestCase(
@@ -575,12 +577,14 @@ PHASES: list[tuple[str, list[TestCase]]] = [
             "__orchtest:create_calendar_event:book a meetup at noon tomorrow",
             expect_intent="",
             expect_log_contains="RecoveryOrchestrator.AskConfirmation: intent=create_calendar_event",
+            tags=["orchestrator_recovery", "sets_calendar"],
         ),
         # ── Scenario 9: AskConfirmation with set up verb ──
         TestCase(
             "__orchtest:create_calendar_event:set up a morning huddle for 9am Monday",
             expect_intent="",
             expect_log_contains="RecoveryOrchestrator.AskConfirmation: intent=create_calendar_event",
+            tags=["orchestrator_recovery", "sets_calendar"],
         ),
         # ── Scenario 3 (xfail): High-risk sms (no extractor) ──
         TestCase(
