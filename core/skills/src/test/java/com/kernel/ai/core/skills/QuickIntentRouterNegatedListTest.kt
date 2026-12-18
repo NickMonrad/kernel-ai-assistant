@@ -341,5 +341,6 @@ class QuickIntentRouterNegatedListTest {
         is QuickIntentRouter.RouteResult.ClassifierMatch -> result.intent.intentName
         is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
         is QuickIntentRouter.RouteResult.FallThrough -> null
+        is QuickIntentRouter.RouteResult.Clauses -> intentNameOf(result.clauses.first().result)
     }
 }

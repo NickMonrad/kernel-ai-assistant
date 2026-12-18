@@ -54,7 +54,8 @@ class VoiceCommandHandler @Inject constructor(
                 Log.d(TAG, "VoiceCommandHandler: NeedsSlot → opening ActionsScreen")
                 navigator.navigateToActions(context, transcript)
             }
-            is QuickIntentRouter.RouteResult.FallThrough -> {
+            // A joined request (Clauses) is not produced until a2.2; it opens chat like a fall-through.
+            is QuickIntentRouter.RouteResult.Clauses, is QuickIntentRouter.RouteResult.FallThrough -> {
                 Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
                 navigator.navigateToChat(context, transcript)
             }

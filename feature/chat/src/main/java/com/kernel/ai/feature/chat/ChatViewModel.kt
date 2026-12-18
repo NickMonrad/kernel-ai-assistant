@@ -456,6 +456,9 @@ class ChatViewModel @Inject constructor(
 
     /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
     private fun applyOrchTestOverride(text: String, route: QuickIntentRouter.RouteResult): Pair<QuickIntentRouter.RouteResult, String> {
+        // Second guard (ADR 0023 step 2, a2.1a). The route is already made safe where it is computed (mealPlannerRoute),
+        // so this does nothing on the normal path. It keeps this function safe when called on its own.
+        failSafeJoinedRoute(route, text)?.let { return it }
         if (!BuildConfig.DEBUG || !text.startsWith("__orchtest:")) return route to text
         val clean = text.removePrefix("__orchtest:")
         val colon = clean.indexOf(':')
@@ -3643,7 +3646,9 @@ class ChatViewModel @Inject constructor(
             val mealPlannerRoute = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                 QuickIntentRouter.RouteResult.FallThrough(input = text)
             } else {
-                quickIntentRouter.route(routedText)
+                // Fail-safe (ADR 0023 step 2, a2.1a): a joined route is made a framed fall-through here, before any
+                // meal-planner or framed check reads it.
+                quickIntentRouter.route(routedText).let { route -> failSafeJoinedRoute(route, routedText)?.first ?: route }
             }
             logTurnStage("route_done")
             val explicitMealPlannerStart = when (mealPlannerRoute) {
@@ -3856,7 +3861,9 @@ class ChatViewModel @Inject constructor(
                         routeResult.intent
                     }
                 }
-                is QuickIntentRouter.RouteResult.FallThrough -> null
+                // Unreachable for a Clauses: mealPlannerRoute is made safe where the router is called, and
+                // applyOrchTestOverride checks again. The branch exists only so the when is exhaustive.
+                is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
                     reaskEchoPrompt = null
@@ -3988,6 +3995,7 @@ class ChatViewModel @Inject constructor(
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=needs_slot intent=${routeResult.intent.intentName}")
                 }
+                is QuickIntentRouter.RouteResult.Clauses -> Unit
             }
             // ── Intent Recovery Orchestrator ───────────────────────────────────
             // When FallThrough has a bestGuess above the soft threshold, try to
@@ -7317,3 +7325,21 @@ internal fun SkillResult.lockGateHoldText(): String? =
     (this as? SkillResult.Failure)
         ?.takeIf { it.technicalDetail == "locked_refused" || it.technicalDetail == "locked_voice_yes" }
         ?.error
+
+/**
+ * The fail-safe for a joined request that reaches chat before a2.1b runs it (ADR 0023 step 2, a2.1a). It becomes an
+ * unsafe framed fall-through, so the framed gate arms and the model gets no mutating tool. Null when [route] is not a
+ * joined request. It sits outside sendMessage, so it does not add to that method's size.
+ */
+internal fun failSafeJoinedRoute(
+    route: QuickIntentRouter.RouteResult,
+    text: String,
+): Pair<QuickIntentRouter.RouteResult, String>? =
+    if (route is QuickIntentRouter.RouteResult.Clauses) {
+        QuickIntentRouter.RouteResult.FallThrough(
+            input = route.input,
+            frame = QuickIntentRouter.FallThroughFrame.UnsafeClauses,
+        ) to text
+    } else {
+        null
+    }

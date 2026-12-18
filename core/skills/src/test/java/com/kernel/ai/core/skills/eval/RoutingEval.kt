@@ -20,6 +20,7 @@ class RoutingEval : RecoveryEvalBase() {
                 is QuickIntentRouter.RouteResult.ClassifierMatch -> result.intent.intentName
                 is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
                 is QuickIntentRouter.RouteResult.FallThrough -> result.bestGuess?.intentName
+                is QuickIntentRouter.RouteResult.Clauses -> null
             }
             if (bestGuess == fixture.candidateIntent) {
                 passed++

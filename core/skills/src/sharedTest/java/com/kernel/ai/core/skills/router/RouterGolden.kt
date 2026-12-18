@@ -220,6 +220,12 @@ object RouterGolden {
         val got = describe(result)
         val seen = intentOf(result)
         if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"
+        // The forbidden list covers every clause of a joined request, not only the first.
+        if (result is RouteResult.Clauses) {
+            result.clauses.mapNotNull { intentOf(it.result) }.firstOrNull { it in expect.forbidden }?.let {
+                return "forbidden intent $it, got $got"
+            }
+        }
         checkRoute(expect, result, got, seen)?.let { return it }
         // The frame verdict is checked after the route, so a wrong route is reported with the route it got.
         if (expect.framePresent && expect.frame != null) {
@@ -265,12 +271,22 @@ object RouterGolden {
             "fallthrough" -> {
                 if (result is RouteResult.FallThrough) {
                     if (expect.bestGuessNull && result.bestGuess != null) "FallThrough with a bestGuess, got $got" else null
+                } else if (result is RouteResult.Clauses) {
+                    // Every clause's intent must be allowed. The first clause alone is not enough.
+                    val allAllowed = result.clauses.all { c -> intentOf(c.result)?.let { it in expect.allowed } == true }
+                    if (allAllowed) null else "expected FallThrough, got $got"
                 } else if (seen != null && seen in expect.allowed) {
                     null
                 } else "expected FallThrough, got $got"
             }
             "not" -> null
-            "clauses" -> "clause results are not available in this router (ADR PR 6), expected ${expect.clauses.size} clauses, got $got"
+            "clauses" -> when {
+                result !is RouteResult.Clauses || result.clauses.size != expect.clauses.size ->
+                    "expected ${expect.clauses.size} clauses, got $got"
+                else -> result.clauses.indices.firstNotNullOfOrNull { i ->
+                    checkExpect(expect.clauses[i], result.clauses[i].result)?.let { "clause ${i + 1}: $it" }
+                }
+            }
             else -> "unknown route kind '${expect.route}'"
         }
     }
@@ -288,6 +304,7 @@ object RouterGolden {
         is RouteResult.ClassifierMatch -> result.intent.intentName
         is RouteResult.NeedsSlot -> result.intent.intentName
         is RouteResult.FallThrough -> null
+        is RouteResult.Clauses -> intentOf(result.clauses.first().result)
     }
 
     fun describe(result: RouteResult): String = when (result) {
@@ -295,6 +312,7 @@ object RouterGolden {
         is RouteResult.ClassifierMatch -> "ClassifierMatch(${result.intent.intentName})"
         is RouteResult.NeedsSlot -> "NeedsSlot(${result.intent.intentName}, missing=${result.missingSlot.name})"
         is RouteResult.FallThrough -> "FallThrough(bestGuess=${result.bestGuess?.intentName})"
+        is RouteResult.Clauses -> "Clauses[" + result.clauses.joinToString(" | ") { describe(it.result) } + "]"
     }
 
     /** True when the router handed the phrase to the model (no route): the cost the fall-through rate measures. */
@@ -309,6 +327,7 @@ object RouterGolden {
      * null when the result carries no intent (a fall-through, a thrown error).
      */
     private fun intentOfGot(got: String): String? {
+        if (got.startsWith("Clauses[")) return intentOfGot(got.removePrefix("Clauses[").substringBefore(" | "))
         if (!got.startsWith("RegexMatch(") && !got.startsWith("ClassifierMatch(") && !got.startsWith("NeedsSlot(")) {
             return null
         }

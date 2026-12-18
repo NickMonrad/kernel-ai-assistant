@@ -175,6 +175,7 @@ class LearnExampleRoutingTest {
             is QuickIntentRouter.RouteResult.ClassifierMatch -> result.intent.intentName
             is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
             is QuickIntentRouter.RouteResult.FallThrough -> null
+            is QuickIntentRouter.RouteResult.Clauses -> null
         }
     }
 
