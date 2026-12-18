@@ -9,6 +9,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -68,15 +69,21 @@ class InflectMicroSpeedTest {
     @Test
     fun `an Inflect reply synthesises at the Settings speech speed through the runner (#2509)`() = runBlocking {
         val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
-        every { runner.synthesize(any(), any(), any(), any()) } returns InflectOnnxSynthesis(
-            phonemeText = "həloʊ",
-            tokenCount = 5,
-            durationMeanShape = longArrayOf(1),
-            durationMaskShape = longArrayOf(1),
-            waveform = FloatArray(4_800),
-            waveformShape = longArrayOf(1, 4_800),
-            synthesisMs = 1L,
-        )
+        // The warm-up prime runs on a background scope (#2501); completing this once it reaches the runner lets the
+        // test wait for it, so the reply cannot take the synthesis lock first and skip the prime (a race, not test order).
+        val primed = CompletableDeferred<Unit>()
+        every { runner.synthesize(any(), any(), any(), any()) } answers {
+            if (firstArg<String>() == PRIME_PHONEMES) primed.complete(Unit)
+            InflectOnnxSynthesis(
+                phonemeText = "həloʊ",
+                tokenCount = 5,
+                durationMeanShape = longArrayOf(1),
+                durationMaskShape = longArrayOf(1),
+                waveform = FloatArray(4_800),
+                waveformShape = longArrayOf(1, 4_800),
+                synthesisMs = 1L,
+            )
+        }
         // Distinct phonemes for the warm-up prime ("Hello.") and the reply, so a reply chunk is told apart from the prime.
         every { InflectPhonemizer.phonemize(any(), any()) } returns REPLY_PHONEMES
         every { InflectPhonemizer.phonemize(PRIME_TEXT, any()) } returns PRIME_PHONEMES
@@ -86,6 +93,7 @@ class InflectMicroSpeedTest {
 
         withTimeout(10_000) {
             controller.warmUp()
+            primed.await()
             val reply = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there, this is a reply."))
             reply.append("Hello there, this is a reply.", isFinal = true)
         }
