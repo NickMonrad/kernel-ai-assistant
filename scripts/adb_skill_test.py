@@ -113,6 +113,13 @@ Reports dir: {REPORTS_DIR}
              "Reminder removal deletes the first exact text match in the to-do list.",
     )
     parser.add_argument(
+        "--allow-calendar",
+        action="store_true",
+        default=False,
+        help="Include cases that create a calendar event. Without this flag the run skips them, because "
+             "the teardown does not delete the events they create.",
+    )
+    parser.add_argument(
         "--case",
         metavar="IDS",
         default=None,
@@ -182,6 +189,7 @@ Reports dir: {REPORTS_DIR}
             case_ids=case_ids_list,
             allow_real_calls=args.allow_real_calls,
             allow_long_clock=args.allow_long_clock,
+            allow_calendar=args.allow_calendar,
             model_readiness=args.model_readiness,
             serial=args.serial,
             unlock_pin=args.unlock_pin,
@@ -204,6 +212,7 @@ Reports dir: {REPORTS_DIR}
             case_ids=case_ids_list,
             allow_real_calls=args.allow_real_calls,
             allow_long_clock=args.allow_long_clock,
+            allow_calendar=args.allow_calendar,
             model_readiness=args.model_readiness,
             serial=args.serial,
             unlock_pin=args.unlock_pin,
