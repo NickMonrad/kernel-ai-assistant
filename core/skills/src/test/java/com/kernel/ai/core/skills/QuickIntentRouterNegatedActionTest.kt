@@ -185,6 +185,8 @@ class QuickIntentRouterNegatedActionTest {
             Arguments.of("remind me at 5pm to tell mum I can't come", "add_reminder", "item", "tell mum I can't come"),
             Arguments.of("remember that Sarah can't play on Saturdays", "save_memory", "content", "Sarah can't play on Saturdays"),
             Arguments.of("play I can't make you love me", "play_media", "query", "I can't make you love me"),
+            Arguments.of("call mum, don't text her", "make_call", "contact", "mum, don't text her"),
+            Arguments.of("set a timer for 5 minutes, don't stop it", "set_timer", "duration_seconds", "300"),
             Arguments.of("send a text to Sam that I didn't set the alarm", "send_sms", "message", "I didn't set the alarm"),
             Arguments.of("note that the car isn't starting", "save_memory", "content", "the car isn't starting"),
         )

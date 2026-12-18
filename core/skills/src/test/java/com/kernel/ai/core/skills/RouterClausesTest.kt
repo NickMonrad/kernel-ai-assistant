@@ -89,16 +89,17 @@ class RouterClausesTest {
 
     @Test
     fun `a phone number before a joined command splits only at the connector`() {
-        assertEquals(listOf("text 021 555 1234", "call mum"), split("text 021 555 1234 and call mum"))
+        // "text <name> <body>" owns the rest (ADR frame 9): the number and "and call mum" are one draft body, never a dial.
+        assertEquals(listOf("text 021 555 1234 and call mum"), split("text 021 555 1234 and call mum"))
     }
 
     @ParameterizedTest
     @CsvSource(
         "text mum that I'll pick up the kids then call the dentist",
         "text mum that I'll be late and then call the dentist",
-        "note that the electrician comes at 9. Switch the mains off first",
+        "note that the dog needs its tablets at six. Feed it before the walk",
         "note that we need to cancel the alarm",
-        "remember that the wifi code is on the fridge and call mum",
+        "remember that the bins go out on Tuesday, then ring the landlord",
         "remind me to turn off the oven and call mum",
         "remind me to pick up the kids then call mum",
         "remind me to ring Aroha and turn off the heater",
@@ -128,9 +129,11 @@ class RouterClausesTest {
     }
 
     @Test
-    fun `a leading time with its comma stays one clause, a bare comma before a head splits`() {
+    fun `a bare comma is not a separator, so a comma before a head keeps one clause`() {
         assertEquals(1, split("at 5pm, remind me to buy milk").size)
-        assertEquals(listOf("remember to clear the table", "set a timer for 10 minutes"), split("remember to clear the table, set a timer for 10 minutes"))
+        assertEquals(1, split("remember to clear the table, set a timer for 10 minutes").size)
+        assertEquals(1, split("remember to buy milk, call mum").size)
+        assertEquals(2, split("remember to clear the table; set a timer for 10 minutes").size)
     }
 
     @Test
@@ -166,9 +169,9 @@ class RouterClausesTest {
         assertEquals(FallThroughFrame.Negation, fallFrame("don't cancel the alarm, and set a timer for 5 minutes"))
         assertEquals(FallThroughFrame.Negation, fallFrame("set a timer for 5 minutes, and don't cancel it"))
         assertEquals(FallThroughFrame.Negation, fallFrame("don't call mum. call dad"))
-        assertEquals(FallThroughFrame.Negation, fallFrame("call mum, don't text her"))
-        assertEquals(FallThroughFrame.Negation, fallFrame("set a timer for 5 minutes, don't stop it"))
         assertEquals(FallThroughFrame.Question, fallFrame("should I set an alarm? set one for 7"))
+        // A bare comma or "so" is not a separator: these are one clause, so no clause gate applies (main's routing).
+        assertEquals(null, fallFrame("call mum, don't text her"))
     }
 
     @Test
@@ -189,6 +192,34 @@ class RouterClausesTest {
     fun `joined direct requests keep today's routing`() {
         val result = router.route("turn on the lights and set a timer for 10 minutes")
         assertTrue(result !is RouteResult.FallThrough || (result as RouteResult.FallThrough).frame == null)
+    }
+
+    @Test
+    fun `a remember payload with a joined command is saved, never run`() {
+        for (phrase in listOf("remember to buy milk and set a timer for 10 minutes", "remember to buy milk and set an alarm for 7",
+            "don't forget to buy milk and set a timer for 10 minutes", "remember to buy milk and stop the timer")) {
+            val result = router.route(phrase)
+            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "save_memory", "$phrase -> $result")
+        }
+    }
+
+    @Test
+    fun `a message body keeps its embedded command, with or without punctuation`() {
+        for (phrase in listOf("text dad happy birthday and call me later", "text dad happy birthday, and call me later",
+            "tell mum I'm on my way and set a timer for 10 minutes", "tell mum i'm on my way and set a timer for 10 minutes",
+            "text mum on my way. Call me if you need anything", "text mum on my way Call me if you need anything")) {
+            val result = router.route(phrase)
+            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "send_sms", "$phrase -> $result")
+        }
+    }
+
+    @Test
+    fun `a list add joined to a command never runs the list command`() {
+        for (phrase in listOf("add milk to my shopping list and then set a timer for 10 minutes",
+            "add milk to my list and set a timer for 5 minutes", "add eggs to my shopping list, then set an alarm for 7")) {
+            val result = router.route(phrase)
+            assertTrue(result is RouteResult.FallThrough, "$phrase -> $result")
+        }
     }
 
     @Test

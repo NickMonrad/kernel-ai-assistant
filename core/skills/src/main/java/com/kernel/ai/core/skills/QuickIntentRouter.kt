@@ -6065,6 +6065,8 @@ class QuickIntentRouter(
     private fun clauseFrame(clause: String): FallThroughFrame? {
         val stripped = RouterLeads.strip(clause)
         val text = stripped.text
+        // A list add with its list named (closed shape, ADR step 2) is owned, so it never runs beside another clause.
+        if (RouterClauses.isListAdd(text)) return FallThroughFrame.UnsafeClauses
         RouterFrames.verdictOf(text, stripped.politeQuestion)?.let { verdict ->
             return when (verdict) {
                 is RouterFrames.Verdict.Framed -> verdict.frame
@@ -6271,7 +6273,11 @@ class QuickIntentRouter(
         // Frame 5 owns "remind me …" tasks: when it left one to the older path, that path reads it (forget-to-remind rewrite).
         if (RouterFrames.isRemindPayload(payload)) return null
         if (RouterFrames.isMessagePayload(payload)) return RouteResult.FallThrough(input = clause.trim())
-        if (RouterFrames.joinedToCommand(payload)) return null
+        // A joined command in the payload never runs: the payload is saved as a memory, as "remember to X, call Y" always was.
+        if (RouterFrames.joinedToCommand(payload)) {
+            val content = RouterFrames.rememberTail(clause) ?: return null
+            return RouteResult.RegexMatch(MatchedIntent(intentName = "save_memory", params = mapOf("content" to content)))
+        }
         val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
         val name = (read as? RouteResult.RegexMatch)?.intent?.intentName ?: (read as? RouteResult.NeedsSlot)?.intent?.intentName
         if (parts.whenText == null) {

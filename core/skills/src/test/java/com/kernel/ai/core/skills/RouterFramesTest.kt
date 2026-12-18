@@ -68,14 +68,11 @@ class RouterFramesTest {
         assertEquals(describe(prePr.route(input)), describe(result), "outcome for '$input' must match the pre-PR router")
     }
 
-    /**
-     * Joined to a command by a separator (ADR 0023 PR 6, #2638): the input falls through with the frame of the framed
-     * clause. The strictest verdict makes the turn non-tool, and no best guess is offered.
-     */
+    /** Joined to a command by a separator: an unframed fall-through, as before this PR (until the PR 6 clause split). */
     private fun assertJoinedFallThrough(input: String) {
         val result = router.route(input)
-        assertTrue(result is RouteResult.FallThrough && result.frame != null && result.bestGuess == null,
-            "'$input' should be a framed fall-through, got $result")
+        assertTrue(result is RouteResult.FallThrough && result.frame == null && result.bestGuess == null,
+            "'$input' should be an unframed fall-through, got $result")
     }
 
     @Nested

@@ -35,7 +35,10 @@ internal object RouterClauses {
 
     /** Owning frames: nothing after their head is split. */
     private val OWNING_RE = Regex(
-        "^$LEAD(?:(?:text|message|email|send)\\b[^,.;?!]*?\\bthat\\b|(?:note|write|save)\\b|(?:remember|don't\\s+forget|do\\s+not\\s+forget)\\s+that\\b)",
+        "^$LEAD(?:(?:text|message|email|send)\\b[^,.;?!]*?\\bthat\\b" +
+            "|(?:text|message)\\s+(?!me\\b|us\\b)\\S" +
+            "|tell\\s+(?!me\\b|us\\b)\\S" +
+            "|(?:note|write|save)\\b|(?:remember|don't\\s+forget|do\\s+not\\s+forget)\\s+that\\b)",
         RegexOption.IGNORE_CASE,
     )
 
@@ -54,22 +57,20 @@ internal object RouterClauses {
         RegexOption.IGNORE_CASE,
     )
 
-    /** Separators: sentence stops, ";", a comma (with or without a connector), and bare connectors. */
+    /** Separators: sentence stops, ";", comma-led connectors (", and", ", also", ", then"), and bare connectors. */
     private val SEPARATOR_RE = Regex(
-        "[.?!]\\s+|;\\s+|,\\s*(?:and|also|then)\\s+|,\\s+|\\s+(?:and\\s+then|then|and|so)\\s+",
+        "[.?!]\\s+|;\\s+|,\\s*(?:and|also|then)\\s+|\\s+(?:and\\s+then|then|and)\\s+",
         RegexOption.IGNORE_CASE,
     )
 
-    /** A leading time or day with nothing else before its comma: "at 5pm, remind me to X" keeps its one clause. */
-    private val ADJUNCT_ONLY_RE = Regex(
-        "^(?:tonight|today|tomorrow|this\\s+(?:morning|afternoon|evening|arvo)|in\\s+the\\s+(?:morning|afternoon|evening|arvo)" +
-            "|on\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:next|this)\\s+\\w+" +
-            "|after\\s+(?:lunch|dinner|breakfast|work|school|tea|arvo)|at\\s+(?:noon|midnight)" +
-            "|at\\s+\\d{1,2}(?::\\d{2})?(?:\\s*[ap]\\.?m\\.?)?|\\d{1,2}(?::\\d{2})?\\s*[ap]\\.?m\\.?)$",
-        RegexOption.IGNORE_CASE,
-    )
 
     private val ABBREVIATIONS = setOf("st", "mt", "dr", "no", "rd", "ave", "mr", "mrs", "ms", "vs", "a.m", "p.m", "e.g", "i.e", "etc")
+
+    /** "add / put X to <my or the> … list": a list add whose list is named. Owned by the gate, never run beside a clause. */
+    private val LIST_ADD_RE = Regex("^$LEAD(?:add|put)\\b.*\\s(?:to|on)\\s+.*\\blist\\b", RegexOption.IGNORE_CASE)
+
+    /** True when [clause] is a list add with its list named ("add milk to my shopping list"). */
+    fun isListAdd(clause: String): Boolean = LIST_ADD_RE.containsMatchIn(RouterLeads.strip(clause).text)
 
     private enum class Mode { FREE, PAYLOAD, PLAY, OWNING }
 
@@ -93,7 +94,6 @@ internal object RouterClauses {
             if (mode == Mode.PAYLOAD && !strong) continue
             if (mode == Mode.PLAY && !strong) continue
             if (sentenceStop && isAbbreviation(s, m.range.first)) continue
-            if (m.value.first() == ',' && ADJUNCT_ONLY_RE.containsMatchIn(s.substring(clauseStart, m.range.first).trim())) continue
             val rest = s.substring(m.range.last + 1)
             // A sentence stop splits without a head; every other separator needs a head after it. A bare connector
             // also needs a command before it: "what do I need from Pack and Save" is one question, not two clauses.

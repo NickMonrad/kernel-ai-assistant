@@ -179,17 +179,17 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
-        // "clear the table and set a timer": the stop verb does not act on the timer (an "and" sits between them),
-        // so the guard does not fire and the timer set is not blocked by it.
+        // ADR 0023 step 2 (#2638): a bare "and" does not end a payload, so "remember to X and set a timer" is one memory.
+        // The timer never runs from a remember frame; the whole tail is saved (the payload is never a timer command).
         val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
-        assertFalse(routed == "save_memory", "must not be a memory of the timer, was $routed")
+        assertEquals("save_memory", routed, "the timer must not run, was $routed")
     }
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        // ADR 0023 PR (a): a remember frame joined to a direct command falls through (non-tool) instead of running the
-        // timer beside the memory. PR (a2) runs both in order.
-        assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        // A bare comma is not a separator: one memory of the tail. The timer does not run (#2638).
+        assertEquals("save_memory", routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        // A semicolon is a strong separator (ADR step 2): the remember frame and the timer are two clauses, so the turn falls through.
         assertEquals(null, routedIntent("remember to clear the table; set a timer for 10 minutes"))
     }
 
