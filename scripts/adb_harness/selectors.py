@@ -22,6 +22,7 @@ def _parse_arg_list(val: str | None) -> list[str] | None:
 
 PLACES_CALL_TAG = "places_call"
 SETS_CLOCK_TAG = "sets_clock"
+SETS_CALENDAR_TAG = "sets_calendar"
 # A timer at or under this many seconds is short enough to run by default: it expires
 # during the run and the teardown cancels it.
 SHORT_TIMER_MAX_SECONDS = 10
@@ -59,6 +60,14 @@ def sets_long_clock(tc: TestCase) -> bool:
     return SETS_CLOCK_TAG in tc.tags and not _short_timer(tc)
 
 
+def sets_calendar(tc: TestCase) -> bool:
+    """True if *tc* creates a calendar event (CalendarEventStore writes it; the teardown never removes it).
+
+    These are excluded unless --allow-calendar is passed.
+    """
+    return SETS_CALENDAR_TAG in tc.tags
+
+
 def _select_tests(
     phases: list[tuple[str, list[TestCase]]],
     phase_filter: list[str] | None = None,
@@ -68,6 +77,7 @@ def _select_tests(
     case_ids: list[str] | None = None,
     allow_real_calls: bool = False,
     allow_long_clock: bool = False,
+    allow_calendar: bool = False,
 ) -> list[tuple[int, int, TestCase]]:
     """Filter *phases* by name and metadata selectors.
 
@@ -77,12 +87,14 @@ def _select_tests(
     Cases that would place a real call are dropped unless *allow_real_calls*
     is True; each dropped case is reported and counted as skipped, not failed.
     Cases that set a long timer, an alarm or a reminder are dropped unless
-    *allow_long_clock* is True.
+    *allow_long_clock* is True. Cases that create a calendar event are dropped unless
+    *allow_calendar* is True.
     """
     phase_names = [name for name, _ in phases]
     result: list[tuple[int, int, TestCase]] = []
     skipped_calls = 0
     skipped_clock = 0
+    skipped_calendar = 0
 
     for phase_idx, (phase_name, cases) in enumerate(phases):
         if phase_filter is not None and phase_name not in phase_filter:
@@ -103,6 +115,9 @@ def _select_tests(
             if not allow_long_clock and sets_long_clock(tc):
                 skipped_clock += 1
                 continue
+            if not allow_calendar and sets_calendar(tc):
+                skipped_calendar += 1
+                continue
             result.append((phase_idx, case_idx, tc))
 
     if skipped_calls:
@@ -113,6 +128,10 @@ def _select_tests(
         print(f"  skipped {skipped_clock} case(s) that set an alarm, a reminder or a timer over "
               f"{SHORT_TIMER_MAX_SECONDS} s (pass --allow-long-clock to include them; "
               f"the run may not cancel them)")
+        print()
+    if skipped_calendar:
+        print(f"  skipped {skipped_calendar} case(s) that create a calendar event "
+              f"(pass --allow-calendar to include them; the run does not delete the events it creates)")
         print()
     return result
 

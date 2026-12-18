@@ -235,7 +235,7 @@ fun ModelManagementScreen(
             item(key = "speech_recognition") {
                 StatusSectionView(
                     title = ModelRoleCopy.STT_SECTION_TITLE,
-                    summary = listOfNotNull(uiState.speechRecognitionDetail, "Managed in Voice settings.").joinToString(". "),
+                    summary = listOfNotNull(uiState.speechRecognitionDetail, "Managed in Voice & assistant settings.").joinToString(". "),
                     statusText = "Status: ${voiceStatusText(uiState.speechRecognitionStatus)}",
                     actionLabel = ModelRoleCopy.MANAGE_VOICE_ACTION,
                     onAction = onOpenVoiceSettings,
@@ -245,7 +245,7 @@ fun ModelManagementScreen(
             item(key = "voice_output") {
                 StatusSectionView(
                     title = ModelRoleCopy.TTS_SECTION_TITLE,
-                    summary = "Managed in Voice settings.",
+                    summary = "Managed in Voice & assistant settings.",
                     statusText = "Status: ${voiceStatusText(uiState.voiceOutputStatus)}",
                     actionLabel = ModelRoleCopy.MANAGE_VOICE_ACTION,
                     onAction = onOpenVoiceSettings,

@@ -2375,6 +2375,17 @@ class NativeIntentHandler @Inject constructor(
     private fun ambiguousListReply(): SkillResult =
         SkillResult.DirectReply("I found more than one matching list. Which list did you mean?")
 
+    /** #2747 — several reminders share the text: ask rather than remove one of them. */
+    private fun ambiguousReminderReply(item: String): SkillResult =
+        SkillResult.DirectReply("I found more than one reminder for \"$item\". Which one did you mean?")
+
+    /**
+     * #2747 — the list a reminder removal searches second when the request names no fallback: "reminders" (or
+     * "reminder list") means the to-do list, where add_reminder stores its reminders. Other lists get no fallback.
+     */
+    private fun reminderFallbackListName(listName: String): String? =
+        "to-do list".takeIf { listName.trim().lowercase() in REMINDER_LIST_NAMES }
+
     private fun addToList(params: Map<String, String>): SkillResult {
         // #2488 — a dictated list sends every item in "items" and the joined text in "item". The bulk path is taken only
         // when "items" parses to at least one item; otherwise "item" is added as before.
@@ -2599,12 +2610,17 @@ class NativeIntentHandler @Inject constructor(
         // 2. Exact match among reminders in the fallback list (to-do items made by "remind me to …").
         //    The fallback is resolved only here, so its ambiguity matters only when the search reaches it.
         //    Only items with a notification time are reminders; other to-do items are never removed by this path.
-        val fallback = params["fallback_list_name"]?.let { runBlocking { resolveActiveList(it) } }
+        // #2747 — "delete the reminder to X" names no fallback when the model picks remove_from_list, so a reminders
+        // target searches the to-do list too. A leading "to" is not part of the item ("to call the vet" is "call the vet").
+        val fallbackName = params["fallback_list_name"] ?: reminderFallbackListName(raw)
+        val fallback = fallbackName?.let { runBlocking { resolveActiveList(it) } }
         if (fallback?.isAmbiguous == true) return ambiguousListReply()
         fallback?.match?.let { fallbackList ->
-            runBlocking { listItemDao.getByList(fallbackList.id) }
-                .firstOrNull { it.notificationTime != null && it.text.equals(item, ignoreCase = true) }
-                ?.let { return removeListItem(fallbackList, it) }
+            val reminderTerms = searchTerms.flatMap { listOf(it, stripLeadingTo(it)) }.distinct()
+            val reminderMatches = runBlocking { listItemDao.getByList(fallbackList.id) }
+                .filter { it.notificationTime != null && reminderTerms.any { term -> it.text.equals(term, ignoreCase = true) } }
+            if (reminderMatches.size > 1) return ambiguousReminderReply(stripLeadingTo(item))
+            reminderMatches.singleOrNull()?.let { return removeListItem(fallbackList, it) }
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
         if (list != null) {
@@ -4283,6 +4299,14 @@ internal val ITEM_LEADING_ARTICLE_RE = Regex(
 
 /** The item text as list adds store it: the leading spoken article removed (#2645). */
 internal fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
+
+/** #2747 — "to call the vet" names the reminder "call the vet": the leading "to" is spoken framing, not the item. */
+internal fun stripLeadingTo(item: String): String = ITEM_LEADING_TO_RE.replace(item.trim(), "")
+
+private val ITEM_LEADING_TO_RE = Regex("""^to\s+(?=\S)""", RegexOption.IGNORE_CASE)
+
+/** #2747 — list names that mean the reminders a removal searches, the to-do list among them. */
+private val REMINDER_LIST_NAMES = setOf("reminders", "reminders list", "reminder", "reminder list")
 
 /**
  * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the
