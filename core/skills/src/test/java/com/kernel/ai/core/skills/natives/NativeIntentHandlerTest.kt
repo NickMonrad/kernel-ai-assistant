@@ -4917,12 +4917,56 @@ class NativeIntentHandlerTest {
 
         assertEquals(
             SkillResult.DirectReply(
-                "The result is approximately 0.3333333333333333.",
+                "The result is approximately 0.3333.",
                 spokenSummary = "The result is approximately 0.33.",
             ),
             result,
         )
     }
+
+    @Test
+    fun `calculate_arithmetic rounds written approximate result to four decimal places`() {
+        val result = handleIntent("calculate_arithmetic", mapOf("expression" to "sqrt(21)"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is approximately 4.5826.",
+                spokenSummary = "The result is approximately 4.58.",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic rounds HALF_UP in written approximate results`() {
+        assertEquals("The result is approximately 3.3333.", arithmeticContent("10 / 3"))
+        assertEquals("The result is approximately 0.6667.", arithmeticContent("2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows exact results in full without approximately`() {
+        assertEquals("The result is 4.", arithmeticContent("12 / 3"))
+        assertEquals("The result is 4165.", arithmeticContent("245 * 17"))
+        assertEquals("The result is 0.3.", arithmeticContent("0.1 + 0.2"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny approximate results readable with six significant figures`() {
+        assertEquals("The result is approximately 0.0000333333.", arithmeticContent("1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps large approximate results readable with six significant figures`() {
+        assertEquals("The result is approximately 14142100000.", arithmeticContent("sqrt(2) * 10000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows large exact product in full`() {
+        assertEquals("The result is 123456789000.", arithmeticContent("123456789 * 1000"))
+    }
+
+    private fun arithmeticContent(expression: String): String =
+        (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).content
 
     @Test
     fun `calculate_arithmetic reports malformed expressions cleanly`() {

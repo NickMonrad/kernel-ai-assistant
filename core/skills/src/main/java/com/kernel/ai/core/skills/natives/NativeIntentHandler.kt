@@ -68,6 +68,8 @@ import java.text.Normalizer
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
+import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -3237,7 +3239,7 @@ class NativeIntentHandler @Inject constructor(
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
             val content = if (result.isApproximate) {
-                "The result is approximately ${result.value.toPlainString()}."
+                "The result is approximately ${formatApproximateArithmetic(result.value)}."
             } else {
                 "The result is ${result.value.toPlainString()}."
             }
@@ -3251,6 +3253,22 @@ class NativeIntentHandler @Inject constructor(
         } catch (e: IllegalArgumentException) {
             friendlyFailure("calculate_arithmetic", e.message ?: "Could not evaluate expression", FriendlyFailureReplies::arithmetic)
         }
+    }
+
+    // Written text for inexact arithmetic results (#2761). The evaluator's sqrt uses DECIMAL128, so an
+    // inexact value can carry 33+ decimal places. Values with magnitude in [0.0001, 1e9) get at most
+    // 4 decimal places (HALF_UP, trailing zeros stripped). Tiny or huge values get 6 significant figures
+    // so they stay readable. Exact results never reach this function. The spoken summary is separate.
+    private fun formatApproximateArithmetic(value: BigDecimal): String {
+        val magnitude = value.abs()
+        val smallLimit = BigDecimal("0.0001")
+        val largeLimit = BigDecimal("1000000000")
+        val rounded = if (magnitude.signum() != 0 && (magnitude < smallLimit || magnitude >= largeLimit)) {
+            value.round(MathContext(6, RoundingMode.HALF_UP))
+        } else {
+            value.setScale(4, RoundingMode.HALF_UP)
+        }
+        return rounded.stripTrailingZeros().toPlainString()
     }
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
