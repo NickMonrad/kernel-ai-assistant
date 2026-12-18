@@ -3239,19 +3239,18 @@ class NativeIntentHandler @Inject constructor(
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
             val content = if (result.isApproximate) {
-                "The result is approximately ${formatApproximateArithmetic(result.value)}."
+                // An explicit round(x, n) shows its own scale and is not re-rounded (#2761 review).
+                val written = if (result.fixedScale != null) {
+                    result.value.toPlainString()
+                } else {
+                    formatApproximateArithmetic(result.value)
+                }
+                "The result is approximately $written."
             } else {
                 "The result is ${result.value.toPlainString()}."
             }
             val spokenSummary = if (result.isApproximate) {
-                val rounded = result.value.setScale(2, RoundingMode.HALF_UP)
-                // A tiny inexact value rounds to zero at 2 dp. Speak the written form instead of "0.00" (#2761).
-                val spoken = if (rounded.signum() == 0 && result.value.signum() != 0) {
-                    formatApproximateArithmetic(result.value)
-                } else {
-                    rounded.stripTrailingZeros().toPlainString()
-                }
-                "The result is approximately $spoken."
+                "The result is approximately ${formatSpokenApproximateArithmetic(result.value)}."
             } else {
                 null
             }
@@ -3261,21 +3260,33 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    // Written text for inexact arithmetic results (#2761). The evaluator's sqrt uses DECIMAL128, so an
-    // inexact value can carry 33+ decimal places. Values with magnitude in [0.0001, 1e9) get at most
-    // 4 decimal places (HALF_UP, trailing zeros stripped). Tiny or huge values get 6 significant figures
-    // so they stay readable. Exact results never reach this function. The spoken summary is separate.
+    // Inexact arithmetic results (#2761). The evaluator's sqrt uses DECIMAL128, so an inexact value can carry
+    // 33+ decimal places. Written text: |x| >= 1e9 is a whole number; 1 <= |x| < 1e9 has at most 4 decimal places;
+    // |x| < 1 has 4 significant figures. Exact results never reach these functions.
     private fun formatApproximateArithmetic(value: BigDecimal): String {
         val magnitude = value.abs()
-        val smallLimit = BigDecimal("0.0001")
-        val largeLimit = BigDecimal("1000000000")
-        val rounded = if (magnitude.signum() != 0 && (magnitude < smallLimit || magnitude >= largeLimit)) {
-            value.round(MathContext(6, RoundingMode.HALF_UP))
-        } else {
-            value.setScale(4, RoundingMode.HALF_UP)
+        val rounded = when {
+            magnitude.signum() == 0 -> return "0"
+            magnitude >= ARITHMETIC_WHOLE_NUMBER_LIMIT -> value.setScale(0, RoundingMode.HALF_UP)
+            magnitude >= BigDecimal.ONE -> value.setScale(4, RoundingMode.HALF_UP).stripTrailingZeros()
+            else -> value.round(MathContext(4, RoundingMode.HALF_UP)).stripTrailingZeros()
         }
-        return rounded.stripTrailingZeros().toPlainString()
+        return rounded.toPlainString()
     }
+
+    // Spoken text for inexact results: |x| >= 1e9 matches the written whole number; 1 <= |x| < 1e9 has 2 decimal
+    // places; |x| < 1 has 3 significant figures, so a tiny value is never spoken as 0.00 (#2761).
+    private fun formatSpokenApproximateArithmetic(value: BigDecimal): String {
+        val magnitude = value.abs()
+        return when {
+            magnitude.signum() == 0 -> "0"
+            magnitude >= ARITHMETIC_WHOLE_NUMBER_LIMIT -> formatApproximateArithmetic(value)
+            magnitude >= BigDecimal.ONE -> value.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            else -> value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+        }
+    }
+
+    private val ARITHMETIC_WHOLE_NUMBER_LIMIT = BigDecimal("1000000000")
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
     // source/target keys (#2176). The first non-blank alias wins.

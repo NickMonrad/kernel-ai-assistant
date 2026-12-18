@@ -15,6 +15,8 @@ internal object ArithmeticExpressionEvaluator {
     data class Result(
         val value: BigDecimal,
         val isApproximate: Boolean,
+        // Scale of an outermost round(x, n) call, or null. The caller shows this scale and does not re-round.
+        val fixedScale: Int? = null,
     )
 
     fun evaluate(rawInput: String): Result {
@@ -27,7 +29,7 @@ internal object ArithmeticExpressionEvaluator {
         parser.skipWhitespace()
         require(parser.isAtEnd()) { "Unexpected token near '${parser.remainingInput()}'" }
 
-        return Result(value.number.normalizeForOutput(), isApproximate = !value.exact)
+        return Result(value.number.normalizeForOutput(), isApproximate = !value.exact, fixedScale = value.fixedScale)
     }
 
     private fun normalizeInput(rawInput: String): String {
@@ -70,6 +72,7 @@ internal object ArithmeticExpressionEvaluator {
     private data class EvaluatedNumber(
         val number: BigDecimal,
         val exact: Boolean,
+        val fixedScale: Int? = null,
     )
 
     private class Parser(private val input: String) {
@@ -221,7 +224,12 @@ internal object ArithmeticExpressionEvaluator {
                 0
             }
             require(scale in 0..MAX_ROUND_SCALE) { "round() scale must be between 0 and $MAX_ROUND_SCALE" }
-            return EvaluatedNumber(arguments[0].number.setScale(scale, RoundingMode.HALF_UP), arguments.all { it.exact })
+            val explicitScale = if (arguments.size == 2) scale else null
+            return EvaluatedNumber(
+                arguments[0].number.setScale(scale, RoundingMode.HALF_UP),
+                arguments.all { it.exact },
+                fixedScale = explicitScale,
+            )
         }
 
         private fun sqrt(arguments: List<EvaluatedNumber>): EvaluatedNumber {

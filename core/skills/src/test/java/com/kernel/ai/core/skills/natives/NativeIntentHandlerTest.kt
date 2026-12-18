@@ -4918,7 +4918,7 @@ class NativeIntentHandlerTest {
         assertEquals(
             SkillResult.DirectReply(
                 "The result is approximately 0.3333.",
-                spokenSummary = "The result is approximately 0.33.",
+                spokenSummary = "The result is approximately 0.333.",
             ),
             result,
         )
@@ -4952,12 +4952,12 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `calculate_arithmetic keeps tiny approximate results readable with six significant figures`() {
-        assertEquals("The result is approximately 0.0000333333.", arithmeticContent("1 / 30000"))
+        assertEquals("The result is approximately 0.00003333.", arithmeticContent("1 / 30000"))
     }
 
     @Test
     fun `calculate_arithmetic keeps large approximate results readable with six significant figures`() {
-        assertEquals("The result is approximately 14142100000.", arithmeticContent("sqrt(2) * 10000000000"))
+        assertEquals("The result is approximately 14142135624.", arithmeticContent("sqrt(2) * 10000000000"))
     }
 
     @Test
@@ -4966,13 +4966,41 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `calculate_arithmetic speaks tiny approximate result in written form instead of zero`() {
-        assertEquals("The result is approximately 0.0000333333.", arithmeticSpoken("1 / 30000"))
+    fun `calculate_arithmetic speaks tiny approximate result with three significant figures`() {
+        assertEquals("The result is approximately 0.0000333.", arithmeticSpoken("1 / 30000"))
     }
 
     @Test
     fun `calculate_arithmetic speaks tiny negative approximate result without negative zero`() {
-        assertEquals("The result is approximately -0.0000333333.", arithmeticSpoken("-1 / 30000"))
+        assertEquals("The result is approximately -0.0000333.", arithmeticSpoken("-1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic uses four significant figures below one in written text`() {
+        assertEquals("The result is approximately 0.0001429.", arithmeticContent("1 / 7000"))
+        assertEquals("The result is approximately 0.0001.", arithmeticContent("1 / 9999"))
+        assertEquals("The result is approximately 0.00009999.", arithmeticContent("1 / 10001"))
+    }
+
+    @Test
+    fun `calculate_arithmetic uses three significant figures below one in spoken text`() {
+        assertEquals("The result is approximately 0.000143.", arithmeticSpoken("1 / 7000"))
+        assertEquals("The result is approximately 0.667.", arithmeticSpoken("2 / 3"))
+        assertEquals("The result is approximately -0.143.", arithmeticSpoken("-1 / 7"))
+    }
+
+    @Test
+    fun `calculate_arithmetic switches to whole numbers at one billion`() {
+        assertEquals("The result is approximately 999999999.6667.", arithmeticContent("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 999999999.67.", arithmeticSpoken("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 1000000001.", arithmeticContent("1000000000 + 2 / 3"))
+        assertEquals("The result is approximately 1000000001.", arithmeticSpoken("1000000000 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows explicit round scale without re-rounding`() {
+        assertEquals("The result is approximately 3.333333.", arithmeticContent("round(10/3, 6)"))
+        assertEquals("The result is approximately 3.33.", arithmeticSpoken("round(10/3, 6)"))
     }
 
     @Test
