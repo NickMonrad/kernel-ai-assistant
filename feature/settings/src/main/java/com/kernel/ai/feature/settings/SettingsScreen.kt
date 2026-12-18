@@ -237,8 +237,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onNavigateToVoice() },
-                headlineContent = { Text("Voice") },
-                supportingContent = { Text("Speech and spoken response settings") },
+                headlineContent = { Text("Voice & assistant") },
+                supportingContent = { Text("Speech, wake word, default assistant, locked-screen actions") },
                 leadingContent = { Icon(Icons.Default.Tune, contentDescription = null) },
                 trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
             )
