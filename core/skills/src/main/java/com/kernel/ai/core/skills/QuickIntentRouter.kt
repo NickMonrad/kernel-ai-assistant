@@ -5987,7 +5987,11 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(input: String): RouteResult = routeClauses(input) ?: routeSingle(input)
+    fun route(input: String): RouteResult {
+        // pattern:self_correction (#2659): the last value wins, applied before the clause split (RouterCorrections).
+        val corrected = RouterCorrections.resolve(input)
+        return routeClauses(corrected) ?: routeSingle(corrected)
+    }
 
     /**
      * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
