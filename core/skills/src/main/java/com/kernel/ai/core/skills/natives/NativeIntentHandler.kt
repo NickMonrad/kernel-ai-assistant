@@ -496,8 +496,8 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun sendSms(params: Map<String, String>): SkillResult {
         val contact = params["contact"] ?: params["phone"]
         
-        // If the user provided a named contact (has letters), check READ_CONTACTS permission first.
-        if (contact != null && contact.any { it.isLetter() } &&
+        // A self term or saved nickname resolves without Contacts; only an unmatched name needs READ_CONTACTS.
+        if (contact != null && contact.any { it.isLetter() } && !resolvesWithoutContacts(contact) &&
                 context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return SkillResult.CapabilityRequired(
@@ -1631,8 +1631,8 @@ class NativeIntentHandler @Inject constructor(
         val looksLikeNumber = contact.replace(Regex("[\\s\\-().+]"), "").all { it.isDigit() } &&
             contact.replace(Regex("[\\s\\-().+]"), "").isNotEmpty()
         
-        // If the user provided a named contact (not a literal number), check READ_CONTACTS permission first.
-        if (!looksLikeNumber && context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+        // A self term or saved nickname resolves without Contacts; only an unmatched name needs READ_CONTACTS.
+        if (!looksLikeNumber && !resolvesWithoutContacts(contact) && context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.ContactLookup,
@@ -1711,6 +1711,16 @@ class NativeIntentHandler @Inject constructor(
 
     /** Own-number self references. These may resolve to null without being a missing contact. */
     private val selfContactTerms = setOf("myself", "me", "my number", "my phone", "my cell")
+
+    /**
+     * True when [contact] is a self term or a saved nickname, so it resolves from the app's own data
+     * (own number or the stored alias row) and needs no READ_CONTACTS. Same normalisation as [resolveContactNumber].
+     */
+    private suspend fun resolvesWithoutContacts(contact: String): Boolean {
+        if (contact.trim().lowercase() in selfContactTerms) return true
+        val aliasKey = contact.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
+        return aliasKey.isNotEmpty() && contactAliasRepository.getByAlias(aliasKey) != null
+    }
 
     private fun isNamedContactLookup(contact: String): Boolean =
         contact.any { it.isLetter() } && contact.trim().lowercase() !in selfContactTerms

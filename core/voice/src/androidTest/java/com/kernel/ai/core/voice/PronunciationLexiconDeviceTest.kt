@@ -2,6 +2,8 @@ package com.kernel.ai.core.voice
 
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.voice.kokoro.KokoroTextFrontend
+import com.kernel.ai.core.voice.kokoro.NativeKokoroPhonemizer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +36,15 @@ class PronunciationLexiconDeviceTest {
         assertEquals("It costs three hundred and forty five dollars.", SherpaSpeechText.prepare("It costs $345"))
         assertEquals("It's eight thirty one A-M.", SherpaSpeechText.prepare("It's 8:31 am"))
         assertEquals("Room one hundred and one and two cats.", SherpaSpeechText.prepare("Room 101 and 2 cats"))
+        // Kokoro en-gb contraction expansion (#2728) uses \b and a curly-apostrophe class, one input per pattern.
+        assertEquals(
+            "I will remind you, I am here, do not go.",
+            KokoroTextFrontend.phonemizerInput(
+                "I\u2019ll remind you, I\u2019m here, don\u2019t go.",
+                NativeKokoroPhonemizer.LOCALE_EN_GB,
+                false,
+            ),
+        )
         // Date and unit spelling (#2077, #1901) uses lookbehinds and \d, so one input per new pattern.
         assertEquals(
             "Monday, the 23rd of November, eleven degrees, ninety two percent.",
