@@ -42,13 +42,6 @@ class VoiceOutputPreferences @Inject constructor(
     private val defaultEngine: VoiceOutputEngine =
         VoiceOutputEngine.defaultForTier(hardwareProfileDetector.profile.tier)
 
-    init {
-        if (isReleaseBuild) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                migrateReleasePreferences()
-            }
-        }
-    }
     private val spokenResponsesEnabledKey =
         booleanPreferencesKey("quick_actions_spoken_responses_enabled")
     private val selectedEngineKey = stringPreferencesKey("selected_voice_output_engine")
@@ -508,5 +501,14 @@ class VoiceOutputPreferences @Inject constructor(
 
     suspend fun setPendingInflectCheck(pending: Boolean) {
         context.voiceOutputPrefsDataStore.edit { prefs -> prefs[pendingInflectCheckKey] = pending }
+    }
+
+    // Must stay below every property it uses: this IO launch reads and writes them, and a property is null until its initialiser runs (#2720).
+    init {
+        if (isReleaseBuild) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                migrateReleasePreferences()
+            }
+        }
     }
 }
