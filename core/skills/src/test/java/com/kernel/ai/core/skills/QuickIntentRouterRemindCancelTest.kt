@@ -172,7 +172,8 @@ class QuickIntentRouterRemindCancelTest {
     @Test
     fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
         // The stop clause after the comma is saved as part of the memory, not run as a timer cancel: save_memory keeps it.
-        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
+        // The comma form is a joined request: it falls through, and no timer is cancelled.
+        assertEquals(null, routedIntent("remember to buy milk, and stop the timer"))
         assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
     }
 
@@ -186,8 +187,10 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        assertEquals("set_timer", routedIntent("remember to clear the table, set a timer for 10 minutes"))
-        assertEquals("set_timer", routedIntent("remember to clear the table; set a timer for 10 minutes"))
+        // ADR 0023 PR (a): a remember frame joined to a direct command falls through (non-tool) instead of running the
+        // timer beside the memory. PR (a2) runs both in order.
+        assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        assertEquals(null, routedIntent("remember to clear the table; set a timer for 10 minutes"))
     }
 
     @Test

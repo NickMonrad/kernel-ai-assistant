@@ -69,7 +69,7 @@ internal object RouterFrames {
         "(?:(?:just|also|really|ever|now|still|even|actually|please|quickly|definitely|seriously)\\s+|go\\s+ahead\\s+and\\s+)*"
 
     /** Command verbs that start a command clause. Shared by the question head and the joined-command check (H2). */
-    private const val COMMAND_HEAD =
+    internal const val COMMAND_HEAD =
         "set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
             "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
             "email|open|navigate|wake|lock|unlock|tell|find|check|show|get\\s+rid"

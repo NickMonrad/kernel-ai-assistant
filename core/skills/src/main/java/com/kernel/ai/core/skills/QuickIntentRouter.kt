@@ -5952,7 +5952,7 @@ class QuickIntentRouter(
     }
 
     fun route(input: String): RouteResult = try {
-        guardSmartHomeTarget(input, routeWithValues(input))
+        clauseGate(input) ?: guardSmartHomeTarget(input, routeWithValues(input))
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
@@ -6036,6 +6036,53 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = input.trim())
         }
         return result
+    }
+
+    /**
+     * ADR 0023 step 2 (#2638, PR a). A joined input is split into clauses, and every clause is framed before any of them
+     * runs. If any clause is owned by a frame, or is a fragment, or the input has more than [RouterClauses.MAX_CLAUSES]
+     * clauses, the whole input falls through with the strictest verdict (one frame, or UnsafeClauses when the frames
+     * differ). Joined direct requests with no frame keep today's routing (null): PR (b) makes them run in order.
+     */
+    private fun clauseGate(input: String): RouteResult? {
+        if (frameBypass()) return null
+        val text = RouterLeads.strip(input).text.trim()
+        val clauses = RouterClauses.split(text)
+        if (clauses.size < 2) return null
+        if (clauses.size > RouterClauses.MAX_CLAUSES) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        // A fragment ("can't sleep. play some rain sounds") joined only to direct clauses keeps today's routing: it is
+        // unsafe only beside a frame, which is the only case where a clause could run beside a framed one.
+        val frames = clauses.mapNotNull(::clauseFrame)
+        if (frames.isEmpty()) return null
+        val strictest = frames.distinct().singleOrNull() ?: FallThroughFrame.UnsafeClauses
+        return RouteResult.FallThrough(input = text, frame = strictest)
+    }
+
+    /**
+     * The frame that owns [clause], or null when the clause is a direct command. A frame that would run a command
+     * (a reminder, a memory, a list add, a message draft, a note) counts as owned: it cannot run beside another clause.
+     */
+    private fun clauseFrame(clause: String): FallThroughFrame? {
+        val stripped = RouterLeads.strip(clause)
+        val text = stripped.text
+        RouterFrames.verdictOf(text, stripped.politeQuestion)?.let { verdict ->
+            return when (verdict) {
+                is RouterFrames.Verdict.Framed -> verdict.frame
+                RouterFrames.Verdict.Joined -> FallThroughFrame.UnsafeClauses
+            }
+        }
+        // Frame 3 ("I need to / have to / got to X"): a joined clause is a Statement, never a run beside another clause.
+        if (RouterFrames.needToRemainder(text) != null) return FallThroughFrame.Statement
+        val frameRoutes = listOf(
+            remindFrameRoute(text),
+            memoryFrameRoute(text),
+            messageFrameRoute(text),
+            noteOrListFrameRoute(text),
+            conditionalFrameRoute(text),
+        )
+        return frameRoutes.firstOrNull { it != null }?.let { route ->
+            (route as? RouteResult.FallThrough)?.frame ?: FallThroughFrame.UnsafeClauses
+        }
     }
 
     /**
