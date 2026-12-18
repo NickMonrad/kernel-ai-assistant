@@ -261,6 +261,10 @@ review).** These are the rules for PR a2 and later. They are stated in full here
    are named and not done. (owner, 18 Dec 2026, PR #2723 review)
 6. **A part that opens another app stops the run after it.** An SMS or email draft, or a call, is one such part. The
    parts after it are named and not done. (owner, 18 Dec 2026, PR #2723 review)
+7. **Meal planning owns its conversation.** In a conversation where meal planning is active, only meal planning happens.
+   A joined input there goes to the meal planner, the same as a single input does, and no clauses run. Owner, 18 Dec 2026,
+   PR #2725 review. A refused locked part (opt-in off) fails with its usual unlock line and the other parts still run; a
+   held part (opt-in on, asked) stops the run. (owner, 18 Dec 2026, PR #2725 review)
 
 ### Step 3: Frame
 

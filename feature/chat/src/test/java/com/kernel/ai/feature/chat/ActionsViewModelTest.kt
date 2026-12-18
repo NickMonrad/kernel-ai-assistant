@@ -175,6 +175,42 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `a joined request from Quick Actions hands off to chat and runs no clause here (ADR 0023 step 2)`() = runTest(dispatcher) {
+        val input = "set a timer for 5 minutes and turn on the torch"
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        every { quickIntentRouter.route(input) } returns QuickIntentRouter.RouteResult.Clauses(
+            input = input,
+            clauses = listOf(
+                QuickIntentRouter.RouteResult.Clauses.Clause(
+                    "set a timer for 5 minutes",
+                    QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_timer", mapOf("duration" to "5 minutes"))),
+                ),
+                QuickIntentRouter.RouteResult.Clauses.Clause(
+                    "turn on the torch",
+                    QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("toggle_flashlight_on", emptyMap())),
+                ),
+            ),
+            handOff = null,
+        )
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),
+            events,
+        )
+    }
+
+    @Test
     fun `a forget request from Quick Actions hands off to chat and runs nothing here (#2581)`() = runTest(dispatcher) {
         val input = "forget that I'm allergic to nuts"
         val runIntentSkill = CapturingRunIntentSkill()

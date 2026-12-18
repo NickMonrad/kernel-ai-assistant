@@ -19,8 +19,11 @@ sealed interface ClauseOutcome {
         val presentation: ToolPresentation?,
     ) : ClauseOutcome
 
-    /** The clause failed. Its message is its bubble, and the next clause still runs. */
-    data class Failed(val intentName: String, val message: String) : ClauseOutcome
+    /**
+     * The clause failed. Its message is its bubble, and the next clause still runs. [lockRefused] marks a refusal by the
+     * lock gate, whose message the turn has already shown (see the turn's lock-hold bookkeeping).
+     */
+    data class Failed(val intentName: String, val message: String, val lockRefused: Boolean = false) : ClauseOutcome
 
     /** The clause goes to the model: a fall-through that the model answers, or a fallback the skill hands off. */
     data object HandOff : ClauseOutcome
@@ -32,13 +35,20 @@ sealed interface ClauseOutcome {
     data class Held(val text: String) : ClauseOutcome
 
     /** A permission is needed first. The permission card stops the run, as a question does (owner, 18 Dec 2026, PR #2723). */
-    data class NeedsCapability(val result: SkillResult.CapabilityRequired) : ClauseOutcome
+    data class NeedsCapability(
+        val result: SkillResult.CapabilityRequired,
+        val intentName: String,
+        val params: Map<String, String>,
+    ) : ClauseOutcome
+
+    /** A plain answer that is not a failure, such as "You don't have a packing list yet." It is shown as a bubble, not a card. */
+    data class Answered(val intentName: String, val text: String) : ClauseOutcome
 
     /**
      * The clause opened another app: an SMS or email draft, or a call. The run stops after it, and the rest are named
      * (owner, 18 Dec 2026, PR #2723 review).
      */
-    data class LeftApp(val intentName: String, val reply: String) : ClauseOutcome
+    data class LeftApp(val intentName: String, val reply: String, val requestJson: String) : ClauseOutcome
 }
 
 /**
@@ -80,7 +90,16 @@ data class ClauseReport(
 class ClauseTurnRunner {
     private val startedTurns = mutableSetOf<String>()
 
-    suspend fun run(turnId: String, clauses: RouteResult.Clauses, exec: ClauseExecutor): ClauseReport? {
+    /**
+     * [isCancelled] is the chat's Stop for this turn. It is checked before each clause, as the coroutine's cancellation is:
+     * Stop ends the clauses not yet run, and names them.
+     */
+    suspend fun run(
+        turnId: String,
+        clauses: RouteResult.Clauses,
+        exec: ClauseExecutor,
+        isCancelled: () -> Boolean = { false },
+    ): ClauseReport? {
         if (!startedTurns.add(turnId)) return null
         val list = clauses.clauses
         val ran = mutableListOf<ClauseOutcome>()
@@ -91,7 +110,7 @@ class ClauseTurnRunner {
         var stop: ClauseOutcome? = null
         var stopAt = -1
         for ((index, clause) in list.withIndex()) {
-            if (!currentCoroutineContext().isActive) {
+            if (!currentCoroutineContext().isActive || isCancelled()) {
                 return ClauseReport(ran, ranIntents, failedIntents, null, list.drop(index).map { it.text }, null, cancelled = true)
             }
             when (val result = clause.result) {
@@ -107,6 +126,7 @@ class ClauseTurnRunner {
                             stopAt = index
                         }
                         is ClauseOutcome.Failed -> failedIntents += outcome.intentName
+                        is ClauseOutcome.Answered -> ranIntents += outcome.intentName
                         ClauseOutcome.HandOff -> handIndexes += index
                         is ClauseOutcome.AskSlot, is ClauseOutcome.Held, is ClauseOutcome.NeedsCapability -> {
                             stop = outcome

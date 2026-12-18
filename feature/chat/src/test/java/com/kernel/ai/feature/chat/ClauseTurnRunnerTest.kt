@@ -107,7 +107,7 @@ class ClauseTurnRunnerTest {
         )
         val exec = FakeExecutor(
             mapOf(
-                "set_timer" to ClauseOutcome.NeedsCapability(needed),
+                "set_timer" to ClauseOutcome.NeedsCapability(needed, "set_timer", emptyMap()),
                 "toggle_flashlight_on" to done("toggle_flashlight_on"),
             ),
         )
@@ -222,13 +222,13 @@ class ClauseTurnRunnerTest {
         )
         val exec = FakeExecutor(
             mapOf(
-                "send_sms" to ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages."),
+                "send_sms" to ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages.", "{}"),
                 "make_call" to done("make_call"),
             ),
         )
         val report = ClauseTurnRunner().run("app1", clauses(sms, callClause), exec)!!
         assertEquals(listOf("send_sms"), exec.calls)
-        assertEquals(ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages."), report.stop)
+        assertEquals(ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages.", "{}"), report.stop)
         assertEquals(listOf("call mum"), report.notRun)
         assertTrue("send_sms" in report.ranIntents)
         assertNull(report.handOff)
@@ -242,14 +242,14 @@ class ClauseTurnRunnerTest {
         )
         val exec = FakeExecutor(
             mapOf(
-                "get_weather_gps" to ClauseOutcome.NeedsCapability(needed),
+                "get_weather_gps" to ClauseOutcome.NeedsCapability(needed, "get_weather_gps", emptyMap()),
                 "set_timer" to done("set_timer"),
             ),
         )
         val weather = RouteResult.Clauses.Clause("what's the weather", RouteResult.RegexMatch(MatchedIntent("get_weather_gps", emptyMap())))
         val report = ClauseTurnRunner().run("perm1", clauses(weather, timerClause), exec)!!
         assertEquals(listOf("get_weather_gps"), exec.calls)
-        assertEquals(ClauseOutcome.NeedsCapability(needed), report.stop)
+        assertEquals(ClauseOutcome.NeedsCapability(needed, "get_weather_gps", emptyMap()), report.stop)
         assertEquals(listOf("set a timer for 5 minutes"), report.notRun)
     }
 
