@@ -68,6 +68,8 @@ import java.text.Normalizer
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
+import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -3253,21 +3255,85 @@ class NativeIntentHandler @Inject constructor(
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
             val content = if (result.isApproximate) {
-                "The result is approximately ${result.value.toPlainString()}."
+                // An explicit round(x, n) shows its own scale and is not re-rounded (#2761 review).
+                val written = if (result.fixedScale != null) {
+                    result.value.toPlainString()
+                } else {
+                    formatApproximateArithmetic(result.value)
+                }
+                "The result is approximately $written."
             } else {
                 "The result is ${result.value.toPlainString()}."
             }
-            val spokenSummary = if (result.isApproximate) {
-                val rounded = result.value.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
-                "The result is approximately ${rounded.toPlainString()}."
-            } else {
-                null
+            val spokenSummary = when {
+                result.isApproximate -> "The result is approximately ${formatSpokenApproximateArithmetic(result.value)}."
+                result.value.abs() >= ARITHMETIC_MILLION -> {
+                    // Exact large figures get scale words so the digits are not read one by one (#2761 review).
+                    val spokenLarge = formatSpokenLargeArithmetic(result.value)
+                    val about = if (spokenLarge.rounded.compareTo(result.value) != 0) "about " else ""
+                    "The result is $about${spokenLarge.text}."
+                }
+                else -> null
             }
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: IllegalArgumentException) {
             friendlyFailure("calculate_arithmetic", e.message ?: "Could not evaluate expression", FriendlyFailureReplies::arithmetic)
         }
     }
+
+    // Inexact arithmetic results (#2761). The evaluator's sqrt uses DECIMAL128, so an inexact value can carry
+    // 33+ decimal places. Written text: |x| >= 1e9 is a whole number; 1 <= |x| < 1e9 has at most 4 decimal places;
+    // |x| < 1 has 4 significant figures. Exact results never reach these functions.
+    private fun formatApproximateArithmetic(value: BigDecimal): String {
+        val magnitude = value.abs()
+        val rounded = when {
+            magnitude.signum() == 0 -> return "0"
+            magnitude >= ARITHMETIC_WHOLE_NUMBER_LIMIT -> value.setScale(0, RoundingMode.HALF_UP)
+            magnitude >= BigDecimal.ONE -> value.setScale(4, RoundingMode.HALF_UP).stripTrailingZeros()
+            else -> value.round(MathContext(4, RoundingMode.HALF_UP)).stripTrailingZeros()
+        }
+        return rounded.toPlainString()
+    }
+
+    // Spoken text for inexact results (#2761). Under 1 million: 2 decimal places for |x| >= 1, 3 significant
+    // figures below 1. From 1 million up: a scale word with 3 significant figures, so the speech normaliser does not
+    // read a long digit run one digit at a time (#2621 review).
+    private fun formatSpokenApproximateArithmetic(value: BigDecimal): String {
+        val magnitude = value.abs()
+        return when {
+            magnitude.signum() == 0 -> "0"
+            magnitude >= ARITHMETIC_MILLION -> formatSpokenLargeArithmetic(value).text
+            magnitude >= BigDecimal.ONE -> {
+                val twoDp = value.setScale(2, RoundingMode.HALF_UP)
+                if (twoDp.abs() >= ARITHMETIC_MILLION) {
+                    formatSpokenLargeArithmetic(value).text
+                } else {
+                    twoDp.stripTrailingZeros().toPlainString()
+                }
+            }
+            else -> value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+        }
+    }
+
+    private data class SpokenLarge(val text: String, val rounded: BigDecimal)
+
+    // 3 significant figures with a scale word: "3.33 billion", "2 million". Trailing zeros are dropped.
+    private fun formatSpokenLargeArithmetic(value: BigDecimal): SpokenLarge {
+        val rounded = value.round(MathContext(3, RoundingMode.HALF_UP))
+        val magnitude = rounded.abs()
+        val (exponent, word) = when {
+            magnitude >= ARITHMETIC_TRILLION -> 12 to "trillion"
+            magnitude >= ARITHMETIC_BILLION -> 9 to "billion"
+            else -> 6 to "million"
+        }
+        val number = rounded.movePointLeft(exponent).stripTrailingZeros().toPlainString()
+        return SpokenLarge("$number $word", rounded)
+    }
+
+    private val ARITHMETIC_WHOLE_NUMBER_LIMIT = BigDecimal("1000000000")
+    private val ARITHMETIC_MILLION = BigDecimal("1000000")
+    private val ARITHMETIC_BILLION = BigDecimal("1000000000")
+    private val ARITHMETIC_TRILLION = BigDecimal("1000000000000")
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
     // source/target keys (#2176). The first non-blank alias wins.
@@ -4152,7 +4218,8 @@ internal data class ParsedImportantDateInput(
 /**
  * Corrects common month name misspellings (e.g. "Jone" → "June", "Febuary" → "February").
  * Uses Levenshtein edit distance on each word-boundary token:
- *  - words < 4 chars: no correction (too risky — "day", "of", "the" etc.)
+ *  - words < 4 chars: no fuzzy correction (too risky — "day", "of", "the" etc.); an exact month name is
+ *    still canonicalised at any length, so a lower-case "may" reads as May (#2741)
  *  - words 4–5 chars: correct only at distance 1; blocklisted common words are excluded
  *  - words ≥ 6 chars: correct at distance ≤ 2
  * Also requires the word to start with the same letter as the matched month.
@@ -4186,11 +4253,14 @@ internal fun correctMonthSpelling(input: String): String {
         return dp[a.length][b.length]
     }
 
-    return input.replace(Regex("""\b([A-Za-z]{4,})\b""")) { match ->
+    return input.replace(Regex("""\b([A-Za-z]{3,})\b""")) { match ->
         val word = match.groupValues[1]
         months.firstOrNull { it.equals(word, ignoreCase = true) }?.let { canonicalMonth ->
             return@replace canonicalMonth
         }
+        // Fuzzy correction stays at 4+ chars: "May" is the only 3-char month, and 3-char words within
+        // distance 1 of it ("map", "man", "mat") are common words, not misspellings (#2741).
+        if (word.length < 4) return@replace word
         if (word.lowercase() in blocklist) return@replace word
         val maxDist = if (word.length >= 6) 2 else 1
         val best = months
@@ -4202,18 +4272,19 @@ internal fun correctMonthSpelling(input: String): String {
     }
 }
 
-/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. */
-private const val DATE_MONTH_WORD =
+/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. Shared with the router's
+ * important-date value pattern (#2741) so a month-then-spoken-ordinal date routes and parses the same everywhere. */
+internal const val DATE_MONTH_WORD =
     "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 
 private val SPOKEN_DAY_AT_START = Regex("""(?i)^${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b|$)""")
 private val SPOKEN_DAY_BEFORE_MONTH = Regex("""(?i)\b${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b)""")
-private val SPOKEN_DAY_AFTER_MONTH = Regex("""(?i)\b($DATE_MONTH_WORD)\s+(${SpokenDayOrdinals.PATTERN})(?=\s|$)""")
+private val SPOKEN_DAY_AFTER_MONTH = Regex("""(?i)\b($DATE_MONTH_WORD)\s+(?:the\s+)?(${SpokenDayOrdinals.PATTERN})(?=\s|$)""")
 
 /**
  * A spoken day ordinal in a date, read as its day number (#2729): at the start ("twentieth of december", "twenty-fifth
- * december"), before a month ("the twentieth of december"), or after a month ("december twenty fifth"). Any other word
- * is left as it is, so "first" elsewhere in a date string is not a day.
+ * december"), before a month ("the twentieth of december"), or after a month ("december twenty fifth", "may the
+ * twentieth" #2741). Any other word is left as it is, so "first" elsewhere in a date string is not a day.
  */
 internal fun normalizeOrdinalWordDatePrefix(input: String): String {
     val atStart = SPOKEN_DAY_AT_START.replace(input) { SpokenDayOrdinals.dayDigits(it.value) }
