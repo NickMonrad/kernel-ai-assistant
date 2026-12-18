@@ -171,22 +171,24 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
-        // The stop clause after the comma is saved as part of the memory, not run as a timer cancel: save_memory keeps it.
+        // PR (a), owner decision 18 Dec 2026: main's routing is kept for a joined remember and command (the to-do split is PR a2).
         assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
         assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
     }
 
     @Test
-    fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
-        // "clear the table and set a timer": the stop verb does not act on the timer (an "and" sits between them),
-        // so the guard does not fire and the timer set is not blocked by it.
+    fun aRememberToWithAnAndCommandFallsThroughAndNoTimerRuns() {
+        // Owner ruling D1: a bare "and" ends the remember payload. The joined input is not routed as a set_timer here: it
+        // falls through (null), so no timer runs from this turn.
         val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
-        assertFalse(routed == "save_memory", "must not be a memory of the timer, was $routed")
+        assertEquals(null, routed, "the timer must not run from a remember frame, was $routed")
     }
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        assertEquals("set_timer", routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        // A comma after a remember payload is a strong connector here: the timer inside the payload never runs (#2638).
+        assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        // A semicolon is a strong separator (ADR step 2): the timer is its own clause, so main's routing applies (PR a).
         assertEquals("set_timer", routedIntent("remember to clear the table; set a timer for 10 minutes"))
     }
 

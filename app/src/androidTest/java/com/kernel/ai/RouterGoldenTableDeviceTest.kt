@@ -30,6 +30,11 @@ class RouterGoldenTableDeviceTest {
         val rows = RouterGolden.parse(text)
         assertTrue("golden table is empty", rows.isNotEmpty())
 
+        // The debug switch (ADR 0023 migration): Settings.Global jandal_router_frames_bypass = 1 routes the pre-PR path.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bypass = {
+            android.provider.Settings.Global.getInt(context.contentResolver, "jandal_router_frames_bypass", 0) == 1
+        }
         var passing = 0
         var scored = 0
         var knownFail = 0
@@ -48,7 +53,7 @@ class RouterGoldenTableDeviceTest {
             val start = System.nanoTime()
             var got = ""
             val failure: String? = try {
-                val (result, spyCalls) = RouterGolden.routeRow(row)
+                val (result, spyCalls) = RouterGolden.routeRow(row, bypass)
                 got = RouterGolden.describe(result)
                 RouterGolden.check(row, result, spyCalls)
             } catch (e: Throwable) {

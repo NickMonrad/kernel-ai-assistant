@@ -343,11 +343,11 @@ object RouterGolden {
      * yet, so a row that needs one fails with that reason (the runners record it per row). A "voice" row goes through
      * `route()` unchanged: Actions' voice preparation is not in the router until ADR PR 1, so those rows are decision rows (unscored).
      */
-    fun routeRow(row: GoldenRow): Pair<RouteResult, List<String>> {
+    fun routeRow(row: GoldenRow, frameBypass: () -> Boolean = { false }): Pair<RouteResult, List<String>> {
         require(row.config.classifier == "spy") { "classifier ${row.config.classifier} is not wired yet" }
         val spy = SpyClassifier()
         val clock = row.config.clock
-        val router = QuickIntentRouter(classifier = spy, clock = { clock })
+        val router = QuickIntentRouter(classifier = spy, clock = { clock }, frameBypass = frameBypass)
         val result = router.route(row.phrase)
         return result to spy.arguments.toList()
     }
