@@ -139,6 +139,8 @@ internal object SherpaSpeechText {
             "A" -> " A-M"
             else -> " P M"
         }
+        // On the hour with am/pm, "three A-M", not "three o'clock A-M" (#2757).
+        if (minute == 0 && meridiem.isNotEmpty()) return "${words(hour)}$suffix"
         val minuteWords = when {
             minute == 0 && hour > 12 && meridiem.isEmpty() -> "hundred"
             minute == 0 -> "o'clock"
