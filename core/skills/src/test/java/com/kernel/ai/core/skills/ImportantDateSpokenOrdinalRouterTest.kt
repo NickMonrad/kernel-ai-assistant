@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * #2741: "<occasion> is <month> <spoken ordinal>" routes to save_important_date like the digit form
@@ -79,5 +80,36 @@ class ImportantDateSpokenOrdinalRouterTest {
             else -> null
         }
         assertNotEquals("save_important_date", intent, "'$phrase' routed to $result")
+    }
+
+    @ParameterizedTest(name = "not a month, so not a date: {0}")
+    @ValueSource(
+        strings = [
+            "my birthday is the first",
+            "my next appointment is the fifth",
+            "my mum's birthday is the twenty first",
+            "my favourite number is twenty first",
+            "my password is soup fifth",
+            "my seat is aisle fourth",
+            "my parking spot is level third",
+            "my birthday is next first",
+        ],
+    )
+    fun `a word and spoken ordinal that is not a month routes to save_memory`(phrase: String) {
+        val result = router.route(phrase)
+        val intent = when (result) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.intentName
+            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
+            else -> null
+        }
+        assertEquals("save_memory", intent, "'$phrase' routed to $result")
+    }
+
+    @Test
+    fun `a month the spoken ordinal routes to save_important_date`() {
+        val may = importantDateMatchOf("my birthday is may the twentieth")
+        assertEquals("may the twentieth", may.intent.params["date"])
+        val dec = importantDateMatchOf("my anniversary is december the twentieth")
+        assertEquals("december the twentieth", dec.intent.params["date"])
     }
 }

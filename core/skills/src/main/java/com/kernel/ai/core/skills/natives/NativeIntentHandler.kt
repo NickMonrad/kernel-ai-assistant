@@ -4206,8 +4206,9 @@ internal fun correctMonthSpelling(input: String): String {
     }
 }
 
-/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. */
-private const val DATE_MONTH_WORD =
+/** The month words a spoken day is next to in a date (#2729). Matched case-insensitively. Shared with the router's
+ * important-date value pattern (#2741) so a month-then-spoken-ordinal date routes and parses the same everywhere. */
+internal const val DATE_MONTH_WORD =
     "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 
 private val SPOKEN_DAY_AT_START = Regex("""(?i)^${SpokenDayOrdinals.PATTERN}(?=\s+(?:of\s+)?$DATE_MONTH_WORD\b|$)""")

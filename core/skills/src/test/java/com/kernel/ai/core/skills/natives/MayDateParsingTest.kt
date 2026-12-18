@@ -64,6 +64,16 @@ class MayDateParsingTest {
         assertEquals(12, decemberParsed?.month, "month of '$december'")
     }
 
+    @Test
+    fun `an optional the between month and spoken ordinal parses`() {
+        val may = parseImportantDateInput("may the twentieth")
+        assertEquals(5, may?.month)
+        assertEquals(20, may?.day)
+        val dec = parseImportantDateInput("december the twentieth")
+        assertEquals(12, dec?.month)
+        assertEquals(20, dec?.day)
+    }
+
     @ParameterizedTest(name = "may as a verb is not a date: {0}")
     @CsvSource(
         "I may be late",
