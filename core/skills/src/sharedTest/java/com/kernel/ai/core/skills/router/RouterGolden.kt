@@ -271,6 +271,10 @@ object RouterGolden {
             "fallthrough" -> {
                 if (result is RouteResult.FallThrough) {
                     if (expect.bestGuessNull && result.bestGuess != null) "FallThrough with a bestGuess, got $got" else null
+                } else if (result is RouteResult.Clauses) {
+                    // Every clause's intent must be allowed. The first clause alone is not enough.
+                    val allAllowed = result.clauses.all { c -> intentOf(c.result)?.let { it in expect.allowed } == true }
+                    if (allAllowed) null else "expected FallThrough, got $got"
                 } else if (seen != null && seen in expect.allowed) {
                     null
                 } else "expected FallThrough, got $got"

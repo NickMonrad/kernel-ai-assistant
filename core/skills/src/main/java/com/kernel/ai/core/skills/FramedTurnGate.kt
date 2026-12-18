@@ -26,6 +26,11 @@ class FramedTurnGate(
     val readOnly: Boolean = true,
     /** The intents that a joined request's clauses already ran this turn. */
     val ranIntents: Set<String> = emptySet(),
+    /**
+     * The intents whose clause failed this turn. The model may not claim them done, so a retry is refused with
+     * [REFUSAL], not [ALREADY_DONE].
+     */
+    val failedIntents: Set<String> = emptySet(),
 ) {
     /**
      * The refusal for a call to the skill [skillName], or null when the call may run. [intentName] is the target of a
@@ -33,7 +38,8 @@ class FramedTurnGate(
      */
     fun refusalForSkill(skillName: String, intentName: String? = null): String? = when {
         skillName == RUN_INTENT_SKILL -> refusalForIntent(intentName)
-        !readOnly -> if (skillName in ranIntents || skillName in framedIntents) refusalFor(skillName) else null
+        !readOnly ->
+            if (skillName in ranIntents || skillName in failedIntents || skillName in framedIntents) refusalFor(skillName) else null
         skillName in READ_ONLY_SKILLS -> null
         else -> REFUSAL
     }
@@ -42,6 +48,7 @@ class FramedTurnGate(
     fun refusalForIntent(intentName: String?): String? = when {
         intentName == null -> REFUSAL
         intentName in ranIntents -> ALREADY_DONE
+        intentName in failedIntents -> REFUSAL
         !readOnly -> if (intentName in framedIntents) REFUSAL else null
         contracts.mutates(intentName) || intentName in framedIntents -> REFUSAL
         else -> null

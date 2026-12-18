@@ -5,6 +5,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.FallThrough
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 
@@ -30,11 +31,20 @@ sealed interface ClauseOutcome {
     /** The lock-screen gate held the clause. The run stops here. */
     data class Held(val text: String) : ClauseOutcome
 
-    /** A permission is needed first. The run stops here. */
+    /** A permission is needed first. The permission card stops the run, as a question does (owner, 18 Dec 2026, PR #2723). */
     data class NeedsCapability(val result: SkillResult.CapabilityRequired) : ClauseOutcome
+
+    /**
+     * The clause opened another app: an SMS or email draft, or a call. The run stops after it, and the rest are named
+     * (owner, 18 Dec 2026, PR #2723 review).
+     */
+    data class LeftApp(val intentName: String, val reply: String) : ClauseOutcome
 }
 
-/** Runs one [RouteResult.RegexMatch] or [RouteResult.NeedsSlot] clause, exactly as it would run alone. */
+/**
+ * Runs one [RouteResult.RegexMatch] or [RouteResult.NeedsSlot] clause, exactly as it would run alone. An exception other
+ * than cancellation is caught by the runner and becomes that clause's [ClauseOutcome.Failed].
+ */
 fun interface ClauseExecutor {
     suspend fun execute(result: RouteResult): ClauseOutcome
 }
@@ -42,13 +52,17 @@ fun interface ClauseExecutor {
 /**
  * The result of one joined request.
  *
- * [ran] holds one outcome per clause that ran, in order. [stop] is the outcome that ended the run (a slot, a hold or a
- * permission), and [notRun] names the clause texts after it. [handOff] is the fall-through for the model, or null when
- * the run stopped or nothing was left to hand off. [cancelled] is true when the turn was cancelled between clauses.
+ * [ran] holds one outcome per clause that ran, in order. [ranIntents] are the intents that ran (done, or left the app).
+ * [failedIntents] are the intents whose clause failed: the model must not claim them done. [stop] is the outcome that
+ * ended the run (a slot, a hold, a permission or an app launch). [notRun] names every clause that did not run: the
+ * clauses after the stop, plus any fall-through or classifier clause, or hand-off outcome, that came before it. Those
+ * never reach the model when the run stops. [handOff] is the fall-through for the model, or null when the run stopped or
+ * nothing was left to hand off. [cancelled] is true when the turn was cancelled between clauses.
  */
 data class ClauseReport(
     val ran: List<ClauseOutcome>,
     val ranIntents: Set<String>,
+    val failedIntents: Set<String>,
     val stop: ClauseOutcome?,
     val notRun: List<String>,
     val handOff: FallThrough?,
@@ -71,36 +85,47 @@ class ClauseTurnRunner {
         val list = clauses.clauses
         val ran = mutableListOf<ClauseOutcome>()
         val ranIntents = linkedSetOf<String>()
-        val handTexts = mutableListOf<String>()
+        val failedIntents = linkedSetOf<String>()
+        // Indexes of the clauses that go to the model (fall-through, classifier, or a HandOff outcome), in clause order.
+        val handIndexes = mutableListOf<Int>()
         var stop: ClauseOutcome? = null
         var stopAt = -1
         for ((index, clause) in list.withIndex()) {
             if (!currentCoroutineContext().isActive) {
-                return ClauseReport(ran, ranIntents, null, list.drop(index).map { it.text }, null, cancelled = true)
+                return ClauseReport(ran, ranIntents, failedIntents, null, list.drop(index).map { it.text }, null, cancelled = true)
             }
             when (val result = clause.result) {
                 is RouteResult.RegexMatch, is RouteResult.NeedsSlot -> {
-                    val outcome = exec.execute(result)
+                    val outcome = executeOrFail(exec, result)
                     ran += outcome
                     when (outcome) {
                         is ClauseOutcome.Done -> ranIntents += outcome.intentName
-                        is ClauseOutcome.Failed -> ranIntents += outcome.intentName
-                        ClauseOutcome.HandOff -> handTexts += clause.text
+                        is ClauseOutcome.LeftApp -> {
+                            // The app is open, so the rest wait for the user. The run stops here.
+                            ranIntents += outcome.intentName
+                            stop = outcome
+                            stopAt = index
+                        }
+                        is ClauseOutcome.Failed -> failedIntents += outcome.intentName
+                        ClauseOutcome.HandOff -> handIndexes += index
                         is ClauseOutcome.AskSlot, is ClauseOutcome.Held, is ClauseOutcome.NeedsCapability -> {
                             stop = outcome
                             stopAt = index
                         }
                     }
                 }
-                is RouteResult.FallThrough, is RouteResult.ClassifierMatch -> handTexts += clause.text
+                is RouteResult.FallThrough, is RouteResult.ClassifierMatch -> handIndexes += index
                 is RouteResult.Clauses -> error("clauses never nest")
             }
             if (stop != null) break
         }
         if (stop != null) {
-            return ClauseReport(ran, ranIntents, stop, list.drop(stopAt + 1).map { it.text }, null)
+            // Nothing reaches the model after a stop, so the clauses that were to go there are named as not run too.
+            val notRun = list.indices.filter { it in handIndexes || it > stopAt }.map { list[it].text }
+            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, null)
         }
-        val fallThroughs = list.mapNotNull { it.result as? FallThrough }
+        val handTexts = handIndexes.map { list[it].text }
+        val fallThroughs = handIndexes.mapNotNull { list[it].result as? FallThrough }
         val handOff = handTexts.takeIf { it.isNotEmpty() }?.let { texts ->
             val said = ran.filterIsInstance<ClauseOutcome.Done>().mapNotNull { it.spoken ?: it.reply }
             FallThrough(
@@ -111,6 +136,21 @@ class ClauseTurnRunner {
                 handOffNote = said.takeIf { it.isNotEmpty() }?.joinToString(" "),
             )
         }
-        return ClauseReport(ran, ranIntents, null, emptyList(), handOff)
+        return ClauseReport(ran, ranIntents, failedIntents, null, emptyList(), handOff)
     }
+
+    /** A clause that throws is that clause's failure. Cancellation is not a failure: it still ends the turn. */
+    private suspend fun executeOrFail(exec: ClauseExecutor, result: RouteResult): ClauseOutcome =
+        try {
+            exec.execute(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val name = when (result) {
+                is RouteResult.RegexMatch -> result.intent.intentName
+                is RouteResult.NeedsSlot -> result.intent.intentName
+                else -> "unknown"
+            }
+            ClauseOutcome.Failed(name, e.message ?: "Sorry, that didn't work.")
+        }
 }

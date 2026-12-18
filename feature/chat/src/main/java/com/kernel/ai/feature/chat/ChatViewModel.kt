@@ -3856,9 +3856,9 @@ class ChatViewModel @Inject constructor(
                         routeResult.intent
                     }
                 }
-                is QuickIntentRouter.RouteResult.FallThrough -> null
-                // Not produced until a2.2; a2.1b runs joined requests here.
-                is QuickIntentRouter.RouteResult.Clauses -> null
+                // ADR 0023 step 2 (a2.1a): the router does not emit a joined request yet, and chat does not run one until
+                // a2.1b. A Clauses here would be a bug. A framed fail-safe here would overflow sendMessage's JVM method size.
+                is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
                     reaskEchoPrompt = null

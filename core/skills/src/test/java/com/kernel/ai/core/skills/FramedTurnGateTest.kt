@@ -347,7 +347,15 @@ class FramedTurnGateTest {
             framedIntents = setOf("cancel_timer"),
             readOnly = false,
             ranIntents = setOf("set_timer"),
+            failedIntents = setOf("set_alarm"),
         )
+
+        @Test
+        fun `a failed clause is refused with REFUSAL, never as already done`() {
+            assertEquals(FramedTurnGate.REFUSAL, gate.refusalForSkill("run_intent", "set_alarm"))
+            assertEquals(FramedTurnGate.REFUSAL, gate.refusalForSkill("set_alarm"))
+            assertFalse(FramedTurnGate.REFUSAL == FramedTurnGate.ALREADY_DONE)
+        }
 
         @Test
         fun `a clause that already ran is refused for the model, by skill and by run_intent`() {

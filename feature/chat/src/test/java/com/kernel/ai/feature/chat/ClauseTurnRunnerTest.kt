@@ -198,9 +198,90 @@ class ClauseTurnRunnerTest {
     }
 
     @Test
-    fun `a model hand-off after a stop is not handed off`() = runTest {
-        val exec = FakeExecutor(mapOf("add_reminder" to ClauseOutcome.AskSlot(PendingSlotRequest("add_reminder", emptyMap(), SlotSpec("time", "When?")))))
-        val report = ClauseTurnRunner().run("s1", clauses(reminderSlotClause, torchClause), exec)!!
+    fun `a hand-off clause before a stop is named as not run, and no hand-off is produced`() = runTest {
+        // The fall-through comes before the slot, so it would have gone to the model. The stop means it never does.
+        val joke = RouteResult.Clauses.Clause(
+            "tell me a joke",
+            RouteResult.FallThrough("tell me a joke", frame = FallThroughFrame.Statement),
+        )
+        val exec = FakeExecutor(
+            mapOf("add_reminder" to ClauseOutcome.AskSlot(PendingSlotRequest("add_reminder", emptyMap(), SlotSpec("time", "When?")))),
+        )
+        val report = ClauseTurnRunner().run("s1", clauses(joke, reminderSlotClause, torchClause), exec)!!
+        assertEquals(listOf("add_reminder"), exec.calls)
+        assertInstanceOf(ClauseOutcome.AskSlot::class.java, report.stop)
+        assertEquals(listOf("tell me a joke", "turn on the torch"), report.notRun)
         assertNull(report.handOff)
+    }
+
+    @Test
+    fun `a clause that opens another app stops the run, and the call after it is named and not run`() = runTest {
+        val sms = RouteResult.Clauses.Clause(
+            "text mum I'm running late",
+            RouteResult.RegexMatch(MatchedIntent("send_sms", mapOf("contact" to "mum"))),
+        )
+        val exec = FakeExecutor(
+            mapOf(
+                "send_sms" to ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages."),
+                "make_call" to done("make_call"),
+            ),
+        )
+        val report = ClauseTurnRunner().run("app1", clauses(sms, callClause), exec)!!
+        assertEquals(listOf("send_sms"), exec.calls)
+        assertEquals(ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages."), report.stop)
+        assertEquals(listOf("call mum"), report.notRun)
+        assertTrue("send_sms" in report.ranIntents)
+        assertNull(report.handOff)
+    }
+
+    @Test
+    fun `a permission card stops the run like a question, and the rest are named`() = runTest {
+        val needed = SkillResult.CapabilityRequired(
+            capabilityKey = com.kernel.ai.core.permissions.CapabilityKey.WeatherCurrentLocation,
+            skillName = "get_weather_gps",
+        )
+        val exec = FakeExecutor(
+            mapOf(
+                "get_weather_gps" to ClauseOutcome.NeedsCapability(needed),
+                "set_timer" to done("set_timer"),
+            ),
+        )
+        val weather = RouteResult.Clauses.Clause("what's the weather", RouteResult.RegexMatch(MatchedIntent("get_weather_gps", emptyMap())))
+        val report = ClauseTurnRunner().run("perm1", clauses(weather, timerClause), exec)!!
+        assertEquals(listOf("get_weather_gps"), exec.calls)
+        assertEquals(ClauseOutcome.NeedsCapability(needed), report.stop)
+        assertEquals(listOf("set a timer for 5 minutes"), report.notRun)
+    }
+
+    @Test
+    fun `a clause that throws is a failure, the others still run, and the turn stays once only`() = runTest {
+        val exec = object : ClauseExecutor {
+            val calls = mutableListOf<String>()
+            override suspend fun execute(result: RouteResult): ClauseOutcome {
+                val name = (result as RouteResult.RegexMatch).intent.intentName
+                calls += name
+                if (name == "set_timer") throw IllegalStateException("alarm service down")
+                return done(name)
+            }
+        }
+        val runner = ClauseTurnRunner()
+        val report = runner.run("boom", clauses(timerClause, torchClause), exec)!!
+        assertEquals(listOf("set_timer", "toggle_flashlight_on"), exec.calls)
+        assertEquals(ClauseOutcome.Failed("set_timer", "alarm service down"), report.ran[0])
+        assertEquals(setOf("set_timer"), report.failedIntents)
+        assertEquals(setOf("toggle_flashlight_on"), report.ranIntents)
+        assertNull(runner.run("boom", clauses(timerClause, torchClause), exec))
+    }
+
+    @Test
+    fun `cancellation thrown by a clause is not swallowed as a failure`() = runTest {
+        val exec = ClauseExecutor { throw kotlinx.coroutines.CancellationException("stopped") }
+        var caught: Throwable? = null
+        try {
+            ClauseTurnRunner().run("cancel-throw", clauses(timerClause, torchClause), exec)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            caught = e
+        }
+        assertTrue(caught is kotlinx.coroutines.CancellationException)
     }
 }
