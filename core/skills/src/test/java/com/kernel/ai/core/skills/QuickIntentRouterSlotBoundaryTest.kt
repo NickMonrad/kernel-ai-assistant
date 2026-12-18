@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * pattern:slot_boundary (#2657): a trailing sign-off is not part of a named slot value (device, label, time, day ...).
+ * pattern:slot_boundary (#2657): a trailing sign-off is not part of a named slot value: device, location and label.
  * The router is built as the app builds it (SkillsModule), so the contract registry is injected. Dictated text and the
  * phrasings without the pattern keep the user's words and route as they do on origin/main.
  */
@@ -156,5 +156,33 @@ class QuickIntentRouterSlotBoundaryTest {
         val intent = matched("set an alarm for 7 called ta bowl")
         assertEquals("set_alarm", intent.intentName)
         assertEquals("ta bowl", intent.params["label"])
+    }
+
+    @Test
+    fun `a trailing sign-off is dropped from an important-date label on remove`() {
+        val intent = matched("forget Sam's birthday please")
+        assertEquals("remove_important_date", intent.intentName)
+        assertEquals("Sam's birthday", intent.params["label"])
+    }
+
+    @Test
+    fun `a trailing sign-off is dropped from an important-date label on save`() {
+        val intent = matched("remember Sam's birthday is 5 May cheers")
+        assertEquals("save_important_date", intent.intentName)
+        assertEquals("Sam's birthday is 5 May", intent.params["label"])
+    }
+
+    @Test
+    fun `a sign-off word in the middle of an important-date label is kept`() {
+        val intent = matched("remember Ta Moko's birthday is 5 May")
+        assertEquals("save_important_date", intent.intentName)
+        assertTrue(intent.params["label"]?.startsWith("Ta Moko") == true, intent.params.toString())
+    }
+
+    @Test
+    fun `a label that really ends in a sign-off word loses it, the accepted trade-off`() {
+        val intent = matched("set an alarm for 7 called pick up bro")
+        assertEquals("set_alarm", intent.intentName)
+        assertEquals("pick up", intent.params["label"])
     }
 }

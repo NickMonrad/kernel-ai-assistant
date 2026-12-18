@@ -6252,9 +6252,12 @@ class QuickIntentRouter(
     }
 
     /**
-     * Slot params that name a thing: a smart-home device and a place (weather or time). Their values end where the content ends.
+     * Slot params that name a thing, and their values end where the content ends (`pattern:slot_boundary`, #2657):
+     * - `device`: the smart-home device (smart_home_on / smart_home_off).
+     * - `location`: the place of a weather or time question.
+     * - `label`: an alarm or timer label, and an important-date label (save_important_date / remove_important_date).
      * Dictated text (message bodies, memory and note text, call contacts, media queries, list and reminder items) is not
-     * listed, so it keeps the user's words (`pattern:slot_boundary`, #2657). A label is not listed yet (#2657 follow-up).
+     * listed, so it keeps the user's words. A label that really ends in a sign-off word loses it (accepted trade-off).
      */
     private val SLOT_BOUNDARY_PARAMS = setOf("device", "location", "label")
 
