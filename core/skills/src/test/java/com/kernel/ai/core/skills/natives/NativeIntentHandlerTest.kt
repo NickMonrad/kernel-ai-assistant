@@ -5011,12 +5011,129 @@ class NativeIntentHandlerTest {
 
         assertEquals(
             SkillResult.DirectReply(
-                "The result is approximately 0.3333333333333333.",
-                spokenSummary = "The result is approximately 0.33.",
+                "The result is approximately 0.3333.",
+                spokenSummary = "The result is approximately 0.333.",
             ),
             result,
         )
     }
+
+    @Test
+    fun `calculate_arithmetic rounds written approximate result to four decimal places`() {
+        val result = handleIntent("calculate_arithmetic", mapOf("expression" to "sqrt(21)"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is approximately 4.5826.",
+                spokenSummary = "The result is approximately 4.58.",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic rounds HALF_UP in written approximate results`() {
+        assertEquals("The result is approximately 3.3333.", arithmeticContent("10 / 3"))
+        assertEquals("The result is approximately 0.6667.", arithmeticContent("2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows exact results in full without approximately`() {
+        assertEquals("The result is 4.", arithmeticContent("12 / 3"))
+        assertEquals("The result is 4165.", arithmeticContent("245 * 17"))
+        assertEquals("The result is 0.3.", arithmeticContent("0.1 + 0.2"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny approximate results readable with six significant figures`() {
+        assertEquals("The result is approximately 0.00003333.", arithmeticContent("1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps large approximate results readable with six significant figures`() {
+        assertEquals("The result is approximately 14142135624.", arithmeticContent("sqrt(2) * 10000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows large exact product in full`() {
+        assertEquals("The result is 123456789000.", arithmeticContent("123456789 * 1000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny approximate result with three significant figures`() {
+        assertEquals("The result is approximately 0.0000333.", arithmeticSpoken("1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny negative approximate result without negative zero`() {
+        assertEquals("The result is approximately -0.0000333.", arithmeticSpoken("-1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic uses four significant figures below one in written text`() {
+        assertEquals("The result is approximately 0.0001429.", arithmeticContent("1 / 7000"))
+        assertEquals("The result is approximately 0.0001.", arithmeticContent("1 / 9999"))
+        assertEquals("The result is approximately 0.00009999.", arithmeticContent("1 / 10001"))
+    }
+
+    @Test
+    fun `calculate_arithmetic uses three significant figures below one in spoken text`() {
+        assertEquals("The result is approximately 0.000143.", arithmeticSpoken("1 / 7000"))
+        assertEquals("The result is approximately 0.667.", arithmeticSpoken("2 / 3"))
+        assertEquals("The result is approximately -0.143.", arithmeticSpoken("-1 / 7"))
+    }
+
+    @Test
+    fun `calculate_arithmetic switches to whole numbers at one billion`() {
+        assertEquals("The result is approximately 999999999.6667.", arithmeticContent("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 1 billion.", arithmeticSpoken("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 1000000001.", arithmeticContent("1000000000 + 2 / 3"))
+        assertEquals("The result is approximately 1 billion.", arithmeticSpoken("1000000000 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks millions and billions with scale words`() {
+        assertEquals("The result is approximately 3.33 million.", arithmeticSpoken("10000000 / 3"))
+        assertEquals("The result is approximately 1 million.", arithmeticSpoken("1000000 + 1 / 3"))
+        assertEquals("The result is approximately 14.1 billion.", arithmeticSpoken("sqrt(2) * 10000000000"))
+        assertEquals("The result is approximately 1 million.", arithmeticSpoken("999999.999 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact large results with scale words`() {
+        assertEquals("The result is 2000000.", arithmeticContent("2 * 1000000"))
+        assertEquals("The result is 2 million.", arithmeticSpoken("2 * 1000000"))
+        assertEquals("The result is about 123 billion.", arithmeticSpoken("123456789 * 1000"))
+        assertEquals("The result is 1.5 trillion.", arithmeticSpoken("1.5 * 1000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps explicit round scale through unary minus and abs`() {
+        assertEquals("The result is approximately -3.333333.", arithmeticContent("-round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticContent("abs(round(-10/3, 6))"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps trailing zeros of explicit round scale`() {
+        assertEquals("The result is 1.0000.", arithmeticContent("round(0.99999, 4)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows explicit round scale without re-rounding`() {
+        assertEquals("The result is approximately 3.333333.", arithmeticContent("round(10/3, 6)"))
+        assertEquals("The result is approximately 3.33.", arithmeticSpoken("round(10/3, 6)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps two-decimal spoken summary for normal approximate results`() {
+        assertEquals("The result is approximately 4.58.", arithmeticSpoken("sqrt(21)"))
+    }
+
+    private fun arithmeticContent(expression: String): String =
+        (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).content
+
+    private fun arithmeticSpoken(expression: String): String? =
+        (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).spokenSummary
 
     @Test
     fun `calculate_arithmetic reports malformed expressions cleanly`() {
