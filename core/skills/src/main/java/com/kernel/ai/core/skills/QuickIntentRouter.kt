@@ -6247,8 +6247,40 @@ class QuickIntentRouter(
      */
     private fun routeWithValues(input: String): RouteResult {
         val valued = routeUnguarded(RouterLeads.strip(input).text, stripTrailing = false)
-        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return valued
+        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return endSlotsAtBoundary(valued)
         return routeUnguarded(input)
+    }
+
+    /**
+     * Slot params that name a thing: a smart-home device and a weather place. Their values end where the content ends.
+     * Dictated text (message bodies, memory and note text, call contacts, media queries, list and reminder items) is not
+     * listed, so it keeps the user's words (`pattern:slot_boundary`, #2657). A label is not listed yet (#2657 follow-up).
+     */
+    private val SLOT_BOUNDARY_PARAMS = setOf("device", "location")
+
+    /**
+     * pattern:slot_boundary (ADR-0023 step 4, slot, #2657): a trailing sign-off or filler is not part of a named slot value.
+     * The valued copy keeps sign-offs so content words stay (see [routeWithValues]), so this drops only a trailing
+     * sign-off from the listed params, with the [RouterLeads] word list and binding guard. "turn on the garage lights cheers"
+     * gives device "garage lights". The text the user said, and every other param, is unchanged.
+     */
+    private fun endSlotsAtBoundary(result: RouteResult): RouteResult {
+        val intent = when (result) {
+            is RouteResult.RegexMatch -> result.intent
+            is RouteResult.NeedsSlot -> result.intent
+            else -> return result
+        }
+        if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS }) return result
+        val ended = intent.params.mapValues { (key, value) ->
+            if (key in SLOT_BOUNDARY_PARAMS) RouterLeads.stripTrailingSignOffs(value) else value
+        }
+        if (ended == intent.params) return result
+        val endedIntent = intent.copy(params = ended)
+        return when (result) {
+            is RouteResult.RegexMatch -> result.copy(intent = endedIntent)
+            is RouteResult.NeedsSlot -> result.copy(intent = endedIntent)
+            else -> result
+        }
     }
 
     /** The contracted risk of [intentName] (LOW when unknown), from the injected registry or the default one. */
