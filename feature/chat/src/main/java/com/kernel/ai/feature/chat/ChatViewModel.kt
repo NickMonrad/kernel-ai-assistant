@@ -3388,7 +3388,12 @@ class ChatViewModel @Inject constructor(
         _voiceMode.value = null
     }
 
-    private fun sendMessage(submitMode: SubmitMode) {
+    /**
+     * [normaliseVoiceForRouting] is set only for a fresh microphone transcript (#2762). Routing then uses the same
+     * normalisation as Quick Actions, with the payload rule in [VoiceCommandNormalizer.routeVoiceTranscript]. Typed
+     * input, and voice hand-offs whose text Quick Actions already normalised, route as before.
+     */
+    private fun sendMessage(submitMode: SubmitMode, normaliseVoiceForRouting: Boolean = false) {
         // A new turn drops a heat notice still waiting for its chunk (#2579, M1). A refused turn adds its own below.
         cancelThermalNotice()
         // A typed send or voice submit cancels a running episodic sweep at once (#2499).
@@ -3659,7 +3664,11 @@ class ChatViewModel @Inject constructor(
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             // A joined request (Clauses) runs below through the clause runner. The meal planner reads it as a route, so an
             // active plan takes a joined input the same as a single one (owner, 18 Dec 2026, PR #2725 review).
-            val routerRoute = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) null else quickIntentRouter.route(routedText)
+            val routerRoute = when {
+                safeRunIntentTest || isLoadSkillAbortProbeFollowUp -> null
+                normaliseVoiceForRouting -> VoiceCommandNormalizer.routeVoiceTranscript(quickIntentRouter, routedText)
+                else -> quickIntentRouter.route(routedText)
+            }
             val joinedRoute = routerRoute as? QuickIntentRouter.RouteResult.Clauses
             val mealPlannerRoute = routerRoute ?: QuickIntentRouter.RouteResult.FallThrough(input = text)
             logTurnStage("route_done")
@@ -6403,7 +6412,7 @@ class ChatViewModel @Inject constructor(
         }
         _voiceCaptureState.value = VoiceCaptureState.Processing(transcript)
         replaceInputText(transcript)
-        sendMessage(SubmitMode.Voice)
+        sendMessage(SubmitMode.Voice, normaliseVoiceForRouting = true)
     }
 
     private fun isStopCommand(transcript: String): Boolean =
