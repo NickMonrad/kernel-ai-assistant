@@ -223,7 +223,7 @@ internal object RouterFrames {
         "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^reminder(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
-        "^(?:please\\s+)?(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\s+remind\\s+(?:me|us)" +
+        "^(?:please\\s+)?(?:remember[,:]?|(?:don't|do\\s+not)\\s+forget[,:]?)\\s+to\\s+remind\\s+(?:me|us)" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\s+(?:to|about)\\s+()(\\S.*)$",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
@@ -404,7 +404,7 @@ internal object RouterFrames {
      * other frames.
      */
     private val REMEMBER_THAT_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:remember(?:\s+that)?|(?:don't|do\s+not)\s+forget\s+that|note\s+that|keep\s+in\s+mind(?:\s+that)?)""" +
+        """^(?:please\s+)?(?:remember[,:]?(?:\s+that)?|(?:don't|do\s+not)\s+forget\s+that|note[,:]?\s+that|keep\s+in\s+mind[,:]?(?:\s+that)?)""" +
             """\s+(?!(?:this|these|those|it|that|to|about|when|what|where|how|who|why|which|me|us|you|something|anything|everything|nothing)\b)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
@@ -438,7 +438,7 @@ internal object RouterFrames {
 
     /** Frame 7: "remember to X" or "don't forget to X" (with a leading adjunct allowed). Group 1 is X. */
     private val REMEMBER_TO_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+(\S.*)$""",
+        """^(?:please\s+)?(?:remember[,:]?|(?:don't|do\s+not)\s+forget[,:]?)\s+to\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
