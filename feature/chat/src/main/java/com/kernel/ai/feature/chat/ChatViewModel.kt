@@ -6526,6 +6526,7 @@ class ChatViewModel @Inject constructor(
         params: Map<String, String>,
         submitMode: SubmitMode,
         result: com.kernel.ai.core.skills.SkillResult.CapabilityRequired,
+        spokenPrefix: List<String> = emptyList(),
     ) {
         when (result.capabilityKey) {
             CapabilityKey.WeatherCurrentLocation -> {
@@ -6537,6 +6538,8 @@ class ChatViewModel @Inject constructor(
                 )
                 _weatherLocationState.value = WeatherLocationState()
                 _error.value = null
+                // The location question is not spoken; the parts before it are, as one line.
+                if (spokenPrefix.isNotEmpty()) speakClauseLine(clauseSpeechLine(spokenPrefix))
             }
             CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> {
                 pendingCalendarPermissionAction = PendingCalendarPermissionAction(
@@ -6550,11 +6553,17 @@ class ChatViewModel @Inject constructor(
                     convId = convId,
                     capability = result.capabilityKey,
                     retryOnGrant = true,
+                    spokenPrefix = spokenPrefix,
                 )
             }
             else -> {
                 val message = result.capabilityKey.requiredReply()
-                appendAssistantMessage(convId = convId, content = message, shouldIndex = false, spokenSummary = message)
+                appendAssistantMessage(
+                    convId = convId,
+                    content = message,
+                    shouldIndex = false,
+                    spokenSummary = spokenWith(spokenPrefix, message),
+                )
                 if (result.capabilityKey.repairsInAppPermissions) {
                     _settingsActionState.value = SettingsActionState(
                         message = message,
@@ -6580,6 +6589,7 @@ class ChatViewModel @Inject constructor(
         convId: String,
         capability: CapabilityKey,
         retryOnGrant: Boolean,
+        spokenPrefix: List<String> = emptyList(),
     ) {
         val permissions = when (capability) {
             CapabilityKey.CalendarWrite -> listOf(
@@ -6591,7 +6601,7 @@ class ChatViewModel @Inject constructor(
         }
         val text = calendarPermissionReply(capability, retryOnGrant)
         if (retryOnGrant) {
-            appendAssistantMessage(convId = convId, content = text, shouldIndex = false, spokenSummary = text)
+            appendAssistantMessage(convId = convId, content = text, shouldIndex = false, spokenSummary = spokenWith(spokenPrefix, text))
         } else {
             // A model route does not wait for a retry, so a request left pending must not re-run on a later grant.
             clearPendingCalendarPermission()
@@ -6867,7 +6877,7 @@ class ChatViewModel @Inject constructor(
                             convId = convId,
                             content = outcome.reply,
                             skillName = outcome.intentName,
-                            requestJson = "",
+                            requestJson = outcome.requestJson,
                             isSuccess = true,
                             speak = false,
                         )
@@ -6879,6 +6889,8 @@ class ChatViewModel @Inject constructor(
                     }
                     is ClauseOutcome.Failed -> {
                         appendAssistantMessage(convId, outcome.message, shouldIndex = false, spokenSummary = outcome.message, speak = false)
+                        // A refusal shown here is not shown again if the turn later ends through a catch or finally (#2673).
+                        if (outcome.lockRefused) lockHoldDelivered = outcome.message
                         spoken += outcome.message
                         notes += "A part failed: ${outcome.message}"
                     }
@@ -6909,8 +6921,7 @@ class ChatViewModel @Inject constructor(
                     return@withContext null
                 }
                 is ClauseOutcome.NeedsCapability -> {
-                    // The parts before the permission card are said first, as the card itself is spoken after them.
-                    speakClauseLine(clauseSpeechLine(spoken))
+                    // The parts before the card and the card's own reply are one spoken line (as the Held path does).
                     presentCapabilityRequired(
                         convId = convId,
                         query = text,
@@ -6918,6 +6929,7 @@ class ChatViewModel @Inject constructor(
                         params = stop.params,
                         submitMode = submitMode,
                         result = stop.result,
+                        spokenPrefix = spoken.toList(),
                     )
                     return@withContext null
                 }
@@ -7009,7 +7021,9 @@ class ChatViewModel @Inject constructor(
         hints: MutableList<String>,
     ): ClauseOutcome {
         // The lock refused this part with the opt-in off: it fails with its usual unlock line, and the other parts still run.
-        if (failure.technicalDetail == LOCKED_REFUSED_DETAIL) return ClauseOutcome.Failed(intentName, failure.error)
+        if (failure.technicalDetail == LockedActionGate.REFUSED_DETAIL) {
+            return ClauseOutcome.Failed(intentName, failure.error, lockRefused = true)
+        }
         // A held part (opt-in on, asked) stops the run until the user answers.
         failure.lockGateHoldText()?.let { return ClauseOutcome.Held(it) }
         if (failure.fallThroughToModel) {
@@ -7029,7 +7043,7 @@ class ChatViewModel @Inject constructor(
         callParams: Map<String, String>,
     ): ClauseOutcome =
         if (intentName in AppLaunchIntents.LEAVES_APP) {
-            ClauseOutcome.LeftApp(intentName, reply)
+            ClauseOutcome.LeftApp(intentName, reply, requestJson = callParams.toString())
         } else {
             ClauseOutcome.Done(
                 intentName = intentName,
@@ -7559,8 +7573,12 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
 /** The gate's own text when [this] is a call the lock screen held or refused (#2673), else null. */
 internal fun SkillResult.lockGateHoldText(): String? =
     (this as? SkillResult.Failure)
-        ?.takeIf { it.technicalDetail == "locked_refused" || it.technicalDetail == "locked_voice_yes" }
+        ?.takeIf { it.technicalDetail == LockedActionGate.REFUSED_DETAIL || it.technicalDetail == "locked_voice_yes" }
         ?.error
+
+/** [line] spoken alone, or joined after the parts before it (as one line). */
+internal fun spokenWith(prefix: List<String>, line: String): String =
+    if (prefix.isEmpty()) line else clauseSpeechLine(prefix + line)
 
 /**
  * The one spoken line for a joined request: its parts in order, blanks dropped, and a full stop added to a part that does not
@@ -7570,9 +7588,6 @@ internal fun clauseSpeechLine(parts: List<String>): String =
     parts.map { it.trim() }
         .filter { it.isNotEmpty() }
         .joinToString(" ") { if (it.last() in ".!?") it else "$it." }
-
-/** The lock gate's refusal detail: the part is refused with the opt-in off, so it fails (ADR 0023 step 2). */
-internal const val LOCKED_REFUSED_DETAIL = "locked_refused"
 
 /**
  * The conversation before this turn, for the model's history and replay. [userMsgId] is the current user message; its

@@ -408,7 +408,7 @@ object LockedActionGate {
                 SkillResult.Failure(
                     skillName = call.skillName,
                     error = decision.message,
-                    technicalDetail = "locked_refused",
+                    technicalDetail = REFUSED_DETAIL,
                 )
             }
         }
@@ -419,6 +419,9 @@ object LockedActionGate {
 
     /** technicalDetail of a HIGH call a voice quick action handed to chat for its spoken yes. */
     const val HANDOFF_DETAIL = "locked_handoff"
+
+    /** technicalDetail of a HIGH call the gate refused with the opt-in off. The refusal fails that call with its unlock line. */
+    const val REFUSED_DETAIL = "locked_refused"
 
     private const val RUN_INTENT = "run_intent"
 

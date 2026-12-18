@@ -4,8 +4,9 @@ package com.kernel.ai.core.skills
  * The intents that leave Jandal: they open another app, a browser page, a system panel, or a message or call draft (ADR 0023
  * step 2). A joined request stops after one of them, and the clauses after it are named as not run.
  *
- * [AppLaunchIntentsTest] keeps this set equal to the native intents whose handler starts an activity, so a new launching
- * skill that is not listed here fails the build.
+ * [AppLaunchIntentsTest] keeps this set equal to the native intents whose handler starts an activity and that no registered
+ * skill shadows (get_weather is answered in app by GetWeatherUnifiedSkill, so it is not here). A new launching skill that is
+ * not listed here fails the build.
  */
 object AppLaunchIntents {
     val LEAVES_APP: Set<String> = setOf(
@@ -29,6 +30,5 @@ object AppLaunchIntents {
         "open_app",
         "navigate_to",
         "find_nearby",
-        "get_weather",
     )
 }

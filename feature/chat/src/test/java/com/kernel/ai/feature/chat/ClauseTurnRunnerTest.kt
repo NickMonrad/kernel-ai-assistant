@@ -222,13 +222,13 @@ class ClauseTurnRunnerTest {
         )
         val exec = FakeExecutor(
             mapOf(
-                "send_sms" to ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages."),
+                "send_sms" to ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages.", "{}"),
                 "make_call" to done("make_call"),
             ),
         )
         val report = ClauseTurnRunner().run("app1", clauses(sms, callClause), exec)!!
         assertEquals(listOf("send_sms"), exec.calls)
-        assertEquals(ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages."), report.stop)
+        assertEquals(ClauseOutcome.LeftApp("send_sms", "Draft ready in your messages.", "{}"), report.stop)
         assertEquals(listOf("call mum"), report.notRun)
         assertTrue("send_sms" in report.ranIntents)
         assertNull(report.handOff)

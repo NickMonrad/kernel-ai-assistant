@@ -1,6 +1,10 @@
 package com.kernel.ai.feature.chat
 
 import android.util.Log
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.google.ai.edge.litertlm.ToolProvider
@@ -100,9 +104,6 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
-import io.mockk.coEvery
-import io.mockk.coVerify
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -123,6 +124,30 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     private val joinedInput = "set a timer for 5 minutes and turn on the torch"
+
+    private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>(extraBufferCapacity = 8)
+
+    /**
+     * Seeds the conversation with a finished exchange, as a restored chat has it. The window is wide enough that the
+     * context block is sent (a narrower window drops it, which is correct but not what these tests check).
+     */
+    private fun seedExchange() {
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        coEvery { modelSettingsRepository.getSettings(any()) } returns ModelSettingsEntity(
+            modelId = "gemma_4_e4b",
+            contextWindowSize = 7000,
+            temperature = 0.7f,
+            topP = 0.9f,
+            topK = 64,
+            showThinkingProcess = false,
+            speculativeDecodingEnabled = false,
+            updatedAt = 1L,
+        )
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            MessageEntity(id = "seed-u", conversationId = "conv-existing", role = "user", content = "my favourite colour is blue", thinkingText = null, timestamp = 1L),
+            MessageEntity(id = "seed-a", conversationId = "conv-existing", role = "assistant", content = "Noted.", thinkingText = null, timestamp = 2L),
+        )
+    }
 
     /** A skill that counts its runs, answers with [reply], and runs [onRun] first. */
     private class FakeSkill(
@@ -146,8 +171,30 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     private fun regex(name: String, params: Map<String, String> = emptyMap()) =
         RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent(name, params))
 
-    private fun joined(vararg clauses: RouteResult.Clauses.Clause, handOff: RouteResult.FallThrough? = null) =
-        RouteResult.Clauses(joinedInput, clauses.toList(), handOff)
+    private fun joined(
+        vararg clauses: RouteResult.Clauses.Clause,
+        input: String = joinedInput,
+        handOff: RouteResult.FallThrough? = null,
+    ) = RouteResult.Clauses(input, clauses.toList(), handOff)
+
+    /** A skill that needs a calendar permission the first time, with [contextParams] as the real handler gives them. */
+    private class PermissionSkill(
+        override val name: String,
+        private val contextParams: Map<String, String>,
+    ) : Skill {
+        override val description = name
+        override val schema = SkillSchema()
+        val seen = mutableListOf<Map<String, String>>()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            seen += call.arguments
+            return if (seen.size == 1) {
+                SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, name, contextParams)
+            } else {
+                SkillResult.Success("Added the dentist.")
+            }
+        }
+    }
 
     /**
      * Sends [text] in chat. Only [joinedInput] routes to [route]; any other text goes to the real router. [skills] are the
@@ -160,13 +207,14 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         locked: Boolean = false,
         optIn: Boolean = false,
         modelReply: Boolean = false,
+        voice: Boolean = false,
         beforeSend: (ChatViewModel) -> Unit = {},
     ): ChatViewModel {
         LockedActionGate.install(locked = { locked }, optIn = { optIn })
         LockedActionGate.beginTurn(null)
         val router = mockk<QuickIntentRouter>(relaxed = true)
         every { router.route(any()) } answers {
-            if (firstArg<String>() == joinedInput) route else realRouter.route(firstArg())
+            if (firstArg<String>() == text) route else realRouter.route(firstArg())
         }
         every { router.pendingSlotFor(any(), any()) } returns null
         assistantContents.clear()
@@ -178,11 +226,22 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         if (modelReply) {
             every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
         }
+        if (voice) {
+            // A dictated turn: the transcript is what the mic heard, and the reply is spoken (autoSpeak is on).
+            every { voiceInputController.events } returns voiceInputEvents
+            coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        }
         val viewModel = createViewModel(router)
         advanceUntilIdle()
         beforeSend(viewModel)
-        viewModel.onInputChanged(text)
-        viewModel.sendMessage()
+        if (voice) {
+            viewModel.startVoiceInput()
+            advanceUntilIdle()
+            voiceInputEvents.tryEmit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, text, captureSessionId = 1L))
+        } else {
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+        }
         advanceUntilIdle()
         return viewModel
     }
@@ -469,20 +528,8 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a calendar clause that needs permission keeps its full params for the retry after the grant`() = runTest(dispatcher) {
-        val seen = mutableListOf<Map<String, String>>()
-        val calendar = object : Skill {
-            override val name = "create_calendar_event"
-            override val description = name
-            override val schema = SkillSchema()
-            override suspend fun execute(call: SkillCall): SkillResult {
-                seen += call.arguments
-                return if (seen.size == 1) {
-                    SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, name, call.arguments)
-                } else {
-                    SkillResult.Success("Added the dentist.")
-                }
-            }
-        }
+        // The real handler's permission card carries the title only (NativeIntentHandler), not the date or time.
+        val calendar = PermissionSkill("create_calendar_event", contextParams = mapOf("title" to "dentist"))
         val params = mapOf("title" to "dentist", "date" to "2026-12-24", "time" to "09:30")
         val route = joined(
             clause("book the dentist on the 24th at 9:30", regex("create_calendar_event", params)),
@@ -490,15 +537,15 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         )
 
         val vm = sendTurn(route, listOf(calendar, FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))))
-        assertEquals(1, seen.size)
-        assertEquals(params, seen.single())
+        assertEquals(1, calendar.seen.size)
+        assertEquals(params, calendar.seen.single())
 
         vm.onCalendarPermissionGranted()
         advanceUntilIdle()
 
-        assertEquals(2, seen.size)
-        assertEquals("2026-12-24", seen[1]["date"])
-        assertEquals("09:30", seen[1]["time"])
+        assertEquals(2, calendar.seen.size)
+        assertEquals("2026-12-24", calendar.seen[1]["date"])
+        assertEquals("09:30", calendar.seen[1]["time"])
     }
 
     @Test
@@ -515,5 +562,171 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
         assertEquals(1, timer.runs)
         assertEquals(0, torch.runs)
+    }
+
+    @Test
+    fun `weather answers in app, so a timer after it runs and nothing is named as not run`() = runTest(dispatcher) {
+        val weather = FakeSkill("get_weather", SkillResult.DirectReply("It is 18 degrees in Porirua."))
+        val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
+        val route = joined(
+            clause("what's the weather in Porirua", regex("get_weather", mapOf("location" to "Porirua"))),
+            clause("set a timer for 5 minutes", regex("set_timer", mapOf("duration" to "5 minutes"))),
+        )
+
+        val vm = sendTurn(route, listOf(weather, timer), text = "weather then timer")
+
+        assertEquals(1, weather.runs)
+        assertEquals(1, timer.runs)
+        assertEquals(2, vm.cards().size)
+        assertFalse(vm.assistantTexts().any { it.contains("haven't done the rest") })
+    }
+
+    @Test
+    fun `in voice mode the parts before a permission card and the card are one spoken line`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
+        val calendar = PermissionSkill("create_calendar_event", contextParams = mapOf("title" to "dentist"))
+        val route = joined(
+            clause("set a timer for 5 minutes", regex("set_timer", mapOf("duration" to "5 minutes"))),
+            clause("book the dentist", regex("create_calendar_event", mapOf("title" to "dentist"))),
+        )
+
+        val vm = sendTurn(route, listOf(timer, calendar), voice = true)
+
+        val permissionLine = vm.assistantTexts().last()
+        coVerify(exactly = 1) {
+            voiceOutputController.openStreamingSession(VoiceSpeakRequest(clauseSpeechLine(listOf("Timer set for 5 minutes.", permissionLine))))
+        }
+    }
+
+    @Test
+    fun `a calendar event with no title is handed to the model, not run`() = runTest(dispatcher) {
+        val calendar = FakeSkill("create_calendar_event", SkillResult.Success("Added the event."))
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+        val route = joined(
+            clause("add something on the 24th", regex("create_calendar_event", mapOf("date" to "2026-12-24"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+        )
+
+        sendTurn(route, listOf(calendar, torch))
+
+        assertEquals(0, calendar.runs)
+        assertEquals(1, torch.runs)
+        assertTrue(prompts.isNotEmpty(), "the model must be asked, because the event has no title")
+    }
+
+    @Test
+    fun `the replayed history is the conversation before the joined turn, not its own clauses`() = runTest(dispatcher) {
+        seedExchange()
+        val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } returns Unit
+        val route = joined(
+            clause("set a timer for 5 minutes", regex("set_timer", mapOf("duration" to "5 minutes"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+            clause("forget that I like jazz", regex("forget_memory")),
+        )
+
+        sendTurn(route, listOf(timer, torch))
+
+        val replay = systemPrompts.last()
+        assertTrue(replay.contains("my favourite colour is blue"), "the earlier exchange is replayed")
+        // The joined turn's user message is stored under its engine content, the hand-off text. It must not replay.
+        assertFalse(replay.contains("forget that I like jazz"), "the joined turn is not replayed as history")
+        assertFalse(replay.contains("Timer set for 5 minutes."), "the joined turn's cards are not replayed as history")
+    }
+
+    @Test
+    fun `the anaphora context is the exchange before the joined turn, not its own cards`() = runTest(dispatcher) {
+        seedExchange()
+        val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+        val route = joined(
+            clause("why is that so", RouteResult.FallThrough(input = "why is that so")),
+            clause("set a timer for 5 minutes", regex("set_timer", mapOf("duration" to "5 minutes"))),
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+        )
+
+        sendTurn(route, listOf(timer, torch))
+
+        // The turn may ask the model twice; the first ask carries the context block.
+        assertTrue(
+            prompts.any { it.contains("[Context: previous exchange]\nUser: my favourite colour is blue\nJandal: Noted.") },
+            "the context block must be the exchange before this turn",
+        )
+    }
+
+    @Test
+    fun `a whole input that is a known NZ question does not short-circuit a joined route's clauses and the model`() = runTest(dispatcher) {
+        // The NZ answer reads the whole input. A real joined input is not one question, so this route's input is the question
+        // itself: the guard is what keeps the local answer off a joined turn.
+        every { jandalPersona.nzTruths } returns listOf(
+            JandalPersona.NzTruthEntry(
+                id = "nz_test",
+                term = "Waitangi Day",
+                category = "culture",
+                definition = "New Zealand's national day, marking the signing of the Treaty of Waitangi on 6 February 1840.",
+                triggerContext = "When the user asks about Waitangi Day",
+                vibeLevel = 2,
+                vectorText = "Waitangi Day. National day. Treaty of Waitangi.",
+                metadataJson = "{}",
+            ),
+        )
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+        val question = "what is Waitangi Day"
+        val route = joined(
+            clause("turn on the torch", regex("toggle_flashlight_on")),
+            clause("why is that so", RouteResult.FallThrough(input = "why is that so")),
+            input = question,
+        )
+
+        sendTurn(route, listOf(torch), text = question)
+
+        assertEquals(1, torch.runs)
+        assertTrue(prompts.isNotEmpty(), "the hand-off must reach the model; the local NZ answer must not end the turn")
+    }
+
+    @Test
+    fun `a recall question in a joined request does not turn the model into a history-only answer`() = runTest(dispatcher) {
+        val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+        val recall = "what did I ask you earlier about dinner, and about lunch"
+        val route = joined(
+            clause("what did I ask you earlier about dinner", RouteResult.FallThrough(input = "what did I ask you earlier about dinner")),
+            clause("the torch", regex("toggle_flashlight_on")),
+            input = recall,
+        )
+
+        sendTurn(route, listOf(torch), text = recall)
+
+        assertEquals(1, torch.runs)
+        assertTrue(prompts.isNotEmpty(), "the hand-off must reach the model")
+        assertTrue(
+            prompts.none { it.contains("The user is asking about this conversation's history") },
+            "a joined request is not a history-only question",
+        )
+    }
+
+    @Test
+    fun `an SMS draft card carries the same request JSON the single path shows for that intent`() = runTest(dispatcher) {
+        val sms = FakeSkill("send_sms", SkillResult.Success("Draft ready for Mum."))
+        val route = joined(
+            clause("text mum I'm running late", regex("send_sms", mapOf("message" to "I'm running late", "contact" to "mum"))),
+            clause("call mum", regex("make_call", mapOf("contact" to "mum"))),
+        )
+
+        val vm = sendTurn(route, listOf(sms))
+
+        assertEquals(1, vm.cards().size)
+        assertTrue(vm.cards().single().contains(mapOf("message" to "I'm running late", "contact" to "mum").toString()))
     }
 }
