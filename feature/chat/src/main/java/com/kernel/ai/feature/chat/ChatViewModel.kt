@@ -4209,12 +4209,18 @@ class ChatViewModel @Inject constructor(
                     // handled by the run_intent skill — they aren't top-level skill names.
                     // Resolve: direct skill match first, then fall back to run_intent.
                     isDeviceActionExchange = true
+                    // #2772: a voice list add to a shopping or grocery list gets the homophone fix, as in Quick Actions.
+                    val intentParams = VoiceCommandNormalizer.groceryListParams(
+                        matchedIntent.intentName,
+                        matchedIntent.params,
+                        voice = normaliseVoiceForRouting,
+                    )
                     val directSkill = skillRegistry.get(matchedIntent.intentName)
                     val (skill, callParams) = when {
-                        directSkill != null -> directSkill to matchedIntent.params
+                        directSkill != null -> directSkill to intentParams
                         else -> {
                             val runIntent = skillRegistry.get("run_intent")
-                            runIntent to (mapOf("intent_name" to matchedIntent.intentName) + matchedIntent.params)
+                            runIntent to (mapOf("intent_name" to matchedIntent.intentName) + intentParams)
                         }
                     }
                     if (!validateBeforeDispatch(matchedIntent.intentName, callParams, convId)) {
