@@ -1000,6 +1000,9 @@ class ChatViewModel @Inject constructor(
     /** The re-ask just spoken, while its capture is open. A transcript that echoes it is silence (#2508). */
     private var reaskEchoPrompt: String? = null
 
+    /** Runs each joined request's clauses once per turn id (ADR 0023 step 2). A retry gets nothing back. */
+    private val clauseTurnRunner = ClauseTurnRunner()
+
     /**
      * True from the chat screen's ON_STOP until its next ON_RESUME (#1927). While set, no automatic
      * path may reopen the mic (back-and-forth re-arm). Mirrors ActionsViewModel.backgroundPaused (#1918).
@@ -1992,9 +1995,19 @@ class ChatViewModel @Inject constructor(
      * not armed here: [passGeneration] arms it for this turn's own generation (#2668). The hand-off is saved on the user
      * message, so a reopened chat replays it (#2668).
      */
-    private suspend fun beginFramedTurn(framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?, userMsgId: String): FramedTurnGate? {
+    private suspend fun beginFramedTurn(
+        framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?,
+        userMsgId: String,
+        ranIntents: Set<String> = emptySet(),
+    ): FramedTurnGate? {
         val gate = framedFallThrough?.let {
-            FramedTurnGate(intentContractRegistry, it.framedIntents, FramedTurnGate.handOffText(it))
+            FramedTurnGate(
+                intentContractRegistry,
+                it.framedIntents,
+                FramedTurnGate.handOffText(it),
+                readOnly = it.frame != null,
+                ranIntents = ranIntents,
+            )
         }
         framedFallThrough?.let { fallThrough ->
             val handOff = FramedTurnGate.handOffText(fallThrough)
@@ -3813,12 +3826,23 @@ class ChatViewModel @Inject constructor(
                 applyOrchTestOverride(text, mealPlannerRoute)
             }
             var routeResult = routeAfterOverride
+            // ADR 0023 step 2 (D1): a joined request runs its clauses in order here. Its hand-off, if any, goes on below.
+            var ranIntents: Set<String> = emptySet()
+            val joinedTurn = routeResult is QuickIntentRouter.RouteResult.Clauses && !safeRunIntentTest
+            if (routeResult is QuickIntentRouter.RouteResult.Clauses && !safeRunIntentTest) {
+                val continuation = runClauseTurn(convId, userMsgId, routeResult, submitMode, text, routedText) ?: return@launch
+                routeResult = continuation.handOff
+                ranIntents = continuation.ranIntents
+            }
             // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
             // and the engine history keeps the hand-off text and note, not the full message.
             val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
                 ?.takeIf { it.frame != null && !safeRunIntentTest }
+            // A joined request's unframed hand-off is armed too, so the model cannot run a clause a second time.
+            val handOffTurn = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
+                ?.takeIf { framedFallThrough != null || (ranIntents.isNotEmpty() && !safeRunIntentTest) }
             // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
-            turnGate = beginFramedTurn(framedFallThrough, userMsgId)
+            turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents)
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -3857,6 +3881,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 is QuickIntentRouter.RouteResult.FallThrough -> null
+                // Joined requests are run above (runClauseTurn) and replaced by their hand-off, so none reaches here.
+                is QuickIntentRouter.RouteResult.Clauses -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
                     reaskEchoPrompt = null
@@ -3883,7 +3909,7 @@ class ChatViewModel @Inject constructor(
             if (answerStoredValueTurn(
                     convId = convId,
                     text = text,
-                    eligible = !safeRunIntentTest && matchedIntent == null &&
+                    eligible = !safeRunIntentTest && !joinedTurn && matchedIntent == null &&
                         !looksLikeToolQuery(text) && !containsExplicitToolActionVerb(text),
                     personalAllowed = personalAllowed,
                 )
@@ -3902,6 +3928,7 @@ class ChatViewModel @Inject constructor(
             }
             val isPersonalMemoryRecall =
                 !safeRunIntentTest &&
+                    !joinedTurn &&
                     matchedIntent == null &&
                     !looksLikeToolQuery(text) &&
                     !containsExplicitToolActionVerb(text) &&
@@ -3988,6 +4015,7 @@ class ChatViewModel @Inject constructor(
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=needs_slot intent=${routeResult.intent.intentName}")
                 }
+                is QuickIntentRouter.RouteResult.Clauses -> Unit // run above; the hand-off is logged by runClauseTurn
             }
             // ── Intent Recovery Orchestrator ───────────────────────────────────
             // When FallThrough has a bestGuess above the soft threshold, try to
@@ -5301,7 +5329,7 @@ class ChatViewModel @Inject constructor(
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
-                                    if (turnGate != null) append("[System: ${nonToolTurnInstruction()}]\n\n")
+                                    if (turnGate?.readOnly == true) append("[System: ${nonToolTurnInstruction()}]\n\n")
                                     append((turnGate?.handOffText ?: text))
                                 }
                                 // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
@@ -7121,6 +7149,159 @@ class ChatViewModel @Inject constructor(
      * This is the shared guard for ALL dispatch paths — direct intent matches,
      * recovery-origin dispatches, and anaphoric references.
      */
+    /** The unframed or framed hand-off of a joined request, and the intents its clauses already ran. */
+    private class ClauseContinuation(
+        val handOff: QuickIntentRouter.RouteResult.FallThrough,
+        val ranIntents: Set<String>,
+    )
+
+    /**
+     * Runs a joined request's clauses in order and shows one card per action (ADR 0023 step 2). A stop (slot, hold or
+     * permission) asks its question and names the clauses not run. Returns the hand-off for the model, or null when the
+     * turn ends here. The clause line is spoken only when the turn ends here; a model hand-off speaks its own reply.
+     */
+    private suspend fun runClauseTurn(
+        convId: String,
+        turnId: String,
+        clauses: QuickIntentRouter.RouteResult.Clauses,
+        submitMode: SubmitMode,
+        text: String,
+        routed: String,
+    ): ClauseContinuation? {
+        val report = clauseTurnRunner.run(turnId, clauses, chatClauseExecutor(convId, routed)) ?: return null
+        Log.d(
+            "KernelAI",
+            "ADB_ROUTE_DECISION commandId=$turnId result=clauses n=${clauses.clauses.size} intents=${report.ranIntents.joinToString(",")}",
+        )
+        val spoken = mutableListOf<String>()
+        return withContext(NonCancellable) {
+            for (outcome in report.ran) {
+                when (outcome) {
+                    is ClauseOutcome.Done -> {
+                        appendAssistantMessageWithToolCall(
+                            convId = convId,
+                            content = outcome.reply,
+                            skillName = outcome.intentName,
+                            requestJson = outcome.requestJson,
+                            isSuccess = true,
+                            presentation = outcome.presentation,
+                            spokenSummary = outcome.spoken,
+                            speak = false,
+                        )
+                        spoken += (outcome.spoken ?: outcome.reply)
+                    }
+                    is ClauseOutcome.Failed -> {
+                        appendAssistantMessage(convId, outcome.message, shouldIndex = false, spokenSummary = outcome.message, speak = false)
+                        spoken += outcome.message
+                    }
+                    else -> Unit
+                }
+            }
+            val notDone = report.notRun.takeIf { it.isNotEmpty() }?.let {
+                "I haven't done the rest yet: ${it.joinToString(", ")}. Ask me again after this."
+            }
+            when (val stop = report.stop) {
+                is ClauseOutcome.AskSlot -> {
+                    notDone?.let { spoken += it }
+                    val prompt = slotFillerManager.pendingRequestFor(convId)?.promptMessage ?: "What would you like to say?"
+                    appendAssistantMessage(
+                        convId,
+                        prompt,
+                        shouldIndex = false,
+                        spokenSummary = (spoken + prompt).joinToString(" "),
+                    )
+                    null
+                }
+                is ClauseOutcome.Held -> {
+                    lockHoldDelivered = stop.text
+                    appendAssistantMessage(convId, stop.text, shouldIndex = false, spokenSummary = stop.text, speak = false)
+                    speakClauseLine((spoken + stop.text + listOfNotNull(notDone)).joinToString(" "))
+                    null
+                }
+                is ClauseOutcome.NeedsCapability -> {
+                    presentCapabilityRequired(
+                        convId = convId,
+                        query = text,
+                        intentName = stop.result.skillName,
+                        params = stop.result.contextParams,
+                        submitMode = submitMode,
+                        result = stop.result,
+                    )
+                    null
+                }
+                else -> Unit
+            }
+            val handOff = report.handOff
+            if (handOff == null) {
+                speakClauseLine(spoken.joinToString(" "))
+                null
+            } else {
+                ClauseContinuation(handOff, report.ranIntents)
+            }
+        }
+    }
+
+    private fun speakClauseLine(line: String) {
+        if (line.isNotBlank()) speakAssistantReplyIfNeeded(line, spokenOverride = line)
+    }
+
+    /** The executor for one joined request's clauses: each clause takes the steps the single path takes for it. */
+    private fun chatClauseExecutor(convId: String, routed: String): ClauseExecutor = object : ClauseExecutor {
+        override suspend fun execute(result: QuickIntentRouter.RouteResult): ClauseOutcome = when (result) {
+            is QuickIntentRouter.RouteResult.NeedsSlot -> {
+                reaskEchoPrompt = null
+                val request = PendingSlotRequest(
+                    intentName = result.intent.intentName,
+                    existingParams = result.intent.params,
+                    missingSlot = result.missingSlot,
+                )
+                slotFillerManager.startSlotFill(convId, request)
+                ClauseOutcome.AskSlot(request)
+            }
+            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(result.intent, routed)
+            else -> ClauseOutcome.HandOff
+        }
+    }
+
+    private suspend fun executeRegexClause(
+        intent: QuickIntentRouter.MatchedIntent,
+        routed: String,
+    ): ClauseOutcome {
+        // A planner start and a forget question are the model's turns, so the clause joins the hand-off, not a run.
+        if (intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory") return ClauseOutcome.HandOff
+        val directSkill = skillRegistry.get(intent.intentName)
+        val (skill, callParams) = when {
+            directSkill != null -> directSkill to intent.params
+            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intent.intentName) + intent.params)
+        }
+        // The check validateBeforeDispatch makes. Its message is this clause's bubble, and nothing is appended here.
+        slotValidationRegistry.validateParams(intent.intentName, callParams)?.let {
+            return ClauseOutcome.Failed(
+                intent.intentName,
+                it.errorMessage ?: "Sorry, I didn't understand that value. Please try again.",
+            )
+        }
+        if (skill == null) return ClauseOutcome.HandOff
+        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX)
+        placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routed) }
+        return when (skillResult) {
+            is SkillResult.DirectReply -> ClauseOutcome.Done(
+                intent.intentName, skillResult.content, spokenSummaryFrom(skillResult), callParams.toString(), skillResult.presentation,
+            )
+            is SkillResult.Success -> ClauseOutcome.Done(
+                intent.intentName, skillResult.content, spokenSummaryFrom(skillResult), callParams.toString(), skillResult.presentation,
+            )
+            is SkillResult.Failure -> skillResult.lockGateHoldText()?.let { ClauseOutcome.Held(it) }
+                ?: if (skillResult.fallThroughToModel) {
+                    ClauseOutcome.HandOff
+                } else {
+                    ClauseOutcome.Failed(intent.intentName, skillResult.error)
+                }
+            is SkillResult.CapabilityRequired -> ClauseOutcome.NeedsCapability(skillResult)
+            else -> ClauseOutcome.HandOff
+        }
+    }
+
     private suspend fun validateBeforeDispatch(
         intentName: String,
         params: Map<String, String>,

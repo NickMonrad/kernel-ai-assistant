@@ -2996,6 +2996,7 @@ class QuickIntentRouterTest {
                 is QuickIntentRouter.RouteResult.ClassifierMatch -> hybridResult.intent.intentName
                 is QuickIntentRouter.RouteResult.FallThrough -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> hybridResult.intent.intentName
+                is QuickIntentRouter.RouteResult.Clauses -> null
             }
 
             val tier = when {
@@ -5106,6 +5107,7 @@ class QuickIntentRouterTest {
                 // Regex matched but needs a slot — still counts as routing to the correct intent
                 assertEquals(expectedIntent, result.intent.intentName, "NeedsSlot wrong intent for '$input'")
             }
+            is QuickIntentRouter.RouteResult.Clauses -> error("a single-intent row must not give Clauses: '$input'")
         }
     }
 }

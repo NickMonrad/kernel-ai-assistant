@@ -1894,6 +1894,11 @@ class ActionsViewModel @Inject constructor(
                         Log.d(TAG, "ActionsViewModel: FallThrough for \"$normalizedQuery\" → navigating to chat")
                         handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                     }
+                    // ADR 0023 step 2: a joined request runs in chat, which runs each clause once (no run here).
+                    is QuickIntentRouter.RouteResult.Clauses -> {
+                        Log.d(TAG, "ActionsViewModel: Clauses for \"$normalizedQuery\" → navigating to chat")
+                        handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
+                    }
                     is QuickIntentRouter.RouteResult.NeedsSlot -> {
                         // Pause execution — show slot prompt in a ModalBottomSheet.
                         // Do NOT use SlotFillerManager; state lives locally here.
@@ -2603,6 +2608,7 @@ class ActionsViewModel @Inject constructor(
     /** Routes that start a chat turn: that turn inherits the quick action's hold (#2000). */
     private fun QuickIntentRouter.RouteResult.handsOffToChat(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.FallThrough -> true
+        is QuickIntentRouter.RouteResult.Clauses -> true
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"

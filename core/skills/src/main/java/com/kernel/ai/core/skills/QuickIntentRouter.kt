@@ -184,6 +184,29 @@ class QuickIntentRouter(
             val intent: MatchedIntent,
             val missingSlot: com.kernel.ai.core.skills.slot.SlotSpec,
         ) : RouteResult()
+
+        /**
+         * ADR 0023 step 2 (owner decision D1: do both): a joined request, two or three clauses in the order said. Each
+         * clause carries its own result, as if said alone. Clauses that fall through or classify are handed to the model
+         * together as [handOff]. The chat runs the rest in order (ClauseTurnRunner). Clauses never nest.
+         */
+        data class Clauses(
+            val input: String,
+            val clauses: List<Clause>,
+            val handOff: FallThrough?,
+        ) : RouteResult() {
+            data class Clause(val text: String, val result: RouteResult)
+
+            init {
+                require(clauses.size in 2..MAX_CLAUSES) { "a joined request has 2 to $MAX_CLAUSES clauses" }
+                require(clauses.none { it.result is Clauses }) { "clauses never nest" }
+                require(handOff == null || handOff.bestGuess == null) { "a hand-off has no best guess" }
+            }
+
+            companion object {
+                const val MAX_CLAUSES = 3
+            }
+        }
     }
 
     data class MatchedIntent(

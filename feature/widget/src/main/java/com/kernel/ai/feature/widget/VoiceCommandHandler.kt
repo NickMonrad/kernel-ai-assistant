@@ -58,6 +58,11 @@ class VoiceCommandHandler @Inject constructor(
                 Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
                 navigator.navigateToChat(context, transcript)
             }
+            is QuickIntentRouter.RouteResult.Clauses -> {
+                // ADR 0023 step 2: a joined request runs in chat, the same as a fall-through. Nothing runs here.
+                Log.d(TAG, "VoiceCommandHandler: Clauses → opening chat")
+                navigator.navigateToChat(context, transcript)
+            }
         }
     }
 
