@@ -48,6 +48,33 @@ internal object VoiceCaptureSessionIds {
  */
 const val CAPTURE_DEADLINE_CATEGORY = "capture_deadline"
 
+/**
+ * #2712: the error messages the controllers emit when the mic heard nothing at all: Sherpa's online and offline
+ * no-speech, and the native recognizer's speech timeout. The lock-screen answer overlay treats these as silence
+ * and re-asks once (#2700); the controllers emit them by name so the wording cannot drift from the match.
+ */
+const val SILENCE_MESSAGE_NO_SPEECH = "I didn't catch anything — please try again."
+const val SILENCE_MESSAGE_NATIVE_SPEECH_TIMEOUT = "I didn't catch anything before Android speech recognition timed out."
+
+/**
+ * #2712: the native recognizer's no-match and blank-result messages. Both mean the recognizer heard nothing it
+ * could use, so the lock-screen answer overlay treats them as silence and re-asks once (#2700).
+ */
+const val SILENCE_MESSAGE_NATIVE_NO_MATCH = "Android speech recognition couldn't match what you said."
+const val SILENCE_MESSAGE_NATIVE_BLANK_RESULT = "I didn't catch anything from Android speech recognition."
+
+/**
+ * #2712: every no-category silence message a controller emits when the mic heard nothing usable. A silence
+ * consumer matches against this set, never a copied string, so rewording a message cannot silently stop the
+ * re-ask.
+ */
+val SILENCE_MESSAGES: Set<String> = setOf(
+    SILENCE_MESSAGE_NO_SPEECH,
+    SILENCE_MESSAGE_NATIVE_SPEECH_TIMEOUT,
+    SILENCE_MESSAGE_NATIVE_NO_MATCH,
+    SILENCE_MESSAGE_NATIVE_BLANK_RESULT,
+)
+
 sealed interface VoiceInputEvent {
     val mode: VoiceCaptureMode
     val captureSessionId: Long

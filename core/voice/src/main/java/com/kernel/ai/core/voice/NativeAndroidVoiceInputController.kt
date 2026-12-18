@@ -1130,7 +1130,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     VoiceInputEvent.Error(
                         mode = mode,
                         captureSessionId = sessionId,
-                        message = "I didn't catch anything from Android speech recognition.",
+                        message = SILENCE_MESSAGE_NATIVE_BLANK_RESULT,
                     ),
                 )
             } else {
@@ -1193,12 +1193,12 @@ class NativeAndroidVoiceInputController @Inject constructor(
             -> "Android speech recognition unexpectedly requested network access or timed out."
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "The current language is not supported by Android speech recognition."
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "The current language pack is unavailable for Android speech recognition."
-            SpeechRecognizer.ERROR_NO_MATCH -> "Android speech recognition couldn't match what you said."
+            SpeechRecognizer.ERROR_NO_MATCH -> SILENCE_MESSAGE_NATIVE_NO_MATCH
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Android speech recognition is already busy."
             SpeechRecognizer.ERROR_SERVER -> "Android speech recognition hit a service error."
             SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
                 "Android speech recognition disconnected unexpectedly while using ${availability.languageSummary}. This can happen when that on-device language is unsupported or not installed."
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't catch anything before Android speech recognition timed out."
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> SILENCE_MESSAGE_NATIVE_SPEECH_TIMEOUT
             else -> "Android speech recognition failed with error code $error."
         }
 

@@ -1154,6 +1154,67 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
     }
 
     @Test
+    fun `a blank native result emits the shared silence message (#2712)`() = runTest {
+        // #2712: the native recognizer reports a blank result as an Error. It must carry the shared silence
+        // constant so the lock-screen answer overlay re-asks once instead of cancelling the hold.
+        val recognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns recognizer
+        every { recognizer.setRecognitionListener(capture(listener)) } just runs
+
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        val result = controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true) as
+            VoiceInputStartResult.Started
+        val sessionId = result.captureSessionId
+        listener.captured.onReadyForSpeech(mockk<Bundle>(relaxed = true))
+        runCurrent()
+        listener.captured.onResults(
+            mockk<Bundle>(relaxed = true).apply {
+                every { getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) } returns arrayListOf("   ")
+            },
+        )
+        runCurrent()
+
+        val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+        assertEquals(sessionId, error.captureSessionId)
+        assertEquals(SILENCE_MESSAGE_NATIVE_BLANK_RESULT, error.message)
+        assertTrue(
+            SILENCE_MESSAGES.contains(error.message),
+            "a blank native result is silence the lock-screen overlay must re-ask on",
+        )
+        collector.cancel()
+    }
+
+    @Test
+    fun `a native no-match surfaces the shared silence message (#2712)`() = runTest {
+        // #2712: ERROR_NO_MATCH on a command session is not the in-place-refresh case, so it surfaces as an
+        // error. It must carry the shared silence constant, not a copied string.
+        val recognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns recognizer
+        every { recognizer.setRecognitionListener(capture(listener)) } just runs
+
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.Command, allowPlatformFallback = false)
+        listener.captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        runCurrent()
+
+        val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+        assertEquals(SILENCE_MESSAGE_NATIVE_NO_MATCH, error.message)
+        assertTrue(
+            SILENCE_MESSAGES.contains(error.message),
+            "a native no-match is silence the lock-screen overlay must re-ask on",
+        )
+        collector.cancel()
+    }
+
+    @Test
     fun `refreshed alert recognizer no-speech window is bounded by the shorter budget`() = runTest {
         // #1433: the platform's second no-speech timeout is not guaranteed, so the
         // refreshed recognizer's own watchdog must end a silent session within the
