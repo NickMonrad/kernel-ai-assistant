@@ -867,12 +867,12 @@ internal object RouterFrames {
      * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
      * "text size bigger" and "message notifications off" are not drafts.
      */
+    /**
+     * A "send … to X saying|that" head names its recipient, so the draft takes the contact as written ("sam" included, as on
+     * main). Only the body is framed: it is text in the draft and never runs.
+     */
     private fun sendBodyFrame(kind: String, contact: String, body: String): MessageFrame =
-        if (isRecipientPhrase(contact)) {
-            MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
-        } else {
-            MessageFrame.Framed
-        }
+        MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
 
     fun messageFrame(clause: String): MessageFrame? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
