@@ -56,28 +56,6 @@ class SettingsViewModel @Inject constructor(
 
     private val _gatedStatuses = MutableStateFlow<Map<KernelModel, GatedModelStatus>>(emptyMap())
 
-    init {
-        viewModelScope.launch {
-            val gatedModels = KernelModel.entries.filter {
-                it.showInModelManagement && !it.isDeprecated && it.isGated
-            }
-            gatedModels.forEach { model ->
-                launch {
-                    gatedModelStatusRepository.get(model).collect { status ->
-                        _gatedStatuses.update { it.toMutableMap().apply { put(model, status) } }
-                    }
-                }
-            }
-        }
-        // Forward authResult outcomes so the Settings screen can surface sign-in feedback.
-        viewModelScope.launch {
-            authRepository.authResult.collect { result ->
-                result.onSuccess { _saveSuccess.tryEmit("Signed in to HuggingFace ✓") }
-                result.onFailure { e -> _saveError.tryEmit("Sign-in failed: ${e.message}") }
-            }
-        }
-    }
-
     val uiState: StateFlow<SettingsUiState> = combine(
         modelPreferences.preferredConversationModel,
         modelDownloadManager.downloadStates,
@@ -144,6 +122,28 @@ class SettingsViewModel @Inject constructor(
 
     private val _saveSuccess = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val saveSuccess: SharedFlow<String> = _saveSuccess.asSharedFlow()
+
+    init {
+        viewModelScope.launch {
+            val gatedModels = KernelModel.entries.filter {
+                it.showInModelManagement && !it.isDeprecated && it.isGated
+            }
+            gatedModels.forEach { model ->
+                launch {
+                    gatedModelStatusRepository.get(model).collect { status ->
+                        _gatedStatuses.update { it.toMutableMap().apply { put(model, status) } }
+                    }
+                }
+            }
+        }
+        // Forward authResult outcomes so the Settings screen can surface sign-in feedback.
+        viewModelScope.launch {
+            authRepository.authResult.collect { result ->
+                result.onSuccess { _saveSuccess.tryEmit("Signed in to HuggingFace ✓") }
+                result.onFailure { e -> _saveError.tryEmit("Sign-in failed: ${e.message}") }
+            }
+        }
+    }
 
     fun setPreferredModel(model: KernelModel?) {
         viewModelScope.launch {

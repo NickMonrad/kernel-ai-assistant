@@ -14,8 +14,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /**
- * #2720: the `init` block collects `optIn` on Dispatchers.IO. It must run after `optIn` is assigned, or the
- * collector can read null. This pins that a freshly constructed instance picks up the stored opt-in.
+ * Smoke test for #2720: a freshly constructed instance picks up the stored opt-in through its `init` collector.
+ *
+ * This test cannot catch the init-order race. The collector runs on Dispatchers.IO, which is hard-coded in the
+ * class with no injected scope, so no reliable red test exists without a production scope seam. The guard is the
+ * comment above the `init` block in [LockedActionPreferences], which keeps it below every property it reads.
  *
  * The preferences DataStore is a per-JVM singleton (the `preferencesDataStore` delegate), so every test shares one
  * directory and resets state through the public API rather than building a new store.
