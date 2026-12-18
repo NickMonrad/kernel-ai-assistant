@@ -131,7 +131,7 @@ object ShortcutRegistry {
 
     val voice = ShortcutDef(
         id = "voice",
-        label = "Voice",
+        label = "Voice & assistant",
         icon = Icons.Default.Tune,
         route = ROUTE_VOICE,
         canFavourite = false,
