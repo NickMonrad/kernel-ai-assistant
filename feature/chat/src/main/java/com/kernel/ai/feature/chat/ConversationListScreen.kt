@@ -58,6 +58,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -881,7 +882,7 @@ private fun ConversationListItem(
         headlineContent = {
             Text(
                 text = conversation.title ?: "New conversation",
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = if (showArchived) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.onSurface,
@@ -929,7 +930,7 @@ private fun ConversationListItem(
                                 .pointerInput(Unit) {
                                     detectTapGestures(onLongPress = { /* absorb — prevent combinedClickable from firing */ })
                                 }
-                                .padding(horizontal = 4.dp),
+                                .minimumInteractiveComponentSize(),
                         )
                     }
                     if (onMoreClick != null) {
