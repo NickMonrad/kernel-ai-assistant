@@ -15,16 +15,53 @@ class KokoroTextFrontendTest {
     }
 
     @Test
-    fun en_gb_expands_every_negative_contraction_to_its_words() {
-        // "shan't" once became "sha not": the generic n't rule ran before any shall-not rule.
+    fun en_gb_expands_only_the_owner_picked_contractions() {
+        // Owner's picks by ear (Kokoro Emma, en-gb, 18 Dec 2026, #2728): 'll, I'm, don't and doesn't expand.
         assertEquals(
-            "I cannot stop. We will not stop. You shall not pass. It does not work.",
+            "I will stop. I am late. We will go. I do not stop. It does not work.",
             KokoroTextFrontend.phonemizerInput(
-                "I can't stop. We won't stop. You shan't pass. It doesn't work.",
+                "I'll stop. I'm late. We'll go. I don't stop. It doesn't work.",
                 NativeKokoroPhonemizer.LOCALE_EN_GB,
                 false,
             ),
         )
+    }
+
+    @Test
+    fun en_gb_expands_will_for_any_subject() {
+        assertEquals(
+            "You will be fine. She will call.",
+            KokoroTextFrontend.expandContractions("You'll be fine. She'll call."),
+        )
+    }
+
+    @Test
+    fun en_gb_expands_capitalised_forms_keeping_their_capital() {
+        assertEquals(
+            "I am here. Do not go. Does not matter.",
+            KokoroTextFrontend.expandContractions("I'm here. Don't go. Doesn't matter."),
+        )
+    }
+
+    @Test
+    fun en_gb_expands_curly_apostrophes() {
+        assertEquals(
+            "I will remind you. I am here. Do not go. It does not work.",
+            KokoroTextFrontend.expandContractions("I\u2019ll remind you. I\u2019m here. Don\u2019t go. It doesn\u2019t work."),
+        )
+    }
+
+    @Test
+    fun en_gb_keeps_every_other_contraction_as_written() {
+        val kept = "I can't stop. We won't stop. You shan't pass. I didn't stop. It isn't fine. " +
+            "They wasn't there. You're late. We've got it. They'd know. Can't, won't, shan't."
+        assertEquals(kept, KokoroTextFrontend.expandContractions(kept))
+    }
+
+    @Test
+    fun en_gb_keeps_other_contractions_with_curly_apostrophes() {
+        val kept = "I can\u2019t stop. We won\u2019t stop. You\u2019re late. We\u2019ve got it."
+        assertEquals(kept, KokoroTextFrontend.expandContractions(kept))
     }
 
     @Test
