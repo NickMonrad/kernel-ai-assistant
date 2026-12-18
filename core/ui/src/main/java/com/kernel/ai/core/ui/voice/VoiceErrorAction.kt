@@ -19,4 +19,4 @@ fun VoiceErrorAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /** Label for the Settings › Voice fix. Shared so every surface names the action the same way. */
-const val VOICE_ERROR_ACTION_LABEL = "Open Voice settings"
+const val VOICE_ERROR_ACTION_LABEL = "Open Voice & assistant settings"
