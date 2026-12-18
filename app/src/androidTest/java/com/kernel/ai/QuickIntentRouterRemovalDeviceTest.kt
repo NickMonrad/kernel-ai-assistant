@@ -2,6 +2,7 @@ package com.kernel.ai
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +39,29 @@ class QuickIntentRouterRemovalDeviceTest {
     fun fillerAndPleaseLeadsStillRouteToRemoveFromList() {
         assertRegexRoute("um remove walk the dog from my reminders", "remove_from_list")
         assertRegexRoute("can you please remove walk the dog from my reminders please", "remove_from_list")
+    }
+
+    /** #2747 — "delete the reminder to X" is a regex route on the Android engine too, with its params captured. */
+    @Test
+    fun deleteTheReminderToCallTheVetRoutesToRemoveFromList() {
+        val reminderRouter = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
+        val result = reminderRouter.route("delete the reminder to call the vet")
+        assertTrue("did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("remove_from_list", intent.intentName)
+        assertEquals("call the vet", intent.params["item"])
+        assertEquals("reminders list", intent.params["list_name"])
+        assertEquals("to-do list", intent.params["fallback_list_name"])
+    }
+
+    @Test
+    fun deleteTheReminderToCallTheVetPleaseDropsPlease() {
+        val reminderRouter = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
+        val result = reminderRouter.route("delete the reminder to call the vet please")
+        assertTrue("did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("remove_from_list", intent.intentName)
+        assertEquals("call the vet", intent.params["item"])
     }
 
     @Test
