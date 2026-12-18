@@ -33,16 +33,19 @@ internal object RouterCorrections {
     /** A meridiem after a clock value ("7pm", "7 am"). */
     private const val MERIDIEM = "(?:\\s*(?:a\\.m\\.|p\\.m\\.|am|pm))"
 
+    /** Day words that may follow the time in the text before a marker ("for 6 tomorrow"); they are kept as typed. */
+    private const val DAY_SUFFIX = "(?:\\s+(?:today|tomorrow|tonight|morning|afternoon|evening|night))*"
+
     /** The correction marker, said mid-utterance: "no sorry", "I mean" or "actually", then the corrected value. */
     private val MARKER_RE = Regex("\\s(?:no,?\\s+sorry|i\\s+mean|actually)\\b,?\\s*", RegexOption.IGNORE_CASE)
 
     /**
      * The time slot at the end of the text before a marker: a time preposition (or an earlier marker word, so a chain of
-     * corrections works: "6 no sorry 7 actually 8"), the value (group 1), an optional unit (group 2) and an optional
-     * meridiem (group 3).
+     * corrections works: "6 no sorry 7 actually 8"), the value (group 1), an optional unit (group 2), an optional
+     * meridiem (group 3) and an optional day word (group 4).
      */
     private val SLOT_AT_END_RE = Regex(
-        "(?:^|\\s)(?:for|at|until|till|by|past|sorry|mean|actually)\\s+($VALUE)($UNIT)?($MERIDIEM)?$",
+        "(?:^|\\s)(?:for|at|until|till|by|past|sorry|mean|actually)\\s+($VALUE)($UNIT)?($MERIDIEM)?($DAY_SUFFIX)$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -89,7 +92,8 @@ internal object RouterCorrections {
             // A unit or meridiem the correction does not give keeps the one the replaced value had.
             val unit = correction.groups[2]?.value ?: slot.groups[2]?.value ?: ""
             val meridiem = correction.groups[3]?.value ?: slot.groups[3]?.value ?: ""
-            text = head.substring(0, value.range.first) + digits(correction.groupValues[1]) + unit + meridiem
+            val daySuffix = slot.groups[4]?.value ?: ""
+            text = head.substring(0, value.range.first) + digits(correction.groupValues[1]) + unit + meridiem + daySuffix
         }
     }
 }

@@ -6019,11 +6019,17 @@ class QuickIntentRouter(
     private fun correctedTimeRoute(input: String): RouteResult? {
         val corrected = RouterCorrections.resolve(input)
         if (corrected == input.trim()) return null
-        // Only a complete match with a valid time counts: NeedsSlot (no time, or an invalid one) keeps the plain route.
-        val routed = routeSingleUncorrected(corrected) as? RouteResult.RegexMatch ?: return null
-        val intent = routed.intent
+        val routed = routeSingleUncorrected(corrected)
+        // Only a valid time counts: a complete match with a time, or a bare hour that asks am/pm (NeedsSlot time_of_day with
+        // bare_time set, as the app's registry gives). Any other NeedsSlot, such as an invalid time, keeps the plain route.
+        val intent = when (routed) {
+            is RouteResult.RegexMatch ->
+                routed.intent.takeIf { m -> m.params.keys.any { it in SELF_CORRECTED_TIME_KEYS } }
+            is RouteResult.NeedsSlot ->
+                routed.intent.takeIf { routed.missingSlot.name == TIME_OF_DAY_SLOT && it.params.containsKey(BARE_TIME_PARAM) }
+            else -> null
+        } ?: return null
         if (intent.intentName !in SELF_CORRECTED_TIME_INTENTS) return null
-        if (intent.params.keys.none { it in SELF_CORRECTED_TIME_KEYS }) return null
         val plain = routeSingleUncorrected(input)
         val plainIntent = (plain as? RouteResult.RegexMatch)?.intent ?: (plain as? RouteResult.NeedsSlot)?.intent
             // No plain match: an alarm or timer time may be corrected, but a reminder's item text is never rebuilt.
@@ -6039,7 +6045,8 @@ class QuickIntentRouter(
 
     /** The params that carry a time or duration; the only params a self-correction may change (#2659). */
     private val SELF_CORRECTED_TIME_KEYS = setOf(
-        "time", "hours", "minutes", "time_ambiguous", "bare_time", "duration_seconds", "day",
+        "time", "hours", "minutes", "time_ambiguous", "duration_seconds", "day",
+        BARE_TIME_PARAM, BARE_SPOKEN_PARAM, DAY_PART_PARAM,
     )
 
     /**

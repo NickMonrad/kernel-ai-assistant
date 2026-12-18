@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.router.RouterGolden
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -13,7 +14,15 @@ import org.junit.jupiter.api.Test
  */
 class RouterCorrectionsTest {
 
-    private val router = QuickIntentRouter()
+    /** The router as the app builds it (SkillsModule): the contract registry turns a bare hour into a NeedsSlot. */
+    private val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
+
+    /** The clock time an alarm or timer result holds: a complete match's time, or a bare hour's pending bare_time. */
+    private fun clockOf(result: RouteResult): String? = when (result) {
+        is RouteResult.RegexMatch -> result.intent.params["time"] ?: result.intent.params["bare_time"]
+        is RouteResult.NeedsSlot -> result.intent.params["bare_time"]
+        else -> null
+    }
 
     /** [input] routes the same as [expected] said alone. */
     private fun assertRoutesLike(expected: String, input: String) {
@@ -227,5 +236,39 @@ class RouterCorrectionsTest {
     fun `an invalid corrected time keeps the plain alarm time`() {
         // The plain route is the same code as main's, so it is what main gives here; the invalid correction must not replace it.
         assertUnchanged("set an alarm for 6 actually 99", checkResolve = false)
+    }
+
+    // ── round 3: the app's registry gives a bare hour as NeedsSlot, which must still be corrected ──
+
+    @Test
+    fun `a corrected bare alarm hour with the app's registry takes the corrected hour`() {
+        assertEquals("07:00", clockOf(router.route("set an alarm for 6 actually 7")))
+        assertRoutesLike("set an alarm for 7", "set an alarm for 6 actually 7")
+    }
+
+    @Test
+    fun `a corrected clock fraction takes the whole corrected hour`() {
+        assertEquals("07:00", clockOf(router.route("set an alarm for 6.30 actually 7")))
+    }
+
+    @Test
+    fun `a corrected alarm in a joined request takes the corrected hour`() {
+        val clauses = assertInstanceOf(RouteResult.Clauses::class.java, router.route("turn on the torch and set an alarm for 6 actually 7"))
+        assertEquals(
+            RouterGolden.describe(router.route("set an alarm for 7")),
+            RouterGolden.describe(clauses.clauses.last().result),
+        )
+        assertEquals("07:00", clockOf(clauses.clauses.last().result))
+    }
+
+    @Test
+    fun `a corrected alarm with a day word after its hour takes the corrected hour`() {
+        assertEquals("07:00", clockOf(router.route("set an alarm for 6 tomorrow no sorry 7")))
+    }
+
+    @Test
+    fun `an invalid correction of a bare alarm hour keeps the plain bare hour`() {
+        assertUnchanged("set an alarm for 6 actually 99", checkResolve = false)
+        assertEquals("06:00", clockOf(router.route("set an alarm for 6 actually 99")))
     }
 }
