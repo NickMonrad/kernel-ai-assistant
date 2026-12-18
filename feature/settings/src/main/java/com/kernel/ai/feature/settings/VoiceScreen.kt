@@ -567,7 +567,7 @@ private fun VoiceScreenContent(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Voice") },
+                title = { Text("Voice & assistant") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
