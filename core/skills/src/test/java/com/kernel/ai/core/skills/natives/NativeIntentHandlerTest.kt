@@ -4965,8 +4965,26 @@ class NativeIntentHandlerTest {
         assertEquals("The result is 123456789000.", arithmeticContent("123456789 * 1000"))
     }
 
+    @Test
+    fun `calculate_arithmetic speaks tiny approximate result in written form instead of zero`() {
+        assertEquals("The result is approximately 0.0000333333.", arithmeticSpoken("1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny negative approximate result without negative zero`() {
+        assertEquals("The result is approximately -0.0000333333.", arithmeticSpoken("-1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps two-decimal spoken summary for normal approximate results`() {
+        assertEquals("The result is approximately 4.58.", arithmeticSpoken("sqrt(21)"))
+    }
+
     private fun arithmeticContent(expression: String): String =
         (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).content
+
+    private fun arithmeticSpoken(expression: String): String? =
+        (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).spokenSummary
 
     @Test
     fun `calculate_arithmetic reports malformed expressions cleanly`() {

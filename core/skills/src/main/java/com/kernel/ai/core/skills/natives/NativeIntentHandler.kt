@@ -3244,8 +3244,14 @@ class NativeIntentHandler @Inject constructor(
                 "The result is ${result.value.toPlainString()}."
             }
             val spokenSummary = if (result.isApproximate) {
-                val rounded = result.value.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
-                "The result is approximately ${rounded.toPlainString()}."
+                val rounded = result.value.setScale(2, RoundingMode.HALF_UP)
+                // A tiny inexact value rounds to zero at 2 dp. Speak the written form instead of "0.00" (#2761).
+                val spoken = if (rounded.signum() == 0 && result.value.signum() != 0) {
+                    formatApproximateArithmetic(result.value)
+                } else {
+                    rounded.stripTrailingZeros().toPlainString()
+                }
+                "The result is approximately $spoken."
             } else {
                 null
             }
