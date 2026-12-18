@@ -41,10 +41,6 @@ class LockedActionPreferences @Inject constructor(
     @Volatile var cachedOptIn: Boolean = false
         private set
 
-    init {
-        scope.launch { optIn.collect { cachedOptIn = it } }
-    }
-
     private fun read(block: (Preferences) -> Boolean): Flow<Boolean> = store.data
         .catch { e ->
             if (e is IOException) {
@@ -64,6 +60,11 @@ class LockedActionPreferences @Inject constructor(
 
     /** A locked turn was blocked and the one-time offer is waiting for the next unlock. */
     val offerPending: Flow<Boolean> = read { (it[offerPendingKey] ?: false) && it[offeredKey] != true }
+
+    // Must stay below optIn: the IO collector reads it, and a property is null until its initialiser has run (#2720).
+    init {
+        scope.launch { optIn.collect { cachedOptIn = it } }
+    }
 
     suspend fun setOptIn(enabled: Boolean) {
         cachedOptIn = enabled
