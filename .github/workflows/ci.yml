@@ -599,6 +599,15 @@ jobs:
             echo "AAR already present (cached)"
           fi
 
+      # #2738: the release job is the only one that saves the shared Gradle cache, and it
+      # runs on every main push. Compiling the unit-test sources here (without running the
+      # tests) resolves the testImplementation dependencies, e.g. com.ibm.icu:icu4j, into
+      # ~/.gradle/caches, so the cache-save step stores them and PR unit-test runs restore
+      # them instead of fetching from Maven Central, which rate-limits shared runner IPs
+      # with 429. The unit-tests job still runs the tests.
+      - name: Resolve unit-test dependencies into the Gradle cache (#2738)
+        run: ./gradlew compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac --continue
+
       - name: Build release and instrumentation APKs for 16 KB checks
         run: |
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
