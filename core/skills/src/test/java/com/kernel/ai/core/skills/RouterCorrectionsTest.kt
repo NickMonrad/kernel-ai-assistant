@@ -191,4 +191,41 @@ class RouterCorrectionsTest {
         val elapsedMs = (System.nanoTime() - started) / 1_000_000
         assertTrue(elapsedMs < 200, "resolve took $elapsedMs ms")
     }
+
+    // ── round 2: a correction never rebuilds a reminder's item text, and never accepts an invalid time ──
+
+    @Test
+    fun `a corrected value inside a reminder item is not applied to the item`() {
+        assertUnchanged("remind me at 9 to email Bob that the meeting is at 3 actually 4", checkResolve = false)
+    }
+
+    @Test
+    fun `a corrected value inside a dated reminder item is not applied to the item`() {
+        assertUnchanged("remind me on Friday at 9 to book the table for 6 actually 8", checkResolve = false)
+    }
+
+    @Test
+    fun `a corrected duration inside a reminder about a timer is not applied to the item`() {
+        assertUnchanged("remind me to tell Sam the timer is for 5 minutes actually 10", checkResolve = false)
+    }
+
+    @Test
+    fun `a corrected time inside a reminder about an alarm is not applied to the item`() {
+        assertUnchanged("remind me to set an alarm for 6 actually 7", checkResolve = false)
+    }
+
+    @Test
+    fun `a reminder with I mean keeps its item and takes the corrected evening time`() {
+        val routed = router.route("remind me to text Sam I'll be there at 6 I mean 7")
+        val match = assertInstanceOf(RouteResult.RegexMatch::class.java, routed)
+        assertEquals("add_reminder", match.intent.intentName)
+        assertEquals("text Sam I'll be there", match.intent.params["item"])
+        assertEquals("19:00", match.intent.params["time"])
+    }
+
+    @Test
+    fun `an invalid corrected time keeps the plain alarm time`() {
+        // The plain route is the same code as main's, so it is what main gives here; the invalid correction must not replace it.
+        assertUnchanged("set an alarm for 6 actually 99", checkResolve = false)
+    }
 }
