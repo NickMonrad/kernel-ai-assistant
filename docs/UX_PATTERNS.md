@@ -116,7 +116,7 @@ Example row copy:
 - **Clock** — Alarms, timers, stopwatch, and world clock
 - **People & Contacts** — Contact aliases and people Jandal can recognise
 - **Convert** — Units, currency, and quick calculations
-- **Voice** — Speech and spoken response settings
+- **Voice & assistant** — Speech, wake word, default assistant, locked-screen actions
 - **Models** — Downloads, availability, and inference preferences
 
 Any Tools row or summary related to models / Model Management must follow
