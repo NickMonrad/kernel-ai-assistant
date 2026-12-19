@@ -39,6 +39,13 @@ import kotlinx.coroutines.launch
  * [close] stops the service, deferred until promotion if the start is still pending. The session and
  * card are released when speech ends. While speech plays it holds the generation service promoted, so speech that
  * runs after the screen turns off keeps foreground priority (#2000). That hold is bounded by a cap in InferenceGenerationService.
+ *
+ * Volume keys (#2841): with local playback the system adjusts the media stream and never calls the session, and an
+ * Activity key handler gets nothing while the screen is off. So the session is also made remote with a relative
+ * [VolumeProvider]: volume up or down is delivered to [onVolumeAdjust] and stops speech. The session exists only while
+ * speech is open, so outside speech volume keys use the normal stream path. Bluetooth absolute volume bypasses the
+ * session and does not stop speech. After a volume stop, [close] keeps the session for [REPEAT_SWALLOW_MS] so the held
+ * key's auto-repeats are swallowed (the same rule as [SpeechStopKeyTracker]) and do not change the stream volume.
  */
 @Singleton
 class SpeechStopSessionManager @Inject constructor(
@@ -49,6 +56,16 @@ class SpeechStopSessionManager @Inject constructor(
     private var session: MediaSession? = null
     private val card = speechStopCard(context)
     private val lifecycle = SpeechStopSessionLifecycle(open = ::open, rearm = ::rearm, close = ::close)
+    private var draining: MediaSession? = null
+    private var volumeSwallowUntil = 0L
+    private val releaseDraining = Runnable {
+        releaseSession(draining)
+        draining = null
+    }
+
+    /** Clock for the swallow window. An internal var so tests can move time forward. */
+    @VisibleForTesting
+    internal var nowMillis: () -> Long = System::currentTimeMillis
 
     fun start(scope: CoroutineScope): Job {
         coordinator.observe(scope)
@@ -64,6 +81,10 @@ class SpeechStopSessionManager @Inject constructor(
 
     internal fun open() {
         InferenceGenerationService.setSpeechHeld(context, true)
+        // A session still draining from a volume stop is released now, so the new speech starts with no swallow window.
+        mainHandler.removeCallbacks(releaseDraining)
+        releaseDraining.run()
+        volumeSwallowUntil = 0L
         val mediaSession = createSession()
         session = mediaSession
         card.show(mediaSession.sessionToken)
@@ -129,22 +150,47 @@ class SpeechStopSessionManager @Inject constructor(
 
     internal fun close() {
         InferenceGenerationService.setSpeechHeld(context, false)
-        session?.run {
-            isActive = false
-            release()
-        }
+        val closing = session
         session = null
+        val remaining = volumeSwallowUntil - nowMillis()
+        if (closing != null && remaining > 0) {
+            // Keep the remote session until the swallow window ends (#2841), so held-key repeats stay off the stream.
+            draining = closing
+            mainHandler.removeCallbacks(releaseDraining)
+            mainHandler.postDelayed(releaseDraining, remaining)
+        } else {
+            releaseSession(closing)
+        }
         card.hide()
     }
 
-    /** A volume up or down stops speech (#2841). Direction 0 is a no-op adjust and is ignored. Returns true when speech was stopped. */
+    private fun releaseSession(mediaSession: MediaSession?) {
+        mediaSession?.run {
+            isActive = false
+            release()
+        }
+    }
+
+    /**
+     * A volume up or down stops speech (#2841). Direction 0 is a no-op adjust and is ignored. Returns true when the key
+     * is consumed: either it stopped speech, or it is an auto-repeat inside [REPEAT_SWALLOW_MS] of a volume stop.
+     */
     @VisibleForTesting
-    internal fun onVolumeAdjust(direction: Int): Boolean = direction != 0 && coordinator.requestStop()
+    internal fun onVolumeAdjust(direction: Int): Boolean {
+        if (direction == 0) return false
+        if (nowMillis() < volumeSwallowUntil) return true
+        if (!coordinator.requestStop()) return false
+        volumeSwallowUntil = nowMillis() + REPEAT_SWALLOW_MS
+        return true
+    }
 
     private companion object {
         const val SESSION_TAG = "JandalSpeech"
         const val ACTION_STOP_CUSTOM = "com.kernel.ai.speech.STOP_SPEECH"
         const val VOLUME_MAX = 100
+
+        /** Window after a volume stop in which further volume input is swallowed, so a held key's repeats do not change volume. */
+        const val REPEAT_SWALLOW_MS = 1_000L
     }
 }
 

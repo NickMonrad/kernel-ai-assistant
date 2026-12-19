@@ -65,16 +65,51 @@ class SpeechStopSessionWiringTest {
     }
 
     @Test
-    fun `volume up or down with the screen off stops speech, and a zero adjust does not`() {
+    fun `volume up or down stops speech, and a zero adjust does not`() {
         val speechCoordinator = mockk<SpeechStopCoordinator>(relaxed = true)
         every { speechCoordinator.requestStop() } returns true
         val manager = SpeechStopSessionManager(context, speechCoordinator)
+        manager.nowMillis = { 0L }
 
-        assertTrue(manager.onVolumeAdjust(1))
-        assertTrue(manager.onVolumeAdjust(-1))
         assertFalse(manager.onVolumeAdjust(0))
+        assertTrue(manager.onVolumeAdjust(1))
+        manager.nowMillis = { 10_000L }
+        assertTrue(manager.onVolumeAdjust(-1))
 
         verify(exactly = 2) { speechCoordinator.requestStop() }
+    }
+
+    @Test
+    fun `auto-repeats of a volume stop are swallowed for the window and then fall through`() {
+        val speechCoordinator = mockk<SpeechStopCoordinator>(relaxed = true)
+        every { speechCoordinator.requestStop() } returnsMany listOf(true, false)
+        val manager = SpeechStopSessionManager(context, speechCoordinator)
+        var now = 0L
+        manager.nowMillis = { now }
+
+        assertTrue(manager.onVolumeAdjust(-1))
+        now = 500L
+        assertTrue(manager.onVolumeAdjust(-1))
+        now = 2_000L
+        assertFalse(manager.onVolumeAdjust(-1))
+
+        verify(exactly = 2) { speechCoordinator.requestStop() }
+    }
+
+    @Test
+    fun `close keeps the media session for the swallow window after a volume stop`() {
+        val speechCoordinator = mockk<SpeechStopCoordinator>(relaxed = true)
+        every { speechCoordinator.requestStop() } returns true
+        val session = mockk<MediaSession>(relaxed = true)
+        val manager = SpeechStopSessionManager(context, speechCoordinator)
+        manager.createSession = { session }
+        manager.nowMillis = { 0L }
+        manager.open()
+        assertTrue(manager.onVolumeAdjust(-1))
+
+        manager.close()
+
+        verify(exactly = 0) { session.release() }
     }
 
     @Test
