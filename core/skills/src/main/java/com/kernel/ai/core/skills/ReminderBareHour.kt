@@ -407,6 +407,8 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
 /** "arvo" is afternoon and "first thing" is morning, for an alarm time (#2653). The rest of the phrase is kept as it was said. */
 private val ARVO_WORD_RE = Regex("""\barvo\b""", RegexOption.IGNORE_CASE)
 private val FIRST_THING_RE = Regex("""\bfirst\s+thing\b""", RegexOption.IGNORE_CASE)
+/** "half 3" for an alarm is half past three (#2654 round 3): the digit form of "half three". */
+private val HALF_DIGIT_HOUR_RE = Regex("""\bhalf\s+(\d{1,2})(?![\d:.])""", RegexOption.IGNORE_CASE)
 private val DAY_PART_WORD_RE = Regex("""\b(?:this\s+)?(?:arvo|afternoon|morning|evening|tonight)\b""", RegexOption.IGNORE_CASE)
 
 /**
@@ -423,7 +425,7 @@ internal fun normalizeAlarmDayPartWords(text: String): String {
             t = DAY_PART_WORD_RE.replace(text.substring(0, marker.range.first), " ").trim() + " " + after.value
         }
     }
-    return FIRST_THING_RE.replace(ARVO_WORD_RE.replace(t, "afternoon"), "morning")
+    return HALF_DIGIT_HOUR_RE.replace(FIRST_THING_RE.replace(ARVO_WORD_RE.replace(t, "afternoon"), "morning")) { "${it.groupValues[1]}:30" }
 }
 
 /** Hour 12 with no evening cue or day part: a bare 12, asked midday or midnight (#2234). Null when the clock is explicit. */

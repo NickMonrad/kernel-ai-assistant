@@ -6496,7 +6496,7 @@ class QuickIntentRouter(
      */
     private val REMINDER_HEAD_RE = Regex("""\b(?:remind|reminder)\b""", RegexOption.IGNORE_CASE)
     private val AFTERNOON_UNPLACEABLE_RE = Regex(
-        """\b(?:7|8|9|10|11|seven|eight|nine|ten|eleven)(?::\d{2})?\s+(?:this\s+)?(?:arvo|afternoon)\b""",
+        """\b(?:7|8|9|10|11|seven|eight|nine|ten|eleven)(?::\d{2})?\s+(?:this\s+(?:arvo|afternoon)|in\s+the\s+(?:arvo|afternoon))\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -6598,7 +6598,7 @@ class QuickIntentRouter(
             // Only when the utterance itself ends in a sign-off: "add big cheers to the shopping list" keeps its item.
             if (key in SIGN_OFF_PARAMS) return@mapValues if (endsWithSignOff) stripItemSignOff(value) else value
             if (key !in SLOT_BOUNDARY_PARAMS) return@mapValues value
-            val stripped = RouterLeads.stripTrailingSignOffs(value)
+            val stripped = RouterLeads.stripSlotBoundarySignOffs(value)
             // The weather location was cleaned of its time words before the sign-off was removed ("Auckland tomorrow cheers").
             // Clean it again, and keep the value if that would leave nothing.
             val retimed = if (intent.intentName == "get_weather" && stripped != value) {

@@ -180,9 +180,9 @@ class QuickIntentRouterSlotBoundaryTest {
     }
 
     @Test
-    fun `a label that ends in bro keeps it, as bro is not a true sign-off (#2652 round 2)`() {
+    fun `a label that ends in bro loses it, bro is a catalogue sign-off for a slot value (#2652 round 3)`() {
         val intent = matched("set an alarm for 7 called pick up bro")
         assertEquals("set_alarm", intent.intentName)
-        assertEquals("pick up bro", intent.params["label"])
+        assertEquals("pick up", intent.params["label"])
     }
 }
