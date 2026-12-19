@@ -161,7 +161,7 @@ class IntentContractRegistry {
                     ),
                     "time" to SlotSpec(
                         name = "time",
-                        promptTemplate = "What time should I remind you to {item}?",
+                        promptTemplate = "What time should I remind you {join} {item}?",
                     ),
                 ),
                 riskLevel = IntentRiskLevel.MEDIUM,
