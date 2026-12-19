@@ -79,20 +79,21 @@
         <p>Ask in plain words, or tap an example in the app to see how.</p>
       </div>
       <ul class="features">
-        <li><h3>Lists and notes</h3><p>Shopping lists, to-dos and quick notes. Share selected lists through your own Nextcloud.</p></li>
+        <li><h3>Lists and notes</h3><p>Shopping lists, to-dos and quick notes. Sync the lists you pick with your own Nextcloud.</p></li>
         <li><h3>Meal planning</h3><p>Plan the week’s dinners and turn the plan into a shopping list.</p></li>
         <li><h3>Alarms, timers and clock</h3><p>Set alarms and timers, and check them in the built-in clock.</p></li>
         <li><h3>Important dates</h3><p>Keep track of birthdays and other dates that matter.</p></li>
         <li><h3>People and messages</h3><p>Draft texts and emails to your contacts for you to review and send.</p></li>
-        <li><h3>Calendar</h3><p>Start a calendar event from a sentence, then confirm it in your calendar app.</p></li>
+        <li><h3>Contact nicknames</h3><p>In People &amp; Contacts, save what you call someone, like “Mum” or “my wife”. Then say “text Mum” or “call my wife”. Calls dial straight away.</p></li>
+        <li><h3>Calendar</h3><p>Say what’s on and Jandal adds it to your calendar.</p></li>
         <li><h3>Maps and places</h3><p>Start navigation or find a coffee nearby.</p></li>
         <li><h3>Weather and facts</h3><p>Check the forecast or look something up on Wikipedia.</p></li>
         <li><h3>Conversions</h3><p>Cups to millilitres, flour to grams, and currency.</p></li>
-        <li><h3>Device and media</h3><p>Turn on the flashlight or control your music.</p></li>
-        <li><h3>Voice</h3><p>Talk to Jandal and hear replies spoken aloud. “Hey Jandal” is optional and off by default.</p></li>
+        <li><h3>Device and media</h3><p>Turn on the torch or control your music.</p></li>
+        <li><h3>Voice</h3><p>Talk to Jandal and hear replies read aloud, in a choice of voices. Speech recognition runs on your phone by default. “Hey Jandal” is optional and off by default.</p></li>
         <li><h3>A Kiwi personality</h3><p>Pick Full Jandal for maximum slang, Half a Jandal (the default) for a lighter touch, or Boring AI Mode for plain replies.</p></li>
-        <li><h3>Knows its Kiwiana</h3><p>A built-in library of over 140 NZ sayings and cultural references, from “she’ll be right” to “nah yeah”.</p></li>
-        <li><h3>Memory you can see</h3><p>Search, review and add to what Jandal remembers. Tell it about yourself once and it keeps that in mind in every chat.</p></li>
+        <li><h3>Knows its Kiwiana</h3><p>A built-in library of over 140 NZ sayings and cultural references, from “she’ll be right” to “yeah, nah”.</p></li>
+        <li><h3>Memory you can see</h3><p>Search, review and add to what Jandal remembers. Tell it about yourself once and it keeps that in mind.</p></li>
         <li><h3>Make it yours</h3><p>Use your phone’s colours or the Jandal theme, set the text size, and add a chat wallpaper.</p></li>
       </ul>
     </section>
@@ -103,8 +104,21 @@
         <div>
           <p class="eyebrow">Private by design</p>
           <h2>Your chat stays yours.</h2>
-          <p>Your chats and saved memories stay in Jandal on your phone. The language model runs there too. Some features go online, such as model and voice downloads, weather (with approximate location), country lookups, currency rates, Wikipedia lookups, optional Nextcloud list sync, and optional online speech recognition (off by default).</p>
-          <a class="text-link" href="privacy/">Read the Privacy Policy <span aria-hidden="true">→</span></a>
+          <p>Your chats and saved memories stay in Jandal on your phone. The language model runs there too. No sign-in, no account. A few features use the internet, only when you use them or turn them on:</p>
+          <ul class="check-list">
+            <li>Weather: your approximate location (rounded to about 1 km) or a place you type goes to OpenStreetMap and Open-Meteo, or MET Norway as a fallback.</li>
+            <li>Country lookups: the country name goes to REST Countries.</li>
+            <li>Wikipedia: your search goes to Wikipedia.</li>
+            <li>Currency: the currency codes go to Frankfurter for exchange rates. The amount stays on your phone.</li>
+            <li>Downloads: models and voices come from Hugging Face and GitHub.</li>
+            <li>Nextcloud (optional): only the lists you pick, and only to your own server. Once on, sync runs in the background every 15 minutes.</li>
+            <li>Online speech recognition (optional, off by default).</li>
+          </ul>
+          <p>On a locked phone, Jandal only reads personal information if you turn that on.</p>
+          <p class="text-links">
+            <a class="text-link" href="privacy/">Read the Privacy Policy <span aria-hidden="true">→</span></a>
+            <a class="text-link" href="terms/">Read the Terms of Use <span aria-hidden="true">→</span></a>
+          </p>
         </div>
       </div>
     </section>
@@ -146,8 +160,8 @@
           <h2 id="requirements-title">What your phone needs.</h2>
           <ul class="check-list">
             <li>Android 15 or newer.</li>
-            <li>8 GB+ RAM recommended.</li>
-            <li>About 2.7 GB to download on first launch (3.8 GB on 12 GB+ phones, which get the bigger model), so use Wi-Fi.</li>
+            <li>Works best with 8 GB of RAM or more. Phones with less can still run it, just more slowly.</li>
+            <li>The first download is about 2.9 GB, or about 4 GB on phones with 12 GB of RAM or more, including a voice and a speech model. Use Wi-Fi.</li>
           </ul>
         </div>
         <div class="discord-join">
@@ -173,7 +187,7 @@
         <a href="evidence/">Test evidence</a>
         <a href="mailto:jandal.ai.support@gmail.com">Support</a>
       </nav>
-      <p class="copyright">Open source. Runs locally. © Jandal AI</p>
+      <p class="copyright">Source code is open source (Apache 2.0). The chat model runs on your phone. © Jandal AI</p>
     </div>
   </footer>
 </body>
