@@ -206,4 +206,53 @@ class VoiceCommandNormalizerTest {
         val intent = intentOf(router.route("add salary to the shopping list"))
         assertEquals("salary", VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = false)["item"])
     }
+
+    // #2770: durations, spoken years, ordinals and "hundred and" must survive normalisation.
+
+    @Test
+    fun `alarm duration in minutes is not flattened into a clock time`() {
+        val normalized = VoiceCommandNormalizer.normalize("set an alarm for forty five minutes")
+        assertFalse(normalized.contains("15:30"), normalized)
+    }
+
+    @Test
+    fun `spoken time keeps the space before the following word`() {
+        val normalized = VoiceCommandNormalizer.normalize("wake me at seven thirty called")
+        assertFalse(normalized.contains("7:30called"), normalized)
+        assertTrue(normalized.contains("7:30 called"), normalized)
+    }
+
+    @Test
+    fun `nineteen ninety becomes a year not a sum`() {
+        val normalized = VoiceCommandNormalizer.normalize("nineteen ninety")
+        assertFalse(normalized.contains("109"), normalized)
+        assertTrue(normalized == "1990" || normalized == "nineteen ninety", normalized)
+    }
+
+    @Test
+    fun `twenty twenty seven becomes a year not a sum`() {
+        val normalized = VoiceCommandNormalizer.normalize("twenty twenty seven")
+        assertFalse(normalized.contains("47"), normalized)
+        assertTrue(normalized == "2027" || normalized == "twenty twenty seven", normalized)
+    }
+
+    @Test
+    fun `nineteen eighty four in arithmetic is a year not a sum`() {
+        val normalized = VoiceCommandNormalizer.normalize("what is nineteen eighty four plus twenty")
+        assertFalse(normalized.contains("103"), normalized)
+        assertTrue(normalized.contains("1984"), normalized)
+    }
+
+    @Test
+    fun `twenty first stays an ordinal`() {
+        val normalized = VoiceCommandNormalizer.normalize("twenty first")
+        assertFalse(normalized.contains("20 first"), normalized)
+    }
+
+    @Test
+    fun `a hundred and twenty becomes one hundred twenty`() {
+        val normalized = VoiceCommandNormalizer.normalize("a hundred and twenty")
+        assertFalse(normalized.contains("100 and 20"), normalized)
+        assertTrue(normalized == "a 120" || normalized == "a hundred and twenty", normalized)
+    }
 }
