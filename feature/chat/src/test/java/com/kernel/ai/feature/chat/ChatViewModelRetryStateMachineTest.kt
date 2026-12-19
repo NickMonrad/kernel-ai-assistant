@@ -508,6 +508,31 @@ class ChatViewModelRetryStateMachineTest {
         }
 
     @Test
+    fun `#2833 a flow that closes after Thinking with no Complete ends the bubble with the retryable copy`() =
+        runTest(dispatcher) {
+            // The native pass streamed thought, then closed with no Complete and no user Stop. The bubble must not stay empty.
+            every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+                input = "tell me a fun fact about kiwi birds",
+            )
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { inferenceEngine.generate(any()) } returns flow {
+                emit(GenerationResult.Thinking("considering kiwi facts"))
+            }
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onInputChanged("tell me a fun fact about kiwi birds")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            assertEquals(
+                "I wasn't able to complete that action — please try again, or try phrasing it differently.",
+                savedContents.last(),
+            )
+        }
+
+    @Test
     fun `#2609 bare query_wikipedia call on a non-tool-query turn is never shown raw`() = runTest(dispatcher) {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"

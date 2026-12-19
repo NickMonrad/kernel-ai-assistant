@@ -162,6 +162,20 @@ internal fun prefillAllowanceMs(promptChars: Int): Long =
  */
 internal const val PASS_IDLE_AFTER_TEXT_MS = 90_000L
 
+/**
+ * A pass with no visible text that has produced no LiteRT callback for this long is silent: it is cut (#2833). The bound
+ * is well under the send timeouts, which can run past 200 s with a long prompt.
+ */
+internal const val PASS_NO_CALLBACK_TIMEOUT_MS = 30_000L
+
+/** True when a pass with no visible text has been silent since [silentSinceMs] for [limitMs] (#2833). */
+internal fun isNoCallbackPassTimedOut(
+    visibleChunks: Int,
+    silentSinceMs: Long,
+    nowMs: Long,
+    limitMs: Long = PASS_NO_CALLBACK_TIMEOUT_MS,
+): Boolean = visibleChunks == 0 && nowMs - silentSinceMs >= limitMs
+
 /** Debug-only override for [PASS_IDLE_AFTER_TEXT_MS], read from Settings.Global like [DEBUG_THINKING_WALL_CLOCK_SETTING] (#2595). */
 private const val DEBUG_IDLE_AFTER_TEXT_SETTING = "pr2595_idle_after_text_ms"
 
@@ -1260,6 +1274,15 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     private val pendingOneShotCancelId = java.util.concurrent.atomic.AtomicLong(0L)
 
+    /**
+     * The shared conversation the one-shot installed, or null. [cancelGeneration] cancels only this handle, never whatever
+     * [conversation] is at that moment (#2833). Set and cleared under [conversationCloseLock].
+     */
+    private var oneShotConversation: Conversation? = null
+
+    /** Test seam: runs in [cancelGeneration] after it reads the one-shot id and before it takes the lock (#2833). */
+    internal var cancelGenerationRaceTestHook: (() -> Unit)? = null
+
     /** Test seam: runs at the end of a one-shot's terminal callback, before it settles (#2490). Null in production. */
     internal var terminalCallbackTestHook: (() -> Unit)? = null
 
@@ -2118,6 +2141,13 @@ class LiteRtInferenceEngine @Inject constructor(
                     limitMs = wallClockMs + sendAllowanceMs,
                 )
                 val reason = when {
+                    // Silent since the later of the last callback and the send start, with no visible text: end the pass (#2833).
+                    // A tool's execution holds the watchdog off through toolInFlight, so a long tool is not cut.
+                    isNoCallbackPassTimedOut(
+                        visibleChunks = visibleChunkCount.get(),
+                        silentSinceMs = maxOf(lastCallbackMs.get(), sendStartedMs.get()),
+                        nowMs = now,
+                    ) -> "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_callback"
                     // A side-effecting tool ran: the char budget and thought clock stay off, so a cut cannot make the
                     // blank-response retry run the tool again. Only the send timeout ends the pass, with the tool's result (#2591).
                     sideEffectToolRan.get() ->
@@ -2536,6 +2566,17 @@ class LiteRtInferenceEngine @Inject constructor(
         }
     }.flowOn(LlmDispatcher)
 
+    /** Sets [oneShotConversation] under [conversationCloseLock], so a one-shot cancel never reads a half-updated handle (#2833). */
+    private fun setOneShotConversation(conv: Conversation?) {
+        val lock = conversationCloseLock
+        lock.lock()
+        try {
+            oneShotConversation = conv
+        } finally {
+            lock.unlock()
+        }
+    }
+
     override fun cancelGeneration() {
         val activeStream = activeStreamGeneration.get()
         if (activeStream != null) {
@@ -2544,22 +2585,36 @@ class LiteRtInferenceEngine @Inject constructor(
         }
         // No chat stream: a one-shot generation may be running on the shared conversation. Record the Stop first, so a
         // one-shot that has not sent yet stops before its send (#2490).
-        activeOneShotId.get().takeIf { it != 0L }?.let { pendingOneShotCancelId.set(it) }
+        val readOneShotId = activeOneShotId.get()
+        readOneShotId.takeIf { it != 0L }?.let { pendingOneShotCancelId.set(it) }
+        cancelGenerationRaceTestHook?.invoke()
         // A close in progress holds the lock: never block the caller on it. The one-shot then still owns _isGenerating
         // and clears it when it ends. Clearing it here would let a later Stop or a teardown treat a running decode as
         // idle (#2490).
         val lock = conversationCloseLock
         if (lock.tryLock()) {
             try {
-                val conv = conversation
-                if (conv != null && _isGenerating.value) cancelConversation(conv)
+                // Re-checked under the lock (#2833). Only the handle the one-shot installed is cancelled, and only while
+                // that same one-shot is still active and no chat stream has started since the read.
+                val oneShotConv = oneShotConversation
+                if (readOneShotId != 0L &&
+                    oneShotConv != null &&
+                    activeOneShotId.get() == readOneShotId &&
+                    activeStreamGeneration.get() == null &&
+                    _isGenerating.value
+                ) {
+                    cancelConversation(oneShotConv)
+                }
             } catch (e: Exception) {
                 // Closed after the read: cancelProcess() throws before any native call.
                 Log.w(TAG, "cancelGeneration: one-shot cancel failed — ignoring", e)
             } finally {
                 lock.unlock()
             }
-            _isGenerating.value = false
+            // Cleared only if the one-shot read above is still the active one, and no chat stream has taken over (#2833).
+            if (activeOneShotId.get() == readOneShotId && activeStreamGeneration.get() == null) {
+                _isGenerating.value = false
+            }
         } else {
             Log.d(TAG, "cancelGeneration: conversation close in progress; one-shot stop deferred to its send")
         }
@@ -2635,6 +2690,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     reason = if (shouldSwapConfig) "generateOnceSwap" else "generateOnceInstall",
                 )
                 val conv = conversation ?: return@withContext OneShotOutcome.NotReady
+                setOneShotConversation(conv)
                 val response = StringBuilder()
                 val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
                 val latch = CompletableDeferred<String>()
@@ -2808,6 +2864,8 @@ class LiteRtInferenceEngine @Inject constructor(
                 // Any exit that can leave native decode running (timeout, cancellation, stop) stops it and waits for
                 // its terminal callback before the conversation is closed or restored (#2418).
                 withContext(NonCancellable) {
+                    // The handle is dropped before the restore swaps or closes it, so a late Stop cannot cancel it (#2833).
+                    setOneShotConversation(null)
                     try {
                         sentConversation?.let { cancelAndSettle(it, nativeSettled, "generateOnce", nativeTerminal) }
                     } finally {

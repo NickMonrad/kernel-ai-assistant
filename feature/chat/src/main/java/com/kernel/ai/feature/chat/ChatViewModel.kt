@@ -5892,6 +5892,17 @@ class ChatViewModel @Inject constructor(
                             persistHonestActionFailure(thinking)
                             needsHallucinationRetry = false
                         }
+
+                        // #2833: the flow closed with no Complete and no user Stop, and no branch above ended the turn. End it with the
+                        // existing retryable copy, so the bubble never stays empty.
+                        else -> {
+                            // A chat closed mid-turn keeps the reopen notice instead (#2389), so only a live chat gets the copy.
+                            if (viewModelScope.isActive) {
+                                Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
+                                persistHonestActionFailure(thinking)
+                            }
+                            needsHallucinationRetry = false
+                        }
                     }
                 }
             } while (needsHallucinationRetry)
