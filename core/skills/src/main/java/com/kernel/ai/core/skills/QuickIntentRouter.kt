@@ -1890,7 +1890,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_calendar_event",
             regex = Regex(
-                """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a\s+|an\s+)?(?!(?:calendar\s+)?voice\s+memo\b)(?:calendar\s+)?(?:event|appointment|meeting|entry|invite|session|booking|class|lesson|training|assembly|gathering|get.?together|party|celebration)\b""",
+                """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a\s+|an\s+)?(?!(?:calendar\s+)?voice\s+memo\b)(?:calendar\s+)?(?:event|appointment|meeting|entry|invite|session|booking|class|lesson|training|assembly|gathering|get.?together)\b|(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a|an)\s+(?:calendar\s+)?(?:party|celebration)\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
@@ -1939,7 +1939,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_calendar_event",
             regex = Regex(
-                """(?:add|create|schedule|book|put)\s+(?:a\s+|an\s+)?(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?|(?:dentist|gym|school|dental|hair|haircut|massage|doctor|eye|therapy|soccer|football|basketball|cricket|tennis|swim|swimming|physical|surgery|consultation|interview|wedding|party|date|playdate|play\s+date|movie|film|concert|show|dinner|lunch|breakfast|brunch|coffee|drinks)\s+(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?(?:\s+(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))?|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))))""",
+                """(?:add|create|schedule|book|put)\s+(?:a\s+|an\s+)?(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together)(?:s|es)?|(?:birthday|celebration)(?:s|es)?(?=\s+(?:party|celebration)s?\b|.*(?:\b(?:today|tomorrow|tonight|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d))|(?:dentist|gym|school|dental|hair|haircut|massage|doctor|eye|therapy|soccer|football|basketball|cricket|tennis|swim|swimming|physical|surgery|consultation|interview|wedding|party|date|playdate|play\s+date|movie|film|concert|show|dinner|lunch|breakfast|brunch|coffee|drinks)\s+(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?(?:\s+(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))?|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))))""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
@@ -6055,6 +6055,9 @@ class QuickIntentRouter(
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
             return RouteResult.FallThrough(input = input)
         }
+        // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
+        // is not split off, so no part of the request runs alone.
+        if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
         return routeClauses(input) ?: routeSingle(input)
     }
 
@@ -6338,7 +6341,24 @@ class QuickIntentRouter(
         return if (PLAY_JOINED_COMMAND_RE.containsMatchIn(query)) RouteResult.FallThrough(input = input.trim()) else result
     }
 
-    private val PLAY_JOINED_COMMAND_RE = Regex("""\band\s+(?:dim|${RouterFrames.COMMAND_HEAD})\b""", RegexOption.IGNORE_CASE)
+    /**
+     * #2819: the command words that join a play request. "tell" and "show" are common title words ("kiss and tell", "show and
+     * tell"), so they never join a play request. Every other command head does.
+     */
+    private val PLAY_JOIN_HEAD =
+        "dim|set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
+            "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
+            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid"
+
+    private val PLAY_JOINED_COMMAND_RE = Regex("""\b(?:and|then)\s+(?:then\s+)?(?:$PLAY_JOIN_HEAD)\b""", RegexOption.IGNORE_CASE)
+
+    private val PLAY_START_RE = Regex("""^play\b""", RegexOption.IGNORE_CASE)
+
+    /** #2819: true when the request starts with "play" and a command word joins it ("play music and turn on the lights"). */
+    private fun playJoinedToCommand(input: String): Boolean {
+        val text = RouterLeads.strip(input).text.trim()
+        return PLAY_START_RE.containsMatchIn(text) && PLAY_JOINED_COMMAND_RE.containsMatchIn(text)
+    }
 
     private val PLAY_DEVICE_TITLE_RE = Regex(
         """^play\s+((?:turn|switch)\s+(?:on|off)\b.*?)\s+by\s+(\S.*)$""",

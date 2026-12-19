@@ -281,6 +281,8 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    private val CLOCK_FILLER_LEAD_RE = Regex("""^(?:o['’]?clock|sharp)\s+""", RegexOption.IGNORE_CASE)
+
     fun cleanReminderHead(clause: String): CleanHead? {
         val text = clause.trim()
         // "10 to 6" and "5 to 6" are minute steps (ten to six, five to six), not an hour range: the framed reader keeps them.
@@ -301,8 +303,12 @@ internal object RouterFrames {
             // A task with its own day ("call mum on the 20th at 7") or a joined clause is not a dropped tail: the framed reader keeps it.
             val task = m.groupValues[1].trim()
             if (TASK_DATE_OR_JOIN_RE.containsMatchIn(task)) return null
-            if (CLOCK_FILLER_TAIL_RE.matchEntire(m.groupValues[3].trim()) != null) return CleanHead(task, m.groupValues[2])
-            val tail = m.groupValues[3].trim()
+            val raw = m.groupValues[3].trim()
+            if (CLOCK_FILLER_TAIL_RE.matchEntire(raw) != null) return CleanHead(task, m.groupValues[2])
+            // #2819: "o'clock" or "sharp" right after the clock is part of the clock: "at 9 o'clock about the report" keeps
+            // "about the report" as the item tail.
+            val tail = raw.replace(CLOCK_FILLER_LEAD_RE, "").trim()
+            if (tail.isEmpty()) return CleanHead(task, m.groupValues[2])
             if (TAIL_UNSAFE_RE.containsMatchIn(tail)) return null
             val (clock, dropped) = reminderClockTail("${m.groupValues[2]} $tail")
             if (dropped == null) return null
