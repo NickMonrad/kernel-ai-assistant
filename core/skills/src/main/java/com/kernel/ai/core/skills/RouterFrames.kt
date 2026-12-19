@@ -695,8 +695,14 @@ internal object RouterFrames {
         // "book the dentist on Friday at 2": the day is split off the task, as the other trailing readings do.
         val item = REMIND_TRAIL_DAY_RE.matchEntire(before)?.let { RemindTail(it.groupValues[1], trailDay(it.groupValues[2]), time) }
             ?: RemindTail(before, null, time)
+        // "the meeting that starts at 5": the "at 5" belongs to a that/which/when/where/who clause in the item, not to the task.
+        // The task stays whole with no time, so the reminder asks its time (round 4 #2807).
+        if (REMIND_BARE_HOUR_CLAUSE_RE.containsMatchIn(item.item)) return RemindTail(text, null, null)
         return item.takeIf { !REMIND_BARE_HOUR_DAY_WORD_RE.containsMatchIn(it.item) }
     }
+
+    /** A relative clause in a bare-hour task's item ("the bus which leaves at 6"): its "at N" is not the task's time (round 4 #2807). */
+    private val REMIND_BARE_HOUR_CLAUSE_RE = Regex("""\b(?:that|which|when|where|who)\b""", RegexOption.IGNORE_CASE)
 
     /** A "set / add / make / create / schedule a reminder" clause: its task keeps its own old reading, so the bare hour is not read (#2745). */
     private val REMINDER_SET_HEAD_RE = Regex(
