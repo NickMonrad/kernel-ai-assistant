@@ -19,7 +19,7 @@ Limits are from Play Console (app name 30, short description 80, full descriptio
 | Short description alt 1 | 49 | 80 | OK |
 | Short description alt 2 | 66 | 80 | OK |
 | Short description alt 3 | 67 | 80 | OK |
-| Full description | 3743 | 4000 | OK |
+| Full description | 3810 | 4000 | OK |
 
 Counts are Python `len()` on the text in the code blocks (Unicode code points, no trailing newline). The full
 description count includes the two URL placeholders; the real URLs will change it a little. Re-check after any edit.
@@ -104,7 +104,7 @@ Credits
 Jandal's source code is open source (Apache 2.0). Some models and voices have their own licences. The chat model is Gemma 4 from Google, run with LiteRT-LM. Gemma is a trademark of Google LLC.
 
 Support
-Email jandal.ai.support@gmail.com, or use Email support in the app's About screen.
+Email jandal.ai.support@gmail.com, use Email support in the app's About screen, or long-press a reply and tap Report response to email us that reply.
 ```
 
 ## Owner decisions and open items
@@ -118,12 +118,11 @@ Email jandal.ai.support@gmail.com, or use Email support in the app's About scree
 4. **Speech recognition wording.** "Runs on your phone by default" follows PRIVACY.md. Verify on the release
    candidate (open item #1260).
 5. **Kokoro.** Experimental and for high-end phones only (owner, 16 Dec), so it is left out.
-6. **Support route.** The listing names only the support email and Email support on the About screen (owner, 19 Dec).
-7. **Placeholders.** The privacy policy and terms URLs are not set yet.
-8. **Calendar events.** The site says you "confirm it in your calendar app", but the code writes the event
+6. **Placeholders.** The privacy policy and terms URLs are not set yet.
+7. **Calendar events.** The site says you "confirm it in your calendar app", but the code writes the event
    straight to the default calendar (after calendar permission) and confirms in chat. The copy says Jandal adds
    it to your calendar. The site line may need the same fix under #2676.
-9. **Known launch limitations** (for the owner, not the listing): Android 15 only; replies can be slow on
+8. **Known launch limitations** (for the owner, not the listing): Android 15 only; replies can be slow on
    low-memory phones; the model can be wrong; some features need a network.
 
 ## Claim sources
@@ -169,6 +168,7 @@ Internal only. Do not paste into Play Console.
 | Source code open source (Apache 2.0); models and voices have their own licences | README "Licence"; TERMS.md sections 1 and 7; `docs/LEGAL_AND_ATTRIBUTION.md`; `NOTICE` |
 | Gemma 4 from Google, LiteRT-LM; Gemma trademark | README "Tech stack"; `docs/LEGAL_AND_ATTRIBUTION.md` |
 | Support email; Email support on the About screen | `feature/settings/.../AboutScreen.kt` ("Email support" row and sheet); `SupportEmail.kt`; PRIVACY.md "Support emails"; TERMS.md section 9 |
+| Report response: long-press a reply, tap Report response, email that reply | `feature/chat/.../ChatScreen.kt` (`combinedClickable(onLongClick)` and `MarkdownContent(onLongPress)` open the message menu; "Report response" item on finished assistant replies); `ReportResponse.kt` (`buildReportResponseIntent`, pre-filled email the user sends); PRIVACY.md "Actions handed to other apps"; README "Privacy model" |
 
 Not in the copy, and why:
 
