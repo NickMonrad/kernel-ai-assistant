@@ -72,7 +72,6 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
@@ -157,7 +156,6 @@ class ChatViewModelVoiceTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
 
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceInputNotices = MutableSharedFlow<VoiceNotice>(replay = 1)
@@ -217,7 +215,6 @@ class ChatViewModelVoiceTest {
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
 
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -4185,7 +4182,7 @@ class ChatViewModelVoiceTest {
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator: SpeechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
         voiceInputController: VoiceInputController = this.voiceInputController,
-    ): ChatViewModel = ChatViewModel(savedStateHandle = savedStateHandle, chatPreferences = chatPreferences, authRepository = authRepository,
+    ): ChatViewModel = ChatViewModel(savedStateHandle = savedStateHandle, chatPreferences = chatPreferences,
     speechStopCoordinator = speechStopCoordinator,
     inferenceEngine = inferenceEngine,
     downloadManager = downloadManager,

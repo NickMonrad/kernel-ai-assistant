@@ -7,7 +7,6 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
@@ -109,7 +108,6 @@ class ChatViewModelSlotCapTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val suggester: PlaceDidYouMeanSuggester = mockk()
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
@@ -155,7 +153,6 @@ class ChatViewModelSlotCapTest {
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
 
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -200,7 +197,6 @@ class ChatViewModelSlotCapTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,

@@ -36,17 +36,6 @@
 
     <issue
         id="Instantiatable"
-        message="`RedirectUriReceiverActivity` must extend android.app.Activity"
-        errorLine1="            android:name=&quot;net.openid.appauth.RedirectUriReceiverActivity&quot;"
-        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/AndroidManifest.xml"
-            line="184"
-            column="27"/>
-    </issue>
-
-    <issue
-        id="Instantiatable"
         message="`VoiceCommandActivity` must extend android.app.Activity"
         errorLine1="            android:name=&quot;com.kernel.ai.feature.widget.VoiceCommandActivity&quot;"
         errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">

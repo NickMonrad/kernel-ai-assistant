@@ -60,7 +60,6 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoiceSpeakRequest
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -142,7 +141,6 @@ abstract class ChatViewModelTestFixture {
     protected val chatPreferences: ChatPreferences = mockk(relaxed = true)
     protected val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     protected val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    protected val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
 
     // Real QIR (no classifier — regex-only)
     protected val realRouter = QuickIntentRouter()
@@ -211,9 +209,6 @@ abstract class ChatViewModelTestFixture {
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
 
-        // Auth
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
-
         // Chat preferences
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -264,7 +259,6 @@ abstract class ChatViewModelTestFixture {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,

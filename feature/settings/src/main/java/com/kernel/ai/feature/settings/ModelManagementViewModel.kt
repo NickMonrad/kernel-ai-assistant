@@ -6,7 +6,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.ConversationModelRules
 import com.kernel.ai.core.inference.download.DownloadNetworkChoice
 import com.kernel.ai.core.inference.download.DownloadSource
@@ -67,8 +66,6 @@ data class ModelManagementUiState(
     val models: List<ModelRowState> = emptyList(),
     val totalStorageUsedBytes: Long = 0,
     val freeSpaceBytes: Long = 0,
-    val hfAuthenticated: Boolean = false,
-    val hfUsername: String? = null,
     val preferredModel: KernelModel? = null,
     val personaMode: PersonaMode = PersonaMode.HALF,
     val availabilitySummary: AvailabilitySummary = AvailabilitySummary(total = 0),
@@ -159,7 +156,6 @@ private data class StorageMetrics(
 class ModelManagementViewModel @Inject constructor(
     private val modelDownloadManager: ModelDownloadManager,
     private val modelPreferences: ModelPreferences,
-    private val authRepository: HuggingFaceAuthRepository,
     private val jandalPersona: JandalPersona,
     private val gatedModelStatusRepository: GatedModelStatusRepository,
     private val sherpaVoicePackDownloadManager: SherpaVoicePackDownloadManager,
@@ -207,8 +203,6 @@ class ModelManagementViewModel @Inject constructor(
     val uiState: StateFlow<ModelManagementUiState> = combine(
         modelDownloadManager.downloadStates,
         modelDownloadManager.downloadSources,
-        authRepository.isAuthenticated,
-        authRepository.username,
         modelPreferences.preferredConversationModel,
         jandalPersona.personaMode,
         _storageMetrics,
@@ -225,23 +219,20 @@ class ModelManagementViewModel @Inject constructor(
         val downloadStates = array[0] as Map<KernelModel, DownloadState>
         @Suppress("UNCHECKED_CAST")
         val downloadSources = array[1] as Map<KernelModel, DownloadSource>
-        val hfAuthenticated = array[2] as Boolean
         @Suppress("UNCHECKED_CAST")
-        val hfUsername = array[3] as String?
+        val preferredModel = array[2] as KernelModel?
+        val personaMode = array[3] as PersonaMode
+        val storage = array[4] as StorageMetrics
+        val gatedStatuses = array[5] as Map<KernelModel, GatedModelStatus>
         @Suppress("UNCHECKED_CAST")
-        val preferredModel = array[4] as KernelModel?
-        val personaMode = array[5] as PersonaMode
-        val storage = array[6] as StorageMetrics
-        val gatedStatuses = array[7] as Map<KernelModel, GatedModelStatus>
+        val voicePacks = array[6] as Map<SherpaPiperVoice, VoicePackDownloadState>
+        val engine = array[7] as VoiceOutputEngine
         @Suppress("UNCHECKED_CAST")
-        val voicePacks = array[8] as Map<SherpaPiperVoice, VoicePackDownloadState>
-        val engine = array[9] as VoiceOutputEngine
-        @Suppress("UNCHECKED_CAST")
-        val waitingForWifi = array[10] as Set<KernelModel>
-        val mobileDataAllowed = array[11] as DownloadNetworkChoice? == DownloadNetworkChoice.MOBILE_DATA_ALLOWED
-        val inputEngine = array[12] as VoiceInputEngine
-        val asr4allStored = array[13] as Asr4AllSize
-        val termsAccepted = (array[14] as TermsAcceptanceRecord).isAccepted()
+        val waitingForWifi = array[8] as Set<KernelModel>
+        val mobileDataAllowed = array[9] as DownloadNetworkChoice? == DownloadNetworkChoice.MOBILE_DATA_ALLOWED
+        val inputEngine = array[10] as VoiceInputEngine
+        val asr4allStored = array[11] as Asr4AllSize
+        val termsAccepted = (array[12] as TermsAcceptanceRecord).isAccepted()
 
         val filteredModels = KernelModel.entries.filter {
             it.showInModelManagement && !it.isDeprecated
@@ -257,7 +248,6 @@ class ModelManagementViewModel @Inject constructor(
         val summary = computeAvailabilitySummary(
             models = filteredModels,
             downloadStates = downloadStates,
-            hfAuth = hfAuthenticated,
             downloadSources = downloadSources,
             gatedStatuses = gatedStatuses,
         )
@@ -267,8 +257,6 @@ class ModelManagementViewModel @Inject constructor(
             models = models,
             totalStorageUsedBytes = storage.used,
             freeSpaceBytes = storage.free,
-            hfAuthenticated = hfAuthenticated,
-            hfUsername = hfUsername,
             preferredModel = preferredModel,
             personaMode = personaMode,
             availabilitySummary = summary,
@@ -353,10 +341,6 @@ class ModelManagementViewModel @Inject constructor(
     fun setPersonaMode(mode: PersonaMode) {
         jandalPersona.setPersonaMode(mode)
     }
-
-    fun startAuth() = authRepository.startAuthFlow()
-
-    fun signOut() = authRepository.signOut()
 
     private fun calculateStorageUsed(): Long =
         KernelModel.entries.sumOf { model ->

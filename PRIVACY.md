@@ -26,11 +26,11 @@ For a user-invoked current-location weather request, Jandal obtains coarse locat
 
 When you request a currency conversion, Frankfurter receives currency codes for its catalog and rate requests; the amount is calculated locally and is not sent in the request. When you request a Wikipedia lookup, Jandal sends the search text to Wikipedia over HTTPS. These requests are feature-specific and are not used to run the on-device language model. Jandal does not control provider retention or deletion.
 
-### Model and voice downloads; Hugging Face sign-in
+### Model and voice downloads
 
-Some model or voice downloads are started in Settings; some feature setup can queue required files automatically. Jandal retrieves files from the configured Hugging Face or GitHub host over HTTPS and rejects insecure download redirects. The optional Hugging Face OAuth flow uses Authorization Code + PKCE and requests the `openid`, `profile`, and `gated-repos` scopes. It receives an access token and available account name; the token and account name are stored in encrypted preferences backed by Android Keystore. The token is sent to Hugging Face only for gated model downloads. Hugging Face handles sign-in and its account data; Jandal does not receive your Hugging Face password. You can sign out in the app, which removes the stored token and account name from local preferences.
+Some model or voice downloads are started in Settings; some feature setup can queue required files automatically. Jandal retrieves files from the configured Hugging Face or GitHub host over HTTPS and rejects insecure download redirects. No model in the current catalog is gated, so downloads are unauthenticated.
 
-Hugging Face sign-in is optional. No model in the current catalog is marked gated, so current model downloads do not require sign-in or use the stored token. Downloaded model and voice files can be removed through the app's storage controls. Jandal does not control or verify file-host retention of request metadata.
+Downloaded model and voice files can be removed through the app's storage controls. Jandal does not control or verify file-host retention of request metadata.
 
 ### Optional Nextcloud list sync
 
@@ -50,7 +50,7 @@ Some features can read contacts or calendar entries when you grant the correspon
 
 ### Logs and sharing
 
-Jandal writes diagnostic messages while features run. Logs can contain request parameters and results, including text you entered, message recipients and contents, assistant replies, and your Hugging Face account name. Logs stay on your device unless you export them. The About screen offers a user-triggered **Export logs** action that can include recent process-exit information and current-process logs. Before export, Jandal redacts what it recognises as user content in the log (chat and message text, speech transcripts, list items, memory text, assistant replies, locations, account names, email addresses, and phone numbers), replacing it with `[redacted]`; technical details such as timings, feature names, and error codes remain. Redaction is pattern-based and may be incomplete, so review the contents before sharing. If you choose an app from Android's share sheet, that app receives the export and handles it under its own policy. The retained last-uncaught-exception file is installed only in debuggable builds, not release builds.
+Jandal writes diagnostic messages while features run. Logs can contain request parameters and results, including text you entered, message recipients and contents, and assistant replies. Logs stay on your device unless you export them. The About screen offers a user-triggered **Export logs** action that can include recent process-exit information and current-process logs. Before export, Jandal redacts what it recognises as user content in the log (chat and message text, speech transcripts, list items, memory text, assistant replies, locations, account names, email addresses, and phone numbers), replacing it with `[redacted]`; technical details such as timings, feature names, and error codes remain. Redaction is pattern-based and may be incomplete, so review the contents before sharing. If you choose an app from Android's share sheet, that app receives the export and handles it under its own policy. The retained last-uncaught-exception file is installed only in debuggable builds, not release builds.
 
 The current release dependency inventory contains no analytics, advertising, or crash-reporting SDKs. This does not describe data handling by the Android speech provider or other external services.
 
@@ -70,7 +70,7 @@ Support emails are received in a Gmail inbox operated by the Jandal developer an
 
 Conversation history, notes, lists, and other saved local content remain in app storage until you delete them, use a feature-specific cleanup control, or an automatic cleanup described below applies. Archived conversations are automatically deleted according to the retention option in Chat preferences: 1, 3, 7, 14, or 30 days, or **Never**. The default is 7 days; cleanup runs periodically, so deletion may not happen at the exact cutoff time. Episodic memories older than 30 days, and any beyond the local 500-item limit, are pruned when a new memory is saved. Core memories are limited to 200 items. Meal plans and the shopping and recipe lists they create are deleted automatically 30 days after the plan is completed (up to 90 days in some cases) or 7 days after it is cancelled. Deletion controls are feature-specific; there is no single retention period for every category.
 
-Deleting local app data does not delete content already sent to a speech, weather, lookup, maps, messaging, or other provider. For Nextcloud, use the server's controls to remove remote copies. Signing out of Hugging Face removes the locally stored token and account name; it does not delete your Hugging Face account or data held by Hugging Face.
+Deleting local app data does not delete content already sent to a speech, weather, lookup, maps, messaging, or other provider. For Nextcloud, use the server's controls to remove remote copies.
 
 ## Provider practices
 

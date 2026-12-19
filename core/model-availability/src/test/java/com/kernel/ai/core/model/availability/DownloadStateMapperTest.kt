@@ -20,70 +20,63 @@ class DownloadStateMapperTest {
     @Test
     fun `downloaded maps to Ready`() {
         val result = DownloadState.Downloaded("/path/to/model")
-            .toAvailability(ungatedModel, hfAuth = false)
+            .toAvailability(ungatedModel)
         assertEquals(ModelAvailabilityState.Ready, result)
     }
 
     @Test
     fun `bundled model always Ready even when NotDownloaded`() {
         val result = DownloadState.NotDownloaded
-            .toAvailability(bundledModel, hfAuth = false)
+            .toAvailability(bundledModel)
         assertEquals(ModelAvailabilityState.Ready, result)
     }
 
     @Test
     fun `downloading maps to Preparing with progress`() {
         val result = DownloadState.Downloading(progress = 0.42f)
-            .toAvailability(ungatedModel, hfAuth = false)
+            .toAvailability(ungatedModel)
         assertEquals(Preparing(progress = 0.42f, isAutoQueued = false), result)
     }
 
     @Test
     fun `downloading with AUTO_QUEUED source maps to Preparing isAutoQueued true`() {
         val result = DownloadState.Downloading(progress = 0.5f)
-            .toAvailability(ungatedModel, hfAuth = false, source = DownloadSource.AUTO_QUEUED)
+            .toAvailability(ungatedModel, source = DownloadSource.AUTO_QUEUED)
         assertEquals(Preparing(progress = 0.5f, isAutoQueued = true), result)
     }
 
     @Nested
     inner class GatedModels {
 
-        private fun state(hfAuth: Boolean, gated: GatedModelStatus) =
+        private fun state(gated: GatedModelStatus) =
             notDownloadedAvailability(
                 isBundled = false,
                 isGated = true,
-                hfAuth = hfAuth,
                 source = DownloadSource.USER_INITIATED,
                 gated = gated,
             )
 
         @Test
-        fun `not downloaded gated model without HF auth maps to SignInRequired`() {
-            val result = state(hfAuth = false, gated = GatedModelStatus.NONE)
-            assertEquals(ActionRequired(ActionReason.SignInRequired), result)
-        }
-
-        @Test
-        fun `not downloaded gated model with HF auth and APPROVAL_PENDING maps to ApprovalPending`() {
-            val result = state(hfAuth = true, gated = GatedModelStatus.APPROVAL_PENDING)
+        fun `not downloaded gated model with APPROVAL_PENDING maps to ApprovalPending`() {
+            val result = state(GatedModelStatus.APPROVAL_PENDING)
             assertEquals(ActionRequired(ActionReason.ApprovalPending), result)
         }
 
         @Test
-        fun `not downloaded gated model with HF auth and ACCESS_DENIED maps to AccessDenied`() {
-            val result = state(hfAuth = true, gated = GatedModelStatus.ACCESS_DENIED)
+        fun `not downloaded gated model with ACCESS_DENIED maps to AccessDenied`() {
+            val result = state(GatedModelStatus.ACCESS_DENIED)
             assertEquals(Unavailable(UnavailableReason.AccessDenied), result)
         }
 
         @Test
-        fun `not downloaded gated model with HF auth and NONE status maps to NotDisplayed`() {
-            val result = state(hfAuth = true, gated = GatedModelStatus.NONE)
+        fun `not downloaded gated model with NONE status maps to NotDisplayed`() {
+            val result = state(GatedModelStatus.NONE)
             assertEquals(ModelAvailabilityState.NotDisplayed, result)
         }
 
         @Test
-        fun `not downloaded gated model with HF auth and APPROVED status maps to NotDisplayed`() {
-            val result = state(hfAuth = true, gated = GatedModelStatus.APPROVED)
+        fun `not downloaded gated model with APPROVED status maps to NotDisplayed`() {
+            val result = state(GatedModelStatus.APPROVED)
             assertEquals(ModelAvailabilityState.NotDisplayed, result)
         }
     }
@@ -94,14 +87,14 @@ class DownloadStateMapperTest {
         @Test
         fun `not downloaded ungated model with AUTO_QUEUED source maps to Preparing isAutoQueued`() {
             val result = DownloadState.NotDownloaded
-                .toAvailability(ungatedModel, hfAuth = false, source = DownloadSource.AUTO_QUEUED)
+                .toAvailability(ungatedModel, source = DownloadSource.AUTO_QUEUED)
             assertEquals(Preparing(progress = 0f, isAutoQueued = true), result)
         }
 
         @Test
         fun `not downloaded ungated model with USER_INITIATED source maps to NotDisplayed`() {
             val result = DownloadState.NotDownloaded
-                .toAvailability(ungatedModel, hfAuth = false, source = DownloadSource.USER_INITIATED)
+                .toAvailability(ungatedModel, source = DownloadSource.USER_INITIATED)
             assertEquals(ModelAvailabilityState.NotDisplayed, result)
         }
     }
@@ -114,7 +107,7 @@ class DownloadStateMapperTest {
             val result = DownloadState.Error(
                 message = "Licence not accepted",
                 licenceRequired = true,
-            ).toAvailability(ungatedModel, hfAuth = false)
+            ).toAvailability(ungatedModel)
             assertEquals(ActionRequired(ActionReason.LicenseRequired), result)
         }
 
@@ -123,7 +116,7 @@ class DownloadStateMapperTest {
             val result = DownloadState.Error(
                 message = "Network timeout",
                 licenceRequired = false,
-            ).toAvailability(ungatedModel, hfAuth = false)
+            ).toAvailability(ungatedModel)
             assertEquals(ActionRequired(ActionReason.DownloadFailed("Network timeout")), result)
         }
     }
@@ -134,13 +127,13 @@ class DownloadStateMapperTest {
         @Test
         fun `downloaded state regardless of gated or auth returns Ready`() {
             val result = DownloadState.Downloaded("/path")
-                .toAvailability(ungatedModel, hfAuth = false)
+                .toAvailability(ungatedModel)
             assertEquals(ModelAvailabilityState.Ready, result)
         }
         @Test
         fun `downloading regardless of gated or auth returns Preparing`() {
             val result = DownloadState.Downloading(progress = 0.1f)
-                .toAvailability(ungatedModel, hfAuth = false)
+                .toAvailability(ungatedModel)
             assertEquals(Preparing(progress = 0.1f, isAutoQueued = false), result)
         }
     }

@@ -19,7 +19,6 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.collectAsState
 import com.kernel.ai.core.inference.InferenceGenerationService
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.permissions.recordPermissionResult
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -34,13 +33,10 @@ import com.kernel.ai.assistant.WakeWordService
 import com.kernel.ai.core.voice.WakeWordPreferences
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import net.openid.appauth.AuthorizationException
-import net.openid.appauth.AuthorizationResponse
 import javax.inject.Inject
 import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    @Inject lateinit var authRepository: HuggingFaceAuthRepository
 
     /** Stops speech on a volume key while Jandal is speaking (#1873); otherwise keys are untouched. */
     @Inject lateinit var speechStopCoordinator: com.kernel.ai.core.voice.SpeechStopCoordinator
@@ -181,10 +177,8 @@ class MainActivity : ComponentActivity() {
 
 
     /**
-     * Called when AppAuth's PendingIntent delivers the OAuth result back to this activity.
-     * With [android:launchMode="singleTop"] and [FLAG_ACTIVITY_SINGLE_TOP], the existing
-     * instance receives the callback here rather than being re-created — surviving Samsung's
-     * aggressive memory management on Android 16 (S23 Ultra, issue #195).
+     * Handles intents re-delivered to the existing [android:launchMode="singleTop"] instance
+     * instead of creating a new one.
      *
      * Also handles ADB test `--es chat_input` and `--es profile_text` extras for regression testing.
      * [caller] identifies who re-delivered this intent (#1604): the original launcher's identity
@@ -213,10 +207,6 @@ class MainActivity : ComponentActivity() {
         delivery.slotReply?.let { adbSlotReplyInput.value = it }
         publishExternalDraft(delivery)
         handleAdbProfileText(delivery.profileText)
-        if (AuthorizationResponse.fromIntent(intent) != null ||
-            AuthorizationException.fromIntent(intent) != null) {
-            authRepository.deliverAuthResponse(intent)
-        }
     }
 
     /** Applies the #1604 trust boundary to this intent's prompt extras. */

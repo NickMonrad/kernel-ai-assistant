@@ -3,7 +3,6 @@ package com.kernel.ai.feature.settings
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.ConversationModelRules
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
@@ -35,7 +34,6 @@ class SettingsViewModel @Inject constructor(
     private val hardwareProfileDetector: HardwareProfileDetector,
     private val modelDownloadManager: ModelDownloadManager,
     private val modelPreferences: ModelPreferences,
-    private val authRepository: HuggingFaceAuthRepository,
     private val gatedModelStatusRepository: GatedModelStatusRepository,
     private val chatPreferences: ChatPreferences,
 ) : ViewModel() {
@@ -47,10 +45,6 @@ class SettingsViewModel @Inject constructor(
         val preferredModel: KernelModel? = null,   // null = auto
         val e2bDownloaded: Boolean = false,
         val e4bDownloaded: Boolean = false,
-        /** True when a valid HF token is stored. */
-        val hfAuthenticated: Boolean = false,
-        /** HuggingFace username from OIDC id_token, or null. */
-        val hfUsername: String? = null,
         val modelAvailabilitySummary: AvailabilitySummary = AvailabilitySummary(total = 0),
     )
 
@@ -60,8 +54,6 @@ class SettingsViewModel @Inject constructor(
         modelPreferences.preferredConversationModel,
         modelDownloadManager.downloadStates,
         modelDownloadManager.downloadSources,
-        authRepository.isAuthenticated,
-        authRepository.username,
         _gatedStatuses,
     ) { array ->
         @Suppress("UNCHECKED_CAST")
@@ -70,11 +62,8 @@ class SettingsViewModel @Inject constructor(
         val downloadStates = array[1] as Map<KernelModel, DownloadState>
         @Suppress("UNCHECKED_CAST")
         val downloadSources = array[2] as Map<KernelModel, com.kernel.ai.core.inference.download.DownloadSource>
-        val hfAuthenticated = array[3] as Boolean
         @Suppress("UNCHECKED_CAST")
-        val hfUsername = array[4] as String?
-        @Suppress("UNCHECKED_CAST")
-        val gatedStatuses = array[5] as Map<KernelModel, GatedModelStatus>
+        val gatedStatuses = array[3] as Map<KernelModel, GatedModelStatus>
         val profile = hardwareProfileDetector.profile
         val e4bDownloaded = downloadStates[KernelModel.GEMMA_4_E4B] is DownloadState.Downloaded
         val e2bDownloaded = downloadStates[KernelModel.GEMMA_4_E2B] is DownloadState.Downloaded
@@ -95,7 +84,6 @@ class SettingsViewModel @Inject constructor(
         val summary = computeAvailabilitySummary(
             models = KernelModel.entries.filter { it.showInModelManagement && !it.isDeprecated },
             downloadStates = downloadStates,
-            hfAuth = hfAuthenticated,
             downloadSources = downloadSources,
             gatedStatuses = gatedStatuses,
         )
@@ -107,8 +95,6 @@ class SettingsViewModel @Inject constructor(
             preferredModel = selectablePreference,
             e2bDownloaded = e2bDownloaded,
             e4bDownloaded = e4bDownloaded,
-            hfAuthenticated = hfAuthenticated,
-            hfUsername = hfUsername,
             modelAvailabilitySummary = summary,
         )
     }.stateIn(
@@ -136,13 +122,6 @@ class SettingsViewModel @Inject constructor(
                 }
             }
         }
-        // Forward authResult outcomes so the Settings screen can surface sign-in feedback.
-        viewModelScope.launch {
-            authRepository.authResult.collect { result ->
-                result.onSuccess { _saveSuccess.tryEmit("Signed in to HuggingFace ✓") }
-                result.onFailure { e -> _saveError.tryEmit("Sign-in failed: ${e.message}") }
-            }
-        }
     }
 
     fun setPreferredModel(model: KernelModel?) {
@@ -164,21 +143,6 @@ class SettingsViewModel @Inject constructor(
         modelDownloadManager.startDownload(model)
         _saveSuccess.tryEmit("Downloading ${model.displayName}…")
     }
-
-    /** Signs the user out of HuggingFace and clears the stored token. */
-    fun signOutHuggingFace() {
-        authRepository.signOut()
-        _saveSuccess.tryEmit("Signed out of HuggingFace")
-    }
-
-    /**
-     * Starts the HuggingFace OAuth flow by launching a Chrome Custom Tab via AppAuth.
-     * The result is delivered back to [MainActivity.onNewIntent] via a PendingIntent,
-     * bypassing [ActivityResultLauncher] to survive Samsung's memory management (#195).
-     *
-     * Must be called on the main thread (button-click handler).
-     */
-    fun startAuth() = authRepository.startAuthFlow()
 
     /** True when the phone's wallpaper (Android 12+ dynamic) colours are used instead of Jandal. */
     val useSystemColors: StateFlow<Boolean> = chatPreferences.useSystemColors
