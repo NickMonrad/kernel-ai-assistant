@@ -38,7 +38,7 @@ class DownloadConsentTest {
 
     @Test
     fun `flagship auto-queue includes the flagship chat model and skips E2B`() {
-        val planned = DownloadConsent.autoQueueModels(HardwareTier.FLAGSHIP, { false }, emptySet(), hasToken = true)
+        val planned = DownloadConsent.autoQueueModels(HardwareTier.FLAGSHIP, { false }, emptySet())
         assertTrue(KernelModel.GEMMA_4_E4B in planned)
         assertFalse(KernelModel.GEMMA_4_E2B in planned)
         assertTrue(planned.none { it.isBundled })
@@ -46,7 +46,7 @@ class DownloadConsentTest {
 
     @Test
     fun `mid-range auto-queue keeps E2B and excludes the flagship-only model`() {
-        val planned = DownloadConsent.autoQueueModels(HardwareTier.MID_RANGE, { false }, emptySet(), hasToken = true)
+        val planned = DownloadConsent.autoQueueModels(HardwareTier.MID_RANGE, { false }, emptySet())
         assertTrue(KernelModel.GEMMA_4_E2B in planned)
         assertFalse(KernelModel.GEMMA_4_E4B in planned)
     }
@@ -57,7 +57,6 @@ class DownloadConsentTest {
             HardwareTier.FLAGSHIP,
             { false },
             suppressedIds = setOf(KernelModel.GEMMA_4_E4B.name),
-            hasToken = true,
         )
         assertFalse(KernelModel.GEMMA_4_E4B in planned)
     }
@@ -68,22 +67,21 @@ class DownloadConsentTest {
             HardwareTier.FLAGSHIP,
             { it == KernelModel.GEMMA_4_E4B },
             emptySet(),
-            hasToken = true,
         )
         assertFalse(KernelModel.GEMMA_4_E4B in planned)
     }
 
     @Test
-    fun `gated models are not queued without a token`() {
+    fun `gated models are never auto-queued`() {
         val gatedRequired = KernelModel.entries.filter { it.isGated && it.isRequired }
-        val planned = DownloadConsent.autoQueueModels(HardwareTier.FLAGSHIP, { false }, emptySet(), hasToken = false)
+        val planned = DownloadConsent.autoQueueModels(HardwareTier.FLAGSHIP, { false }, emptySet())
         assertTrue(gatedRequired.none { it in planned })
     }
 
     @Test
     fun `the auto-queue set never includes asr4all, which the setup wizard plans itself`() {
         HardwareTier.entries.forEach { tier ->
-            val planned = DownloadConsent.autoQueueModels(tier, { false }, emptySet(), hasToken = true)
+            val planned = DownloadConsent.autoQueueModels(tier, { false }, emptySet())
             assertTrue(planned.none { it.fileName.startsWith("asr4all/") }, "tier $tier")
         }
     }

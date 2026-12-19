@@ -47,7 +47,7 @@ Jandal currently includes:
 - drawer-accessible tools such as Lists, Alarms, Notes, Meal plans, and Settings;
 - deterministic meal-planning sessions with plan approval, recipe persistence, favourites, replacement/regeneration, and ingredient export to lists;
 - push-to-talk voice input, optional spoken chat replies, per-message speaker playback, configurable TTS voices, and wake-word/default-assistant infrastructure;
-- local model management and model availability states for required, optional, preparing, gated, and unavailable model paths.
+- local model management and model availability states for required, optional, preparing, and unavailable model paths.
 
 Future roadmap work includes Dreaming Engine background consolidation, Wasm skill extensibility, broader device optimisation, and richer multimodal/vision workflows. These are intentionally separated from the launch plan unless explicitly promoted.
 
@@ -78,12 +78,12 @@ Current S23U screenshots from a debug build, using synthetic data; these are not
 | STT | Automatic (offline asr4all streaming once downloaded; Android speech recognition when online recognition is allowed), Android native, plus Sherpa-ONNX SenseVoice / Whisper tiny.en / Paraformer |
 | TTS | Sherpa-ONNX Piper/VITS voice packs, Android TTS fallback, Kokoro research path |
 | Wake word | Sherpa-ONNX verification and ONNX Runtime wake-word pipeline |
-| Auth for gated downloads | Hugging Face OAuth via AppAuth |
+| Optional Hugging Face sign-in | Hugging Face OAuth via AppAuth (no current model needs it) |
 | Extensibility research | Chicory WebAssembly runtime |
 
 ## Models and downloads
 
-Model files are **not committed to this repository**. Some model downloads are gated and require a Hugging Face account plus acceptance of upstream terms. Arctic Embed M v1.5 is ungated and temporarily hosted at a public rolling GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
+Model files are **not committed to this repository**. No model in the current catalogue is gated, so downloads need no Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public rolling GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
 
 See [`models/README.md`](models/README.md) for the current model file reference, approximate sizes, ADB setup notes, and device-specific guidance.
 
@@ -105,7 +105,7 @@ Jandal is designed as a local-first assistant:
 - production builds should not include telemetry;
 - external network exchange occurs only for explicit web-backed skills, configured model/voice downloads, or user-enabled integrations, and is limited to the data needed for that integration;
 - explicitly selected Lists may synchronise with a user-configured Nextcloud server while unsynchronised Lists remain local-only;
-- Hugging Face sign-in is used only for gated model access;
+- Hugging Face sign-in is optional, and no current model download needs it;
 - when a user chooses **Report response**, Jandal opens a pre-filled email composer containing only that assistant reply, the app version, the active model, and an editable reason prompt. The user reviews and sends the email; Jandal does not transmit reports itself. If the user sends it, the email and included reply are handled by their chosen email provider and delivered to the dedicated support address.
 
 ## Documentation

@@ -21,10 +21,6 @@ fun ModelAvailabilityState.toStrings(): AvailabilityStrings = when (this) {
         supportingText = if (isAutoQueued) "Starting soon…" else null,
     )
     is ModelAvailabilityState.ActionRequired -> when (reason) {
-        is ActionReason.SignInRequired -> AvailabilityStrings(
-            label = "Sign in required",
-            supportingText = "Sign in to HuggingFace to download this model",
-        )
         is ActionReason.LicenseRequired -> AvailabilityStrings(
             label = "License required",
             supportingText = "Accept the model license on HuggingFace",

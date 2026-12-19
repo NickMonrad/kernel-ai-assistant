@@ -70,16 +70,15 @@ object DownloadConsent {
 
     /**
      * The single definition of what auto-queue starts: required models (minus Gemma E2B on flagship)
-     * plus tier-preferred optional models that the user has not suppressed. Gated models need a token.
-     * Used by the auto-queue and by the wizard's size estimate so they cannot drift apart.
+     * plus tier-preferred optional models that the user has not suppressed. Gated models are never
+     * auto-queued. Used by the auto-queue and by the wizard's size estimate so they cannot drift apart.
      */
     fun autoQueueModels(
         tier: HardwareTier,
         isDownloaded: (KernelModel) -> Boolean,
         suppressedIds: Set<String>,
-        hasToken: Boolean,
     ): List<KernelModel> = KernelModel.entries.filter { model ->
-        !model.isBundled && !isDownloaded(model) && (!model.isGated || hasToken) && when {
+        !model.isBundled && !isDownloaded(model) && !model.isGated && when {
             model.isRequired -> !(model == KernelModel.GEMMA_4_E2B && tier == HardwareTier.FLAGSHIP)
             else -> model.preferredForTier == tier && model.name !in suppressedIds
         }

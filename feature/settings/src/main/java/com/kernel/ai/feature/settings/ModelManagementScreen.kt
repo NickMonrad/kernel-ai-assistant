@@ -89,7 +89,6 @@ fun ModelManagementScreen(
         } else {
             row.downloadState.toAvailability(
                 model = model,
-                hfAuth = uiState.hfAuthenticated,
                 source = row.downloadSource,
                 gated = row.gatedStatus,
             )
@@ -196,7 +195,6 @@ fun ModelManagementScreen(
                         when (val avail = availabilityOf(model)) {
                             ModelAvailabilityState.Ready -> viewModel.updateModel(model)
                             is ModelAvailabilityState.ActionRequired -> when (avail.reason) {
-                                is ActionReason.SignInRequired -> viewModel.startAuth()
                                 is ActionReason.LicenseRequired ->
                                     model.licenceUrl?.let { url -> openInAppBrowser(context, url) }
                                 is ActionReason.DownloadFailed -> viewModel.downloadModel(model)
