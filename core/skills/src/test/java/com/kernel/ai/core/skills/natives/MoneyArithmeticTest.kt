@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.natives
 
 import java.math.BigDecimal
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -55,5 +56,26 @@ class MoneyArithmeticTest {
     fun `an inexact money result is rounded to the cent and marked approximate`() {
         assertEquals("The result is approximately \$3.33.", MoneyArithmetic.reply(BigDecimal("3.3333"), isApproximate = true))
         assertEquals("The result is approximately 33 cents.", MoneyArithmetic.reply(BigDecimal("0.3333"), isApproximate = true))
+    }
+
+    @Test
+    fun `a sum, a difference, a product or quotient by a plain number, and percent of take a money reply`() {
+        assertTrue(MoneyArithmetic.isMoneyResult("\$4.50 plus \$1.25"))
+        assertTrue(MoneyArithmetic.isMoneyResult("\$4.50 minus \$3.99"))
+        assertTrue(MoneyArithmetic.isMoneyResult("\$4.50 times 2"))
+        assertTrue(MoneyArithmetic.isMoneyResult("\$10 divided by 4"))
+        assertTrue(MoneyArithmetic.isMoneyResult("\$10 over 4"))
+        assertTrue(MoneyArithmetic.isMoneyResult("15 percent of \$80"))
+    }
+
+    @Test
+    fun `a money ratio, product or power, or a mod keeps the plain arithmetic reply`() {
+        assertFalse(MoneyArithmetic.isMoneyResult("\$2 over \$3"))
+        assertFalse(MoneyArithmetic.isMoneyResult("\$10 divided by \$2"))
+        assertFalse(MoneyArithmetic.isMoneyResult("\$4.50 times \$2"))
+        assertFalse(MoneyArithmetic.isMoneyResult("2 times \$3"))
+        assertFalse(MoneyArithmetic.isMoneyResult("\$2 mod 3"))
+        assertFalse(MoneyArithmetic.isMoneyResult("\$2 to the power of 3"))
+        assertFalse(MoneyArithmetic.isMoneyResult("\$2 raised to 3"))
     }
 }

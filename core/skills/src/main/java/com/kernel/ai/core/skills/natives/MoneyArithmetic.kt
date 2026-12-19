@@ -37,6 +37,44 @@ internal object MoneyArithmetic {
 
     private val moneyTokenRe = Regex(moneyAmount, RegexOption.IGNORE_CASE)
 
+    // Operands and operators of an expression, in order. Operands are tried first so "4 dollars 50" stays one token.
+    private val partRe = Regex("""($operand)|($operator)""", RegexOption.IGNORE_CASE)
+    private val operatorRe = Regex(operator, RegexOption.IGNORE_CASE)
+    private val percentOfRe = Regex("""%|\bpercent\s+of\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Whether a money input gets a money reply (#2759 review). Money in and money out only for a sum or difference, a
+     * product or a quotient by a plain number, and "X percent of Y". A mod, a power, or a money divisor or money
+     * multiplier gives a plain ratio or product, so it keeps the normal arithmetic reply ("$2 over $3" is 0.6667).
+     */
+    fun isMoneyResult(expression: String): Boolean {
+        if (percentOfRe.containsMatchIn(expression)) return true
+        var left: String? = null
+        var pendingOperator: String? = null
+        for (part in partRe.findAll(expression).map { it.value.lowercase() }) {
+            if (operatorRe.matches(part)) {
+                pendingOperator = part.replace(Regex("""\s+"""), " ")
+                continue
+            }
+            val right = part
+            val op = pendingOperator
+            if (left != null && op != null && !keepsMoney(op, right)) return false
+            left = right
+            pendingOperator = null
+        }
+        return true
+    }
+
+    private fun keepsMoney(operator: String, right: String): Boolean = when {
+        operator == "plus" || operator == "minus" -> true
+        operator == "times" || operator == "multiplied by" || operator == "divided by" || operator == "over" ->
+            !isMoneyToken(right)
+        else -> false // mod, modulo, to the power of, raised to
+    }
+
+    private fun isMoneyToken(token: String): Boolean =
+        token.contains("\$") || token.contains("dollar") || token.contains("cent")
+
     // Parts of one money amount. Groups 1-2: "$" form (dollars, decimal part). Groups 3-4: "N dollars" form. Group 5: cents only.
     private val moneyPartsRe = Regex(
         """(?:NZ)?\$(\d+)(?:\.(\d{1,2}))?|(\d+)\s+dollars?(?:(?:\s+and)?\s+(\d{1,2})(?:\s+cents?)?)?|(\d{1,2})\s+cents?""",

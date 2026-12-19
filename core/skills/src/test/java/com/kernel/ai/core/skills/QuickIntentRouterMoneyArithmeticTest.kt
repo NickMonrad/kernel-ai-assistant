@@ -81,6 +81,15 @@ class QuickIntentRouterMoneyArithmeticTest {
     }
 
     @Test
+    fun `a money ratio keeps the plain arithmetic reply, not a money reply (#2759 review)`() {
+        val result = match("\$2 over \$3")
+        assertTrue(result != null, "expected the calculator route for a money ratio")
+        assertEquals("calculate_arithmetic", result!!.intent.intentName)
+        assertEquals("2 over 3", result.intent.params["expression"])
+        assertFalse(result.intent.params.containsKey("output"))
+    }
+
+    @Test
     fun `a phone-number shape still routes as before, with no money reply`() {
         val result = match("555-1234")
         assertTrue(result != null, "expected the existing calculator route for 555-1234")

@@ -4563,10 +4563,11 @@ class QuickIntentRouter(
             intentName = "calculate_arithmetic",
             regex = MoneyArithmetic.EXPRESSION_RE,
             paramExtractor = { match, _ ->
-                mapOf(
-                    "expression" to MoneyArithmetic.normalizeOperands(match.groupValues[1]).trim(),
-                    MoneyArithmetic.OUTPUT_PARAM to MoneyArithmetic.OUTPUT_MONEY,
-                )
+                val raw = match.groupValues[1]
+                val params = mutableMapOf("expression" to MoneyArithmetic.normalizeOperands(raw).trim())
+                // Only a sum, a product or quotient by a plain number, or "X percent of Y", is written as money (#2759).
+                if (MoneyArithmetic.isMoneyResult(raw)) params[MoneyArithmetic.OUTPUT_PARAM] = MoneyArithmetic.OUTPUT_MONEY
+                params
             },
         ),
         // Worded calculator phrases: "what is 18.5 percent of 240", "12 divided by 3", "5 plus 7"
