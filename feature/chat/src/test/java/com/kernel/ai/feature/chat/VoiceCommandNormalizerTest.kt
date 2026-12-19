@@ -310,4 +310,152 @@ class VoiceCommandNormalizerTest {
     fun `set a five second timer keeps its duration`() {
         assertEquals("set a 5 second timer", VoiceCommandNormalizer.normalize("set a five second timer"))
     }
+
+    // #2795: an invalid spoken time never sets an alarm, and time context only counts right after a
+    // time cue, never anywhere in the sentence.
+
+    @Test
+    fun `remind me at nineteen ninety stays words and never sets an alarm`() {
+        val normalized = VoiceCommandNormalizer.normalize("remind me at nineteen ninety")
+        assertFalse(normalized.contains("109"), normalized)
+        assertFalse(normalized.contains(":"), normalized)
+        assertEquals("remind me at nineteen ninety", normalized)
+    }
+
+    @Test
+    fun `remind me at sixteen forty five pm drops the conflicting meridiem`() {
+        assertEquals("remind me at 16:45", VoiceCommandNormalizer.normalize("remind me at sixteen forty five pm"))
+    }
+
+    @Test
+    fun `a year after the word time is not a clock time`() {
+        assertEquals(
+            "what time did the war end in 1945",
+            VoiceCommandNormalizer.normalize("what time did the war end in nineteen forty five"),
+        )
+    }
+
+    @Test
+    fun `a time-shaped phrase in a remind me item keeps its words`() {
+        val normalized = VoiceCommandNormalizer.normalize("remind me to buy twenty thirty litre bags")
+        assertFalse(normalized.contains("20:30"), normalized)
+        assertEquals("remind me to buy twenty thirty litre bags", normalized)
+    }
+
+    @Test
+    fun `add twenty thirty litre bags is not a year`() {
+        val normalized = VoiceCommandNormalizer.normalize("add twenty thirty litre bags")
+        assertFalse(normalized.contains("2030"), normalized)
+        assertEquals("add twenty thirty litre bags", normalized)
+    }
+
+    @Test
+    fun `in nineteen ninety nine becomes a year`() {
+        assertEquals("in 1999", VoiceCommandNormalizer.normalize("in nineteen ninety nine"))
+    }
+
+    @Test
+    fun `set an alarm for seven thirty becomes seven thirty`() {
+        assertEquals("set an alarm for 7:30", VoiceCommandNormalizer.normalize("set an alarm for seven thirty"))
+    }
+
+    @Test
+    fun `forty five minutes becomes 45 minutes`() {
+        assertEquals("45 minutes", VoiceCommandNormalizer.normalize("forty five minutes"))
+    }
+
+    // #2795 Opus review: an am after a 13-23 hour must not set an alarm, compound hours, alarm
+    // phrasings without "for" right before the time, year readings outside a cue, dotted meridiems,
+    // and arithmetic outside a cue.
+
+    @Test
+    fun `sixteen forty five am after a cue stays words and never sets an alarm`() {
+        assertEquals(
+            "remind me at sixteen forty five am",
+            VoiceCommandNormalizer.normalize("remind me at sixteen forty five am"),
+        )
+    }
+
+    @Test
+    fun `fifteen twenty am after a cue stays words and never sets an alarm`() {
+        assertEquals(
+            "remind me at fifteen twenty am",
+            VoiceCommandNormalizer.normalize("remind me at fifteen twenty am"),
+        )
+    }
+
+    @Test
+    fun `alarm for twenty one fifteen is a compound hour time`() {
+        assertEquals("set an alarm for 21:15", VoiceCommandNormalizer.normalize("set an alarm for twenty one fifteen"))
+    }
+
+    @Test
+    fun `alarm for twenty two thirty is a compound hour time`() {
+        assertEquals("set an alarm for 22:30", VoiceCommandNormalizer.normalize("set an alarm for twenty two thirty"))
+    }
+
+    @Test
+    fun `alarm for twenty three forty five is a compound hour time`() {
+        assertEquals("set an alarm for 23:45", VoiceCommandNormalizer.normalize("set an alarm for twenty three forty five"))
+    }
+
+    @Test
+    fun `alarm for tomorrow sixteen thirty is a time`() {
+        assertEquals("set an alarm for tomorrow 16:30", VoiceCommandNormalizer.normalize("set an alarm for tomorrow sixteen thirty"))
+    }
+
+    @Test
+    fun `set alarm sixteen thirty is a time`() {
+        assertEquals("set alarm 16:30", VoiceCommandNormalizer.normalize("set alarm sixteen thirty"))
+    }
+
+    @Test
+    fun `twenty twenty outside a time cue is a year`() {
+        assertEquals("2020", VoiceCommandNormalizer.normalize("twenty twenty"))
+    }
+
+    @Test
+    fun `twenty ten outside a time cue is a year`() {
+        assertEquals("2010", VoiceCommandNormalizer.normalize("twenty ten"))
+    }
+
+    @Test
+    fun `twenty fifteen outside a time cue is a year`() {
+        assertEquals("2015", VoiceCommandNormalizer.normalize("twenty fifteen"))
+    }
+
+    @Test
+    fun `sixteen forty five p m with dots drops the meridiem`() {
+        assertEquals("remind me at 16:45", VoiceCommandNormalizer.normalize("remind me at sixteen forty five p.m."))
+    }
+
+    @Test
+    fun `fifteen thirty in arithmetic outside a cue sums as on main`() {
+        assertEquals("what is 45 plus 2", VoiceCommandNormalizer.normalize("what is fifteen thirty plus two"))
+    }
+
+    // #2795 round 2: the alarm cue must not turn quantities and years after "alarm" into times.
+
+    @Test
+    fun `alarm me about the twenty thirty litre bags is not a time`() {
+        val normalized = VoiceCommandNormalizer.normalize("alarm me about the twenty thirty litre bags")
+        assertFalse(normalized.contains("20:30"), normalized)
+    }
+
+    @Test
+    fun `the alarm rang twenty fifteen times is not a time`() {
+        val normalized = VoiceCommandNormalizer.normalize("the alarm rang twenty fifteen times")
+        assertFalse(normalized.contains("20:15"), normalized)
+    }
+
+    @Test
+    fun `my alarm from twenty twenty still works is not a time`() {
+        val normalized = VoiceCommandNormalizer.normalize("my alarm from twenty twenty still works")
+        assertFalse(normalized.contains("20:20"), normalized)
+    }
+
+    @Test
+    fun `the alarm went off in nineteen ninety nine is a year`() {
+        assertEquals("the alarm went off in 1999", VoiceCommandNormalizer.normalize("the alarm went off in nineteen ninety nine"))
+    }
 }
