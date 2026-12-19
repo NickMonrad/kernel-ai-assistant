@@ -310,4 +310,57 @@ class VoiceCommandNormalizerTest {
     fun `set a five second timer keeps its duration`() {
         assertEquals("set a 5 second timer", VoiceCommandNormalizer.normalize("set a five second timer"))
     }
+
+    // #2795: an invalid spoken time never sets an alarm, and time context only counts right after a
+    // time cue, never anywhere in the sentence.
+
+    @Test
+    fun `remind me at nineteen ninety stays words and never sets an alarm`() {
+        val normalized = VoiceCommandNormalizer.normalize("remind me at nineteen ninety")
+        assertFalse(normalized.contains("109"), normalized)
+        assertFalse(normalized.contains(":"), normalized)
+        assertEquals("remind me at nineteen ninety", normalized)
+    }
+
+    @Test
+    fun `remind me at sixteen forty five pm drops the conflicting meridiem`() {
+        assertEquals("remind me at 16:45", VoiceCommandNormalizer.normalize("remind me at sixteen forty five pm"))
+    }
+
+    @Test
+    fun `a year after the word time is not a clock time`() {
+        assertEquals(
+            "what time did the war end in 1945",
+            VoiceCommandNormalizer.normalize("what time did the war end in nineteen forty five"),
+        )
+    }
+
+    @Test
+    fun `a time-shaped phrase in a remind me item keeps its words`() {
+        val normalized = VoiceCommandNormalizer.normalize("remind me to buy twenty thirty litre bags")
+        assertFalse(normalized.contains("20:30"), normalized)
+        assertEquals("remind me to buy twenty thirty litre bags", normalized)
+    }
+
+    @Test
+    fun `add twenty thirty litre bags is not a year`() {
+        val normalized = VoiceCommandNormalizer.normalize("add twenty thirty litre bags")
+        assertFalse(normalized.contains("2030"), normalized)
+        assertEquals("add twenty thirty litre bags", normalized)
+    }
+
+    @Test
+    fun `in nineteen ninety nine becomes a year`() {
+        assertEquals("in 1999", VoiceCommandNormalizer.normalize("in nineteen ninety nine"))
+    }
+
+    @Test
+    fun `set an alarm for seven thirty becomes seven thirty`() {
+        assertEquals("set an alarm for 7:30", VoiceCommandNormalizer.normalize("set an alarm for seven thirty"))
+    }
+
+    @Test
+    fun `forty five minutes becomes 45 minutes`() {
+        assertEquals("45 minutes", VoiceCommandNormalizer.normalize("forty five minutes"))
+    }
 }

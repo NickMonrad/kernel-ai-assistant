@@ -114,18 +114,23 @@ internal object VoiceCommandNormalizer {
 
     /**
      * #2770 review: 24-hour spoken times ("sixteen forty five" -> 16:45, "twenty fifteen" -> 20:15).
-     * Only in a time context: an alarm or wake phrase, the word "time" or "o'clock", or "at" right
-     * before the number. Outside a time context these words stay numbers or years.
+     * #2795: only when a time cue sits right before the number ("alarm ... for", "at", "time is"),
+     * never because a context word appears anywhere in the sentence: "what time did the war end in
+     * nineteen forty five" is a year, not 19:45. A 24-hour time never carries am/pm, so a conflicting
+     * meridiem is dropped ("sixteen forty five pm" -> 16:45) and the alarm router never sees an
+     * empty time.
      */
     private fun normalizeSpoken24HourTimes(text: String): String {
-        val contextOk = isTimeContext(text)
-        return SPOKEN_24H_TIME.replace(text) { match ->
-            val atBefore = AT_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
-            if (!contextOk && !atBefore) return@replace match.value
+        val cued = SPOKEN_24H_TIME.replace(text) { match ->
+            val cueBefore = TIME_CUE_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
+            if (!cueBefore) return@replace match.value
             val hour = spokenHour24(match.groupValues[1]) ?: return@replace match.value
             val minute = spokenMinute(match.groupValues[2], match.groupValues[3]) ?: return@replace match.value
             if (hour !in 13..23 || minute !in 0..59) return@replace match.value
             "$hour:${minute.toString().padStart(2, '0')}"
+        }
+        return SPOKEN_24H_WITH_MERIDIEM.replace(cued) { match ->
+            "${match.groupValues[1]}:${match.groupValues[2]}"
         }
     }
 
@@ -251,9 +256,37 @@ internal object VoiceCommandNormalizer {
         val allowYear = !isTimeContext(text)
         return pattern.replace(text) { match ->
             val beforeDuration = DURATION_UNIT_AFTER_NUMBER.containsMatchIn(text.substring(match.range.last + 1))
+            // #2795: a phrase shaped like a spoken 24-hour time is a time or a year, never a sum.
+            // After a time cue its minutes were already invalid (valid ones became HH:MM above), so
+            // it stays words and the router asks. Without a cue it is a year only when unambiguous.
+            if (!beforeDuration && SPOKEN_TIME_SHAPE.matches(match.value)) {
+                val cueBefore = TIME_CUE_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
+                return@replace uncuedTimeShape(match.value, cueBefore) ?: match.value
+            }
             val atBeforeNumber = AT_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
             parseSpokenNumberPhrase(match.value, allowYear && !atBeforeNumber && !beforeDuration) ?: match.value
         }
+    }
+
+    /**
+     * #2795: the year reading of a time-shaped phrase outside a time cue, or null to keep the words.
+     * "nineteen NN" is a year ("nineteen ninety" -> 1990, "nineteen forty five" -> 1945). "twenty NN"
+     * is a year only when NN is spoken as two words ("twenty twenty seven" -> 2027): a single tens
+     * word ("twenty thirty") is a clock time shape, so it stays words rather than guessing 2030.
+     */
+    private fun uncuedTimeShape(phrase: String, cueBefore: Boolean): String? {
+        if (cueBefore) return null
+        val tokens = phrase.lowercase().split(Regex("[ -]+")).filter(String::isNotBlank)
+        val hourWords = if (tokens[0] == "twenty" && tokens.size >= 2 && tokens[1] in setOf("one", "two", "three")) 2 else 1
+        val suffix = tokens.drop(hourWords)
+        if (suffix.isEmpty()) return null
+        val yearStart = when (tokens[0]) {
+            "nineteen" -> 1900
+            "twenty" -> if (suffix.size >= 2) 2000 else null
+            else -> null
+        } ?: return null
+        val suffixValue = parseSpokenNumberPhrase(suffix.joinToString(" "), allowYear = false)?.toIntOrNull() ?: return null
+        return if (suffixValue in 0..99) "${yearStart + suffixValue}" else null
     }
 
     private fun parseSpokenNumberPhrase(phrase: String, allowYear: Boolean = true): String? {
@@ -354,6 +387,25 @@ internal object VoiceCommandNormalizer {
     private val TIME_CONTEXT_WORD = Regex("""\b(?:time|o'clock|oclock)\b""", RegexOption.IGNORE_CASE)
     /** #2770 review: "at" right before a number phrase. */
     private val AT_BEFORE_NUMBER = Regex("""\bat\s+$""", RegexOption.IGNORE_CASE)
+    /**
+     * #2795: a time cue right before a number phrase: "at" ("remind me at", "meeting at"),
+     * "alarm ... for" ("set an alarm for"), or "time is" ("what time is twenty thirty"). A cue
+     * anywhere else in the sentence does not make a number a clock time.
+     */
+    private val TIME_CUE_BEFORE_NUMBER = Regex(
+        """\bat\s+$|\balarm\b(?:\s+\S+){0,3}\s+for\s+$|\btime\s+is\s+$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2795: a spoken 24-hour time shape: hour thirteen..twenty-three, minutes ten..ninety. */
+    private val SPOKEN_TIME_SHAPE = Regex(
+        """\b(?:thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?:[ -](?:one|two|three))?)\s+(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -]+(?:one|two|three|four|five|six|seven|eight|nine))?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2795: a 24-hour digit time carrying am/pm; the meridiem is dropped. */
+    private val SPOKEN_24H_WITH_MERIDIEM = Regex(
+        """\b(1[3-9]|2[0-3]):([0-5]\d)\s*(?:am|pm|a\.m\.|p\.m\.)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     /** #2770 review: a 24-hour spoken time: hour thirteen..twenty-three, minutes ten..fifty-nine. */
     private val SPOKEN_24H_TIME = Regex(
         """\b(thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?:[ -](?:one|two|three))?)\s+(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -]+(one|two|three|four|five|six|seven|eight|nine))?\b""",
