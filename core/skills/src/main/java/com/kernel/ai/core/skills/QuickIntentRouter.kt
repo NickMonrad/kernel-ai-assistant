@@ -239,7 +239,11 @@ class QuickIntentRouter(
      * The frame verdict of a framed fall-through (ADR 0023, "Framed fall-through"). The names match the golden table's
      * `frame` values.
      */
-    enum class FallThroughFrame { Negation, Statement, Question, Message, Conditional, UnsafeClauses }
+    /**
+     * `BareListItem` (#2850): "add party pies" names no list. Nothing runs and the turn is not a tool turn, so the model
+     * cannot open an app for it.
+     */
+    enum class FallThroughFrame { Negation, Statement, Question, Message, Conditional, UnsafeClauses, BareListItem }
 
     /** What a routed text is (ADR 0023, "Re-routing a payload"). */
     enum class PayloadKind { UserTurn, PreviousTurn, MemoryContent }
@@ -1280,6 +1284,20 @@ class QuickIntentRouter(
                     put("day", normalizeDayName(dayToken))
                     putAll(reminderTimeParams(timeWithDayPart(match.groupValues[1].trim(), match.groupValues[3]), dayToken, input))
                 }
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        // "remind me this arvo at half four to <task>" (#2849): a day part before "at <time>" is read as the day part of the
+        // time, so it reads as "half four this arvo", the same as "remind me at half four this arvo to <task>". The task stays verbatim.
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = Regex(
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(this\s+(?:arvo|afternoon|morning|evening)|arvo|afternoon|morning|evening)\s+(?:at|by)\s+(.+?(?:\s+to\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:this\s+)?(?:arvo|afternoon))?)?)\s+to\s+(.+)""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, input ->
+                mapOf("item" to match.groupValues[3].trim()) +
+                    reminderTimeParams("${match.groupValues[2].trim()} ${match.groupValues[1].trim()}", null, input)
             },
             requiredSlots = slotContract("add_reminder"),
         ),
@@ -6239,6 +6257,37 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #2850 — "add <item>" with one to four plain words and no list named. See the hook in routeUnguarded.
+    private val BARE_LIST_ITEM_ADD_RE = Regex(
+        """^add\s+(?!(?:a|an|the|my|some|another|it|that|this|them|these|those|me|us|you|to|on|in|up|together|note|notes|memory|contact|""" +
+            """event|events|meeting|appointment|calendar|alarm|alarms|timer|timers|reminder|reminders|task|app|apps|number|numbers|""" +
+            """item|items|list|lists|time|today|tomorrow|tonight)\b)[a-z][a-z'’-]*(?:\s+(?!(?:to|on|in|for|at|from|with|and|or|then|up|please)\b)[a-z][a-z'’-]*){0,3}\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // #2838 — "forget my test pet's name", "forget my dog" and "forget what my test pet is called" name a saved memory by a
+    // possessive noun phrase. The phrase's own name words ("'s name", "is called") are not part of the memory's query. The
+    // same vetoes as "forget that …" apply, and a list, calendar or appointment noun is never a memory.
+    private val FORGET_POSSESSIVE_RE = Regex(
+        """^(?:kia\s+ora[,]?\s+)?(?:jandal[,]?\s+)?forget\s+(?:what\s+)?(my\s+\S.*?)\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORGET_POSSESSIVE_TAIL_RE = Regex(
+        """\s+(?:is\s+)?called$|['’]s\s+(?:name|nickname)$|\s+name$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORGET_POSSESSIVE_NAMED_RE = Regex("""^my\s+\S""", RegexOption.IGNORE_CASE)
+    private val FORGET_POSSESSIVE_OBJECT_RE = Regex(
+        """\b(?:lists?|calendar|appointments?|events?|meetings?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The memory query of a possessive forget ("my test pet"), or null when [phrase] names no possession (#2838). */
+    private fun possessiveForgetQuery(phrase: String): String? {
+        val query = phrase.trim().replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
+        return query.takeIf { FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) && !FORGET_POSSESSIVE_OBJECT_RE.containsMatchIn(it) }
+    }
+
     // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
     // memory request: it falls through to the normal routing, as before. Verbs and connectors are checked at the start
     // and after "and"/"then", so "I live in Auckland and set an alarm" is vetoed too.
@@ -7083,6 +7132,13 @@ class QuickIntentRouter(
             // framed Statement fall-through: no tool call is made for the remainder.
             return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
         }
+        // #2838 — a possessive forget routes to forget_memory with the same confirmation. A vetoed one is not intercepted: it
+        // routes as before, so a forget that is also a command never runs a memory delete by accident.
+        FORGET_POSSESSIVE_RE.matchEntire(trimmed)?.let { match ->
+            possessiveForgetQuery(match.groupValues[1])?.takeIf { !forgetMemoryQueryVetoed(it, explicitMemory = false) }?.let { query ->
+                return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+            }
+        }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
             ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed) ||
@@ -7194,6 +7250,13 @@ class QuickIntentRouter(
         tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
         // #2582 — a remind-me about stopping an alarm or timer that no reminder pattern took goes to the model, unclassified.
         if (remindCancel) return RouteResult.FallThrough(input = trimmed)
+        // #2850 — a bare "add <item>" that names no list is held as a framed fall-through, before the classifier: the classifier
+        // guessed open_app for "add party pies" (0.51). A which-list question as a NeedsSlot would change the #2619 bare-list
+        // rows (add_to_list is forbidden there), so that is a separate decision. A determiner, a command noun or a
+        // list-joining word is not an item, and keeps its route.
+        if (!longInput && BARE_LIST_ITEM_ADD_RE.matches(trimmed)) {
+            return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.BareListItem)
+        }
 
 
         // Stage 2: BERT-tiny classifier (if available). #2455 — skipped for a long input, see LONG_INPUT_CHARS.
