@@ -2377,9 +2377,35 @@ class NativeIntentHandler @Inject constructor(
     private fun ambiguousListReply(): SkillResult =
         SkillResult.DirectReply("I found more than one matching list. Which list did you mean?")
 
-    /** #2747 — several reminders share the text: ask rather than remove one of them. */
-    private fun ambiguousReminderReply(item: String): SkillResult =
-        SkillResult.DirectReply("I found more than one reminder for \"$item\". Which one did you mean?")
+    /** #2756 — one reminder with that name but the requested time or day doesn't match: say when it is set for. */
+    private fun reminderTimeMismatchReply(item: String, reminder: ListItemEntity): SkillResult {
+        val style = DateTimeDisplaySettings.current()
+        val setFor = reminder.notificationTime?.let { epochMs ->
+            JandalDateTimeFormat.formatWeekdayDateAtTime(
+                java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime(),
+                style,
+            )
+        } ?: "an unknown time"
+        return SkillResult.DirectReply("Your reminder for \"$item\" is set for $setFor. I didn't remove it.")
+    }
+
+    /** #2747 — several reminders share the text: ask rather than remove one of them. #2756 — when the dates
+     * differ, each choice names its day too, so two reminders at the same clock time stay distinguishable. */
+    private fun ambiguousReminderReply(item: String, matches: List<ListItemEntity>): SkillResult {
+        val style = DateTimeDisplaySettings.current()
+        val dateTimes = matches.map { reminder ->
+            reminder.notificationTime?.let { epochMs ->
+                java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            }
+        }
+        val datesDiffer = dateTimes.map { it?.toLocalDate() }.distinct().size > 1
+        val choices = dateTimes.map { dateTime ->
+            val time = dateTime?.let { JandalDateTimeFormat.formatTime(it.toLocalTime(), style) } ?: "unknown time"
+            val day = dateTime?.let { JandalDateTimeFormat.formatWeekdayName(it.toLocalDate(), style) }
+            if (datesDiffer && day != null) "$day $time" else time
+        }
+        return SkillResult.DirectReply("I found more than one reminder for \"$item\". Which one did you mean? ${choices.joinToString(" or ")}")
+    }
 
     /**
      * #2747 — the list a reminder removal searches second when the request names no fallback: "reminders" (or
@@ -2618,10 +2644,47 @@ class NativeIntentHandler @Inject constructor(
         val fallback = fallbackName?.let { runBlocking { resolveActiveList(it) } }
         if (fallback?.isAmbiguous == true) return ambiguousListReply()
         fallback?.match?.let { fallbackList ->
-            val reminderTerms = searchTerms.flatMap { listOf(it, stripLeadingTo(it)) }.distinct()
-            val reminderMatches = runBlocking { listItemDao.getByList(fallbackList.id) }
-                .filter { it.notificationTime != null && reminderTerms.any { term -> it.text.equals(term, ignoreCase = true) } }
-            if (reminderMatches.size > 1) return ambiguousReminderReply(stripLeadingTo(item))
+            val reminderTerms = searchTerms.flatMap { listOf(stripLeadingTo(it), it) }.distinct()
+            val allReminders = runBlocking { listItemDao.getByList(fallbackList.id) }
+                .filter { it.notificationTime != null }
+            // #2756 — an exact full-text match wins before any trailing time or day is split off, so a reminder
+            // genuinely named "meeting at 7" stays intact.
+            val exactMatches = allReminders.filter { reminder ->
+                reminderTerms.any { term -> reminder.text.equals(term, ignoreCase = true) }
+            }
+            // #2756 — replies name the reminder without the trailing time or day the request added.
+            var displayName = stripLeadingTo(item)
+            val reminderMatches = if (exactMatches.isNotEmpty()) {
+                exactMatches
+            } else {
+                // #2756 — a trailing time or day on the item picks between reminders of the same name.
+                val (nameTerms, trailingTimeOrDay) = splitTrailingTimeOrDay(reminderTerms)
+                displayName = nameTerms.firstOrNull() ?: displayName
+                val nameMatches = allReminders.filter { reminder ->
+                    nameTerms.any { term -> reminder.text.equals(term, ignoreCase = true) }
+                }
+                when {
+                    trailingTimeOrDay == null -> nameMatches
+                    nameMatches.size > 1 -> {
+                        val timeMatches = nameMatches.filter { reminder ->
+                            reminderMatchesTime(reminder.notificationTime!!, trailingTimeOrDay, LocalDate.now(clock))
+                        }
+                        timeMatches.ifEmpty { nameMatches }
+                    }
+                    nameMatches.size == 1 -> {
+                        // #2756 — one reminder with that name: a matching trailing time removes it; a non-matching
+                        // one reports the time it is actually set for instead of deleting silently.
+                        val only = nameMatches.single()
+                        if (reminderMatchesTime(only.notificationTime!!, trailingTimeOrDay, LocalDate.now(clock))) {
+                            nameMatches
+                        } else {
+                            return reminderTimeMismatchReply(displayName, only)
+                        }
+                    }
+                    else -> nameMatches
+                }
+            }
+            if (reminderMatches.size > 1) return ambiguousReminderReply(displayName, reminderMatches)
             reminderMatches.singleOrNull()?.let { return removeListItem(fallbackList, it) }
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
@@ -3254,6 +3317,25 @@ class NativeIntentHandler @Inject constructor(
 
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
+            // pattern:money_arithmetic (#2759): a money sum is written as money, exact to the cent.
+            if (params[MoneyArithmetic.OUTPUT_PARAM] == MoneyArithmetic.OUTPUT_MONEY) {
+                // A million or more keeps the written "$x.yy" and is spoken with scale words, as the plain path does.
+                val spokenMoney = if (result.value.abs() >= ARITHMETIC_MILLION) {
+                    val spokenLarge = formatSpokenLargeArithmetic(result.value)
+                    val about = if (spokenLarge.rounded.compareTo(result.value) != 0) "about " else ""
+                    // formatSpokenLargeArithmetic already keeps a leading "-"; speak it as "minus" once.
+                    val spoken = spokenLarge.text.removePrefix("-").let { digits ->
+                        if (spokenLarge.text.startsWith("-")) "minus $digits" else digits
+                    }
+                    "The result is $about$spoken dollars."
+                } else {
+                    null
+                }
+                return SkillResult.DirectReply(
+                    MoneyArithmetic.reply(result.value, result.isApproximate),
+                    spokenSummary = spokenMoney,
+                )
+            }
             val content = if (result.isApproximate) {
                 // An explicit round(x, n) shows its own scale and is not re-rounded (#2761 review).
                 val written = if (result.fixedScale != null) {
@@ -3266,7 +3348,21 @@ class NativeIntentHandler @Inject constructor(
                 "The result is ${result.value.toPlainString()}."
             }
             val spokenSummary = when {
-                result.isApproximate -> "The result is approximately ${formatSpokenApproximateArithmetic(result.value)}."
+                result.isApproximate -> {
+                    // An explicit round(x, n) speaks its own scale instead of re-rounding, but only
+                    // between one millionth and one million: below that the speech normaliser hears
+                    // a run of "oh"s (exponent style instead), and from one million up it reads 7+
+                    // digit runs one digit at a time (scale-word path instead) (#2765 review).
+                    val magnitude = result.value.abs()
+                    val spoken = when {
+                        result.fixedScale != null && magnitude < ARITHMETIC_TINY_LIMIT ->
+                            formatSpokenTinyArithmetic(result.value)
+                        result.fixedScale != null && magnitude < ARITHMETIC_MILLION ->
+                            result.value.toPlainString()
+                        else -> formatSpokenApproximateArithmetic(result.value)
+                    }
+                    "The result is approximately $spoken."
+                }
                 result.value.abs() >= ARITHMETIC_MILLION -> {
                     // Exact large figures get scale words so the digits are not read one by one (#2761 review).
                     val spokenLarge = formatSpokenLargeArithmetic(result.value)
@@ -3311,8 +3407,20 @@ class NativeIntentHandler @Inject constructor(
                     twoDp.stripTrailingZeros().toPlainString()
                 }
             }
-            else -> value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+            else -> if (magnitude < ARITHMETIC_TINY_LIMIT) {
+                formatSpokenTinyArithmetic(value)
+            } else {
+                value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+            }
         }
+    }
+
+    // Below one millionth a plain string is a run of "oh"s; speak the exponent instead (#2765 review).
+    private fun formatSpokenTinyArithmetic(value: BigDecimal): String {
+        val rounded = value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros()
+        val exponent = rounded.precision() - rounded.scale() - 1
+        val mantissa = rounded.movePointRight(-exponent)
+        return "${mantissa.toPlainString()} times ten to the minus ${-exponent}"
     }
 
     private data class SpokenLarge(val text: String, val rounded: BigDecimal)
@@ -3322,18 +3430,31 @@ class NativeIntentHandler @Inject constructor(
         val rounded = value.round(MathContext(3, RoundingMode.HALF_UP))
         val magnitude = rounded.abs()
         val (exponent, word) = when {
+            magnitude >= ARITHMETIC_QUINTILLION -> 18 to "quintillion"
+            magnitude >= ARITHMETIC_QUADRILLION -> 15 to "quadrillion"
             magnitude >= ARITHMETIC_TRILLION -> 12 to "trillion"
             magnitude >= ARITHMETIC_BILLION -> 9 to "billion"
             else -> 6 to "million"
         }
-        val number = rounded.movePointLeft(exponent).stripTrailingZeros().toPlainString()
-        return SpokenLarge("$number $word", rounded)
+        val number = rounded.movePointLeft(exponent).stripTrailingZeros()
+        return if (number.abs().toPlainString().length > 6) {
+            // A 7+ digit run above the largest scale word is read digit by digit; speak the
+            // exponent instead (#2765 review).
+            val fullExponent = rounded.precision() - rounded.scale() - 1
+            val mantissa = rounded.movePointRight(-fullExponent)
+            SpokenLarge("${mantissa.toPlainString()} times ten to the $fullExponent", rounded)
+        } else {
+            SpokenLarge("${number.toPlainString()} $word", rounded)
+        }
     }
 
     private val ARITHMETIC_WHOLE_NUMBER_LIMIT = BigDecimal("1000000000")
     private val ARITHMETIC_MILLION = BigDecimal("1000000")
     private val ARITHMETIC_BILLION = BigDecimal("1000000000")
     private val ARITHMETIC_TRILLION = BigDecimal("1000000000000")
+    private val ARITHMETIC_QUADRILLION = BigDecimal("1000000000000000")
+    private val ARITHMETIC_QUINTILLION = BigDecimal("1000000000000000000")
+    private val ARITHMETIC_TINY_LIMIT = BigDecimal("1E-6")
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
     // source/target keys (#2176). The first non-blank alias wins.
@@ -4409,6 +4530,87 @@ private val ITEM_LEADING_TO_RE = Regex("""^to\s+(?=\S)""", RegexOption.IGNORE_CA
 
 /** #2747 — list names that mean the reminders a removal searches, the to-do list among them. */
 private val REMINDER_LIST_NAMES = setOf("reminders", "reminders list", "reminder", "reminder list")
+
+/**
+ * #2756 — splits a reminder item into the name and an optional trailing time or day.
+ * Returns the name terms and the trailing time/day string (or null if none).
+ */
+internal fun splitTrailingTimeOrDay(terms: List<String>): Pair<List<String>, String?> {
+    if (terms.isEmpty()) return emptyList<String>() to null
+    
+    // #2756 — split every candidate form, not just the first: the article-stripped form ("call at 7" from
+    // "a call at 7") must survive as a name term too.
+    val timeDayPattern = Regex(
+        """\s+(?:at\s+\d+(?::\d+)?\s*(?:am|pm)?|tomorrow|today|tonight|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    
+    var timeDay: String? = null
+    val names = terms.map { term ->
+        val match = timeDayPattern.find(term)
+        if (match == null) {
+            term
+        } else {
+            if (timeDay == null) timeDay = match.value.trim()
+            term.substringBeforeLast(match.value).trim()
+        }
+    }.distinct()
+    return if (timeDay == null) terms to null else names to timeDay
+}
+
+/**
+ * #2756 — checks if a reminder's notification time matches the requested time or day.
+ */
+internal fun reminderMatchesTime(
+    notificationTime: Long,
+    requestedTimeOrDay: String,
+    now: LocalDate = LocalDate.now(),
+): Boolean {
+    val reminderDateTime = java.time.Instant.ofEpochMilli(notificationTime)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDateTime()
+    
+    val requested = requestedTimeOrDay.lowercase().trim()
+    
+    // Check for "at <time>" pattern
+    val atTimePattern = Regex("""at\s+(\d+)(?::(\d+))?\s*(am|pm)?""", RegexOption.IGNORE_CASE)
+    val timeMatch = atTimePattern.find(requested)
+    if (timeMatch != null) {
+        val hour = timeMatch.groupValues[1].toInt()
+        val minute = timeMatch.groupValues[2].ifEmpty { "0" }.toInt()
+        val meridiem = timeMatch.groupValues[3].lowercase()
+        
+        // #2756 — a bare hour with no am/pm matches the am and the pm hour, the way cancel_alarm does (#2217);
+        // an explicit meridiem or a 24-hour hour stays exact.
+        val targetHours = when {
+            meridiem == "pm" && hour < 12 -> setOf(hour + 12)
+            meridiem == "am" && hour == 12 -> setOf(0)
+            meridiem.isEmpty() && hour < 13 -> setOf(hour, if (hour == 12) 0 else hour + 12)
+            else -> setOf(hour)
+        }
+        
+        return targetHours.contains(reminderDateTime.toLocalTime().hour) && reminderDateTime.toLocalTime().minute == minute
+    }
+    
+    // #2756 — day words compare the reminder's date with the requested day relative to [now].
+    if (requested.contains("tomorrow")) return reminderDateTime.toLocalDate() == now.plusDays(1)
+    if (requested.contains("today") || requested.contains("tonight")) return reminderDateTime.toLocalDate() == now
+    
+    // Check for "on <day>" pattern
+    val onDayPattern = Regex("""on\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)""", RegexOption.IGNORE_CASE)
+    val dayMatch = onDayPattern.find(requested)
+    if (dayMatch != null) {
+        val requestedDay = dayMatch.groupValues[1].lowercase()
+        val reminderDay = java.time.Instant.ofEpochMilli(notificationTime)
+            .atZone(java.time.ZoneId.systemDefault())
+            .dayOfWeek
+            .name
+            .lowercase()
+        return reminderDay == requestedDay
+    }
+    
+    return false
+}
 
 /**
  * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the

@@ -137,6 +137,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
+        with:
+          save: 'false'
+
       # ── Credentials (written outside the checkout, owner-only) ───────
       - name: Write signing and Play credentials
         env:

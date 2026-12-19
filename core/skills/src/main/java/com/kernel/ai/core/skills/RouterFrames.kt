@@ -82,6 +82,24 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * Frame 4 (#2769): a question about a timer. An interrogative lead ("is", "are", "would", "could", "will", "why is",
+     * "how long is", "what is", "what's"), then "a <duration> timer" or "a timer for <duration>". The tail after the
+     * timer ("enough for rice", "too long") is not read. A command after it is a separator plus a command head, which the
+     * joined check catches. The duration is digits or written-out words, read as the set_timer patterns read it.
+     */
+    private const val TIMER_QUESTION_LEAD =
+        """^(?:(?:why\s+)?(?:is|are|would|could|will|was)|how\s+long\s+(?:is|would|will)|what\s+(?:is|would)|what['’]s)\s+(?:it\s+)?"""
+    private const val TIMER_QUESTION_DURATION =
+        """(?:\d+|half\s+an\s+hour|(?:$WRITTEN_TENS)(?:[\s-]+(?:$WRITTEN_UNITS))?|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)""" +
+            """(?:\s*|-)(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b"""
+    private const val TIMER_QUESTION_NOUN = """(?:(?:a|an|the|my|this|that|one)\s+)(?:[a-z]+\s+)?timer\b"""
+
+    private val QUESTION_ABOUT_TIMER_RES = listOf(
+        Regex(TIMER_QUESTION_LEAD + "(?:(?:a|an|the|my|this|that|one)\\s+)?" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timers?\\b", RegexOption.IGNORE_CASE),
+        Regex(TIMER_QUESTION_LEAD + TIMER_QUESTION_NOUN + "\\s+for\\s+" + TIMER_QUESTION_DURATION, RegexOption.IGNORE_CASE),
+    )
+
     /** The debug-only settings key that bypasses the frame steps (ADR-0023 migration). Set to 1 with adb to compare. */
     const val BYPASS_SETTING = "jandal_router_frames_bypass"
 
@@ -148,6 +166,7 @@ internal object RouterFrames {
         }
         PAST_CLOCK_STATEMENT_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
         QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        QUESTION_ABOUT_TIMER_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
         return null
     }
 

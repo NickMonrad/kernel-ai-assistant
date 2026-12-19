@@ -2,6 +2,8 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
+import com.kernel.ai.core.skills.natives.MoneyArithmetic
+import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -4555,6 +4557,28 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("expression" to match.groupValues[1].trim()) },
+        ),
+        // pattern:money_arithmetic (#2759): a worded calculator sum over money amounts ("$4.50 plus $1.25", "4 dollars 50
+        // times 2"). The money amounts become decimals here, and the reply is written as money (see NativeIntentHandler).
+        IntentPattern(
+            intentName = "calculate_arithmetic",
+            regex = MoneyArithmetic.EXPRESSION_RE,
+            paramExtractor = { match, _ ->
+                val raw = match.groupValues[1]
+                val params = mutableMapOf("expression" to MoneyArithmetic.normalizeOperands(raw).trim())
+                // Only a sum, a product or quotient by a plain number, or "X percent of Y", is written as money (#2759).
+                if (MoneyArithmetic.isMoneyResult(raw)) params[MoneyArithmetic.OUTPUT_PARAM] = MoneyArithmetic.OUTPUT_MONEY
+                params
+            },
+        ),
+        // pattern:number_scale_word (#2781): a calculator sum with a scale word ("10 million divided by 3", "half a
+        // million plus 1"). The scaled operands become exact plain numbers, and the large result is spoken with scale words.
+        IntentPattern(
+            intentName = "calculate_arithmetic",
+            regex = ScaleWordArithmetic.EXPRESSION_RE,
+            paramExtractor = { match, _ ->
+                mapOf("expression" to ScaleWordArithmetic.normalizeOperands(match.groupValues[1]).trim())
+            },
         ),
         // Worded calculator phrases: "what is 18.5 percent of 240", "12 divided by 3", "5 plus 7"
         IntentPattern(

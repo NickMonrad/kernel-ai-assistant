@@ -2962,8 +2962,8 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `remove_from_list asks which reminder when two reminders share the text`() {
-        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
-        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_100_000_000L)
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
         reminderFixtures(first, second)
         val mutations = mockk<ListMutationRepository>(relaxed = true)
 
@@ -2973,8 +2973,9 @@ class NativeIntentHandlerTest {
             mapOf("item" to "call the vet", "list_name" to "reminders"),
         )
 
+        // #2756 — the dates differ, so each choice names its day as well as the clock time.
         assertEquals(
-            "I found more than one reminder for \"call the vet\". Which one did you mean?",
+            "I found more than one reminder for \"call the vet\". Which one did you mean? Thursday 9:00 am or Friday 9:00 am",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
@@ -3009,6 +3010,155 @@ class NativeIntentHandlerTest {
 
         assertEquals("I couldn't find call the vet in your reminders.", (result as SkillResult.DirectReply).content)
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    // #2756 — a trailing time or day on the removal item picks between reminders of the same name.
+
+    private fun epochOf(dateTime: LocalDateTime): Long =
+        dateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun vetRemindersFixture(vararg reminders: ListItemEntity) {
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(todo)
+        coEvery { listItemDao.getByList(2L) } returns reminders.toList()
+    }
+
+    @Test
+    fun `remove_from_list picks the 7am vet reminder for at 7 and the 5pm one for at 5pm or 24-hour time`() {
+        val morning = ListItemEntity(id = 21L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val evening = ListItemEntity(id = 22L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 17, 0)))
+        vetRemindersFixture(morning, evening)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        for (item in listOf("call the vet at 7", "call the vet at 5pm", "call the vet at 17:00")) {
+            handleIntent(
+                handlerWithListMutations(mutations),
+                "remove_from_list",
+                mapOf("item" to item, "list_name" to "reminders"),
+            )
+        }
+
+        coVerify(exactly = 1) { mutations.deleteItem(21L) }
+        coVerify(exactly = 2) { mutations.deleteItem(22L) }
+    }
+
+    @Test
+    fun `remove_from_list picks a vet reminder by trailing tomorrow or on Friday when the days differ`() {
+        val clock = java.time.Clock.fixed(
+            java.time.Instant.ofEpochMilli(epochOf(LocalDateTime.of(2026, 12, 16, 12, 0))),
+            java.time.ZoneId.systemDefault(),
+        )
+        val tomorrow = ListItemEntity(id = 23L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val friday = ListItemEntity(id = 24L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(tomorrow, friday)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        handleIntent(
+            handlerWithListMutations(mutations, clock),
+            "remove_from_list",
+            mapOf("item" to "call the vet tomorrow", "list_name" to "reminders"),
+        )
+        handleIntent(
+            handlerWithListMutations(mutations, clock),
+            "remove_from_list",
+            mapOf("item" to "call the vet on Friday", "list_name" to "reminders"),
+        )
+
+        coVerify(exactly = 1) { mutations.deleteItem(23L) }
+        coVerify(exactly = 1) { mutations.deleteItem(24L) }
+    }
+
+    @Test
+    fun `remove_from_list reports the actual time when a single vet reminder does not match the requested time`() {
+        val reminder = ListItemEntity(id = 25L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 5pm", "list_name" to "reminders"),
+        )
+
+        val content = (result as SkillResult.DirectReply).content
+        val actualTime = JandalDateTimeFormat.formatTime(LocalTime.of(7, 0), DateTimeDisplaySettings.current())
+        assertTrue(content.contains(actualTime), "reply must state the reminder's actual time: $content")
+        assertFalse(content.contains("couldn't find"))
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list says not found for a trailing time with no matching name and deletes nothing`() {
+        vetRemindersFixture(ListItemEntity(id = 26L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0))))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 9", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet at 9 in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list asks which reminder when a bare hour matches both the am and the pm one`() {
+        val morning = ListItemEntity(id = 28L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val evening = ListItemEntity(id = 29L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 19, 0)))
+        vetRemindersFixture(morning, evening)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 7", "list_name" to "reminders"),
+        )
+
+        // #2756 review — a bare hour matches the am and the pm hour, so both remain and nothing is deleted.
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? 7:00 am or 7:00 pm",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list splits every candidate form so an article-stripped name still matches`() {
+        val reminder = ListItemEntity(id = 30L, listId = 2L, text = "call", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(30L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "a call at 7", "list_name" to "reminders"),
+        )
+
+        // #2756 review — the article-stripped form "call at 7" must survive the split as a name term.
+        assertEquals("Removed call from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(30L) }
+    }
+
+    @Test
+    fun `remove_from_list keeps a reminder genuinely named meeting at 7 intact`() {
+        val reminder = ListItemEntity(id = 27L, listId = 2L, text = "meeting at 7", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(27L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "meeting at 7", "list_name" to "reminders"),
+        )
+
+        assertEquals("Removed meeting at 7 from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(27L) }
     }
 
     @Test
@@ -5006,6 +5156,68 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `calculate_arithmetic with money output writes cents under one dollar (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "4.50 minus 3.99", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is 51 cents."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output writes dollars at one dollar or more (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "1.50 plus 2.25", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is \$3.75."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output marks an inexact result approximate (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "10 / 3", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is approximately \$3.33."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output speaks a million or more in scale words (#2759 review)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "1234567.89 plus 0", "output" to "money"),
+        )
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is \$1234567.89.",
+                spokenSummary = "The result is about 1.23 million dollars.",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic with negative money output speaks minus once at a million or more (#2759 review)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "-1234567.89 plus 0", "output" to "money"),
+        )
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is -\$1234567.89.",
+                spokenSummary = "The result is about minus 1.23 million dollars.",
+            ),
+            result,
+        )
+    }
+
+    @Test
     fun `calculate_arithmetic rounds spoken summary for approximate replies`() {
         val result = handleIntent("calculate_arithmetic", mapOf("expression" to "1 / 3"))
 
@@ -5121,7 +5333,48 @@ class NativeIntentHandlerTest {
     @Test
     fun `calculate_arithmetic shows explicit round scale without re-rounding`() {
         assertEquals("The result is approximately 3.333333.", arithmeticContent("round(10/3, 6)"))
-        assertEquals("The result is approximately 3.33.", arithmeticSpoken("round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticSpoken("round(10/3, 6)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact results above trillion with scale words`() {
+        assertEquals("The result is 10 quadrillion.", arithmeticSpoken("10000000000000000"))
+        assertEquals("The result is 1 quintillion.", arithmeticSpoken("1000000000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic floors inexact products without dropping whole numbers`() {
+        assertEquals("The result is approximately 10.", arithmeticContent("floor(10/3*3)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny quotients readable instead of rounding to zero`() {
+        assertEquals(
+            "The result is approximately 0.000000000000000000003333.",
+            arithmeticContent("1 / (3 * 10^20)"),
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks large explicit rounds readably`() {
+        assertEquals("The result is approximately 33.3 million.", arithmeticSpoken("round(10^8/3, 0)"))
+        assertEquals("The result is approximately 3.33 times ten to the 24.", arithmeticSpoken("round(10^25/3, 1)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny results with an exponent instead of a run of ohs`() {
+        assertEquals(
+            "The result is approximately 3.33 times ten to the minus 21.",
+            arithmeticSpoken("1 / (3 * 10^20)"),
+        )
+        assertEquals(
+            "The result is approximately 8.88 times ten to the minus 16.",
+            arithmeticSpoken("2^-50"),
+        )
+        assertEquals(
+            "The result is approximately 3.3 times ten to the minus 9.",
+            arithmeticSpoken("round(1/(3*10^8), 10)"),
+        )
     }
 
     @Test
