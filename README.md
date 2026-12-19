@@ -119,4 +119,4 @@ Jandal is designed as a local-first assistant:
 
 The source code is licensed under the Apache License 2.0. See [`LICENSE`](LICENSE).
 
-Third-party notices are maintained in [`NOTICE`](NOTICE). Launch readiness for third-party libraries, voice assets, and gated model downloads is tracked in [`docs/LEGAL_AND_ATTRIBUTION.md`](docs/LEGAL_AND_ATTRIBUTION.md).
+Third-party notices are maintained in [`NOTICE`](NOTICE). Launch readiness for third-party libraries, voice assets, and model downloads is tracked in [`docs/LEGAL_AND_ATTRIBUTION.md`](docs/LEGAL_AND_ATTRIBUTION.md).
