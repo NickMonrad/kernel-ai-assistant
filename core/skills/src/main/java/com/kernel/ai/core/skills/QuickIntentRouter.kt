@@ -108,9 +108,13 @@ class QuickIntentRouter(
      * for "tonight at <time>" and "this evening by <time>" so "watch tonight's game at 7" is not a cue.
      */
     private fun reminderTimeParams(timePhrase: String, dayToken: String?, input: String): Map<String, String> {
+        // The alarm's day-part and clock-idiom reader (#2653, #2654) reads a reminder time too (#2824): "half 3 this arvo" is
+        // 15:30, and "arvo" is afternoon. An hour the afternoon cannot place sets no time, so the reminder asks for one.
+        val phrase = normalizeAlarmDayPartWords(timePhrase)
+        if (unplaceableAfternoonHour(phrase) != null) return emptyMap()
         val day = dayToken?.let(::normalizeDayName)
         val eveningCue = day == "tonight" || hasEveningCue(timePhrase) || eveningCueBeforeTime(input, timePhrase)
-        return reminderScheduleParams(timePhrase, day, eveningCue, clock())
+        return reminderScheduleParams(phrase, day, eveningCue, clock())
     }
 
     /**
@@ -125,15 +129,21 @@ class QuickIntentRouter(
      * [isCalendarBareHour] sends to [reminderTimeParams] (owner 17 Dec).
      */
     private fun remindAlarmParams(raw: String): Map<String, String> =
-        if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
+        if (hasEveningCue(raw) || unplaceableAfternoonHour(normalizeAlarmDayPartWords(raw)) != null) {
+            alarmTimeParams(raw, clock())
+        } else {
+            alarmParams(raw)
+        }
 
     /**
      * True for a bare hour in reminder phrasing with no evening cue ("2", "4", "9 am" is not one). Such a time
      * reads by the calendar's rule, through [reminderTimeParams]: "remind me tomorrow at 2" is 14:00, and
-     * "remind me at 4" said at 17:00 is 16:00 tomorrow, not 04:00.
+     * "remind me at 4" said at 17:00 is 16:00 tomorrow, not 04:00. An afternoon hour it cannot place is not one: the alarm asks (#2824).
      */
     private fun isCalendarBareHour(timePhrase: String): Boolean =
-        !hasEveningCue(timePhrase) && bareHourIn(timePhrase, evening = false) != null
+        !hasEveningCue(timePhrase) &&
+            unplaceableAfternoonHour(normalizeAlarmDayPartWords(timePhrase)) == null &&
+            bareHourIn(timePhrase, evening = false) != null
 
     /** [reminderTimeParams] for a bare hour, with the hours and minutes keys the set_alarm params have always carried. */
     private fun calendarBareHourParams(timePhrase: String, dayToken: String?, input: String): Map<String, String> {
@@ -1257,7 +1267,8 @@ class QuickIntentRouter(
             paramExtractor = { match, input ->
                 mapOf("item" to match.groupValues[1].trim()) + reminderTimeParams(match.groupValues[2].trim(), null, input)
             },
-            requiredSlots = emptyMap(),
+            // A time the reader sets nothing for ("10 arvo" said in a reminder with no afternoon window) asks for the time (#2824).
+            requiredSlots = slotContract("add_reminder"),
         ),
         // "remind me at <time> [on] <day> to <task>" — task-bearing reminder must be routed as
         // add_reminder, NOT set_alarm. Must be before the bare "remind me at/by <time>" set_alarm
@@ -1279,17 +1290,18 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_reminder"),
         ),
-        // "remind me at <time> to <task>" — task-bearing without explicit day (dispatches directly; handler handles missing day)
+        // "remind me at <time> to <task>" — task-bearing without explicit day (dispatches directly; handler handles missing day).
+        // "quarter to 5 this arvo" keeps its clock idiom whole (#2824). A time the reader sets nothing for asks for the time.
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """remind\s+me\s+(?:at|by)\s+(.+?)\s+to\s+(.+)""",
+                """remind\s+me\s+(?:at|by)\s+(.+?(?:\s+to\s+\d{1,2}(?:\s+(?:this\s+)?(?:arvo|afternoon))?)?)\s+to\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
                 mapOf("item" to match.groupValues[2].trim()) + reminderTimeParams(match.groupValues[1].trim(), null, input)
             },
-            requiredSlots = emptyMap(),
+            requiredSlots = slotContract("add_reminder"),
         ),
         // "remind me <day> at <time> to <task>" — task-bearing reminder before time
         IntentPattern(
@@ -6490,16 +6502,6 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * A reminder that names an afternoon hour the afternoon cannot place ("remind me at 9 this arvo", "11 this afternoon") is
-     * not read as a clock: it falls through and never runs (#2653 round 2). The alarm path asks its am or pm instead.
-     */
-    private val REMINDER_HEAD_RE = Regex("""\b(?:remind|reminder)\b""", RegexOption.IGNORE_CASE)
-    private val AFTERNOON_UNPLACEABLE_RE = Regex(
-        """\b(?:7|8|9|10|11|seven|eight|nine|ten|eleven)(?::\d{2})?\s+(?:this\s+(?:arvo|afternoon)|in\s+the\s+(?:arvo|afternoon))\b""",
-        RegexOption.IGNORE_CASE,
-    )
-
     private fun routeWithValues(input: String): RouteResult {
         val lead = RouterLeads.strip(input).text
         // ADR-0023 step 1 (#2788): trailing politeness ("thanks", "thank you", "please") is not part of a value. A payload
@@ -7006,9 +7008,6 @@ class QuickIntentRouter(
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
         val leadStripped = RouterLeads.strip(input)
         val trimmed = if (stripTrailing) RouterLeads.stripTrailingSignOffs(leadStripped.text) else leadStripped.text
-        if (REMINDER_HEAD_RE.containsMatchIn(trimmed) && AFTERNOON_UNPLACEABLE_RE.containsMatchIn(trimmed)) {
-            return RouteResult.FallThrough(input = trimmed)
-        }
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
