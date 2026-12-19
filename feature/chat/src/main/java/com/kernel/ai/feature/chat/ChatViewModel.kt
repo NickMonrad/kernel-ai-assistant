@@ -3916,6 +3916,34 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // #2795: a quick-route match (ClassifierMatch or RegexMatch) with a missing required slot asks for it
+            // through the same slot path NeedsSlot uses, instead of executing with empty params. Opening the pending
+            // slot is what lets the reply be captured and the mic reopen on voice; the handler's own re-ask is a
+            // safety net behind this gate.
+            if (matchedIntent != null &&
+                (routeResult is QuickIntentRouter.RouteResult.RegexMatch ||
+                    routeResult is QuickIntentRouter.RouteResult.ClassifierMatch)
+            ) {
+                val missingSlot = intentContractRegistry.nextMissingSlot(matchedIntent.intentName, matchedIntent.params)
+                if (missingSlot != null) {
+                    reaskEchoPrompt = null
+                    slotFillerManager.startSlotFill(
+                        convId,
+                        PendingSlotRequest(
+                            intentName = matchedIntent.intentName,
+                            existingParams = matchedIntent.params,
+                            missingSlot = missingSlot,
+                        ),
+                    )
+                    appendAssistantMessage(
+                        convId,
+                        slotFillerManager.pendingRequestFor(convId)?.promptMessage ?: "What would you like to say?",
+                        shouldIndex = false,
+                    )
+                    return@launch
+                }
+            }
+
             // #968: a question for one saved value is answered before the model runs, so the stored text reaches
             // the user exactly as saved (the model restated digits from injected memory and corrupted them).
             // #968 saved-value route (#2673: gated while locked with the setting off).

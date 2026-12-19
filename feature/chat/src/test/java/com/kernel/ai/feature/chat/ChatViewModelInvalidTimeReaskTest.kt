@@ -1,0 +1,118 @@
+package com.kernel.ai.feature.chat
+
+import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.SlotFillerManager
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * #2795 — a quick-route match whose required slot is missing (an invalid spoken time leaves set_alarm /
+ * add_reminder without one) opens the slot question through the same path the router's NeedsSlot uses, instead of
+ * executing with empty params. The answer then finishes the intent.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
+
+    // Real slot filler so the gate's pending request and the reply flow are the production ones.
+    override val slotFillerManager = SlotFillerManager(IntentContractRegistry())
+
+    private val convId = "conv-existing"
+
+    /** A router that answers every phrase with [result]. */
+    private fun fixedRouter(result: QuickIntentRouter.RouteResult): QuickIntentRouter {
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        every { router.route(any()) } returns result
+        every { router.routePayload(any(), any()) } returns result
+        return router
+    }
+
+    /** A run_intent skill that records each call, so the test can assert what the slot answer dispatched. */
+    private fun capturingRunIntent(calls: MutableList<SkillCall>): Skill = object : Skill {
+        override val name = "run_intent"
+        override val description = "Test native intent dispatcher"
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            calls += call
+            return SkillResult.Success("Done.")
+        }
+    }
+
+    @Test
+    fun `set_alarm with empty params opens the time slot and the answer creates the alarm`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("set_alarm") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(
+            fixedRouter(QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_alarm", emptyMap()))),
+        )
+        advanceUntilIdle()
+
+        vm.onInputChanged("set an alarm")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // The gate opened the time slot and asked, instead of executing with empty params.
+        assertTrue(slotFillerManager.hasPendingFor(convId), "expected a pending slot: ${vm.getConversationAsText()}")
+        assertTrue(vm.getConversationAsText().contains("time", ignoreCase = true), vm.getConversationAsText())
+        assertEquals(0, calls.size, "must not execute before the time is answered")
+
+        vm.onInputChanged("7am")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(1, calls.size, "expected the alarm to be created once: ${vm.getConversationAsText()}")
+        assertEquals("set_alarm", calls.single().arguments["intent_name"])
+        assertEquals("7am", calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `add_reminder with empty params opens a slot question instead of a dead end`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("add_reminder") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(
+            fixedRouter(QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("add_reminder", emptyMap()))),
+        )
+        advanceUntilIdle()
+
+        vm.onInputChanged("remind me")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // Whichever required slot opens first (item before time), the question is asked and nothing executes.
+        assertTrue(slotFillerManager.hasPendingFor(convId), "expected a pending slot: ${vm.getConversationAsText()}")
+        assertEquals(0, calls.size, "must not execute before the slot is answered")
+    }
+
+    @Test
+    fun `the gate's pending slot makes the chat mic a slot capture, not a dictation`() = runTest(dispatcher) {
+        val vm = createViewModel(
+            fixedRouter(QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_alarm", emptyMap()))),
+        )
+        advanceUntilIdle()
+
+        vm.onInputChanged("set an alarm")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // chatCaptureMode() reads the pending slot name; the gate must have opened one so the mic re-arms.
+        val pendingSlot = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
+        assertEquals("time", pendingSlot)
+        // A time slot captures as Command (the timer rules run on the reply), never Dictation, so the answer is
+        // taken as a slot reply. Free-text slots (e.g. add_reminder's item) capture as SlotReply instead.
+        assertEquals(VoiceCaptureMode.Command, chatCaptureModeFor(pendingSlot, placeDidYouMeanPending = false))
+    }
+}

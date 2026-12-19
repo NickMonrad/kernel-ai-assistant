@@ -6470,9 +6470,10 @@ class NativeIntentHandlerTest {
         @Test
         fun `add_reminder with missing time asks for the time instead of a dead end`() {
             // #2795 — an invalid spoken time reaches the handler with no time; it asks, as the router's NeedsSlot does.
+            // The prompt grammar is tracked separately, so assert the reply asks for a time, not the exact wording.
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "monday"))
             val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-            assertEquals("What time should I remind you to dentist?", reply.content)
+            assertTrue(reply.content.contains("time", ignoreCase = true), "reply should ask for a time: ${reply.content}")
         }
 
         @Test

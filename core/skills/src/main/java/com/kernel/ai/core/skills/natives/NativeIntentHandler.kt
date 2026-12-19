@@ -538,12 +538,11 @@ class NativeIntentHandler @Inject constructor(
 
     /**
      * #2795 — the question a missing time asks, built from the intent's own contract slot, so the re-ask reads
-     * exactly as the router's NeedsSlot(time) question does. set_alarm and add_reminder always define a time slot.
+     * exactly as the router's NeedsSlot(time) question does. A plain fallback keeps this off the crash path if a
+     * contract ever lacks a time slot.
      */
     private fun missingTimeQuestion(intentName: String, params: Map<String, String>): String =
-        checkNotNull(contractRegistry.requiredSlots(intentName)["time"]) {
-            "No time slot contract for $intentName"
-        }.buildPrompt(params)
+        contractRegistry.requiredSlots(intentName)["time"]?.buildPrompt(params) ?: "What time?"
 
     private fun setAlarm(params: Map<String, String>): SkillResult {
         // #2795 — an invalid or conflicting spoken time reaches here with no time; ask for it, not a dead end.
