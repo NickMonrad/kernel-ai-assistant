@@ -3916,6 +3916,34 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // #2795: a RegexMatch quick route with a missing required slot asks for it through the same slot path
+            // NeedsSlot uses, instead of executing with empty params. Opening the pending slot is what lets the reply
+            // be captured and the mic reopen on voice; the handler's own re-ask is a safety net behind this gate.
+            // ClassifierMatch is deliberately excluded: the classifier only names the intent and always carries empty
+            // params, so gating it would ask for the first slot on every classifier hit instead of handing the full
+            // sentence to the model (which extracts the params). Those keep main's behaviour, including the
+            // create_calendar_event hand-off below.
+            if (matchedIntent != null && routeResult is QuickIntentRouter.RouteResult.RegexMatch) {
+                val missingSlot = intentContractRegistry.nextMissingSlot(matchedIntent.intentName, matchedIntent.params)
+                if (missingSlot != null) {
+                    reaskEchoPrompt = null
+                    slotFillerManager.startSlotFill(
+                        convId,
+                        PendingSlotRequest(
+                            intentName = matchedIntent.intentName,
+                            existingParams = matchedIntent.params,
+                            missingSlot = missingSlot,
+                        ),
+                    )
+                    appendAssistantMessage(
+                        convId,
+                        slotFillerManager.pendingRequestFor(convId)?.promptMessage ?: "What would you like to say?",
+                        shouldIndex = false,
+                    )
+                    return@launch
+                }
+            }
+
             // #968: a question for one saved value is answered before the model runs, so the stored text reaches
             // the user exactly as saved (the model restated digits from injected memory and corrupted them).
             // #968 saved-value route (#2673: gated while locked with the setting off).
