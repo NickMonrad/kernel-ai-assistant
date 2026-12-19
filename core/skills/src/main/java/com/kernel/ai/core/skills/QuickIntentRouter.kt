@@ -6295,22 +6295,34 @@ class QuickIntentRouter(
     private val MAKE_SURE_DEVICE_RE = Regex("""^make\s+sure\s+(?:(?:the|my|that|this)\s+)?(.+?)\s+(?:is|are)$""", RegexOption.IGNORE_CASE)
 
     /**
-     * #2742: a verb with a joined object list, "turn on the torch and the lights", "turn the torch and the lights off". A tail
-     * that opens with a command verb is a second command ("remind me to turn off the oven and call mum"), not an object.
-     * ICU-safe: no lookbehind, no inline flags.
+     * #2742 (round 3): a device clause with a joined object list, anchored to the START of a clause after any leads:
+     * "turn on the torch and the lights", "switch off the tv and the lights", "put the heater and fan on", "make sure the
+     * lights and the fan are off". A verb inside a label or purpose ("set a timer to turn off the oven and the hob") is not
+     * a device clause. An alarm or timer object is not a device ("turn off the alarm and go back to sleep"). A tail that
+     * opens with a command verb ("turn on the fan and call mum") is not an object either. ICU-safe: no lookbehind, no
+     * inline flags, no possessive quantifiers.
      */
-    private val JOINED_OBJECT_LIST_RE = Regex(
-        """\b(?:turn|switch|put|shut)\s+(?:on\s+|off\s+)?(?:(?:the|my|that|this)\s+)?\w+(?:\s+\w+)?\s+and\s+""" +
+    private val JOINED_DEVICE_CLAUSE_RE = Regex(
+        """^(?:(?:please|can\s+you|could\s+you|would\s+you|will\s+you|hey|ok|okay|jandal|just|and|then|also)\s*,?\s+)*""" +
+            """(?:""" +
+            """(?:turn|switch|put|shut)\s+(?:on\s+|off\s+)?""" +
+            """(?!(?:(?:the|my|that|this)\s+)?(?:alarms?|timers?|reminders?)\b)""" +
+            """(?:(?:the|my|that|this)\s+)?\w+(?:\s+\w+)?\s+and\s+""" +
             """(?!(?:call|text|message|remind|set|add|open|play|send|take|tell|ring|check|start|stop|cancel|find|search|book|""" +
             """dial|note|remember|navigate|show|read|write|email|buy|get|wake|snooze|delete|create|convert|calculate|""" +
-            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock|turn|go|come|leave|stay|sleep|try|head|rest)\b)(?:(?:the|my|that|this|a|an)\s+)?\w+""",
+            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock|turn)\b)""" +
+            """(?:(?:the|my|that|this|a|an)\s+)?\w+""" +
+            """|make\s+sure\s+(?:(?:the|my)\s+\w+(?:\s+\w+)?\s+and\s+(?:the|my)\s+\w+""" +
+            """|(?:the|my)\s+[\w ]+?\s+(?:is|are)\s+(?:on|off)\s+and\s+(?:the|my)\s)""" +
+            """)""",
         RegexOption.IGNORE_CASE,
     )
 
     /**
-     * #2742 review (round 2): a joined object list ("turn on the fan and the heater") is never half-run. When the joined-list
-     * pattern matches the turn and the route the turn would take is not a payload intent, the whole turn falls through, so a
-     * device clause followed by another command ("... then set a timer") drops nothing. A payload keeps its route.
+     * #2742 review (round 2, narrowed in round 3): a joined device list never half-runs. When a clause of the turn is a device
+     * clause with a joined object list, and the route the turn would take is not a payload intent, the whole turn falls
+     * through, so a device clause followed by another command ("... then set a timer") drops nothing. The check runs on each
+     * clause from the splitter, not on the whole turn. A payload keeps its route.
      */
     private fun isJoinedDeviceList(input: String, result: RouteResult): Boolean {
         val name = when (result) {
@@ -6320,7 +6332,9 @@ class QuickIntentRouter(
         }
         // A payload intent (a text, note, memory, reminder, list item or email) keeps the dictated words.
         if (name in PAYLOAD_OUTPUT_INTENTS || name == "send_email") return false
-        return JOINED_OBJECT_LIST_RE.containsMatchIn(input)
+        // The whole turn is anchored too: the splitter cuts "turn on the light and close the blinds" at "and close".
+        if (JOINED_DEVICE_CLAUSE_RE.containsMatchIn(input.trim())) return true
+        return RouterClauses.split(input.trim()).any { JOINED_DEVICE_CLAUSE_RE.containsMatchIn(it.trim()) }
     }
 
     /** Intents that a payload frame itself produces (a reminder, a list or memory entry, a draft). They never count as a run. */
