@@ -3267,8 +3267,10 @@ class NativeIntentHandler @Inject constructor(
             }
             val spokenSummary = when {
                 result.isApproximate -> {
-                    // An explicit round(x, n) speaks its own scale instead of re-rounding (#2765 review).
-                    val spoken = if (result.fixedScale != null) {
+                    // An explicit round(x, n) speaks its own scale instead of re-rounding, but only
+                    // below one million: from there the speech normaliser reads 7+ digit runs one
+                    // digit at a time, so large values keep the scale-word path (#2765 review).
+                    val spoken = if (result.fixedScale != null && result.value.abs() < ARITHMETIC_MILLION) {
                         result.value.toPlainString()
                     } else {
                         formatSpokenApproximateArithmetic(result.value)
@@ -3319,7 +3321,18 @@ class NativeIntentHandler @Inject constructor(
                     twoDp.stripTrailingZeros().toPlainString()
                 }
             }
-            else -> value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+            else -> {
+                val rounded = value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros()
+                if (magnitude < ARITHMETIC_TINY_LIMIT) {
+                    // Below one millionth a plain string is a run of "oh"s; speak the exponent
+                    // instead (#2765 review).
+                    val exponent = rounded.precision() - rounded.scale() - 1
+                    val mantissa = rounded.movePointRight(-exponent)
+                    "${mantissa.toPlainString()} times ten to the minus ${-exponent}"
+                } else {
+                    rounded.toPlainString()
+                }
+            }
         }
     }
 
@@ -3346,6 +3359,7 @@ class NativeIntentHandler @Inject constructor(
     private val ARITHMETIC_TRILLION = BigDecimal("1000000000000")
     private val ARITHMETIC_QUADRILLION = BigDecimal("1000000000000000")
     private val ARITHMETIC_QUINTILLION = BigDecimal("1000000000000000000")
+    private val ARITHMETIC_TINY_LIMIT = BigDecimal("1E-6")
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
     // source/target keys (#2176). The first non-blank alias wins.

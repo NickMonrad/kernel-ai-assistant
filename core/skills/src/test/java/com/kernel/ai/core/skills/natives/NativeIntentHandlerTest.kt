@@ -5144,6 +5144,24 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `calculate_arithmetic speaks large explicit rounds with scale words`() {
+        assertEquals("The result is approximately 33.3 million.", arithmeticSpoken("round(10^8/3, 0)"))
+        assertEquals("The result is approximately 3330000 quintillion.", arithmeticSpoken("round(10^25/3, 1)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny results with an exponent instead of a run of ohs`() {
+        assertEquals(
+            "The result is approximately 3.33 times ten to the minus 21.",
+            arithmeticSpoken("1 / (3 * 10^20)"),
+        )
+        assertEquals(
+            "The result is approximately 8.88 times ten to the minus 16.",
+            arithmeticSpoken("2^-50"),
+        )
+    }
+
+    @Test
     fun `calculate_arithmetic keeps two-decimal spoken summary for normal approximate results`() {
         assertEquals("The result is approximately 4.58.", arithmeticSpoken("sqrt(21)"))
     }

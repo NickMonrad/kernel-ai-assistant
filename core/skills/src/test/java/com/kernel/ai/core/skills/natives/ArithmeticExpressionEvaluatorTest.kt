@@ -56,6 +56,21 @@ class ArithmeticExpressionEvaluatorTest {
     }
 
     @Test
+    fun `evaluate floors and ceils exact halves`() {
+        assertEquals("3", ArithmeticExpressionEvaluator.evaluate("floor(7/2)").value.toPlainString())
+        assertEquals("-4", ArithmeticExpressionEvaluator.evaluate("floor(-7/2)").value.toPlainString())
+        assertEquals("4", ArithmeticExpressionEvaluator.evaluate("ceil(7/2)").value.toPlainString())
+    }
+
+    @Test
+    fun `evaluate does not snap genuinely non-integer values to the nearest whole number`() {
+        val result = ArithmeticExpressionEvaluator.evaluate("floor(2 - 1/(3*10^13))")
+
+        assertEquals("1", result.value.toPlainString())
+        assertTrue(result.isApproximate)
+    }
+
+    @Test
     fun `evaluate caps exact fractional results at sixteen significant figures`() {
         val result = ArithmeticExpressionEvaluator.evaluate("2^-50")
 
