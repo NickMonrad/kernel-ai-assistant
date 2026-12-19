@@ -7,23 +7,26 @@ import java.util.Locale
 
 internal object ArithmeticExpressionEvaluator {
     private const val MAX_INPUT_LENGTH = 256
-    private const val APPROXIMATE_SCALE = 16
     private const val MAX_ROUND_SCALE = 16
     private const val MAX_EXPONENT = 1000
 
     // Inexact values carry rounding noise (10/3*3 is 9.99999...); floor/ceil snap to the nearest
     // integer when within this relative tolerance so the noise does not drop a whole number
-    // (#2765). The tolerance scales with the value: division noise (at most 5e-17 per division)
-    // is amplified by exact multipliers (1/3*3000 is 1e-13 from 1000), so a fixed absolute
-    // tolerance misses it, while max(|x|, 1) * 1e-15 stays far below the 3.3e-14 distance of
-    // genuinely non-integer values such as 2 - 1/(3*10^13), which must still floor to 1. Only
-    // inexact operands are snapped; exact operands floor/ceil exactly.
-    private val FLOOR_SNAP_RELATIVE_TOLERANCE = BigDecimal("1E-15")
+    // (#2765). Division keeps 50 significant digits, so its noise is at most ~5e-50 relative and
+    // stays far below max(|x|, 1) * 1e-40 even after exact multipliers amplify it (10^20/3*3 is
+    // 1e-30 from 10^20), while genuinely non-integer values such as 2 - 1/(3*10^13) sit 3.3e-14
+    // from 2, far above the 2e-40 tolerance. Only inexact operands are snapped; exact operands
+    // floor/ceil exactly.
+    private val FLOOR_SNAP_RELATIVE_TOLERANCE = BigDecimal("1E-40")
 
     // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap them
     // at this many significant figures (#2765).
     private const val MAX_EXACT_PRECISION = 16
     private val APPROXIMATE_CONTEXT = MathContext.DECIMAL128
+
+    // Inexact division uses relative precision: a fixed decimal scale rounds tiny quotients
+    // (1 / (3 * 10^20)) to zero and misplaces large ones (#2765 review).
+    private val DIVISION_CONTEXT = MathContext(50, RoundingMode.HALF_EVEN)
 
     data class Result(
         val value: BigDecimal,
@@ -303,16 +306,7 @@ internal object ArithmeticExpressionEvaluator {
             return try {
                 EvaluatedNumber(left.number.divide(right.number), left.exact && right.exact)
             } catch (_: ArithmeticException) {
-                val approximate = left.number.divide(right.number, APPROXIMATE_SCALE, RoundingMode.HALF_UP)
-                // A quotient below the fixed scale rounds away to zero (1 / (3 * 10^20)); keep
-                // significant figures instead so the written formatter still has digits to show
-                // (#2765).
-                val shown = if (approximate.signum() == 0) {
-                    left.number.divide(right.number, APPROXIMATE_CONTEXT)
-                } else {
-                    approximate
-                }
-                EvaluatedNumber(shown, exact = false)
+                EvaluatedNumber(left.number.divide(right.number, DIVISION_CONTEXT), exact = false)
             }
         }
 

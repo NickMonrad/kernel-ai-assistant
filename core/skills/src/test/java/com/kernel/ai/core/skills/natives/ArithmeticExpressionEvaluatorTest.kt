@@ -35,7 +35,7 @@ class ArithmeticExpressionEvaluatorTest {
     fun `evaluate marks non terminating division as approximate`() {
         val result = ArithmeticExpressionEvaluator.evaluate("1 / 3")
 
-        assertEquals("0.3333333333333333", result.value.toPlainString())
+        assertEquals("0.33333333333333333333333333333333333333333333333333", result.value.toPlainString())
         assertTrue(result.isApproximate)
     }
 
@@ -72,6 +72,16 @@ class ArithmeticExpressionEvaluatorTest {
     }
 
     @Test
+    fun `evaluate floors and ceils large inexact values without snapping genuine fractions`() {
+        assertEquals("1000000000000000", ArithmeticExpressionEvaluator.evaluate("floor(10^15+2/3)").value.toPlainString())
+        assertEquals("100000000000000000", ArithmeticExpressionEvaluator.evaluate("floor(10^17+2/3)").value.toPlainString())
+        assertEquals("100000000000000001", ArithmeticExpressionEvaluator.evaluate("ceil(10^17+1/3)").value.toPlainString())
+        assertEquals("33333333333333334", ArithmeticExpressionEvaluator.evaluate("ceil(10^17/3)").value.toPlainString())
+        assertEquals("1000000000000000000", ArithmeticExpressionEvaluator.evaluate("floor(10^18+1/3)").value.toPlainString())
+        assertEquals("-10", ArithmeticExpressionEvaluator.evaluate("floor(-10/3*3)").value.toPlainString())
+    }
+
+    @Test
     fun `evaluate does not snap genuinely non-integer values to the nearest whole number`() {
         val result = ArithmeticExpressionEvaluator.evaluate("floor(2 - 1/(3*10^13))")
 
@@ -91,7 +101,7 @@ class ArithmeticExpressionEvaluatorTest {
     fun `evaluate keeps significant figures for quotients below the approximate scale`() {
         val result = ArithmeticExpressionEvaluator.evaluate("1 / (3 * 10^20)")
 
-        assertEquals("3.333333333333333333333333333333333E-21", result.value.toString())
+        assertEquals("3.3333333333333333333333333333333333333333333333333E-21", result.value.toString())
         assertTrue(result.isApproximate)
     }
 
