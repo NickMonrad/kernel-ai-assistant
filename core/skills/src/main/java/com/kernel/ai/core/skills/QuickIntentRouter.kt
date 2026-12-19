@@ -6286,8 +6286,15 @@ class QuickIntentRouter(
      * keeps its intent and values. Only when that copy gives no command (fall-through, or a non-slot result) is the
      * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
      */
+    private fun keepsPayloadWords(lead: String): Boolean =
+        FORGET_MEMORY_RE.matchEntire(lead.trim()) != null || RouterClauses.split(lead).any { payloadTails(it).isNotEmpty() }
+
     private fun routeWithValues(input: String): RouteResult {
-        val valued = routeUnguarded(RouterLeads.strip(input).text, stripTrailing = false)
+        val lead = RouterLeads.strip(input).text
+        // ADR-0023 step 1 (#2788): trailing politeness ("thanks", "thank you", "please") is not part of a value. A payload
+        // (a message body, a note, a reminder task, a forgotten memory) keeps its words, so the politeness strip skips it.
+        val body = if (keepsPayloadWords(lead)) lead else RouterLeads.stripTrailingPolite(lead)
+        val valued = routeUnguarded(body, stripTrailing = false)
         if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return endSlotsAtBoundary(valued)
         return routeUnguarded(input)
     }

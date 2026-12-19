@@ -42,9 +42,36 @@ object RouterLeads {
      * multi-word forms come first so the leftmost match takes the whole phrase ("cheers mate").
      */
     private val TRAILING_SIGN_OFF_RE = Regex(
-        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|sweet\s+as|no\s+worries|all\s+good|ka\s+pai|or\s+what|chur|cheers|ta|eh|yeah|mate|thanks|sorry|bro|cuz|aye|kapai|please|um|then)[\s,.!?;]*$""",
+        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|sweet\s+as|no\s+worries|all\s+good|ka\s+pai|or\s+what|chur|thank\s+you|cheers|ta|eh|yeah|mate|thanks|sorry|bro|cuz|aye|kapai|please|um|then)[\s,.!?;]*$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /**
+     * Trailing politeness only: "please", "pls", "thanks", "thank you", "cheers", "ta". The valued copy of a route
+     * strips these (see [stripTrailingPolite]); other sign-offs ("sorry", "mate") stay, as they can be content.
+     */
+    private val TRAILING_POLITE_RE = Regex(
+        """(?:^|[\s,])(?:thank\s+you|thanks|please|pls|cheers|ta)[\s,.!?;]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Leading thanks with a comma or "and" after it: "thanks, now set an alarm for 7", "thank you, and add eggs too".
+     * "thanks Jandal" and a bare "thank you" are not leads: they fall through as typed.
+     */
+    private val THANKS_LEAD_RE = Regex("""^(?:thank\s+you|thanks)(?:,\s*(?:and\s+)?|\s+and\s+)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "add milk please to the shopping list" and "put eggs thanks on the list": a politeness word between an add or put
+     * command's item and its list preposition. The word is not part of the item (the item is "milk").
+     */
+    private val MID_LIST_POLITE_RE = Regex(
+        """^((?:add|put|chuck|stick|bung|pop|toss)\s+.+?)\s+(?:please|pls|thanks|cheers)\s+((?:to|on|onto|into)\s+.+)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The polite words a lead or trailing step strips. Shared with AnaphoricListAddResolver's per-item tails. */
+    val POLITE_TAIL_WORDS: List<String> = listOf("please", "pls", "thanks", "thank you")
 
     private val WHITESPACE_RE = Regex("""\s+""")
 
@@ -53,7 +80,7 @@ object RouterLeads {
      * "play thanks", "turn on Mate", "I said sorry". The guard keeps the word in the matching copy as well.
      */
     private val BINDING_WORDS = setOf(
-        "my", "for", "the", "nah", "is", "was", "are", "am", "be", "called", "named", "say", "says", "said", "saying",
+        "my", "for", "the", "nah", "is", "was", "are", "am", "be", "called", "named", "album", "say", "says", "said", "saying",
         "call", "ring", "phone", "text", "play", "to", "a", "an", "of", "with", "and", "your", "his", "her", "our",
         "their", "i'm", "i’m",
     )
@@ -78,7 +105,7 @@ object RouterLeads {
         var current = stripWake(input)
         var polite = false
         for (step in 0 until MAX_LEAD_STEPS) {
-            val match = listOf(GREETING_RE, FILLER_RE, POLITE_RE)
+            val match = listOf(GREETING_RE, FILLER_RE, POLITE_RE, THANKS_LEAD_RE)
                 .firstNotNullOfOrNull { regex -> regex.find(current) }
                 ?: break
             val rest = current.substring(match.value.length).trim()
@@ -87,6 +114,7 @@ object RouterLeads {
             if (POLITE_QUESTION_LEAD_RE.containsMatchIn(match.value)) polite = true
             current = stripWake(rest)
         }
+        current = MID_LIST_POLITE_RE.replace(current, "$1 $2")
         return Result(text = current, politeQuestion = polite)
     }
 
@@ -96,10 +124,19 @@ object RouterLeads {
      * punctuation included ("p.m." and a closing "?" stay). If stripping would leave nothing, [text] is returned
      * unchanged, so a bare "ta" still reaches the router.
      */
-    fun stripTrailingSignOffs(text: String): String {
+    fun stripTrailingSignOffs(text: String): String = stripTrailing(text, TRAILING_SIGN_OFF_RE)
+
+    /**
+     * Removes trailing politeness only ([TRAILING_POLITE_RE]), with the same binding and message-body guards as
+     * [stripTrailingSignOffs]. The router's valued copy uses it, so "add milk to shopping list thanks" keeps its list
+     * add and "what's the weather, thank you" its weather route.
+     */
+    fun stripTrailingPolite(text: String): String = stripTrailing(text, TRAILING_POLITE_RE)
+
+    private fun stripTrailing(text: String, signOffRe: Regex): String {
         var current = text
         while (true) {
-            val match = TRAILING_SIGN_OFF_RE.find(current) ?: break
+            val match = signOffRe.find(current) ?: break
             val before = current.substring(0, match.range.first)
             if (MESSAGE_BODY_RE.containsMatchIn(before)) break
             val words = before.trim().split(WHITESPACE_RE).filter { it.isNotEmpty() }.map { it.trimEnd(',', ';').lowercase() }
