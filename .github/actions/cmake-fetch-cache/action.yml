@@ -1,0 +1,42 @@
+name: Restore core:voice CMake sources
+description: >-
+  Restores the Phonemis and Verbalis source trees that core/voice's CMake build would otherwise download from
+  GitHub on every job (#2779). The cache key is the hash of core/voice/src/main/cpp/CMakeLists.txt, which holds
+  the commit and SHA-256 pins. On a miss the sources are downloaded with retries and checked against those
+  pins. The action then exports FETCHCONTENT_SOURCE_DIR_* so CMake skips its own download. Run after checkout.
+inputs:
+  save:
+    description: Save the cache on a miss. Set to 'false' in jobs that hold Play secrets (restore-only).
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Restore FetchContent sources
+      id: restore
+      uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+      with:
+        path: ${{ runner.temp }}/fetchcontent-sources
+        key: cmake-fetch-sources-${{ runner.os }}-${{ hashFiles('core/voice/src/main/cpp/CMakeLists.txt') }}
+
+    - name: Download FetchContent sources (cache miss)
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        bash "$GITHUB_ACTION_PATH/fetch-sources.sh" \
+          core/voice/src/main/cpp/CMakeLists.txt "$RUNNER_TEMP/fetchcontent-sources"
+
+    - name: Save FetchContent sources
+      if: inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
+      with:
+        path: ${{ runner.temp }}/fetchcontent-sources
+        key: cmake-fetch-sources-${{ runner.os }}-${{ hashFiles('core/voice/src/main/cpp/CMakeLists.txt') }}
+
+    - name: Point CMake at the sources
+      shell: bash
+      run: |
+        {
+          echo "FETCHCONTENT_SOURCE_DIR_PHONEMIS=$RUNNER_TEMP/fetchcontent-sources/phonemis"
+          echo "FETCHCONTENT_SOURCE_DIR_VERBALIS=$RUNNER_TEMP/fetchcontent-sources/verbalis"
+        } >> "$GITHUB_ENV"
