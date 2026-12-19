@@ -68,7 +68,6 @@ sealed interface ChatUiState {
         val isDownloading: Boolean,
         /** Per-model download progress, ordered by priority (required first). */
         val modelProgress: List<ModelDownloadProgress> = emptyList(),
-        val hfAuthenticated: Boolean = false,
         val downloadSources: Map<KernelModel, DownloadSource> = emptyMap(),
         val gatedStatuses: Map<KernelModel, GatedModelStatus> = emptyMap(),
         /**

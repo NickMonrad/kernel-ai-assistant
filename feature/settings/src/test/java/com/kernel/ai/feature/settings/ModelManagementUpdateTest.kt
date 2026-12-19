@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModelStore
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.DownloadSource
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.DownloadNetworkChoice
@@ -49,7 +48,6 @@ import org.junit.jupiter.api.io.TempDir
 class ModelManagementUpdateTest {
     private val downloadManager = mockk<ModelDownloadManager>(relaxed = true)
     private val modelPreferences = mockk<ModelPreferences>(relaxed = true)
-    private val authRepository = mockk<HuggingFaceAuthRepository>(relaxed = true)
     private val persona = mockk<JandalPersona>(relaxed = true)
     private val gatedStatusRepository = mockk<GatedModelStatusRepository>(relaxed = true)
     private val voicePacks = mockk<SherpaVoicePackDownloadManager>(relaxed = true)
@@ -70,8 +68,6 @@ class ModelManagementUpdateTest {
         every { downloadManager.downloadStates } returns MutableStateFlow(emptyMap())
         every { downloadManager.downloadSources } returns MutableStateFlow(emptyMap())
         every { downloadManager.deviceTier } returns HardwareTier.MID_RANGE
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
-        every { authRepository.username } returns MutableStateFlow(null)
         every { modelPreferences.preferredConversationModel } returns flowOf(null)
         every { persona.personaMode } returns MutableStateFlow(PersonaMode.HALF)
         every { gatedStatusRepository.get(any()) } returns flowOf(GatedModelStatus.NONE)
@@ -99,7 +95,6 @@ class ModelManagementUpdateTest {
         val viewModel = ModelManagementViewModel(
             modelDownloadManager = downloadManager,
             modelPreferences = modelPreferences,
-            authRepository = authRepository,
             jandalPersona = persona,
             gatedModelStatusRepository = gatedStatusRepository,
             context = context,
@@ -122,7 +117,6 @@ class ModelManagementUpdateTest {
     private fun newViewModel(): ModelManagementViewModel = ModelManagementViewModel(
         modelDownloadManager = downloadManager,
         modelPreferences = modelPreferences,
-        authRepository = authRepository,
         jandalPersona = persona,
         gatedModelStatusRepository = gatedStatusRepository,
         context = context,

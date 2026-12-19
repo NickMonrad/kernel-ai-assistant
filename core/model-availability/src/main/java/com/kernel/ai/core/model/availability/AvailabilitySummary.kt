@@ -25,7 +25,6 @@ data class AvailabilitySummary(
 fun computeAvailabilitySummary(
     models: List<KernelModel>,
     downloadStates: Map<KernelModel, DownloadState>,
-    hfAuth: Boolean,
     downloadSources: Map<KernelModel, DownloadSource> = emptyMap(),
     gatedStatuses: Map<KernelModel, GatedModelStatus> = emptyMap(),
 ): AvailabilitySummary {
@@ -40,7 +39,6 @@ fun computeAvailabilitySummary(
         val gatedStatus = gatedStatuses[model] ?: GatedModelStatus.NONE
         val availability = state.toAvailability(
             model = model,
-            hfAuth = hfAuth,
             source = source,
             gated = gatedStatus,
         )

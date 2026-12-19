@@ -41,8 +41,6 @@ const val KEY_REMAINING_MS = "remaining_ms"
 const val KEY_ERROR_MESSAGE = "error_message"
 const val KEY_ERROR = "error"
 const val KEY_ERROR_CODE = "error_code"
-/** Optional HuggingFace Bearer token — present when downloading a gated model. */
-const val KEY_HF_ACCESS_TOKEN = "hf_access_token"
 /** Optional pinned SHA-256 (lowercase or uppercase hex) of the finished file; a mismatch fails the download. */
 const val KEY_SHA256 = "sha256"
 
@@ -86,7 +84,6 @@ class ModelDownloadWorker(
         }
         val displayName = inputData.getString(KEY_MODEL_DISPLAY_NAME) ?: fileName
         val totalBytes = inputData.getLong(KEY_TOTAL_BYTES, 0L)
-        val hfAccessToken = inputData.getString(KEY_HF_ACCESS_TOKEN)
 
         val modelsDir = (applicationContext.getExternalFilesDir("models")
             ?: File(applicationContext.filesDir, "models")).also { it.mkdirs() }
@@ -105,7 +102,6 @@ class ModelDownloadWorker(
                 outputFile = outputFile,
                 totalBytes = totalBytes,
                 displayName = displayName,
-                hfAccessToken = hfAccessToken,
                 expectedSha256 = inputData.getString(KEY_SHA256),
             )
             Log.i(TAG, "Download complete: ${outputFile.absolutePath}")
@@ -125,14 +121,11 @@ class ModelDownloadWorker(
         outputFile: File,
         totalBytes: Long,
         displayName: String,
-        hfAccessToken: String? = null,
         expectedSha256: String? = null,
     ) {
         // Resume from partial download if tmp file exists
         val resumeFrom = tmpFile.length()
         val headers = buildMap {
-            // Attach Bearer token for gated HuggingFace models
-            if (!hfAccessToken.isNullOrBlank()) put("Authorization", "Bearer $hfAccessToken")
             if (resumeFrom > 0) {
                 Log.i(TAG, "Resuming from byte $resumeFrom for $displayName")
                 put("Range", "bytes=$resumeFrom-")

@@ -260,7 +260,6 @@ fun defaultActionLabel(state: ModelAvailabilityState): String? = when (state) {
     is ModelAvailabilityState.Ready -> "Update"
     is ModelAvailabilityState.Preparing -> if (state.isAutoQueued) null else "Cancel"
     is ModelAvailabilityState.ActionRequired -> when (state.reason) {
-        is ActionReason.SignInRequired -> "Sign in to HuggingFace"
         is ActionReason.LicenseRequired -> "Accept license"
         is ActionReason.ApprovalPending -> null
         is ActionReason.AccessApprovalRequired -> "Request access"

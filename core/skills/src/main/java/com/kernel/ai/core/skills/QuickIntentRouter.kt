@@ -6281,13 +6281,27 @@ class QuickIntentRouter(
         (name in CLOCK_REQUEST_INTENTS && RouterFrames.startsWithClockVerb(tail)) ||
             (name == "create_calendar_event" && RouterFrames.startsWithCalendarVerb(tail))
 
+    private val BARE_NOTE_HEAD_RE = Regex(
+        """(?:(?:take|make|write|save|add|create)\s+(?:a\s+|an\s+)?)?(?:note|memory)""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /**
      * Routes the lead-stripped copy first, sign-offs kept, so a trailing word that is content ("play the album Sorry")
      * keeps its intent and values. Only when that copy gives no command (fall-through, or a non-slot result) is the
      * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
      */
+    private fun keepsPayloadWords(lead: String): Boolean =
+        FORGET_MEMORY_RE.matchEntire(lead.trim()) != null || RouterClauses.split(lead).any { payloadTails(it).isNotEmpty() }
+
     private fun routeWithValues(input: String): RouteResult {
-        val valued = routeUnguarded(RouterLeads.strip(input).text, stripTrailing = false)
+        val lead = RouterLeads.strip(input).text
+        // ADR-0023 step 1 (#2788): trailing politeness ("thanks", "thank you", "please") is not part of a value. A payload
+        // (a message body, a note, a reminder task, a forgotten memory) keeps its words, so the politeness strip skips it.
+        val stripped = RouterLeads.stripTrailingPolite(lead)
+        // A note or memory whose whole content is the polite phrase keeps it: "note thank you" is the content "thank you".
+        val body = if (keepsPayloadWords(lead) || BARE_NOTE_HEAD_RE.matches(stripped.trim())) lead else stripped
+        val valued = routeUnguarded(body, stripTrailing = false)
         if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return endSlotsAtBoundary(valued)
         return routeUnguarded(input)
     }

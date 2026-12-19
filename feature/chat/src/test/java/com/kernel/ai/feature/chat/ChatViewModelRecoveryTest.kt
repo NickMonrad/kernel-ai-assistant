@@ -53,7 +53,6 @@ import com.kernel.ai.core.voice.VoiceSpeakRequest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.google.ai.edge.litertlm.ToolProvider
 import io.mockk.coEvery
 import io.mockk.verify
@@ -115,7 +114,6 @@ class ChatViewModelRecoveryTest {
     private val nzTruthSeedingService: NzTruthSeedingService = mockk(relaxed = true)
     private val verboseLoggingPreferenceUseCase: VerboseLoggingPreferenceUseCase = mockk(relaxed = true)
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val gatedModelStatusRepository: GatedModelStatusRepository = mockk(relaxed = true)
@@ -161,7 +159,6 @@ class ChatViewModelRecoveryTest {
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
 
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -212,7 +209,6 @@ class ChatViewModelRecoveryTest {
         nzTruthSeedingService = nzTruthSeedingService,
         verboseLoggingPreferenceUseCase = verboseLoggingPreferenceUseCase,
         gatedModelStatusRepository = gatedModelStatusRepository,
-        authRepository = authRepository,
         startListeningCuePlayer = startListeningCuePlayer,
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,

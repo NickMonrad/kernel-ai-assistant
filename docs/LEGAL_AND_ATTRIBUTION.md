@@ -49,7 +49,6 @@ These direct dependencies are declared in `gradle/libs.versions.toml`. Release n
 | Hilt / Dagger | `com.google.dagger:hilt-android` | Apache-2.0 | Include runtime library notice; compiler is build-time only. |
 | Kotlin coroutines | `kotlinx-coroutines-android` | Apache-2.0 | Include runtime notice. |
 | OkHttp | `com.squareup.okhttp3:okhttp` | Apache-2.0 | Include runtime notice; also disclose network-backed skills using it. |
-| AppAuth Android | `net.openid:appauth` | Apache-2.0 | Include runtime notice; document Hugging Face OAuth usage. |
 | AndroidX Security Crypto | `androidx.security:security-crypto` | Apache-2.0 | Include runtime notice if bundled. |
 | Apache Commons Compress | `org.apache.commons:commons-compress` | Apache-2.0 | Include runtime notice if bundled; used for archive extraction. |
 | Google Play Services Location | `com.google.android.gms:play-services-location` | Google Play services / SDK terms, not normal OSS | Include privacy disclosure for location use; generated OSS notice may not apply. |

@@ -9,22 +9,20 @@ import com.kernel.ai.core.inference.download.KernelModel
  *
  * Truth table (see docs/model-availability-ux-patterns.md):
  *
- * | DownloadState        | isBundled | isGated | hfAuth | source       | gated           | → Result                          |
- * |----------------------|-----------|---------|--------|--------------|-----------------|-----------------------------------|
- * | Downloaded(*)        | any       | any     | any    | any          | any             | Ready                             |
- * | NotDownloaded        | true      | any     | any    | any          | any             | Ready                             |
- * | Downloading(p)       | any       | any     | any    | any          | any             | Preparing(p, source == AUTO_QUEUED)|
- * | NotDownloaded        | false     | true    | false  | any          | any             | ActionRequired(SignInRequired)    |
- * | NotDownloaded        | false     | true    | true   | any          | APPROVAL_PENDING | ActionRequired(ApprovalPending)  |
- * | NotDownloaded        | false     | true    | true   | any          | ACCESS_DENIED   | Unavailable(AccessDenied)         |
- * | NotDownloaded        | false     | false   | any    | AUTO_QUEUED  | any             | Preparing(0f, isAutoQueued = true)|
- * | NotDownloaded        | false     | false   | any    | USER_INITIATED| any             | (no badge — primary action only)  |
- * | Error(licence=T)     | any       | any     | any    | any          | any             | ActionRequired(LicenseRequired)   |
- * | Error(message)       | any       | any     | any    | any          | any             | ActionRequired(DownloadFailed(msg))|
+ * | DownloadState        | isBundled | isGated | source       | gated           | → Result                          |
+ * |----------------------|-----------|---------|--------------|-----------------|-----------------------------------|
+ * | Downloaded(*)        | any       | any     | any          | any             | Ready                             |
+ * | NotDownloaded        | true      | any     | any          | any             | Ready                             |
+ * | Downloading(p)       | any       | any     | any          | any             | Preparing(p, source == AUTO_QUEUED)|
+ * | NotDownloaded        | false     | true    | any          | APPROVAL_PENDING | ActionRequired(ApprovalPending)  |
+ * | NotDownloaded        | false     | true    | any          | ACCESS_DENIED   | Unavailable(AccessDenied)         |
+ * | NotDownloaded        | false     | false   | AUTO_QUEUED  | any             | Preparing(0f, isAutoQueued = true)|
+ * | NotDownloaded        | false     | false   | USER_INITIATED| any             | (no badge — primary action only)  |
+ * | Error(licence=T)     | any       | any     | any          | any             | ActionRequired(LicenseRequired)   |
+ * | Error(message)       | any       | any     | any          | any             | ActionRequired(DownloadFailed(msg))|
  */
 fun DownloadState.toAvailability(
     model: KernelModel,
-    hfAuth: Boolean,
     source: DownloadSource = DownloadSource.USER_INITIATED,
     gated: GatedModelStatus = GatedModelStatus.NONE,
 ): ModelAvailabilityState {
@@ -37,7 +35,6 @@ fun DownloadState.toAvailability(
         is DownloadState.NotDownloaded -> notDownloadedAvailability(
             isBundled = model.isBundled,
             isGated = model.isGated,
-            hfAuth = hfAuth,
             source = source,
             gated = gated,
         )
@@ -54,13 +51,11 @@ fun DownloadState.toAvailability(
 internal fun notDownloadedAvailability(
     isBundled: Boolean,
     isGated: Boolean,
-    hfAuth: Boolean,
     source: DownloadSource,
     gated: GatedModelStatus,
 ): ModelAvailabilityState {
     if (isBundled) return ModelAvailabilityState.Ready
     if (isGated) {
-        if (!hfAuth) return ModelAvailabilityState.ActionRequired(ActionReason.SignInRequired)
         return when (gated) {
             GatedModelStatus.APPROVAL_PENDING -> ModelAvailabilityState.ActionRequired(ActionReason.ApprovalPending)
             GatedModelStatus.ACCESS_DENIED -> ModelAvailabilityState.Unavailable(UnavailableReason.AccessDenied)
