@@ -146,6 +146,32 @@ internal object VoiceCommandNormalizer {
         return addToListLastMatch.groupValues[1] + "list"
     }
 
+    /**
+     * #2772: a voice list add to a shopping or grocery list gets the grocery homophone fix. Applied where the list item
+     * is resolved, from [executeIntent] (Quick Actions) and the Chat matched-intent path, so both screens share it. Typed
+     * input ([voice] false) and other lists are returned unchanged. The item text and any `items` JSON or CSV are
+     * rewritten; the whole-word table never touches "flowers" or a longer word.
+     */
+    internal fun groceryListParams(intentName: String, params: Map<String, String>, voice: Boolean): Map<String, String> {
+        if (!voice || intentName !in GROCERY_ADD_INTENTS) return params
+        val listName = (params["list_name"] ?: params["list_name_for_creation"]).orEmpty().trim().lowercase()
+        val isGroceryList = listName in GROCERY_LIST_NAMES || (listName.isEmpty() && intentName == "bulk_add_to_list")
+        if (!isGroceryList) return params
+        return params.mapValues { (key, value) ->
+            if (key == "item" || key == "items") fixGroceryHomophones(value) else value
+        }
+    }
+
+    private fun fixGroceryHomophones(text: String): String {
+        var fixed = text
+        GROCERY_HOMOPHONE_PATTERNS.forEach { (pattern, meant) ->
+            fixed = pattern.replace(fixed) { match ->
+                if (match.value.first().isUpperCase()) meant.replaceFirstChar { it.uppercaseChar() } else meant
+            }
+        }
+        return fixed
+    }
+
     internal fun looksLikeStandaloneNumberPhrase(text: String): Boolean {
         val words = text.lowercase()
             .replace(Regex("[^a-z\\s-]"), " ")
@@ -299,6 +325,25 @@ internal object VoiceCommandNormalizer {
         "add", "put", "show", "open", "go", "take", "remove", "delete", "clear",
         "display", "read", "create", "make", "start", "what", "what's", "whats",
     )
+    /** #2772: intents whose item text is a list item, and so may take the grocery homophone fix. */
+    private val GROCERY_ADD_INTENTS = setOf("add_to_list", "bulk_add_to_list")
+
+    /** #2772: list names that count as a shopping or grocery list. Other lists are never changed. */
+    private val GROCERY_LIST_NAMES = setOf("shopping list", "shopping", "grocery list", "grocery", "groceries", "groceries list")
+
+    /**
+     * #2772: heard word to the word a shopper meant, one pair per line. Add only pairs the owner has reported. Whole words
+     * only, so "flowers" stays "flowers".
+     */
+    private val GROCERY_HOMOPHONES = listOf(
+        "flower" to "flour",
+        "salary" to "celery",
+        "salaryy" to "celery",
+    )
+    private val GROCERY_HOMOPHONE_PATTERNS = GROCERY_HOMOPHONES.map { (heard, meant) ->
+        Regex("""\b$heard\b""", RegexOption.IGNORE_CASE) to meant
+    }
+
     private val BASIC_SPOKEN_NUMBERS = mapOf(
         "zero" to 0,
         "one" to 1,

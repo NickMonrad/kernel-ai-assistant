@@ -3749,12 +3749,18 @@ class ChatViewModel @Inject constructor(
                         // Low-risk or non-recovery → clear recovery tracking and execute directly
                         slotFillerManager.clearRecovery(convId)
                         val isRecoveryFill = recoveredRisk != null
+                        // #2772: a voice slot reply to a list add gets the homophone fix. Typed replies never do.
+                        val slotParams = VoiceCommandNormalizer.groceryListParams(
+                            fillResult.intentName,
+                            fillResult.params,
+                            voice = normaliseVoiceForRouting,
+                        )
                         val directSkill = skillRegistry.get(fillResult.intentName)
                         val (skill, callParams) = when {
-                            directSkill != null -> directSkill to fillResult.params
+                            directSkill != null -> directSkill to slotParams
                             else -> {
                                 val runIntent = skillRegistry.get("run_intent")
-                                runIntent to (mapOf("intent_name" to fillResult.intentName) + fillResult.params)
+                                runIntent to (mapOf("intent_name" to fillResult.intentName) + slotParams)
                             }
                         }
                         if (skill != null) {
@@ -3845,7 +3851,7 @@ class ChatViewModel @Inject constructor(
             var ranIntents: Set<String> = emptySet()
             var failedIntents: Set<String> = emptySet()
             if (joinedRoute != null) {
-                val continuation = runClauseTurn(convId, userMsgId, joinedRoute, submitMode, text, routedText, turnCancellationRequest)
+                val continuation = runClauseTurn(convId, userMsgId, joinedRoute, submitMode, normaliseVoiceForRouting, text, routedText, turnCancellationRequest)
                     ?: return@launch
                 routeResult = continuation.handOff
                 ranIntents = continuation.ranIntents
@@ -4209,12 +4215,18 @@ class ChatViewModel @Inject constructor(
                     // handled by the run_intent skill — they aren't top-level skill names.
                     // Resolve: direct skill match first, then fall back to run_intent.
                     isDeviceActionExchange = true
+                    // #2772: a voice list add to a shopping or grocery list gets the homophone fix, as in Quick Actions.
+                    val intentParams = VoiceCommandNormalizer.groceryListParams(
+                        matchedIntent.intentName,
+                        matchedIntent.params,
+                        voice = normaliseVoiceForRouting,
+                    )
                     val directSkill = skillRegistry.get(matchedIntent.intentName)
                     val (skill, callParams) = when {
-                        directSkill != null -> directSkill to matchedIntent.params
+                        directSkill != null -> directSkill to intentParams
                         else -> {
                             val runIntent = skillRegistry.get("run_intent")
-                            runIntent to (mapOf("intent_name" to matchedIntent.intentName) + matchedIntent.params)
+                            runIntent to (mapOf("intent_name" to matchedIntent.intentName) + intentParams)
                         }
                     }
                     if (!validateBeforeDispatch(matchedIntent.intentName, callParams, convId)) {
@@ -6846,6 +6858,7 @@ class ChatViewModel @Inject constructor(
         turnId: String,
         clauses: QuickIntentRouter.RouteResult.Clauses,
         submitMode: SubmitMode,
+        normaliseVoiceForRouting: Boolean,
         text: String,
         routed: String,
         stopRequest: AtomicBoolean,
@@ -6854,7 +6867,7 @@ class ChatViewModel @Inject constructor(
         val report = clauseTurnRunner.run(
             turnId,
             clauses,
-            chatClauseExecutor(convId, routed, hints),
+            chatClauseExecutor(convId, routed, hints, normaliseVoiceForRouting),
             isCancelled = { stopRequest.get() },
         ) ?: return null
         Log.d(
@@ -6973,7 +6986,12 @@ class ChatViewModel @Inject constructor(
      * validation, then the skill through [SkillOutcomeEvents] (so the lock gate applies). [hints] collects what the model is
      * told about a clause that falls through to it.
      */
-    private fun chatClauseExecutor(convId: String, routed: String, hints: MutableList<String>): ClauseExecutor = ClauseExecutor { result ->
+    private fun chatClauseExecutor(
+        convId: String,
+        routed: String,
+        hints: MutableList<String>,
+        voice: Boolean,
+    ): ClauseExecutor = ClauseExecutor { result ->
         when (result) {
             is QuickIntentRouter.RouteResult.NeedsSlot -> askClauseSlot(
                 convId,
@@ -6983,7 +7001,7 @@ class ChatViewModel @Inject constructor(
                     missingSlot = result.missingSlot,
                 ),
             )
-            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(convId, result.intent, routed, hints)
+            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(convId, result.intent, routed, hints, voice)
             else -> ClauseOutcome.HandOff
         }
     }
@@ -6999,16 +7017,19 @@ class ChatViewModel @Inject constructor(
         intent: QuickIntentRouter.MatchedIntent,
         routed: String,
         hints: MutableList<String>,
+        voice: Boolean,
     ): ClauseOutcome {
         // A planner start and a forget question are model turns in the single path too. A forget question also arms the
         // confirm state (rearmForgetQuestion), which only the single path sets, so a joined request hands it to the model.
         if (intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory") return ClauseOutcome.HandOff
         // The single path does not run a calendar event with no title: it steers the model. A joined request hands it off.
         if (intent.intentName == "create_calendar_event" && intent.params["title"].isNullOrBlank()) return ClauseOutcome.HandOff
+        // #2772: a voice joined clause that adds to a shopping or grocery list gets the homophone fix, as the single path does.
+        val intentParams = VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = voice)
         val directSkill = skillRegistry.get(intent.intentName)
         val (skill, callParams) = when {
-            directSkill != null -> directSkill to intent.params
-            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intent.intentName) + intent.params)
+            directSkill != null -> directSkill to intentParams
+            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intent.intentName) + intentParams)
         }
         // The check validateBeforeDispatch makes, without its bubble: the failure message becomes this clause's bubble.
         slotValidationRegistry.validateParams(intent.intentName, callParams)?.let {

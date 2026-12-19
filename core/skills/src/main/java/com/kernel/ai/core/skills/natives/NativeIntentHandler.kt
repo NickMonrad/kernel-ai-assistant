@@ -3317,6 +3317,25 @@ class NativeIntentHandler @Inject constructor(
 
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
+            // pattern:money_arithmetic (#2759): a money sum is written as money, exact to the cent.
+            if (params[MoneyArithmetic.OUTPUT_PARAM] == MoneyArithmetic.OUTPUT_MONEY) {
+                // A million or more keeps the written "$x.yy" and is spoken with scale words, as the plain path does.
+                val spokenMoney = if (result.value.abs() >= ARITHMETIC_MILLION) {
+                    val spokenLarge = formatSpokenLargeArithmetic(result.value)
+                    val about = if (spokenLarge.rounded.compareTo(result.value) != 0) "about " else ""
+                    // formatSpokenLargeArithmetic already keeps a leading "-"; speak it as "minus" once.
+                    val spoken = spokenLarge.text.removePrefix("-").let { digits ->
+                        if (spokenLarge.text.startsWith("-")) "minus $digits" else digits
+                    }
+                    "The result is $about$spoken dollars."
+                } else {
+                    null
+                }
+                return SkillResult.DirectReply(
+                    MoneyArithmetic.reply(result.value, result.isApproximate),
+                    spokenSummary = spokenMoney,
+                )
+            }
             val content = if (result.isApproximate) {
                 // An explicit round(x, n) shows its own scale and is not re-rounded (#2761 review).
                 val written = if (result.fixedScale != null) {
@@ -3329,7 +3348,21 @@ class NativeIntentHandler @Inject constructor(
                 "The result is ${result.value.toPlainString()}."
             }
             val spokenSummary = when {
-                result.isApproximate -> "The result is approximately ${formatSpokenApproximateArithmetic(result.value)}."
+                result.isApproximate -> {
+                    // An explicit round(x, n) speaks its own scale instead of re-rounding, but only
+                    // between one millionth and one million: below that the speech normaliser hears
+                    // a run of "oh"s (exponent style instead), and from one million up it reads 7+
+                    // digit runs one digit at a time (scale-word path instead) (#2765 review).
+                    val magnitude = result.value.abs()
+                    val spoken = when {
+                        result.fixedScale != null && magnitude < ARITHMETIC_TINY_LIMIT ->
+                            formatSpokenTinyArithmetic(result.value)
+                        result.fixedScale != null && magnitude < ARITHMETIC_MILLION ->
+                            result.value.toPlainString()
+                        else -> formatSpokenApproximateArithmetic(result.value)
+                    }
+                    "The result is approximately $spoken."
+                }
                 result.value.abs() >= ARITHMETIC_MILLION -> {
                     // Exact large figures get scale words so the digits are not read one by one (#2761 review).
                     val spokenLarge = formatSpokenLargeArithmetic(result.value)
@@ -3374,8 +3407,20 @@ class NativeIntentHandler @Inject constructor(
                     twoDp.stripTrailingZeros().toPlainString()
                 }
             }
-            else -> value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+            else -> if (magnitude < ARITHMETIC_TINY_LIMIT) {
+                formatSpokenTinyArithmetic(value)
+            } else {
+                value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+            }
         }
+    }
+
+    // Below one millionth a plain string is a run of "oh"s; speak the exponent instead (#2765 review).
+    private fun formatSpokenTinyArithmetic(value: BigDecimal): String {
+        val rounded = value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros()
+        val exponent = rounded.precision() - rounded.scale() - 1
+        val mantissa = rounded.movePointRight(-exponent)
+        return "${mantissa.toPlainString()} times ten to the minus ${-exponent}"
     }
 
     private data class SpokenLarge(val text: String, val rounded: BigDecimal)
@@ -3385,18 +3430,31 @@ class NativeIntentHandler @Inject constructor(
         val rounded = value.round(MathContext(3, RoundingMode.HALF_UP))
         val magnitude = rounded.abs()
         val (exponent, word) = when {
+            magnitude >= ARITHMETIC_QUINTILLION -> 18 to "quintillion"
+            magnitude >= ARITHMETIC_QUADRILLION -> 15 to "quadrillion"
             magnitude >= ARITHMETIC_TRILLION -> 12 to "trillion"
             magnitude >= ARITHMETIC_BILLION -> 9 to "billion"
             else -> 6 to "million"
         }
-        val number = rounded.movePointLeft(exponent).stripTrailingZeros().toPlainString()
-        return SpokenLarge("$number $word", rounded)
+        val number = rounded.movePointLeft(exponent).stripTrailingZeros()
+        return if (number.abs().toPlainString().length > 6) {
+            // A 7+ digit run above the largest scale word is read digit by digit; speak the
+            // exponent instead (#2765 review).
+            val fullExponent = rounded.precision() - rounded.scale() - 1
+            val mantissa = rounded.movePointRight(-fullExponent)
+            SpokenLarge("${mantissa.toPlainString()} times ten to the $fullExponent", rounded)
+        } else {
+            SpokenLarge("${number.toPlainString()} $word", rounded)
+        }
     }
 
     private val ARITHMETIC_WHOLE_NUMBER_LIMIT = BigDecimal("1000000000")
     private val ARITHMETIC_MILLION = BigDecimal("1000000")
     private val ARITHMETIC_BILLION = BigDecimal("1000000000")
     private val ARITHMETIC_TRILLION = BigDecimal("1000000000000")
+    private val ARITHMETIC_QUADRILLION = BigDecimal("1000000000000000")
+    private val ARITHMETIC_QUINTILLION = BigDecimal("1000000000000000000")
+    private val ARITHMETIC_TINY_LIMIT = BigDecimal("1E-6")
 
     // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
     // source/target keys (#2176). The first non-blank alias wins.

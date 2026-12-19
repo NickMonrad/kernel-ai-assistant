@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -120,4 +121,89 @@ class VoiceCommandNormalizerTest {
 
     @Test
     fun `street name with number words keeps its words`() = assertRoutesAsRaw("weather on twenty first street")
+
+    // #2772: grocery homophones on a voice list add. Quick Actions normalises then routes; Chat routes the raw transcript.
+
+    private fun intentOf(result: QuickIntentRouter.RouteResult): QuickIntentRouter.MatchedIntent = when (result) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> result.intent
+        is QuickIntentRouter.RouteResult.ClassifierMatch -> result.intent
+        else -> throw AssertionError("expected an intent, got $result")
+    }
+
+    /** Params an Actions voice command executes with: normalised text, then the homophone fix (#2772). */
+    private fun quickActionsVoiceParams(spoken: String): Map<String, String> {
+        val intent = intentOf(router.route(VoiceCommandNormalizer.normalize(spoken)))
+        return VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = true)
+    }
+
+    /** Params a Chat voice command executes with: raw transcript routing, then the homophone fix (#2772). */
+    private fun chatVoiceParams(spoken: String): Map<String, String> {
+        val intent = intentOf(VoiceCommandNormalizer.routeVoiceTranscript(router, spoken))
+        return VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = true)
+    }
+
+    private fun assertFlourOnBothScreens(spoken: String, expectedItem: String) {
+        assertEquals(expectedItem, quickActionsVoiceParams(spoken)["item"], "Quick Actions: $spoken")
+        assertEquals(expectedItem, chatVoiceParams(spoken)["item"], "Chat: $spoken")
+    }
+
+    @Test
+    fun `voice flower on the shopping list stores flour`() =
+        assertFlourOnBothScreens("add flower to the shopping list", "flour")
+
+    @Test
+    fun `voice plain flower on the shopping list stores plain flour`() =
+        assertFlourOnBothScreens("put plain flower on my shopping list", "plain flour")
+
+    @Test
+    fun `voice self raising flower in a multi-item add fixes only the flower item`() {
+        val spoken = "add self raising flower and sugar to the shopping list"
+        val items = quickActionsVoiceParams(spoken)["items"] ?: quickActionsVoiceParams(spoken)["item"]
+        assertTrue(items!!.contains("self raising flour")) { "Quick Actions items: $items" }
+        assertTrue(items.contains("sugar")) { "Quick Actions items: $items" }
+        assertFalse(items.contains("flower")) { "Quick Actions items: $items" }
+        val chatItems = chatVoiceParams(spoken)["items"] ?: chatVoiceParams(spoken)["item"]
+        assertTrue(chatItems!!.contains("self raising flour")) { "Chat items: $chatItems" }
+    }
+
+    @Test
+    fun `voice a bag of flower stores a bag of flour`() =
+        assertFlourOnBothScreens("add a bag of flower to the shopping list", "a bag of flour")
+
+    @Test
+    fun `voice flowers on the shopping list stays flowers`() =
+        assertFlourOnBothScreens("add flowers to the shopping list", "flowers")
+
+    @Test
+    fun `voice flower on the garden list stays flower`() {
+        assertEquals("flower", quickActionsVoiceParams("add flower to the garden list")["item"])
+        assertEquals("flower", chatVoiceParams("add flower to the garden list")["item"])
+    }
+
+    @Test
+    fun `typed flower is never changed`() {
+        val intent = intentOf(router.route("add flower to the shopping list"))
+        assertEquals("flower", VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = false)["item"])
+    }
+
+    @Test
+    fun `voice salary on the shopping list stores celery`() =
+        assertFlourOnBothScreens("add salary to the shopping list", "celery")
+
+    @Test
+    fun `voice salaryy on the shopping list stores celery`() =
+        assertFlourOnBothScreens("add salaryy to the shopping list", "celery")
+
+    @Test
+    fun `voice a stick of salary and some carrots stores celery and carrots`() {
+        val spoken = "add a stick of salary and some carrots to the shopping list"
+        assertEquals("a stick of celery and some carrots", quickActionsVoiceParams(spoken)["item"])
+        assertEquals("a stick of celery and some carrots", chatVoiceParams(spoken)["item"])
+    }
+
+    @Test
+    fun `typed salary is never changed`() {
+        val intent = intentOf(router.route("add salary to the shopping list"))
+        assertEquals("salary", VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = false)["item"])
+    }
 }

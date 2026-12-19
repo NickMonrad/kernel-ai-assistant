@@ -4058,6 +4058,129 @@ class ChatViewModelVoiceTest {
         coVerify(exactly = 1) { voiceOutputController.warmUp() }
     }
 
+    // #2772: grocery homophones on Chat. A voice turn or a voice slot reply fixes a list item; typed input never does.
+
+    /** A run_intent stand-in that records each call, so a test reads the item a list add stored. */
+    private fun recordingRunIntent(calls: MutableList<SkillCall>): Skill = object : Skill {
+        override val name = "run_intent"
+        override val description = "Run intent"
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult {
+            calls += call
+            return SkillResult.DirectReply(content = "Added.")
+        }
+    }
+
+    private fun addToListMatch(item: String) = QuickIntentRouter.RouteResult.RegexMatch(
+        QuickIntentRouter.MatchedIntent(
+            intentName = "add_to_list",
+            params = mapOf("item" to item, "list_name" to "shopping list"),
+        ),
+    )
+
+    @Test
+    fun `voice add flower to the shopping list stores flour in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { quickIntentRouter.route("add flower to the shopping list") } returns addToListMatch("flower")
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "add flower to the shopping list", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `typed add flower to the shopping list keeps flower in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { quickIntentRouter.route("add flower to the shopping list") } returns addToListMatch("flower")
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("add flower to the shopping list")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("flower", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `voice flower as the slot answer to what to add stores flour in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), any()) } returns true
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.Completed(
+            intentName = "add_to_list",
+            params = mapOf("item" to "flower", "list_name" to "shopping list"),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "flower", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `typed flower as the slot answer keeps flower in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), any()) } returns true
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.Completed(
+            intentName = "add_to_list",
+            params = mapOf("item" to "flower", "list_name" to "shopping list"),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("flower")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("flower", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `voice joined add flower and timer stores flour in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        val spoken = "add flower to the shopping list and set a timer for 5 minutes"
+        every { quickIntentRouter.route(spoken) } returns QuickIntentRouter.RouteResult.Clauses(
+            spoken,
+            listOf(
+                QuickIntentRouter.RouteResult.Clauses.Clause("add flower to the shopping list", addToListMatch("flower")),
+                QuickIntentRouter.RouteResult.Clauses.Clause(
+                    "set a timer for 5 minutes",
+                    QuickIntentRouter.RouteResult.RegexMatch(
+                        QuickIntentRouter.MatchedIntent("set_timer", mapOf("duration" to "5 minutes")),
+                    ),
+                ),
+            ),
+            null,
+            emptyList(),
+        )
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("set_timer") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, spoken, captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.first { it.arguments["intent_name"] == "add_to_list" }.arguments["item"])
+    }
+
     private fun createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator: SpeechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
