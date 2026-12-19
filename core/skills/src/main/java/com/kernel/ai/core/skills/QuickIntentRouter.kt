@@ -669,14 +669,15 @@ class QuickIntentRouter(
                 promptTemplate = "What would you like me to remember?",
             ),
         ),
+        // #2810: add_reminder's questions are read from the registry, not copied, so the wording lives in one place.
         "add_reminder" to mapOf(
             "item" to com.kernel.ai.core.skills.slot.SlotSpec(
                 name = "item",
-                promptTemplate = "What would you like me to remind you about?",
+                promptTemplate = defaultContractRegistry.requiredSlots("add_reminder").getValue("item").promptTemplate,
             ),
             "time" to com.kernel.ai.core.skills.slot.SlotSpec(
                 name = "time",
-                promptTemplate = "What time should I remind you to {item}?",
+                promptTemplate = defaultContractRegistry.requiredSlots("add_reminder").getValue("time").promptTemplate,
             ),
         ),
         "create_note" to mapOf(
@@ -6456,9 +6457,6 @@ class QuickIntentRouter(
     private fun riskOf(intentName: String): IntentRiskLevel =
         (intentContractRegistry ?: defaultContractRegistry).riskLevel(intentName)
 
-    private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {
-        com.kernel.ai.core.skills.intent.IntentContractRegistry()
-    }
 
     /**
      * Frame 4 "can I X" (owner amendment 17 Dec 2026): the regex read of [payload] when it runs. Null when a capability
@@ -7284,6 +7282,12 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+
+        /** The default contract registry, shared by every router instance and safe to read during construction. */
+        private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {
+            com.kernel.ai.core.skills.intent.IntentContractRegistry()
+        }
+
         /**
          * The chat line for a negated part a joined request dropped: "don't cancel the alarm" → "I won't cancel the alarm."
          * (owner, 18 Dec 2026, PR #2730 review.)
