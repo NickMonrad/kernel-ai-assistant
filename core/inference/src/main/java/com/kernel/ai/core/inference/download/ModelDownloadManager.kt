@@ -13,7 +13,6 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.annotation.VisibleForTesting
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.diagnostics.DownloadStateKind
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.WorkerPhase
@@ -64,7 +63,6 @@ class ModelDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val hardwareProfileDetector: com.kernel.ai.core.inference.hardware.HardwareProfileDetector,
     private val modelPreferences: com.kernel.ai.core.inference.prefs.ModelPreferences,
-    private val authRepository: HuggingFaceAuthRepository,
     private val downloadNetworkPreferences: DownloadNetworkPreferences,
     private val termsAcceptancePreferences: TermsAcceptancePreferences,
 ) {
@@ -161,18 +159,6 @@ class ModelDownloadManager @Inject constructor(
         }
         context.getSystemService(ConnectivityManager::class.java)
             ?.registerDefaultNetworkCallback(networkCallback)
-        // Auto-trigger gated required models when user signs in
-        scope.launch {
-            authRepository.isAuthenticated
-                .filter { it }
-                .collect {
-                    if (!DownloadConsent.autoQueueAllowed(downloadNetworkPreferences.choice.first())) return@collect
-                    KernelModel.entries
-                        .filter { m -> m.isGated && m.isRequired }
-                        .filter { m -> _downloadStates.value[m] is DownloadState.NotDownloaded }
-                        .forEach { m -> startDownload(m, source = DownloadSource.AUTO_QUEUED) }
-                }
-        }
     }
 
     /**
@@ -242,7 +228,6 @@ class ModelDownloadManager @Inject constructor(
         tier = hardwareProfileDetector.profile.tier,
         isDownloaded = { it.isDownloaded(context) },
         suppressedIds = modelPreferences.suppressedOptionalModelIds.first(),
-        hasToken = authRepository.getAccessToken() != null,
     )
 
     /** Models the first-run plan covers: the auto-queue set. The setup wizard plans the asr4all files itself (#1855). */
@@ -343,16 +328,6 @@ class ModelDownloadManager @Inject constructor(
                     .putString(KEY_MODEL_DISPLAY_NAME, model.displayName)
                     .putLong(KEY_TOTAL_BYTES, model.approxSizeBytes)
                     .apply { model.sha256?.let { putString(KEY_SHA256, it) } }
-
-                // Attach HF access token for gated models so the worker can authenticate
-                if (model.isGated) {
-                    val token = authRepository.getAccessToken()
-                    if (token != null) {
-                        dataBuilder.putString(KEY_HF_ACCESS_TOKEN, token)
-                    } else {
-                        Log.w(TAG, "Model ${model.displayName} is gated but no HF token available")
-                    }
-                }
 
                 val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
                     .setInputData(dataBuilder.build())

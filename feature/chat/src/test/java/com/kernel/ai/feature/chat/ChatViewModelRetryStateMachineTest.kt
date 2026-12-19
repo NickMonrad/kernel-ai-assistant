@@ -43,7 +43,6 @@ import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.StartListeningCuePlayer
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.feature.chat.model.ChatUiState
@@ -124,7 +123,6 @@ class ChatViewModelRetryStateMachineTest {
     private val verboseLoggingPreferenceUseCase: VerboseLoggingPreferenceUseCase = mockk(relaxed = true)
     private val gatedModelStatusRepository: GatedModelStatusRepository = mockk(relaxed = true)
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
@@ -192,7 +190,6 @@ class ChatViewModelRetryStateMachineTest {
         coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
             listOf("assistant-msg-1", "assistant-msg-2", "assistant-msg-3")
 
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -271,7 +268,6 @@ class ChatViewModelRetryStateMachineTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,

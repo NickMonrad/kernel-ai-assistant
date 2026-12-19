@@ -226,27 +226,6 @@
             </intent-filter>
         </receiver>
 
-
-        <!--
-            AppAuth redirect receiver — scheme follows the final applicationId in every build
-            variant, including the isolated Inflect test package.
-        -->
-        <activity
-            android:name="net.openid.appauth.RedirectUriReceiverActivity"
-            android:exported="true"
-            android:theme="@style/Theme.AppCompat.NoActionBar"
-            tools:node="replace">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="${applicationId}"
-                    android:host="oauth"
-                    android:pathPrefix="/callback" />
-            </intent-filter>
-        </activity>
-
         <!-- Homescreen widget -->
         <receiver
             android:label="@string/kernel_widget_label"

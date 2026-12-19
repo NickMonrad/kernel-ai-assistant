@@ -8,6 +8,8 @@ Refs #1679. Docs-only pre-audit of the merged **release** manifest against `PRIV
 - Dependency evidence: `:app:dependencies --configuration releaseRuntimeClasspath` output, 1533 lines.
 - Facts only; each row cites a file:line source. Anything not verified from source is marked UNVERIFIED.
 
+> **Update, 19 December 2026:** #2796 removed the Hugging Face sign-in, so the OAuth flow described below no longer exists. #2799 fixed the PRIVACY.md and capability-registry gaps this audit found (calendar writes, Nextcloud background sync, automatic downloads). The rest of this audit is left as written.
+
 ## (a) Permissions in the merged release manifest
 
 Source manifest declarations: `app/src/main/AndroidManifest.xml` (line numbers below). Merged-manifest-only additions noted.

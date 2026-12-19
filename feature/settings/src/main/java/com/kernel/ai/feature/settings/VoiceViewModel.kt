@@ -269,7 +269,7 @@ internal fun aggregateInflectMicroAvailability(
 
     if (graphError != null) {
         val (model, state) = graphError
-        return (state as DownloadState.Error).toAvailability(model, hfAuth = false)
+        return (state as DownloadState.Error).toAvailability(model)
     }
     val frontendError = frontend as? VoicePackDownloadState.Error
     if (frontendError != null) {

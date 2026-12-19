@@ -134,7 +134,7 @@ Internal only. Do not paste into Play Console.
 | Opening line, tagline, Brain / Memory / Action, "What it can do" items | `site/index.html` (hero, "A simple idea", "What it can do") |
 | Chat model runs on the phone, no cloud LLM | `.omp/AGENTS.md` hard constraints ("No cloud LLM inference"); PRIVACY.md "Information kept on your device"; README "Brain" |
 | Chats and memories stored on the phone | PRIVACY.md "Information kept on your device" and "Retention and deletion" |
-| No sign-in, no account | PRIVACY.md "Model and voice downloads; Hugging Face sign-in" (sign-in optional; no model in the current catalogue is gated); no Jandal account exists in the app |
+| No sign-in, no account | PRIVACY.md "Model and voice downloads" (no account or sign-in is needed); no Jandal account exists in the app |
 | Personality modes: Full Jandal, Half a Jandal (default), Boring AI Mode | `feature/settings/.../ModelManagementScreen.kt` (`PersonaMode` labels; "Half a Jandal is the default") |
 | Over 140 NZ sayings and cultural references | `core/inference/src/main/assets/nz_truth_memories.json` (170 entries); `jandal_vocab.json` (sayings such as "sweet as"); site "Knows its Kiwiana" |
 | Memory you can see: search, review, add | site "Memory you can see"; `docs/play-store/screenshots/README.md` (`05-memory.png`); README "Memory" |
