@@ -273,6 +273,62 @@ class LatexConversionTest {
     }
 
     @Nested
+    @DisplayName("Unclosed delimiters and dollar amounts (#2766)")
+    inner class UnclosedAndDollarAmounts {
+
+        @Test
+        fun `unclosed display block at end of reply drops the delimiter`() {
+            val input = "The result is an irrational number.\n\n\$\$√(21)"
+            assertEquals("The result is an irrational number.\n\n√(21)", convertLatexToUnicode(input))
+        }
+
+        @Test
+        fun `unclosed inline dollar at end of reply with a formula is shown as plain maths`() {
+            assertEquals("x is x + 1", convertLatexToUnicode("x is \$x + 1"))
+        }
+
+        @Test
+        fun `unclosed inline dollar with superscript at end keeps the formula`() {
+            assertEquals("area is x²", convertLatexToUnicode("area is \$x^2"))
+        }
+
+        @Test
+        fun `closed display block is unchanged apart from delimiters`() {
+            assertEquals("Then E = mc² done", convertLatexToUnicode("Then \$\$E = mc^2\$\$ done"))
+        }
+
+        @Test
+        fun `closed inline dollar pair is unchanged apart from delimiters`() {
+            assertEquals("x is small", convertLatexToUnicode("\$x\$ is small"))
+        }
+
+        @Test
+        fun `dollar amount with decimals is not maths`() {
+            assertEquals("It costs \$4.50", convertLatexToUnicode("It costs \$4.50"))
+        }
+
+        @Test
+        fun `two dollar amounts in one line are not maths`() {
+            assertEquals("it costs \$5 and \$6", convertLatexToUnicode("it costs \$5 and \$6"))
+        }
+
+        @Test
+        fun `NZ dollar amount is not maths`() {
+            assertEquals("Tickets are NZ\$20 each", convertLatexToUnicode("Tickets are NZ\$20 each"))
+        }
+
+        @Test
+        fun `dollar amount range is not maths`() {
+            assertEquals("about \$5-10 a day", convertLatexToUnicode("about \$5-10 a day"))
+        }
+
+        @Test
+        fun `dollar amount before a closed maths span is kept`() {
+            assertEquals("costs \$5 and x", convertLatexToUnicode("costs \$5 and \$x\$"))
+        }
+    }
+
+    @Nested
     @DisplayName("Code fence exclusion")
     inner class CodeFences {
 
