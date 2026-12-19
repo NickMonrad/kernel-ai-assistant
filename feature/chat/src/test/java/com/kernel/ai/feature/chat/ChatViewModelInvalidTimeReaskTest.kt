@@ -14,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -60,7 +61,7 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
         )
         advanceUntilIdle()
 
-        vm.onInputChanged("set an alarm")
+        vm.onInputChanged("I need an alarm")
         vm.sendMessage()
         advanceUntilIdle()
 
@@ -98,13 +99,68 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a ClassifierMatch with empty params does not open a slot`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(
+            fixedRouter(
+                QuickIntentRouter.RouteResult.ClassifierMatch(
+                    QuickIntentRouter.MatchedIntent("set_alarm", emptyMap()),
+                    confidence = 0.95f,
+                    needsConfirmation = false,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        vm.onInputChanged("text mum I'm late")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // The classifier only names the intent and always carries empty params. The gate must not fire for a
+        // ClassifierMatch, so no slot is opened and the turn is not turned into a slot question.
+        assertFalse(
+            slotFillerManager.hasPendingFor(convId),
+            "a ClassifierMatch must not open a slot: ${vm.getConversationAsText()}",
+        )
+    }
+
+    @Test
+    fun `a topic change at the question is taken as the slot reply, not a new turn`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(
+            fixedRouter(QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_alarm", emptyMap()))),
+        )
+        advanceUntilIdle()
+
+        vm.onInputChanged("I need an alarm")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertTrue(slotFillerManager.hasPendingFor(convId), vm.getConversationAsText())
+
+        vm.onInputChanged("what's the weather")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // The pending slot consumes the reply: "what's the weather" is validated as a time, fails, and the question
+        // is re-asked. The weather query is not run as a new turn. This is the router's existing NeedsSlot behaviour.
+        assertTrue(slotFillerManager.hasPendingFor(convId), "the slot should still be pending: ${vm.getConversationAsText()}")
+        assertTrue(
+            vm.getConversationAsText().contains("didn't understand that time", ignoreCase = true),
+            vm.getConversationAsText(),
+        )
+        assertEquals(0, calls.size, "the weather query must not dispatch the alarm: ${vm.getConversationAsText()}")
+    }
+
+    @Test
     fun `the gate's pending slot makes the chat mic a slot capture, not a dictation`() = runTest(dispatcher) {
         val vm = createViewModel(
             fixedRouter(QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_alarm", emptyMap()))),
         )
         advanceUntilIdle()
 
-        vm.onInputChanged("set an alarm")
+        vm.onInputChanged("I need an alarm")
         vm.sendMessage()
         advanceUntilIdle()
 
