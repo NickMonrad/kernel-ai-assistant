@@ -6303,16 +6303,14 @@ class QuickIntentRouter(
         """\b(?:turn|switch|put|shut)\s+(?:on\s+|off\s+)?(?:(?:the|my|that|this)\s+)?\w+(?:\s+\w+)?\s+and\s+""" +
             """(?!(?:call|text|message|remind|set|add|open|play|send|take|tell|ring|check|start|stop|cancel|find|search|book|""" +
             """dial|note|remember|navigate|show|read|write|email|buy|get|wake|snooze|delete|create|convert|calculate|""" +
-            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock|turn)\b)(?:(?:the|my|that|this|a|an)\s+)?\w+""",
+            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock|turn|go|come|leave|stay|sleep|try|head|rest)\b)(?:(?:the|my|that|this|a|an)\s+)?\w+""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** Device and toggle intents that a joined object list must not drop a part of (#2742 review). */
-    private val JOINED_DEVICE_INTENTS = setOf("set_volume", "cancel_alarm")
-
     /**
-     * #2742 review: the joined-list check applies only to a device or toggle route. A payload (a text, a note, a reminder, a
-     * list item) keeps its words, so its route is never blocked here.
+     * #2742 review (round 2): a joined object list ("turn on the fan and the heater") is never half-run. When the joined-list
+     * pattern matches the turn and the route the turn would take is not a payload intent, the whole turn falls through, so a
+     * device clause followed by another command ("... then set a timer") drops nothing. A payload keeps its route.
      */
     private fun isJoinedDeviceList(input: String, result: RouteResult): Boolean {
         val name = when (result) {
@@ -6320,9 +6318,9 @@ class QuickIntentRouter(
             is RouteResult.NeedsSlot -> result.intent.intentName
             else -> return false
         }
-        if (name in PAYLOAD_OUTPUT_INTENTS) return false
-        val device = name.startsWith("smart_home_") || name.startsWith("toggle_") || name in JOINED_DEVICE_INTENTS
-        return device && JOINED_OBJECT_LIST_RE.containsMatchIn(input)
+        // A payload intent (a text, note, memory, reminder, list item or email) keeps the dictated words.
+        if (name in PAYLOAD_OUTPUT_INTENTS || name == "send_email") return false
+        return JOINED_OBJECT_LIST_RE.containsMatchIn(input)
     }
 
     /** Intents that a payload frame itself produces (a reminder, a list or memory entry, a draft). They never count as a run. */
