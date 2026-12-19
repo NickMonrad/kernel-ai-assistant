@@ -354,7 +354,9 @@ internal fun alarmClockParams(raw: String, now: LocalDateTime): Map<String, Stri
  * Am/pm, a leading zero, a 24-hour hour, or a day part sets the clock directly, as [alarmClockParams] reads it. An evening
  * cue sets pm. A wake phrase ([wake]) reads a plain bare hour 1 to 11 as morning: "wake me at 7" is 07:00.
  */
-internal fun alarmTimeParams(raw: String, now: LocalDateTime, wake: Boolean = false): Map<String, String> {
+internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean = false): Map<String, String> {
+    // A wake phrase keeps its own reading of a bare hour (morning), so "arvo" is not read there.
+    val raw = if (wake) rawInput else normalizeAlarmDayPartWords(rawInput)
     val cleaned = normalizeSpokenClock(raw.trim().lowercase())
     if (AM_PM.containsMatchIn(cleaned) || LEADING_ZERO_TIME.containsMatchIn(cleaned)) return alarmClockParams(raw, now)
     val parsed = QuickIntentRouter.parseClockTime(raw)
@@ -394,6 +396,13 @@ internal fun alarmTimeParams(raw: String, now: LocalDateTime, wake: Boolean = fa
         "minutes" to clock[1].toString(),
     )
 }
+
+/** "arvo" is afternoon and "first thing" is morning, for an alarm time (#2653). The rest of the phrase is kept as it was said. */
+private val ARVO_WORD_RE = Regex("""\barvo\b""", RegexOption.IGNORE_CASE)
+private val FIRST_THING_RE = Regex("""\bfirst\s+thing\b""", RegexOption.IGNORE_CASE)
+
+internal fun normalizeAlarmDayPartWords(text: String): String =
+    FIRST_THING_RE.replace(ARVO_WORD_RE.replace(text, "afternoon"), "morning")
 
 /** Hour 12 with no evening cue or day part: a bare 12, asked midday or midnight (#2234). Null when the clock is explicit. */
 private fun twelveBare(raw: String, evening: Boolean): BareHour? {

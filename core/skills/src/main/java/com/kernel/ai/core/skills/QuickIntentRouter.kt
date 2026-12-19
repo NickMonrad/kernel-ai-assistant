@@ -6491,7 +6491,9 @@ class QuickIntentRouter(
         // A note or memory whose whole content is the polite phrase keeps it: "note thank you" is the content "thank you".
         val body = if (keepsPayloadWords(lead) || BARE_NOTE_HEAD_RE.matches(stripped.trim())) lead else stripped
         val valued = routeUnguarded(body, stripTrailing = false)
-        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return endSlotsAtBoundary(valued)
+        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) {
+            return endSlotsAtBoundary(valued, endsWithSignOff = RouterLeads.stripTrailingSignOffs(lead) != lead)
+        }
         return routeUnguarded(input)
     }
 
@@ -6506,19 +6508,29 @@ class QuickIntentRouter(
     private val SLOT_BOUNDARY_PARAMS = setOf("device", "location", "label")
 
     /**
+     * pattern:signoff (#2652): a reminder item or a memory or note content keeps its words, but a trailing sign-off is not
+     * content. "remind me to call mum cheers" is the item "call mum", and "save a memory that I like jazz mate" is "I like jazz".
+     * Only the trailing sign-off token goes ([RouterLeads.stripTrailingSignOffs] with its binding guard). A message body is
+     * not listed, so "tell Sam thanks" keeps its words.
+     */
+    private val SIGN_OFF_PARAMS = setOf("item", "content")
+
+    /**
      * pattern:slot_boundary (ADR-0023 step 4, slot, #2657): a trailing sign-off or filler is not part of a named slot value.
      * The valued copy keeps sign-offs so content words stay (see [routeWithValues]), so this drops only a trailing
      * sign-off from the listed params, with the [RouterLeads] word list and binding guard. "turn on the garage lights cheers"
      * gives device "garage lights". The text the user said, and every other param, is unchanged.
      */
-    private fun endSlotsAtBoundary(result: RouteResult): RouteResult {
+    private fun endSlotsAtBoundary(result: RouteResult, endsWithSignOff: Boolean): RouteResult {
         val intent = when (result) {
             is RouteResult.RegexMatch -> result.intent
             is RouteResult.NeedsSlot -> result.intent
             else -> return result
         }
-        if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS }) return result
+        if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS || (endsWithSignOff && it in SIGN_OFF_PARAMS) }) return result
         val ended = intent.params.mapValues { (key, value) ->
+            // Only when the utterance itself ends in a sign-off: "add big cheers to the shopping list" keeps its item.
+            if (key in SIGN_OFF_PARAMS) return@mapValues if (endsWithSignOff) RouterLeads.stripTrailingSignOffs(value).trim() else value
             if (key !in SLOT_BOUNDARY_PARAMS) return@mapValues value
             val stripped = RouterLeads.stripTrailingSignOffs(value)
             // The weather location was cleaned of its time words before the sign-off was removed ("Auckland tomorrow cheers").
@@ -7632,6 +7644,8 @@ class QuickIntentRouter(
         private val NIGHT_BEFORE_HOUR = Regex("""\bnight\s+(?:at\s+)?$""")
         private val EVENING_CUE_BEFORE_HOUR = Regex("""\b(?:tonight|this\s+evening)\s+(?:at\s+|by\s+)?$""")
         private val DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:(?:on\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this)\s+)?(?:at\s+|in\s+the\s+)?(morning|afternoon|evening|night)\b""")
+        /** A day part said before the hour ("this morning at 7") is the time of day, not an alarm label (#2653). */
+        private val DAY_PART_ONLY_LABEL_RE = Regex("""(?:this\s+|in\s+the\s+)?(?:morning|afternoon|evening|night|tonight)""", RegexOption.IGNORE_CASE)
         private val DAY_PART_BEFORE_HOUR = Regex("""\b(morning|afternoon|evening|night)\s+(?:at\s+)?$""")
 
         /**
@@ -7797,7 +7811,7 @@ class QuickIntentRouter(
                         ?.replace(Regex("""\s+(?:for|on|at|by)$"""), "")
                         ?.replace(Regex("""^(?:the|an?)\s+"""), "")
                         ?.trim()
-                        ?.takeIf { it.isNotBlank() }
+                        ?.takeIf { it.isNotBlank() && !DAY_PART_ONLY_LABEL_RE.matches(it) }
                     if (implicitLabel != null) {
                         params["label"] = implicitLabel
                     }
