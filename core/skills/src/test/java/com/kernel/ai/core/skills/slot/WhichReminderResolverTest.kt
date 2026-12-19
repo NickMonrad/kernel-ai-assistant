@@ -101,9 +101,49 @@ class WhichReminderResolverTest {
     }
 
     @Test
-    fun `an unclear answer re-asks`() {
+    fun `a reply that is not an answer is not an answer`() {
         val result = WhichReminderResolver.resolve("banana", dayPair)
-        assertEquals(WhichReminderResolution.Reask, result)
+        assertEquals(WhichReminderResolution.NotAnAnswer, result)
+    }
+
+    @Test
+    fun `either re-asks instead of removing every reminder`() {
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("either", dayPair))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("either of them", dayPair))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("either one", dayPair))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("each", dayPair))
+    }
+
+    @Test
+    fun `both with three candidates re-asks but all removes them`() {
+        val triple = dayPair + WhichReminderCandidate(5L, epoch(LocalDateTime.of(2026, 12, 19, 9, 0)))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("both", triple))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("both of them", triple))
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L, 5L)), WhichReminderResolver.resolve("all", triple))
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L, 5L)), WhichReminderResolver.resolve("all of them", triple))
+    }
+
+    @Test
+    fun `a change of topic is not an answer`() {
+        assertEquals(WhichReminderResolution.NotAnAnswer, WhichReminderResolver.resolve("set a timer for 5 minutes", dayPair))
+        assertEquals(WhichReminderResolution.NotAnAnswer, WhichReminderResolver.resolve("what's the weather on friday", dayPair))
+        assertEquals(WhichReminderResolution.NotAnAnswer, WhichReminderResolver.resolve("the last time", dayPair))
+    }
+
+    @Test
+    fun `a negation re-asks and never deletes`() {
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("not the friday one, the thursday one", dayPair))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("don't delete anything", dayPair))
+    }
+
+    @Test
+    fun `a day-of-month answer picks the day of the month before position`() {
+        // Thursday 1 Jan and Thursday 8 Jan 2026, both 9:00 am: the labels show dates, so "the 8th" is the 8th.
+        val jan1 = WhichReminderCandidate(1L, epoch(LocalDateTime.of(2026, 1, 1, 9, 0)))
+        val jan8 = WhichReminderCandidate(2L, epoch(LocalDateTime.of(2026, 1, 8, 9, 0)))
+        val pair = listOf(jan1, jan8)
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("the 8th", pair))
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("the 1st", pair))
     }
 
     @Test

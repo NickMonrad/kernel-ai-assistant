@@ -31,8 +31,9 @@ sealed class SlotFillResult {
     data class Cancelled(val reply: String) : SlotFillResult()
 
     /**
-     * The retry cap ended the question on a reply that was not an answer, and nothing was stored. The caller
-     * handles that message as a normal turn (router, then model) (#2413).
+     * The question ended on a reply that was not an answer, and nothing was stored. The caller handles that message
+     * as a normal turn (router, then model) (#2413). [reply] is an optional polite line to show first — the which-one
+     * question sets it when it gives up after a re-ask (#2789); a change of topic leaves it null so nothing is shown.
      */
-    data object Abandoned : SlotFillResult()
+    data class Abandoned(val reply: String? = null) : SlotFillResult()
 }

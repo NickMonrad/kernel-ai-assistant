@@ -132,7 +132,7 @@ class SlotFillerManager @Inject constructor(
                 conversationId,
                 pending,
                 apologisedTimeOfDayQuestion(pending.missingSlot, pending.existingParams),
-            ) ?: return SlotFillResult.Abandoned
+            ) ?: return SlotFillResult.Abandoned()
             return SlotFillResult.NeedsMore(reask)
         }
         val reminderSchedule = reminderReply?.schedule.orEmpty()
@@ -164,7 +164,7 @@ class SlotFillerManager @Inject constructor(
                 promptTemplate = validationResult.errorMessage
                     ?: "Please try again.",
             )
-            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
+            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned()
             return SlotFillResult.InvalidSlot(retryRequest)
         }
 
@@ -198,8 +198,8 @@ class SlotFillerManager @Inject constructor(
 
     /**
      * #2789 — reads a which-one reminder reply against the candidates the question listed. A reply that names one
-     * candidate removes it, "both"/"all" removes them all, and anything else re-asks once then gives up politely.
-     * Nothing is deleted on a guess.
+     * candidate removes it, "both"/"all" removes them all, an unclear answer re-asks once then gives up politely, and
+     * a change of topic drops the slot so the message runs as a normal turn. Nothing is deleted on a guess.
      */
     private fun resolveWhichReminder(
         conversationId: String,
@@ -222,7 +222,7 @@ class SlotFillerManager @Inject constructor(
                 val nextCount = nextMissCount(pending.misses, cap = WHICH_REMINDER_MAX_RETRIES)
                     ?: run {
                         dropPending(conversationId)
-                        return SlotFillResult.Cancelled(WHICH_REMINDER_GIVEUP_REPLY)
+                        return SlotFillResult.Abandoned(WHICH_REMINDER_GIVEUP_REPLY)
                     }
                 val reask = pending.copy(
                     missingSlot = pending.missingSlot.copy(
@@ -232,6 +232,11 @@ class SlotFillerManager @Inject constructor(
                 )
                 pendingRequests[conversationId] = reask
                 SlotFillResult.NeedsMore(reask)
+            }
+            // A change of topic is not an answer: drop the slot and let the message run as a normal turn.
+            WhichReminderResolution.NotAnAnswer -> {
+                dropPending(conversationId)
+                return SlotFillResult.Abandoned()
             }
         }
     }
@@ -332,7 +337,7 @@ class SlotFillerManager @Inject constructor(
         val time = CalendarSlotExtractor.calendarAmPmAnswer(text, hour)
         if (time == null) {
             val retry = pending.missingSlot.copy(promptTemplate = withRetryApology(pending.missingSlot.promptTemplate))
-            val reask = countMiss(conversationId, pending, retry) ?: return SlotFillResult.Abandoned
+            val reask = countMiss(conversationId, pending, retry) ?: return SlotFillResult.Abandoned()
             return SlotFillResult.NeedsMore(reask)
         }
         pendingRequests.remove(conversationId)

@@ -35,8 +35,11 @@ sealed interface WhichReminderResolution {
     /** The reply named [ids]; remove exactly these reminders. */
     data class Selected(val ids: List<Long>) : WhichReminderResolution
 
-    /** The reply was not an answer, or named more than one candidate; re-ask the question. */
+    /** The reply was an answer but named more than one candidate, or none; re-ask the question. */
     data object Reask : WhichReminderResolution
+
+    /** The reply was not an answer at all (a change of topic); drop the slot and run it as a normal turn. */
+    data object NotAnAnswer : WhichReminderResolution
 }
 
 /**
@@ -68,7 +71,18 @@ object WhichReminderResolver {
 
     fun resolve(answer: String, candidates: List<WhichReminderCandidate>): WhichReminderResolution {
         if (candidates.isEmpty()) return WhichReminderResolution.Reask
+        // A reply that negates a candidate is never an answer: re-ask rather than risk deleting the wrong one.
+        if (NEGATION.containsMatchIn(answer)) return WhichReminderResolution.Reask
+        // Only short, answer-shaped replies are read as answers; anything else is a change of topic.
+        if (!isAnswerShaped(answer)) return WhichReminderResolution.NotAnAnswer
         return when (val criterion = parseCriterion(answer)) {
+            // "both" removes every candidate only when there are exactly two; with more, only "all" is accepted.
+            Criterion.Both ->
+                if (candidates.size == 2) {
+                    WhichReminderResolution.Selected(candidates.map { it.id })
+                } else {
+                    WhichReminderResolution.Reask
+                }
             Criterion.All -> WhichReminderResolution.Selected(candidates.map { it.id })
             is Criterion.Ordinal -> {
                 val index = criterion.index ?: (candidates.size - 1)
@@ -98,6 +112,20 @@ object WhichReminderResolver {
                     WhichReminderResolution.Reask
                 }
             }
+            // "the 8th" matches the day of the month first, then falls back to the position.
+            is Criterion.DayOfMonth -> {
+                val byDay = candidates.filter { it.dateTime()?.dayOfMonth == criterion.day }
+                if (byDay.size == 1) {
+                    WhichReminderResolution.Selected(listOf(byDay.single().id))
+                } else {
+                    val index = criterion.day - 1
+                    if (index in candidates.indices) {
+                        WhichReminderResolution.Selected(listOf(candidates[index].id))
+                    } else {
+                        WhichReminderResolution.Reask
+                    }
+                }
+            }
             Criterion.None -> WhichReminderResolution.Reask
         }
     }
@@ -120,21 +148,49 @@ object WhichReminderResolver {
 
 /** What a which-one reply names: all of them, an ordinal, a time, a day, or nothing readable. */
 private sealed interface Criterion {
+    /** "both" / "both of them": removes every candidate only when there are exactly two. */
+    data object Both : Criterion
+    /** "all" / "all of them" / "every one": removes every candidate. */
     data object All : Criterion
     /** [index] is 0-based; null is "last". */
     data class Ordinal(val index: Int?) : Criterion
+    /** "the 8th": matches the day of the month first, then the position. */
+    data class DayOfMonth(val day: Int) : Criterion
     data class Time(val hour: Int, val minute: Int, val meridiem: String?) : Criterion
     data class Day(val day: DayOfWeek) : Criterion
     data object None : Criterion
 }
 
-private val ANSWER_FILLER_PREFIX = Regex("""^(?:the|a|an|my|that|this|it|one)\s+""", RegexOption.IGNORE_CASE)
-private val ANSWER_FILLER_SUFFIX = Regex("""\s+(?:one|reminder|item)\s*$""", RegexOption.IGNORE_CASE)
+/** Filler words that may wrap a which-one answer; stripped from both ends before reading the criterion. */
+private val ANSWER_FILLERS = setOf("the", "one", "at", "on", "that", "please", "um")
 
-private val ALL_ANSWER = Regex(
-    """^(?:both|all|either|each|every\s+one|all\s+of\s+them|both\s+of\s+them|either\s+of\s+them)(?:\s+of\s+them)?$""",
+/** A reply that negates a candidate is never an answer (#2789 review). */
+private val NEGATION = Regex("""\bnot\b|\b\w+n't\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Shape-only all-words: the reply must be one of these (fillers stripped) to count as an answer. "either"/"each" pass
+ * the shape but are neither [BOTH_ANSWER] nor [ALL_ANSWER], so they re-ask instead of deleting every candidate.
+ */
+private val SHAPE_ALL_WORD = Regex(
+    """^(?:both|all|either|each|every\s+one|all\s+of\s+them|both\s+of\s+them|either\s+of\s+them|either\s+one|each\s+one)$""",
     RegexOption.IGNORE_CASE,
 )
+private val SHAPE_ORDINAL_WORD = Regex(
+    """^(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val SHAPE_ORDINAL_DIGIT = Regex("""^\d{1,2}(?:st|nd|rd|th)$""", RegexOption.IGNORE_CASE)
+private val SHAPE_ORDINAL_NUMBER = Regex("""^(?:number|num|#)\s*\d{1,2}$""", RegexOption.IGNORE_CASE)
+private val SHAPE_TIME = Regex("""^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)?$""", RegexOption.IGNORE_CASE)
+private val SHAPE_DAY = Regex(
+    """^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** "both" / "both of them": removes every candidate only when there are exactly two. */
+private val BOTH_ANSWER = Regex("""^(?:both|both\s+of\s+them)$""", RegexOption.IGNORE_CASE)
+/** "all" / "all of them" / "every one": removes every candidate. */
+private val ALL_ANSWER = Regex("""^(?:all|all\s+of\s+them|every\s+one)$""", RegexOption.IGNORE_CASE)
 
 private val ORDINAL_WORD = Regex(
     """\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last)\b""",
@@ -165,26 +221,38 @@ private val DAY_INDEX = mapOf(
     "sunday" to DayOfWeek.SUNDAY, "sun" to DayOfWeek.SUNDAY,
 )
 
-/** Strips the spoken framing around a which-one reply so the criterion regexes see only the answer. */
-private fun normalizeAnswer(text: String): String {
-    var normalized = text.trim().lowercase().trimEnd('.', '!', '?', ',').trim()
-    // "the one at 7" frames the time with two fillers; each pass strips one leading word.
-    normalized = ANSWER_FILLER_PREFIX.replace(normalized, "").trim()
-    normalized = ANSWER_FILLER_PREFIX.replace(normalized, "").trim()
-    normalized = ANSWER_FILLER_SUFFIX.replace(normalized, "").trim()
-    return normalized
+/** Strips the filler words wrapping a which-one answer so the criterion regexes see only the answer. */
+private fun stripFillers(text: String): String {
+    var words = text.trim().lowercase().trimEnd('.', '!', '?', ',').trim()
+        .split(Regex("\\s+")).filter { it.isNotEmpty() }
+    while (words.isNotEmpty() && words.first() in ANSWER_FILLERS) words = words.drop(1)
+    while (words.isNotEmpty() && words.last() in ANSWER_FILLERS) words = words.dropLast(1)
+    return words.joinToString(" ")
+}
+
+/** True when the reply is short and answer-shaped: filler words plus exactly one criterion, whole reply. */
+private fun isAnswerShaped(answer: String): Boolean {
+    val normalized = stripFillers(answer)
+    if (normalized.isBlank()) return false
+    return SHAPE_ALL_WORD.matches(normalized) ||
+        SHAPE_ORDINAL_WORD.matches(normalized) ||
+        SHAPE_ORDINAL_DIGIT.matches(normalized) ||
+        SHAPE_ORDINAL_NUMBER.matches(normalized) ||
+        SHAPE_TIME.matches(normalized) ||
+        SHAPE_DAY.matches(normalized)
 }
 
 private fun parseCriterion(answer: String): Criterion {
-    val normalized = normalizeAnswer(answer)
+    val normalized = stripFillers(answer)
     if (normalized.isBlank()) return Criterion.None
+    if (BOTH_ANSWER.matches(normalized)) return Criterion.Both
     if (ALL_ANSWER.matches(normalized)) return Criterion.All
 
     ORDINAL_WORD.find(normalized)?.let { match ->
         val word = match.groupValues[1].lowercase()
         return if (word == "last") Criterion.Ordinal(null) else Criterion.Ordinal(ORDINAL_INDEX[word])
     }
-    ORDINAL_DIGIT.find(normalized)?.let { return Criterion.Ordinal(it.groupValues[1].toInt() - 1) }
+    ORDINAL_DIGIT.find(normalized)?.let { return Criterion.DayOfMonth(it.groupValues[1].toInt()) }
     ORDINAL_NUMBER.find(normalized)?.let { return Criterion.Ordinal(it.groupValues[1].toInt() - 1) }
 
     TIME_ANSWER.find(normalized)?.let { match ->
