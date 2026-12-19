@@ -676,7 +676,7 @@ class QuickIntentRouter(
             ),
             "time" to com.kernel.ai.core.skills.slot.SlotSpec(
                 name = "time",
-                promptTemplate = "What time should I remind you to {item}?",
+                promptTemplate = "What time should I remind you {join} {item}?",
             ),
         ),
         "create_note" to mapOf(

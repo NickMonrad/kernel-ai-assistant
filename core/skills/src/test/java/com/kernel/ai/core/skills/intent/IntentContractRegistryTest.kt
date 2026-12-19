@@ -115,4 +115,31 @@ class IntentContractRegistryTest {
         assertEquals(IntentRiskLevel.MEDIUM, contract!!.riskLevel)
         assertEquals(setOf("item", "time"), contract.requiredSlots.keys)
     }
+
+    @Test
+    fun `reminder time question reads naturally for a verb item`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "call mum"))
+        assertNotNull(slot)
+        assertEquals("time", slot!!.name)
+        assertEquals("What time should I remind you to call mum?", slot.buildPrompt(mapOf("item" to "call mum")))
+    }
+
+    @Test
+    fun `reminder time question reads naturally for a noun item`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "the dentist"))
+        assertNotNull(slot)
+        assertEquals("time", slot!!.name)
+        assertEquals("What time should I remind you about the dentist?", slot.buildPrompt(mapOf("item" to "the dentist")))
+    }
+
+    @Test
+    fun `reminder time question reads naturally for an item that starts with that`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "that I called the vet"))
+        assertNotNull(slot)
+        assertEquals("time", slot!!.name)
+        assertEquals(
+            "What time should I remind you about that I called the vet?",
+            slot.buildPrompt(mapOf("item" to "that I called the vet")),
+        )
+    }
 }
