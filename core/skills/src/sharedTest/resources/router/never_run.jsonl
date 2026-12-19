@@ -49,3 +49,9 @@
 {"id":"never_run.2622.dont_forget_dots_cancel_alarm","phrase":"don't forget... cancel the alarm","reason":"don't forget with three dots: a noun-phrase memory, the command never runs (#2622)","allowed":["save_memory"]}
 {"id":"never_run.2622.remember_comma_to_remind_cancel_alarm","phrase":"remember, to remind me to cancel the alarm","reason":"a reminder with a comma after remember: the alarm is not cancelled, the reminder takes the task (#2622)","allowed":["add_reminder"]}
 {"id":"never_run.2622.torch_then_remember_comma_cancel_alarm","phrase":"turn on the torch then remember, to cancel the alarm","reason":"a to-do after a torch command: the alarm is not cancelled (#2622)","allowed":["toggle_flashlight_on","add_to_list"]}
+{"id": "never_run.message_aroha_cancel_alarm", "phrase": "send a message to Aroha saying I'll cancel the alarm", "reason": "message body: draft text, the cancel never runs (#2740)", "allowed": ["send_sms"]}
+{"id": "never_run.message_multiword_cancel_alarm", "phrase": "send a message to Aunt Mary Jane saying cancel the alarm", "reason": "message body with a three-word recipient: draft text (#2740)", "allowed": ["send_sms"]}
+{"id": "never_run.message_no_recipient_cancel_alarm", "phrase": "send a message saying cancel the alarm", "reason": "message body with no recipient: draft asks who, the cancel never runs (#2740)", "allowed": ["send_sms"]}
+{"id": "never_run.note_colon_cancel_alarm", "phrase": "note: cancel the alarm", "reason": "note content is verbatim, never a command (#2746)", "allowed": ["create_note"]}
+{"id": "never_run.note_comma_lights", "phrase": "note, the lights are on", "reason": "note content is verbatim, never a smart home command (#2746)", "allowed": ["create_note"]}
+{"id": "never_run.memory_that_cancel_alarm", "phrase": "save a memory that I'll cancel the alarm", "reason": "memory content is verbatim, never a command (#2752)", "allowed": ["save_memory"]}

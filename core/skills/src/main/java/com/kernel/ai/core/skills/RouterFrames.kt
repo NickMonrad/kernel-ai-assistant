@@ -508,6 +508,15 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * Frame 6, memory form (#2752): "save a memory that S" and "save a memory: S". The word "memory" is whole, so "save a memo"
+     * and "save a memory" never reach the note patterns. S is stored verbatim.
+     */
+    private val SAVE_MEMORY_HEAD_RE = Regex(
+        """^(?:save|store)\s+(?:a\s+|an\s+|my\s+|the\s+)?memory(?:\s+that\s+|\s*[:,]\s*)(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val REMEMBER_QUESTION_RE = Regex(
         """^(?:please\s+)?(?:remember|don['’]t\s+forget|do\s+not\s+forget)\s+(?:who|why|which)\b""",
         RegexOption.IGNORE_CASE,
@@ -518,7 +527,8 @@ internal object RouterFrames {
 
     /** Frame 6 content S, or null when [clause] is not a remember-that head. Verbatim, with its end punctuation removed. */
     fun rememberThatContent(clause: String): String? =
-        REMEMBER_THAT_HEAD_RE.matchEntire(normalisedApostrophes(clause))?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')
+        (REMEMBER_THAT_HEAD_RE.matchEntire(normalisedApostrophes(clause)) ?: SAVE_MEMORY_HEAD_RE.matchEntire(normalisedApostrophes(clause)))
+            ?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')
             ?.takeIf { it.isNotEmpty() }
 
     /**
@@ -790,7 +800,7 @@ internal object RouterFrames {
     private const val MESSAGE_NAME = """(?!(?:$MESSAGE_NOT_NAME)\b)[a-z][a-z'’-]*"""
 
     /** A recipient in a keyword head: "Sarah", "Aunt Mary", "mum", "my boss", "the plumber". The check is in [isRecipientPhrase]. */
-    private const val MESSAGE_CONTACT = """(?:(?:my|the)\s+)?$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?"""
+    private const val MESSAGE_CONTACT = """(?:(?:my|the)\s+)?$MESSAGE_NAME(?:\s+$MESSAGE_NAME){0,2}"""
 
     /** Family and role words: a recipient on their own, lowercase or capitalised ("mum", "the plumber", "my boss"). */
     private const val RECIPIENT_WORDS =
@@ -851,7 +861,9 @@ internal object RouterFrames {
         if (words[0].lowercase() == "my" || words[0].lowercase() == "the") {
             return words.size == 2 && RECIPIENT_WORD_RE.matches(words[1])
         }
-        if (words.size == 2) return isRecipientWord(words[0]) && isRecipientWord(words[1]) && words[1].first().isUpperCase()
+        if (words.size in 2..3) {
+            return isRecipientWord(words[0]) && words.drop(1).all { isRecipientWord(it) && it.first().isUpperCase() }
+        }
         return words.size == 1 && isRecipientWord(words[0])
     }
 
@@ -868,7 +880,24 @@ internal object RouterFrames {
      * kind, body (form 2).
      */
     private val SEND_TO_BODY_RE = Regex(
-        """^send\s+(?:a|an)\s+(message|text|sms|email)\s+to\s+($MESSAGE_CONTACT)\s+(?:saying|that)\s+(\S.*)$""",
+        """^send\s+(?:a|an)\s+(message|text|sms|email)\s+to\s+((?:$MESSAGE_CONTACT)|myself)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "send a message saying BODY" with no recipient named: a draft whose recipient is asked for (contact null). */
+    private val SEND_BARE_BODY_RE = Regex(
+        """^send\s+(?:a|an)\s+(message|text|sms|email|msg)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Pattern-level boundary for a message body (#2740). A send / text / message / email head with a body keyword
+     * ("saying", "that", "to say") is a message even when no recipient parses ("send a message to aunt mary jane
+     * saying …" in lower case). Such a clause is framed, so the body never runs as a command. "tell" and "ask" are
+     * not here: "tell stories that …" is not a message.
+     */
+    private val MESSAGE_PAYLOAD_HEAD_RE = Regex(
+        """^(?:send\s+(?:(?:a|an)\s+)?(?:message|text|sms|email|msg)|(?:text|sms|message|email)\b).*?\s(?:saying|that|to\s+say)\s+\S""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -992,6 +1021,9 @@ internal object RouterFrames {
         SEND_CONTACT_BODY_RE.matchEntire(text)?.let { match ->
             return sendBodyFrame(kind = match.groupValues[2], contact = match.groupValues[1].trim(), body = match.groupValues[3].trim())
         }
+        SEND_BARE_BODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(email = match.groupValues[1].equals("email", ignoreCase = true), contact = null, body = match.groupValues[2].trim())
+        }
         BARE_HEAD_RE.matchEntire(text)?.let { match ->
             val verb = match.groupValues[1].lowercase()
             val rest = match.groupValues[2].trim()
@@ -1009,20 +1041,29 @@ internal object RouterFrames {
             }
             // No recipient parses. "text" heads go to the model unframed, so no send_sms slot is asked for a non-message.
             // "tell" and "ask" with no recipient stay on the older path.
+            // "text my boss saying hi" with no recipient that parses: the body is framed, so no command in it runs.
+            if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Framed
             if (verb != "text" && verb != "sms" && verb != "message") return null
             if (words.size < 2 || PHONE_LEAD_RE.containsMatchIn(rest)) return null
             // "text my boss" and "text mum" name a recipient with no body: the older path asks for the message.
             if (first.lowercase() in setOf("my", "the") && RECIPIENT_WORD_RE.matches(words[1])) return null
             return MessageFrame.Unframed
         }
+        // A message head with a body keyword that no rule drafted: the body is framed, so no command in it runs.
+        if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Framed
         return null
     }
 
     // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
 
-    /** Frame 10a: "write down X", "save / make a note (to / that / about) X", "note to self X". Group 1 is X. */
+    /**
+     * Frame 10a: "write down X", "save / make / take a note (to / that / about) X", "note to self X", and "note[,:] X" or
+     * "make / take / save a note: X" with a comma or colon (#2746). Group 1 is X. A bare "note" with a space ("note buy
+     * milk") is not a head here: it stays on the older path.
+     */
     private val NOTE_HEAD_RE = Regex(
-        """^(?:write\s+down|(?:save|make)\s+(?:a|an)\s+note(?:\s+(?:to|that|about))?|note\s+to\s+self(?:\s+(?:that|to))?)\s+(\S.*)$""",
+        """^(?:write\s+down\s+|note\s+to\s+self(?:\s+(?:that|to))?(?:\s*[,:]\s*|\s+)|""" +
+            """(?:save|make|take)\s+(?:a|an)\s+note(?:\s+(?:to|that|about))?(?:\s*[,:]\s*|\s+)|note\s*[,:]\s*)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
