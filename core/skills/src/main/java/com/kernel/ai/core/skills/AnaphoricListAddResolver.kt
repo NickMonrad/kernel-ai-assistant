@@ -114,7 +114,7 @@ object AnaphoricListAddResolver {
 
     private val ITEM_COMMA_RE = Regex("""\s*(?:(?<!\d),|,(?!\d))\s*""")
     private val AND_RE = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE)
-    private val POLITE_TAILS = listOf("please", "pls", "thanks", "thank you")
+    private val POLITE_TAILS = RouterLeads.POLITE_TAIL_WORDS
 
     /** Drops trailing "please" / "thanks" words. String checks, not a regex, so a long run of spaces stays linear. */
     private fun stripPoliteTail(raw: String): String {
