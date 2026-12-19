@@ -57,7 +57,6 @@ class ChatOnboardingLargeFontScrollTest {
                         modelProgress = rows,
                         onRetry = {},
                         onDownloadModel = {},
-                        onStartAuth = {},
                         onNavigateToModelManagement = {},
                     )
                 }

@@ -68,14 +68,12 @@ class ModelSettingsViewModel @Inject constructor(
                         e2bAvailability = states[KernelModel.GEMMA_4_E2B]
                             ?.toAvailability(
                                 KernelModel.GEMMA_4_E2B,
-                                hfAuth = false,
                                 source = sources[KernelModel.GEMMA_4_E2B]
                                     ?: DownloadSource.USER_INITIATED,
                             ),
                         e4bAvailability = states[KernelModel.GEMMA_4_E4B]
                             ?.toAvailability(
                                 KernelModel.GEMMA_4_E4B,
-                                hfAuth = false,
                                 source = sources[KernelModel.GEMMA_4_E4B]
                                     ?: DownloadSource.USER_INITIATED,
                             ),

@@ -41,7 +41,6 @@ import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.StartListeningCuePlayer
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -113,7 +112,6 @@ class ChatViewModelSettingsApplyTest {
     private val verboseLoggingPreferenceUseCase: VerboseLoggingPreferenceUseCase = mockk(relaxed = true)
     private val gatedModelStatusRepository: GatedModelStatusRepository = mockk(relaxed = true)
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
@@ -168,7 +166,6 @@ class ChatViewModelSettingsApplyTest {
             flowOf(com.kernel.ai.core.memory.entity.ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
 
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -551,7 +548,6 @@ class ChatViewModelSettingsApplyTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,

@@ -7,7 +7,6 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
@@ -110,7 +109,6 @@ class ChatViewModelIntroTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val suggester: PlaceDidYouMeanSuggester = mockk()
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
@@ -156,7 +154,6 @@ class ChatViewModelIntroTest {
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
 
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -204,7 +201,6 @@ class ChatViewModelIntroTest {
         speechStopCoordinator = SpeechStopCoordinator(mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,

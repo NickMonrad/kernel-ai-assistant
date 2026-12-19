@@ -28,9 +28,9 @@ enum class KernelModel(
      */
     val preferredForTier: HardwareTier?,
     /**
-     * If `true`, this model is gated on HuggingFace and requires an authenticated
-     * access token to download. The [ModelDownloadManager] will attach a Bearer token
-     * to the download request when this is `true`.
+     * If `true`, this model is gated on HuggingFace. Gated models are excluded from
+     * auto-queue and downloads carry no credentials. No model in the current catalog
+     * is gated.
      */
     val isGated: Boolean = false,
     /**

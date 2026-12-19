@@ -250,8 +250,6 @@ android {
 
         testInstrumentationRunner = "com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner"
 
-        buildConfigField("String", "HF_CLIENT_ID", "\"2607cec6-3d70-4df0-ba39-eb9cef1ba8c8\"")
-        buildConfigField("String", "HF_REDIRECT_URI", "\"$baseApplicationId://oauth/callback\"")
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "BUILD_TIMESTAMP", "\"$buildTimestamp\"")
         buildConfigField("boolean", "IS_INFLECT_PROBE", "false")
@@ -293,7 +291,6 @@ android {
             applicationIdSuffix = if (isolatedInflectProbe) ".debug.inflectprobe" else ".debug"
             signingConfig = signingConfigs.getByName("debugSigning")
             buildConfigField("boolean", "IS_INFLECT_PROBE", isolatedInflectProbe.toString())
-            buildConfigField("String", "HF_REDIRECT_URI", "\"$debugApplicationId://oauth/callback\"")
         }
     }
 
@@ -809,7 +806,6 @@ dependencies {
         debugImplementation(libs.leakcanary)
     }
 
-    implementation(libs.appauth)
     implementation(libs.security.crypto)
     implementation(libs.play.services.location)
 

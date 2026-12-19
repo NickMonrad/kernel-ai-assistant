@@ -66,7 +66,6 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoiceSpeakRequest
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every

@@ -45,7 +45,6 @@ import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.model.availability.GatedModelStatus
 import com.kernel.ai.core.model.availability.ConversationModelReadiness
 import com.kernel.ai.core.inference.download.ModelDownloadManager
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
@@ -329,7 +328,6 @@ class ChatViewModel @Inject constructor(
     private val nzTruthSeedingService: NzTruthSeedingService,
     private val verboseLoggingPreferenceUseCase: com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase,
     private val gatedModelStatusRepository: GatedModelStatusRepository,
-    private val authRepository: HuggingFaceAuthRepository,
     private val startListeningCuePlayer: StartListeningCuePlayer,
     private val chatPreferences: ChatPreferences,
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
@@ -1194,7 +1192,6 @@ class ChatViewModel @Inject constructor(
         _showThinkingProcess,
         _activeModelSettings,
         isArchived,
-        authRepository.isAuthenticated,
         gatedStatuses,
         _modelInitializationError,
     ) { array ->
@@ -1209,10 +1206,9 @@ class ChatViewModel @Inject constructor(
         val showThinking = array[4] as Boolean
         val activeModelSettings = array[5] as ModelSettingsEntity?
         val archived = array[6] as Boolean
-        val hfAuth = array[7] as Boolean
         @Suppress("UNCHECKED_CAST")
-        val gatedStatusesMap = array[8] as Map<KernelModel, GatedModelStatus>
-        val modelInitializationError = array[9] as String?
+        val gatedStatusesMap = array[7] as Map<KernelModel, GatedModelStatus>
+        val modelInitializationError = array[8] as String?
         val allDownloaded = downloadManager.areRequiredModelsDownloaded()
         val tier = downloadManager.deviceTier
         val displayModels: List<KernelModel> = if (tier == HardwareTier.FLAGSHIP) {
@@ -1236,7 +1232,6 @@ class ChatViewModel @Inject constructor(
                 ChatUiState.ModelsNotReady(
                     isDownloading = anyDownloading,
                     modelProgress = progress,
-                    hfAuthenticated = hfAuth,
                     downloadSources = downloadSources,
                     gatedStatuses = gatedStatusesMap,
                     conversationReadiness = ConversationModelReadiness.compute(
@@ -2649,10 +2644,6 @@ class ChatViewModel @Inject constructor(
     fun retryModelInitialization() {
         _modelInitializationError.value = null
         viewModelScope.launch { initEngineWhenReady() }
-    }
-
-    fun startAuth() {
-        authRepository.startAuthFlow()
     }
 
     fun onInputChanged(text: String) {

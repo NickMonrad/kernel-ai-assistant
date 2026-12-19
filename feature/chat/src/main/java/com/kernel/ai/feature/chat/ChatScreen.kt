@@ -414,9 +414,7 @@ fun ChatScreen(
             modelProgress = state.modelProgress,
             onRetry = { model -> startModelDownload(model.name) },
             onDownloadModel = { model -> startModelDownload(model.name) },
-            onStartAuth = viewModel::startAuth,
             onNavigateToModelManagement = onNavigateToModelManagement,
-            hfAuthenticated = state.hfAuthenticated,
             downloadSources = state.downloadSources,
             gatedStatuses = state.gatedStatuses,
             conversationReadiness = state.conversationReadiness,
@@ -2428,9 +2426,7 @@ internal fun OnboardingContent(
     modelProgress: List<ChatUiState.ModelDownloadProgress>,
     onRetry: (KernelModel) -> Unit,
     onDownloadModel: (KernelModel) -> Unit,
-    onStartAuth: () -> Unit,
     onNavigateToModelManagement: () -> Unit,
-    hfAuthenticated: Boolean = false,
     downloadSources: Map<KernelModel, DownloadSource> = emptyMap(),
     gatedStatuses: Map<KernelModel, GatedModelStatus> = emptyMap(),
     conversationReadiness: ConversationModelReadiness? = null,
@@ -2568,14 +2564,12 @@ internal fun OnboardingContent(
 
             val blockingBanner = deriveBlockingBanner(
                 otherModels = otherModels,
-                hfAuthenticated = hfAuthenticated,
                 downloadSources = downloadSources,
                 gatedStatuses = gatedStatuses,
             )
             if (blockingBanner != null) {
                 BlockingBanner(
                     data = blockingBanner,
-                    onSignIn = onStartAuth,
                     onRetry = onRetry,
                     onNavigateToModelManagement = onNavigateToModelManagement,
                     modifier = Modifier.padding(top = 20.dp),
@@ -2597,7 +2591,6 @@ internal fun OnboardingContent(
                             description = item.sizeLabel,
                             state = item.state.toAvailability(
                                 model = item.model,
-                                hfAuth = hfAuthenticated,
                                 source = source ?: DownloadSource.USER_INITIATED,
                                 gated = gatedStatuses[item.model] ?: GatedModelStatus.NONE,
                             ),
@@ -2626,7 +2619,6 @@ internal fun OnboardingContent(
                             description = item.sizeLabel,
                             state = item.state.toAvailability(
                                 model = item.model,
-                                hfAuth = hfAuthenticated,
                                 source = source ?: DownloadSource.USER_INITIATED,
                                 gated = gatedStatuses[item.model] ?: GatedModelStatus.NONE,
                             ),
@@ -2770,45 +2762,10 @@ internal fun formatBytesShort(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-@Composable
-private fun SignInBanner(
-    onSignIn: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
-        ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Sign in to download models",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Some required models on Hugging Face need authentication. " +
-                    "Sign in with your Hugging Face account to continue.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onSignIn,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Sign in to Hugging Face")
-            }
-        }
-    }
-}
-
 // ── Required-model blocking action helpers ──────────────────────────────
 
 /** Opaque action kind for the top-level blocking banner. */
 private sealed class BlockingAction {
-    data object SignIn : BlockingAction()
     data class Retry(val model: KernelModel) : BlockingAction()
     data object OpenModelManagement : BlockingAction()
 }
@@ -2826,14 +2783,12 @@ private data class BlockingBannerData(
  * banner, or null if no required model has an actionable blocker.
  *
  * Priority order (deterministic by iteration):
- * 1. Sign-in required (unauthenticated gated model)
- * 2. License required (gated model needs license review)
- * 3. Download failed (error state)
- * 4. Access denied / approval pending / insufficient storage
+ * 1. License required (gated model needs license review)
+ * 2. Download failed (error state)
+ * 3. Access denied / approval pending / insufficient storage
  */
 private fun deriveBlockingBanner(
     otherModels: List<ChatUiState.ModelDownloadProgress>,
-    hfAuthenticated: Boolean,
     downloadSources: Map<KernelModel, DownloadSource>,
     gatedStatuses: Map<KernelModel, GatedModelStatus> = emptyMap(),
 ): BlockingBannerData? {
@@ -2842,19 +2797,11 @@ private fun deriveBlockingBanner(
         val gated = gatedStatuses[item.model] ?: GatedModelStatus.NONE
         val availability = item.state.toAvailability(
             model = item.model,
-            hfAuth = hfAuthenticated,
             source = source,
             gated = gated,
         )
         when (availability) {
             is ModelAvailabilityState.ActionRequired -> when (val reason = availability.reason) {
-                is ActionReason.SignInRequired -> return BlockingBannerData(
-                    title = "Sign in required",
-                    message = "Sign in to Hugging Face to download ${item.model.displayName} " +
-                        "and enable gated features.",
-                    primaryActionLabel = "Sign in to Hugging Face",
-                    primaryAction = BlockingAction.SignIn,
-                )
                 is ActionReason.LicenseRequired -> return BlockingBannerData(
                     title = "License required",
                     message = "${item.model.displayName} needs a license to download. " +
@@ -2907,15 +2854,11 @@ private fun deriveBlockingBanner(
 @Composable
 private fun BlockingBanner(
     data: BlockingBannerData,
-    onSignIn: () -> Unit,
     onRetry: (KernelModel) -> Unit,
     onNavigateToModelManagement: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (data.primaryAction) {
-        is BlockingAction.SignIn -> {
-            SignInBanner(onSignIn = onSignIn, modifier = modifier)
-        }
         is BlockingAction.Retry -> {
             Card(
                 modifier = modifier.fillMaxWidth(),
