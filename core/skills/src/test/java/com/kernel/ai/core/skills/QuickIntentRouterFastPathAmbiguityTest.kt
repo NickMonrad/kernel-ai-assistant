@@ -171,9 +171,14 @@ class QuickIntentRouterFastPathAmbiguityTest {
 
     @Test
     fun `compound requests that turn DND on and something else off stay DND on by regex`() {
-        listOf("turn quiet mode on and the lights off", "switch quiet mode on and switch the tv off").forEach {
-            assertRegexMatch("toggle_dnd_on", route(it, "toggle_dnd_off", 0.90f))
-        }
+        assertRegexMatch("toggle_dnd_on", route("turn quiet mode on and the lights off", "toggle_dnd_off", 0.90f))
+    }
+
+    @Test
+    fun `a compound request with a clause that cannot run falls through whole (Opus round 1, #2815)`() {
+        // The TV clause cannot run, so DND on must not run alone: the whole turn goes to the model.
+        val result = route("switch quiet mode on and switch the tv off", "toggle_dnd_off", 0.90f)
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result, "got $result")
     }
 
     @Test
