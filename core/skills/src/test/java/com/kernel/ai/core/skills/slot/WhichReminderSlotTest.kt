@@ -150,4 +150,91 @@ class WhichReminderSlotTest {
         assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
         assertTrue(manager.hasPendingFor(conv))
     }
+
+    // #2816 — part-of-day, keep/delete both, and position ordinals on a same-date pair.
+
+    /** A which-one question over two morning reminders on Wednesday 16 Dec 2026 (7:00 am and 9:00 am). */
+    private fun startTwoMorningWhichReminder() {
+        manager.startSlotFill(
+            conv,
+            PendingSlotRequest(
+                intentName = "remove_from_list",
+                existingParams = mapOf(
+                    "item" to "call the vet",
+                    "list_name" to "reminders",
+                    WHICH_REMINDER_LIST_ID to "2",
+                    WHICH_REMINDER_CANDIDATES to
+                        """[{"id":1,"time":${epoch(LocalDateTime.of(2026, 12, 16, 7, 0))}},""" +
+                        """{"id":2,"time":${epoch(LocalDateTime.of(2026, 12, 16, 9, 0))}}]""",
+                ),
+                missingSlot = SlotSpec(
+                    name = WHICH_REMINDER_SLOT,
+                    promptTemplate =
+                        "I found more than one reminder for \"call the vet\". Which one did you mean? 7:00 am or 9:00 am",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `the morning one completes with the am reminder`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "the morning one")
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, result)
+        assertEquals("[1]", completed.params[WHICH_REMINDER_SELECTION])
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `the evening one completes with the pm reminder`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "the evening one")
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, result)
+        assertEquals("[2]", completed.params[WHICH_REMINDER_SELECTION])
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `the night one completes with the pm reminder`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "the night one")
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, result)
+        assertEquals("[2]", completed.params[WHICH_REMINDER_SELECTION])
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `the morning one with two morning candidates re-asks`() {
+        startTwoMorningWhichReminder()
+        val result = manager.onUserReply(conv, "the morning one")
+        assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
+        assertTrue(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `keep both cancels the question and deletes nothing`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "keep both")
+        val cancelled = assertInstanceOf(SlotFillResult.Cancelled::class.java, result)
+        assertEquals(WHICH_REMINDER_GIVEUP_REPLY, cancelled.reply)
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `delete both completes with every reminder`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "delete both")
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, result)
+        assertEquals("[1,2]", completed.params[WHICH_REMINDER_SELECTION])
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `the 2nd one on the same-date pair completes with the second reminder`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "the 2nd one")
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, result)
+        assertEquals("[2]", completed.params[WHICH_REMINDER_SELECTION])
+        assertFalse(manager.hasPendingFor(conv))
+    }
 }
