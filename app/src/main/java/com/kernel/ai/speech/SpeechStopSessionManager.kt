@@ -2,6 +2,7 @@ package com.kernel.ai.speech
 
 import android.content.Context
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
@@ -94,6 +95,16 @@ class SpeechStopSessionManager @Inject constructor(
                 },
                 mainHandler,
             )
+            // Volume keys reach a session only when playback is remote (#2841): with local playback the system
+            // adjusts the stream and never calls the session, so the key stopped speech only with the screen on
+            // (Activity onKeyDown). A relative provider receives volume up and down with the screen off too.
+            setPlaybackToRemote(
+                object : VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, VOLUME_MAX, VOLUME_MAX / 2) {
+                    override fun onAdjustVolume(direction: Int) {
+                        onVolumeAdjust(direction)
+                    }
+                },
+            )
             setMetadata(
                 MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, context.getString(R.string.speech_stop_title))
@@ -126,9 +137,14 @@ class SpeechStopSessionManager @Inject constructor(
         card.hide()
     }
 
+    /** A volume up or down stops speech (#2841). Direction 0 is a no-op adjust and is ignored. Returns true when speech was stopped. */
+    @VisibleForTesting
+    internal fun onVolumeAdjust(direction: Int): Boolean = direction != 0 && coordinator.requestStop()
+
     private companion object {
         const val SESSION_TAG = "JandalSpeech"
         const val ACTION_STOP_CUSTOM = "com.kernel.ai.speech.STOP_SPEECH"
+        const val VOLUME_MAX = 100
     }
 }
 

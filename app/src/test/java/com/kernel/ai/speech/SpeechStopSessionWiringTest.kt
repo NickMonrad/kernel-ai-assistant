@@ -21,6 +21,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -60,6 +62,19 @@ class SpeechStopSessionWiringTest {
             InferenceGenerationService.setSpeechHeld(context, true)
             InferenceGenerationService.setSpeechHeld(context, false)
         }
+    }
+
+    @Test
+    fun `volume up or down with the screen off stops speech, and a zero adjust does not`() {
+        val speechCoordinator = mockk<SpeechStopCoordinator>(relaxed = true)
+        every { speechCoordinator.requestStop() } returns true
+        val manager = SpeechStopSessionManager(context, speechCoordinator)
+
+        assertTrue(manager.onVolumeAdjust(1))
+        assertTrue(manager.onVolumeAdjust(-1))
+        assertFalse(manager.onVolumeAdjust(0))
+
+        verify(exactly = 2) { speechCoordinator.requestStop() }
     }
 
     @Test
