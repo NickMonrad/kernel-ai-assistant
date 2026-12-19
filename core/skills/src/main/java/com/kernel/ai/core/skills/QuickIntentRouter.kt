@@ -6139,12 +6139,12 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A negated clause ("don't cancel it") never runs and is not handed to the model: it is dropped.
-        val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
+        // A "remind me that <statement>" clause (#2744) is skipped like a negated clause, and its embedded command never runs;
+        // the other clauses run (#2634 review, HIGH). It is not added to `skipped`, so no "I won't remind" line is said.
+        val remindThat = parts.indices.filter { RouterFrames.isRemindThat(parts[it]) }.toSet()
+        val kept = parts.indices.filter { it !in remindThat && (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
-        // "remind me that <statement>" (#2744) is a framed statement: the whole request falls through, so no command in
-        // any other part runs (the whole-sentence regex would otherwise match the statement's own command).
-        if (kept.any { RouterFrames.isRemindThat(parts[it]) }) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Statement)
         if (kept.any { results[it] is RouteResult.FallThrough }) return null
         // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
         if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
@@ -6714,6 +6714,9 @@ class QuickIntentRouter(
                 }
                 RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
                 null -> {
+                    // "remind me that <statement>" (#2744): no frame, so the model keeps its tools (save_memory, add_reminder), as
+                    // on main. The embedded command is never routed: this returns before any pattern or the classifier runs.
+                    if (RouterFrames.isRemindThat(leadStripped.text)) return RouteResult.FallThrough(input = trimmed)
                     remindFrameRoute(trimmed)?.let { return it }
                     memoryFrameRoute(trimmed)?.let { return it }
                     messageFrameRoute(trimmed)?.let { return it }

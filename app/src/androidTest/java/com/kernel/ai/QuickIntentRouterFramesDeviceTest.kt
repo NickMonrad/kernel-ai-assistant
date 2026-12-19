@@ -54,9 +54,12 @@ class QuickIntentRouterFramesDeviceTest {
     }
 
     @Test
-    fun rememberThatStatementsNeverRunACommand() {
-        assertFramed("remind me that I set an alarm for 7", QuickIntentRouter.FallThroughFrame.Statement)
-        assertFramed("Jandal, remind me that I set an alarm for 7", QuickIntentRouter.FallThroughFrame.Statement)
+    fun rememberThatStatementsFallThroughUngatedAndNeverRunACommand() {
+        for (input in listOf("remind me that I set an alarm for 7", "Jandal, remind me that I set an alarm for 7", "can you remind me that I need milk")) {
+            val result = router.route(input)
+            assertTrue("\"$input\" must fall through ungated, was $result",
+                result is QuickIntentRouter.RouteResult.FallThrough && result.frame == null)
+        }
     }
 
     @Test

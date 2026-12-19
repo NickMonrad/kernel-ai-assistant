@@ -101,6 +101,10 @@ internal object RouterFrames {
     private val QUESTION_ABOUT_TIMER_RES = listOf(
         Regex(TIMER_QUESTION_LEAD + "(?:(?:a|an|the|my|this|that|one)\\s+)?" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timers?\\b", RegexOption.IGNORE_CASE),
         Regex(TIMER_QUESTION_LEAD + TIMER_QUESTION_NOUN + "\\s+for\\s+" + TIMER_QUESTION_DURATION, RegexOption.IGNORE_CASE),
+    )
+
+    /** ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026). Not for polite passive requests (see [POLITE_PASSIVE_RE]). */
+    private val NOUN_PHRASE_QUESTION_RES = listOf(
         // ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026): an interrogative lead, a determiner, a clock
         // value, then an alarm or reminder noun: "is a 7am alarm too early", "would a 6am alarm be too early".
         Regex(TIMER_QUESTION_LEAD + "(?:a|an|the|my|this|that|one)\\s+" + QUESTION_CLOCK + "\\s+(?:[a-z]+\\s+)?(?:alarms?|reminders?)\\b", RegexOption.IGNORE_CASE),
@@ -132,6 +136,15 @@ internal object RouterFrames {
         val match = TIMER_STATUS_RE.matchEntire(withoutAdjunct(clause).trim()) ?: return false
         return STATUS_TAIL_RE.matches(match.groupValues[1].trim())
     }
+
+    /**
+     * A polite passive request ("could a 6am alarm be set for tomorrow", "can it be added to my list"): a request, not a
+     * question. It never becomes a framed Question (#2634 review, LOW).
+     */
+    private val POLITE_PASSIVE_RE = Regex(
+        """^(?:could|can|would|will)\s+.*\bbe\s+(?:set|added|made|created|scheduled|booked|moved|cancelled|canceled|deleted|removed|stopped|started)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Frame 5 head for "remind me that <statement>" (#2744): a memory or a fall-through, never a command. */
     private val REMIND_THAT_HEAD_RE = Regex("""^remind\s+(?:me|us)\s+that\b""", RegexOption.IGNORE_CASE)
@@ -204,9 +217,11 @@ internal object RouterFrames {
             NEGATED_COMMAND_HEAD_RE.find(head)?.let { return FallThroughFrame.Negation to it.range.last + 1 }
         }
         PAST_CLOCK_STATEMENT_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
-        REMIND_THAT_HEAD_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
         QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
         QUESTION_ABOUT_TIMER_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        if (!POLITE_PASSIVE_RE.containsMatchIn(head)) {
+            NOUN_PHRASE_QUESTION_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        }
         return null
     }
 

@@ -1115,24 +1115,49 @@ class RouterFramesTest {
             assertFrame("is my 20 minute timer enough for rice", FallThroughFrame.Question)
         }
 
-        @ParameterizedTest(name = "[{index}] {0} is a remind-that statement (#2744)")
+        /** Ungated (#2634 review, HIGH): no frame, so the model keeps its tools; the classifier never sees it. */
+        private fun assertUngatedFallThrough(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.FallThrough && result.frame == null && result.bestGuess == null,
+                "'$input' must fall through ungated, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} falls through ungated; its command never runs (#2744)")
         @ValueSource(
             strings = [
                 "remind me that I set an alarm for 7",
                 "Jandal, remind me that I set an alarm for 7",
                 "remind me that the alarm is set for 7",
+                "remind me that the bins go out tomorrow at 7",
+                "remind me that I need milk",
+                "can you remind me that I need milk",
             ],
         )
-        fun `remind me that a statement is a framed statement, never a command`(input: String) {
-            assertFrame(input, FallThroughFrame.Statement)
+        fun `remind me that falls through ungated and never routes its embedded command`(input: String) {
+            assertUngatedFallThrough(input)
         }
 
         @Test
-        fun `a remind-that statement after a timer makes the whole request fall through, so no alarm is set`() {
-            val result = router.route("set a timer for 10 minutes then remind me that I set an alarm for 7")
-            assertTrue(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Statement,
-                "joined remind-that must fall through as a statement, got $result")
+        fun `a remind-that clause in a joined request is skipped and the timer still runs`() {
+            val result = router.route("set a timer for 10 minutes and remind me that the oven is on")
+            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "set_timer",
+                "the timer must still run, got $result")
             assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
+        }
+
+        @Test
+        fun `a remind-that clause after a timer never sets an alarm`() {
+            val result = router.route("set a timer for 10 minutes then remind me that I set an alarm for 7")
+            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "set_timer",
+                "the timer must run and the embedded alarm must not, got $result")
+        }
+
+        @Test
+        fun `a polite passive request about an alarm is not a framed question`() {
+            val result = router.route("could a 6am alarm be set for tomorrow")
+            assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Question),
+                "a request must not be framed as a question, got $result")
         }
 
         @ParameterizedTest(name = "[{index}] {0} keeps its pre-PR route (commands stay commands)")
