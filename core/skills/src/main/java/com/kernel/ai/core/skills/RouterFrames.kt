@@ -885,11 +885,12 @@ internal object RouterFrames {
     )
 
     /**
-     * Self-send with a body keyword (#2740 review round 2): "email me saying …", "text me that …". The recipient is "myself", as
-     * main's self-send route names it, and the body after the keyword is the draft text, never a command.
+     * Self-send with a body keyword (#2740 review round 2): "email me saying …", "text me to say …". The recipient is "myself",
+     * as main's self-send route names it, and the body after the keyword is the draft text, never a command. "that" is not a
+     * keyword here: "text me that link" is a deictic object, so it falls through unframed (round 3), never cut.
      */
     private val MESSAGE_SELF_BODY_RE = Regex(
-        """^(text|sms|message|email)\s+(?:me|myself)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note|email)\s+)?(?:to|that|saying)\s+(\S.*)$""",
+        """^(text|sms|message|email)\s+(?:me|myself)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note|email)\s+)?(?:saying|to\s+say)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -1042,7 +1043,10 @@ internal object RouterFrames {
             val words = rest.split(Regex("\\s+")).map { cleanWord(it) }.filter { it.isNotEmpty() }
             val first = words.firstOrNull() ?: return null
             // "me", "myself", "us" and "Jandal" are never recipients: the older path keeps them ("tell me the time").
-            if (first.lowercase() in setOf("me", "myself", "us", "jandal")) return null
+            // A body keyword after "me" ("text me that link") is undraftable: unframed, never cut or run (#2740 round 3).
+            if (first.lowercase() in setOf("me", "myself", "us", "jandal")) {
+                return if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) MessageFrame.Unframed else null
+            }
             // A named assistant is never a recipient, and its body must not run: framed.
             if (ASSISTANT_WORD_RE.matches(first)) return MessageFrame.Framed
             val recipient = bareRecipient(rest)
