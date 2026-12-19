@@ -10,11 +10,14 @@ import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -40,14 +43,17 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
     }
 
     /** A run_intent skill that records each call, so the test can assert what the slot answer dispatched. */
-    private fun capturingRunIntent(calls: MutableList<SkillCall>): Skill = object : Skill {
+    private fun capturingRunIntent(
+        calls: MutableList<SkillCall>,
+        result: SkillResult = SkillResult.Success("Done."),
+    ): Skill = object : Skill {
         override val name = "run_intent"
         override val description = "Test native intent dispatcher"
         override val schema = SkillSchema()
 
         override suspend fun execute(call: SkillCall): SkillResult {
             calls += call
-            return SkillResult.Success("Done.")
+            return result
         }
     }
 
@@ -101,7 +107,13 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
     @Test
     fun `a ClassifierMatch with empty params does not open a slot`() = runTest(dispatcher) {
         val calls = mutableListOf<SkillCall>()
-        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        // As on main, the handler cannot run set_alarm without a time and fails, so the turn falls to the model.
+        // The direct skill is stubbed out so the run goes through run_intent, as it does in production.
+        every { skillRegistry.get("set_alarm") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(
+            calls,
+            SkillResult.Failure("run_intent", "No time specified for alarm."),
+        )
         val vm = createViewModel(
             fixedRouter(
                 QuickIntentRouter.RouteResult.ClassifierMatch(
@@ -123,6 +135,30 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
             slotFillerManager.hasPendingFor(convId),
             "a ClassifierMatch must not open a slot: ${vm.getConversationAsText()}",
         )
+        // The turn reaches the model, which takes the time from the full sentence, as on main.
+        verify(atLeast = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a missing time in a real regex route opens the time slot`() = runTest(dispatcher) {
+        // Real router, not a fixed mock: "remind me at nineteen ninety" has no valid time, so the regex route
+        // comes back as set_alarm with no time, and the gate asks for it.
+        val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
+        val route = router.route("remind me at nineteen ninety")
+        assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, route, "expected a regex route: $route")
+        assertNull((route as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"], "time should be missing")
+
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(router)
+        advanceUntilIdle()
+
+        vm.onInputChanged("remind me at nineteen ninety")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("time", slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name, vm.getConversationAsText())
+        assertEquals(0, calls.size, "must not execute before the time is answered")
     }
 
     @Test
