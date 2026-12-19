@@ -257,15 +257,28 @@ class VoiceCommandNormalizerTest {
     }
 
     @Test
-    fun `alarm for sixteen forty five is never sixteen oh zero`() {
-        val normalized = VoiceCommandNormalizer.normalize("set an alarm for sixteen forty five")
-        assertFalse(normalized.contains("16:00"), normalized)
-        assertEquals("set an alarm for 61", normalized)
+    fun `alarm for sixteen forty five is a 24 hour time`() {
+        assertEquals("set an alarm for 16:45", VoiceCommandNormalizer.normalize("set an alarm for sixteen forty five"))
     }
 
     @Test
-    fun `alarm for fifteen twenty stays a time`() {
-        assertEquals("set an alarm for 5:30", VoiceCommandNormalizer.normalize("set an alarm for fifteen twenty"))
+    fun `alarm for fifteen twenty is a 24 hour time`() {
+        assertEquals("set an alarm for 15:20", VoiceCommandNormalizer.normalize("set an alarm for fifteen twenty"))
+    }
+
+    @Test
+    fun `remind me at twenty fifteen is a 24 hour time`() {
+        assertEquals("remind me at 20:15", VoiceCommandNormalizer.normalize("remind me at twenty fifteen"))
+    }
+
+    @Test
+    fun `meeting at twenty thirty is a 24 hour time`() {
+        assertEquals("meeting at 20:30", VoiceCommandNormalizer.normalize("meeting at twenty thirty"))
+    }
+
+    @Test
+    fun `what time is twenty thirty is a 24 hour time`() {
+        assertEquals("what time is 20:30", VoiceCommandNormalizer.normalize("what time is twenty thirty"))
     }
 
     @Test
