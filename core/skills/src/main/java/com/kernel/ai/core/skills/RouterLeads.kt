@@ -186,7 +186,7 @@ object RouterLeads {
     }
 
     /** Slots that hold dictated text (a message body, note or memory). Their punctuation is the user's words. */
-    val PAYLOAD_SLOTS: Set<String> = setOf("content", "message", "body", "note")
+    val PAYLOAD_SLOTS: Set<String> = setOf("content", "message", "body", "note", "subject")
 
     private fun stripTrailing(text: String, signOffRe: Regex): String {
         var current = text
