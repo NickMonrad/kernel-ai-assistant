@@ -26,7 +26,7 @@ All release runtime dependencies come from:
    - ONNX Runtime Android
    - Coil (image loading)
    - OkHttp / Okio
-   - AppAuth, Tink, Gson
+   - Tink, Gson
    - Apache Commons Compress
    - sqlite-vec native extension
    - Firebase encoders (data-binding layer)
@@ -54,7 +54,7 @@ All release runtime dependencies come from:
 | Speech (TTS) | Sherpa-ONNX custom v1.13.0 Inflect AAR (`third_party/sherpa-onnx/sherpa-onnx-1.13.0-noort-inflect.aar`) | Sherpa's project licence does not establish the complete AAR's component terms; Piper/eSpeak provenance, eSpeak data, corresponding source and notices remain open in #1474. |
 | Networking | OkHttp, Okio | Apache-2.0 |
 | Image loading | Coil (Compose Multiplatform) | Apache-2.0 |
-| Auth | AppAuth, Tink | Apache-2.0 |
+| Auth | Tink | Apache-2.0 |
 | JSON | Gson, Kotlinx Serialization | Apache-2.0 |
 | Compression | Apache Commons Compress | Apache-2.0 |
 | Vector DB | sqlite-vec (with native extension) | MIT / Apache-2.0 |

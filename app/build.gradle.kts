@@ -806,7 +806,6 @@ dependencies {
         debugImplementation(libs.leakcanary)
     }
 
-    implementation(libs.security.crypto)
     implementation(libs.play.services.location)
 
     testImplementation(libs.junit.jupiter)
