@@ -3788,9 +3788,7 @@ class ChatViewModel @Inject constructor(
                         return true
                     }
                     is SlotFillResult.Abandoned -> {
-                        // #2413 / #2789: the question ended on a non-answer. Show the polite line when there is one
-                        // (the which-one question gives up after a re-ask), then handle the message as a normal turn below.
-                        fillResult.reply?.let { appendAssistantMessage(convId, it, shouldIndex = false) }
+                        // #2413: the cap ended the question on a non-answer. The message is handled as a normal turn below.
                         return false
                     }
                 }

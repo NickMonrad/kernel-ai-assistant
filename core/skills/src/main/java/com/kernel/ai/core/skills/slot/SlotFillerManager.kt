@@ -132,7 +132,7 @@ class SlotFillerManager @Inject constructor(
                 conversationId,
                 pending,
                 apologisedTimeOfDayQuestion(pending.missingSlot, pending.existingParams),
-            ) ?: return SlotFillResult.Abandoned()
+            ) ?: return SlotFillResult.Abandoned
             return SlotFillResult.NeedsMore(reask)
         }
         val reminderSchedule = reminderReply?.schedule.orEmpty()
@@ -164,7 +164,7 @@ class SlotFillerManager @Inject constructor(
                 promptTemplate = validationResult.errorMessage
                     ?: "Please try again.",
             )
-            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned()
+            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
             return SlotFillResult.InvalidSlot(retryRequest)
         }
 
@@ -222,7 +222,9 @@ class SlotFillerManager @Inject constructor(
                 val nextCount = nextMissCount(pending.misses, cap = WHICH_REMINDER_MAX_RETRIES)
                     ?: run {
                         dropPending(conversationId)
-                        return SlotFillResult.Abandoned(WHICH_REMINDER_GIVEUP_REPLY)
+                        // Cancelled, not Abandoned: the reply was answer-shaped, so running it on as a normal
+                        // turn would send it to the router a second time (#2809 review round 2).
+                        return SlotFillResult.Cancelled(WHICH_REMINDER_GIVEUP_REPLY)
                     }
                 val reask = pending.copy(
                     missingSlot = pending.missingSlot.copy(
@@ -236,7 +238,12 @@ class SlotFillerManager @Inject constructor(
             // A change of topic is not an answer: drop the slot and let the message run as a normal turn.
             WhichReminderResolution.NotAnAnswer -> {
                 dropPending(conversationId)
-                return SlotFillResult.Abandoned()
+                return SlotFillResult.Abandoned
+            }
+            // The user declined every candidate: cancel with a short line; nothing is deleted.
+            WhichReminderResolution.Decline -> {
+                dropPending(conversationId)
+                return SlotFillResult.Cancelled(WHICH_REMINDER_GIVEUP_REPLY)
             }
         }
     }
@@ -337,7 +344,7 @@ class SlotFillerManager @Inject constructor(
         val time = CalendarSlotExtractor.calendarAmPmAnswer(text, hour)
         if (time == null) {
             val retry = pending.missingSlot.copy(promptTemplate = withRetryApology(pending.missingSlot.promptTemplate))
-            val reask = countMiss(conversationId, pending, retry) ?: return SlotFillResult.Abandoned()
+            val reask = countMiss(conversationId, pending, retry) ?: return SlotFillResult.Abandoned
             return SlotFillResult.NeedsMore(reask)
         }
         pendingRequests.remove(conversationId)

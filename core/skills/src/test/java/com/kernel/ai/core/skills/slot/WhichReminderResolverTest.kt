@@ -175,4 +175,59 @@ class WhichReminderResolverTest {
         assertEquals(1L, parsed[0].id)
         assertEquals(2L, parsed[1].id)
     }
+
+    @Test
+    fun `an ordinal with a day suffix never falls back to a position`() {
+        // Nothing falls on the 3rd or the 21st, so these re-ask instead of deleting candidate #3 or #21.
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the 3rd", dayPair))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the 21st", dayPair))
+    }
+
+    @Test
+    fun `a date that disagrees with the position re-asks`() {
+        // The reminder on the 1st is the second one listed, so "the 1st" could mean either. Re-ask.
+        val fifth = WhichReminderCandidate(5L, epoch(LocalDateTime.of(2026, 12, 5, 9, 0)))
+        val first = WhichReminderCandidate(6L, epoch(LocalDateTime.of(2026, 12, 1, 9, 0)))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the 1st", listOf(fifth, first)))
+    }
+
+    @Test
+    fun `a date that agrees with the position selects that reminder`() {
+        // Only the Thursday 17th reminder falls on the 17th, and no position 17 exists to disagree with it.
+        assertEquals(WhichReminderResolution.Selected(listOf(3L)), WhichReminderResolver.resolve("the 17th", dayPair))
+    }
+
+    @Test
+    fun `the 7 o'clock one with an am pm pair re-asks`() {
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the 7 o'clock one", amPmPair))
+    }
+
+    @Test
+    fun `a number word with pm picks the pm reminder`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("seven pm", amPmPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("seven", listOf(morning)))
+    }
+
+    @Test
+    fun `a part of day is an answer that re-asks`() {
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the morning one", dayPair))
+    }
+
+    @Test
+    fun `a day and time pair must match both`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(4L)), WhichReminderResolver.resolve("the friday one at 9", dayPair))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the friday one at 5", dayPair))
+    }
+
+    @Test
+    fun `every one removes every reminder`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L)), WhichReminderResolver.resolve("every one", dayPair))
+    }
+
+    @Test
+    fun `neither none and keep them decline`() {
+        assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("neither", dayPair))
+        assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("none", dayPair))
+        assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("keep them", dayPair))
+    }
 }

@@ -40,6 +40,9 @@ sealed interface WhichReminderResolution {
 
     /** The reply was not an answer at all (a change of topic); drop the slot and run it as a normal turn. */
     data object NotAnAnswer : WhichReminderResolution
+
+    /** The reply declined every candidate ("neither", "none", "keep them"); cancel with a short line, delete nothing. */
+    data object Decline : WhichReminderResolution
 }
 
 /**
@@ -73,6 +76,8 @@ object WhichReminderResolver {
         if (candidates.isEmpty()) return WhichReminderResolution.Reask
         // A reply that negates a candidate is never an answer: re-ask rather than risk deleting the wrong one.
         if (NEGATION.containsMatchIn(answer)) return WhichReminderResolution.Reask
+        // A reply that declines every candidate cancels the question; nothing is deleted.
+        if (DECLINE_ANSWER.matches(stripFillers(answer))) return WhichReminderResolution.Decline
         // Only short, answer-shaped replies are read as answers; anything else is a change of topic.
         if (!isAnswerShaped(answer)) return WhichReminderResolution.NotAnAnswer
         return when (val criterion = parseCriterion(answer)) {
@@ -112,18 +117,30 @@ object WhichReminderResolver {
                     WhichReminderResolution.Reask
                 }
             }
-            // "the 8th" matches the day of the month first, then falls back to the position.
+            // "the friday one at 9" must match the day and the time together.
+            is Criterion.DayTime -> {
+                val hours = targetHours(criterion.time.hour, criterion.time.meridiem)
+                val matches = candidates.filter { candidate ->
+                    val dateTime = candidate.dateTime() ?: return@filter false
+                    dateTime.dayOfWeek == criterion.day &&
+                        hours.contains(dateTime.hour) && dateTime.minute == criterion.time.minute
+                }
+                if (matches.size == 1) {
+                    WhichReminderResolution.Selected(listOf(matches.single().id))
+                } else {
+                    WhichReminderResolution.Reask
+                }
+            }
+            // "the 8th" is a date, never a position. No date match re-asks rather than deleting the candidate in that
+            // position. A date match that disagrees with the position reading ("the 1st" when the reminder on the 1st
+            // is the second one listed) re-asks too (#2809 review round 2).
             is Criterion.DayOfMonth -> {
                 val byDay = candidates.filter { it.dateTime()?.dayOfMonth == criterion.day }
-                if (byDay.size == 1) {
+                val position = candidates.getOrNull(criterion.day - 1)
+                if (byDay.size == 1 && (position == null || position.id == byDay.single().id)) {
                     WhichReminderResolution.Selected(listOf(byDay.single().id))
                 } else {
-                    val index = criterion.day - 1
-                    if (index in candidates.indices) {
-                        WhichReminderResolution.Selected(listOf(candidates[index].id))
-                    } else {
-                        WhichReminderResolution.Reask
-                    }
+                    WhichReminderResolution.Reask
                 }
             }
             Criterion.None -> WhichReminderResolution.Reask
@@ -158,11 +175,16 @@ private sealed interface Criterion {
     data class DayOfMonth(val day: Int) : Criterion
     data class Time(val hour: Int, val minute: Int, val meridiem: String?) : Criterion
     data class Day(val day: DayOfWeek) : Criterion
+    /** "the friday one at 9": the day and the time must match together. */
+    data class DayTime(val day: DayOfWeek, val time: Time) : Criterion
     data object None : Criterion
 }
 
 /** Filler words that may wrap a which-one answer; stripped from both ends before reading the criterion. */
 private val ANSWER_FILLERS = setOf("the", "one", "at", "on", "that", "please", "um")
+
+/** A reply that declines every candidate: cancel the question with a short line, delete nothing. */
+private val DECLINE_ANSWER = Regex("""^(?:neither|none|keep\s+them)$""", RegexOption.IGNORE_CASE)
 
 /** A reply that negates a candidate is never an answer (#2789 review). */
 private val NEGATION = Regex("""\bnot\b|\b\w+n't\b""", RegexOption.IGNORE_CASE)
@@ -181,9 +203,26 @@ private val SHAPE_ORDINAL_WORD = Regex(
 )
 private val SHAPE_ORDINAL_DIGIT = Regex("""^\d{1,2}(?:st|nd|rd|th)$""", RegexOption.IGNORE_CASE)
 private val SHAPE_ORDINAL_NUMBER = Regex("""^(?:number|num|#)\s*\d{1,2}$""", RegexOption.IGNORE_CASE)
-private val SHAPE_TIME = Regex("""^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)?$""", RegexOption.IGNORE_CASE)
+private val SHAPE_TIME = Regex(
+    """^\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)?(?:\s*o'?clock)?$""",
+    RegexOption.IGNORE_CASE,
+)
 private val SHAPE_DAY = Regex(
     """^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val SHAPE_PART_OF_DAY = Regex("""^(?:morning|afternoon|evening|night)$""", RegexOption.IGNORE_CASE)
+private val NUMBER_WORDS = mapOf(
+    "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6,
+    "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
+)
+private val SHAPE_TIME_WORD = Regex(
+    """^(""" + NUMBER_WORDS.keys.joinToString("|") + """)(?:\s*(am|pm|a\.m\.?|p\.m\.?))?$""",
+    RegexOption.IGNORE_CASE,
+)
+private val SHAPE_DAY_TIME = Regex(
+    """^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)""" +
+        """\s+(?:one\s+)?(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)?(?:\s*o'?clock)?$""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -226,7 +265,10 @@ private fun stripFillers(text: String): String {
     var words = text.trim().lowercase().trimEnd('.', '!', '?', ',').trim()
         .split(Regex("\\s+")).filter { it.isNotEmpty() }
     while (words.isNotEmpty() && words.first() in ANSWER_FILLERS) words = words.drop(1)
-    while (words.isNotEmpty() && words.last() in ANSWER_FILLERS) words = words.dropLast(1)
+    // "every one" is an all-word, not a filler-wrapped answer: keep its "one" (#2809 review round 2).
+    if (words != listOf("every", "one")) {
+        while (words.isNotEmpty() && words.last() in ANSWER_FILLERS) words = words.dropLast(1)
+    }
     return words.joinToString(" ")
 }
 
@@ -239,7 +281,10 @@ private fun isAnswerShaped(answer: String): Boolean {
         SHAPE_ORDINAL_DIGIT.matches(normalized) ||
         SHAPE_ORDINAL_NUMBER.matches(normalized) ||
         SHAPE_TIME.matches(normalized) ||
-        SHAPE_DAY.matches(normalized)
+        SHAPE_DAY.matches(normalized) ||
+        SHAPE_PART_OF_DAY.matches(normalized) ||
+        SHAPE_TIME_WORD.matches(normalized) ||
+        SHAPE_DAY_TIME.matches(normalized)
 }
 
 private fun parseCriterion(answer: String): Criterion {
@@ -255,12 +300,20 @@ private fun parseCriterion(answer: String): Criterion {
     ORDINAL_DIGIT.find(normalized)?.let { return Criterion.DayOfMonth(it.groupValues[1].toInt()) }
     ORDINAL_NUMBER.find(normalized)?.let { return Criterion.Ordinal(it.groupValues[1].toInt() - 1) }
 
-    TIME_ANSWER.find(normalized)?.let { match ->
-        val hour = match.groupValues[1].toInt()
-        val minute = match.groupValues[2].ifEmpty { "0" }.toInt()
-        val meridiem = match.groupValues[3].lowercase().replace(".", "").ifEmpty { null }
-            ?.let { if (it == "am" || it == "pm") it else null }
-        return Criterion.Time(hour, minute, meridiem)
+    // A day and a time together ("the friday one at 9") must match both.
+    DAY_ANSWER.find(normalized)?.let { dayMatch ->
+        val day = DAY_INDEX[dayMatch.groupValues[1].lowercase()]
+        if (day != null) {
+            TIME_ANSWER.find(normalized)?.let { return Criterion.DayTime(day, timeFrom(it)) }
+        }
+    }
+    TIME_ANSWER.find(normalized)?.let { return timeFrom(it) }
+    SHAPE_TIME_WORD.find(normalized)?.let { match ->
+        NUMBER_WORDS[match.groupValues[1].lowercase()]?.let { hour ->
+            val meridiem = match.groupValues[2].lowercase().replace(".", "").ifEmpty { null }
+                ?.let { if (it == "am" || it == "pm") it else null }
+            return Criterion.Time(hour, 0, meridiem)
+        }
     }
 
     DAY_ANSWER.find(normalized)?.let { match ->
@@ -268,4 +321,12 @@ private fun parseCriterion(answer: String): Criterion {
     }
 
     return Criterion.None
+}
+
+private fun timeFrom(match: MatchResult): Criterion.Time {
+    val hour = match.groupValues[1].toInt()
+    val minute = match.groupValues[2].ifEmpty { "0" }.toInt()
+    val meridiem = match.groupValues[3].lowercase().replace(".", "").ifEmpty { null }
+        ?.let { if (it == "am" || it == "pm") it else null }
+    return Criterion.Time(hour, minute, meridiem)
 }

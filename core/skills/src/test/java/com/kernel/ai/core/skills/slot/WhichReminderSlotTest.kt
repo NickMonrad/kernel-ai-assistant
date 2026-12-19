@@ -4,7 +4,6 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -69,8 +68,7 @@ class WhichReminderSlotTest {
     fun `a non-answer drops the slot and runs as a normal turn`() {
         startWhichReminder()
         val result = manager.onUserReply(conv, "banana")
-        val abandoned = assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
-        assertNull(abandoned.reply)
+        assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
         assertFalse(manager.hasPendingFor(conv))
     }
 
@@ -80,8 +78,9 @@ class WhichReminderSlotTest {
         // "the one at 7" matches both the am and the pm reminder, so it re-asks once, then gives up.
         assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onUserReply(conv, "the one at 7"))
         val result = manager.onUserReply(conv, "the one at 7")
-        val abandoned = assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
-        assertEquals(WHICH_REMINDER_GIVEUP_REPLY, abandoned.reply)
+        // Cancelled, not Abandoned: the reply was answer-shaped, so it must not run on as a normal turn (#2809 round 2).
+        val cancelled = assertInstanceOf(SlotFillResult.Cancelled::class.java, result)
+        assertEquals(WHICH_REMINDER_GIVEUP_REPLY, cancelled.reply)
         assertFalse(manager.hasPendingFor(conv))
     }
 
@@ -97,8 +96,7 @@ class WhichReminderSlotTest {
     fun `a topic change drops the slot and runs as a normal turn`() {
         startWhichReminder()
         val result = manager.onUserReply(conv, "set a timer for 5 minutes")
-        val abandoned = assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
-        assertNull(abandoned.reply)
+        assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
         assertFalse(manager.hasPendingFor(conv))
     }
 
@@ -114,6 +112,41 @@ class WhichReminderSlotTest {
     fun `a bare hour that matches both re-asks`() {
         startWhichReminder()
         val result = manager.onUserReply(conv, "the one at 7")
+        assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
+        assertTrue(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `neither cancels the question and deletes nothing`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "neither")
+        val cancelled = assertInstanceOf(SlotFillResult.Cancelled::class.java, result)
+        assertEquals(WHICH_REMINDER_GIVEUP_REPLY, cancelled.reply)
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `a date answer that matches no date re-asks`() {
+        startWhichReminder()
+        // Nothing falls on the 3rd, so "the 3rd" re-asks instead of deleting candidate #3 (#2809 round 2).
+        val result = manager.onUserReply(conv, "the 3rd")
+        assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
+        assertTrue(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `a number word with pm completes with the pm reminder`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "seven pm")
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, result)
+        assertEquals("[2]", completed.params[WHICH_REMINDER_SELECTION])
+        assertFalse(manager.hasPendingFor(conv))
+    }
+
+    @Test
+    fun `the 7 o'clock one re-asks`() {
+        startWhichReminder()
+        val result = manager.onUserReply(conv, "the 7 o'clock one")
         assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
         assertTrue(manager.hasPendingFor(conv))
     }
