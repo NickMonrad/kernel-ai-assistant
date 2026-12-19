@@ -1,0 +1,138 @@
+package com.kernel.ai.core.skills.slot
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** #2789 — reading a which-one reminder reply against the candidates the question listed. */
+class WhichReminderResolverTest {
+
+    private fun epoch(dateTime: LocalDateTime): Long =
+        dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    // Wednesday 16 Dec 2026: a 7:00 am and a 7:00 pm reminder.
+    private val morning = WhichReminderCandidate(1L, epoch(LocalDateTime.of(2026, 12, 16, 7, 0)))
+    private val evening = WhichReminderCandidate(2L, epoch(LocalDateTime.of(2026, 12, 16, 19, 0)))
+    private val amPmPair = listOf(morning, evening)
+
+    // Thursday 17 Dec 2026 and Friday 18 Dec 2026, both 9:00 am.
+    private val thursday = WhichReminderCandidate(3L, epoch(LocalDateTime.of(2026, 12, 17, 9, 0)))
+    private val friday = WhichReminderCandidate(4L, epoch(LocalDateTime.of(2026, 12, 18, 9, 0)))
+    private val dayPair = listOf(thursday, friday)
+
+    @Test
+    fun `a bare hour picks the only reminder at that hour`() {
+        // Only the 7 pm reminder exists; "at 7" covers 07:00 and 19:00, so it picks the pm one.
+        val result = WhichReminderResolver.resolve("the one at 7", listOf(evening))
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), result)
+    }
+
+    @Test
+    fun `a bare hour that matches both the am and the pm one re-asks`() {
+        val result = WhichReminderResolver.resolve("the one at 7", amPmPair)
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `an explicit am picks the am reminder`() {
+        val result = WhichReminderResolver.resolve("at 7am", amPmPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), result)
+    }
+
+    @Test
+    fun `an explicit pm picks the pm reminder`() {
+        val result = WhichReminderResolver.resolve("at 7pm", amPmPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), result)
+    }
+
+    @Test
+    fun `a bare 12 re-asks because it covers noon and midnight`() {
+        val result = WhichReminderResolver.resolve("at 12", amPmPair)
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `a day picks the reminder on that day`() {
+        val result = WhichReminderResolver.resolve("the Friday one", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(4L)), result)
+    }
+
+    @Test
+    fun `a bare day word picks the reminder on that day`() {
+        val result = WhichReminderResolver.resolve("friday", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(4L)), result)
+    }
+
+    @Test
+    fun `an ordinal word picks the reminder in that position`() {
+        val result = WhichReminderResolver.resolve("the second one", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(4L)), result)
+    }
+
+    @Test
+    fun `first picks the first reminder`() {
+        val result = WhichReminderResolver.resolve("first", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(3L)), result)
+    }
+
+    @Test
+    fun `last picks the final reminder`() {
+        val result = WhichReminderResolver.resolve("the last one", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(4L)), result)
+    }
+
+    @Test
+    fun `an ordinal past the end re-asks`() {
+        val result = WhichReminderResolver.resolve("the third one", dayPair)
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `both removes every reminder`() {
+        val result = WhichReminderResolver.resolve("both", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L)), result)
+    }
+
+    @Test
+    fun `all of them removes every reminder`() {
+        val result = WhichReminderResolver.resolve("all of them", dayPair)
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L)), result)
+    }
+
+    @Test
+    fun `an unclear answer re-asks`() {
+        val result = WhichReminderResolver.resolve("banana", dayPair)
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `a time that matches nothing re-asks`() {
+        val result = WhichReminderResolver.resolve("the one at 3", dayPair)
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `a day that matches nothing re-asks`() {
+        val result = WhichReminderResolver.resolve("the monday one", dayPair)
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `no candidates re-asks`() {
+        val result = WhichReminderResolver.resolve("both", emptyList())
+        assertEquals(WhichReminderResolution.Reask, result)
+    }
+
+    @Test
+    fun `candidates round-trip through the pending param`() {
+        assertEquals("[1,2]", WhichReminderResolver.selectionJson(listOf(1L, 2L)))
+        val parsed = WhichReminderResolver.parseCandidates(
+            """[{"id":1,"time":${epoch(LocalDateTime.of(2026, 12, 16, 7, 0))}},""" +
+                """{"id":2}]""",
+        )
+        assertEquals(2, parsed.size)
+        assertEquals(1L, parsed[0].id)
+        assertEquals(2L, parsed[1].id)
+    }
+}

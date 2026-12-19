@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
 
 /**
  * Result returned by a [Skill] after execution.
@@ -78,6 +79,13 @@ sealed class SkillResult {
     ) : SkillResult()
     /** Skill output was malformed JSON or failed schema validation. */
     data class ParseError(val rawOutput: String, val reason: String) : SkillResult()
+    /**
+     * The skill paused to ask a slot question (#2789). [request] is the [PendingSlotRequest] to register with the
+     * [com.kernel.ai.core.skills.slot.SlotFillerManager]; the caller shows [PendingSlotRequest.promptMessage] and the
+     * user's next reply is resolved against it instead of routing to the model. Used when a removal finds several
+     * candidates and asks which one.
+     */
+    data class SlotQuestion(val request: PendingSlotRequest) : SkillResult()
     /** Skill requires a device capability (e.g. CALL_PHONE permission) to proceed.
      *  [capabilityKey] identifies the blocked capability from [CapabilityRegistry].
      *  [skillName] is the original intent/skill name.
