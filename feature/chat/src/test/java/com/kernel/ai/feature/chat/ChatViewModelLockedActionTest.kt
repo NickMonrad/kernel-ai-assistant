@@ -56,6 +56,8 @@ import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.SILENCE_MESSAGE_NO_SPEECH
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
@@ -886,6 +888,76 @@ class ChatViewModelLockedActionTest {
         assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
         coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
         assertFalse(LockedActionGate.isHeldIn("conv-hold"))
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    /** #2837: a silent capture on the chat mic, the error the chat mic emits when nothing was heard. */
+    private suspend fun TestScope.silentChatCapture() {
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = SILENCE_MESSAGE_NO_SPEECH,
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+    }
+
+    @Test
+    fun `silence on a held question re-asks once, then the second silence cancels it (#2837)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm.startVoiceInput()
+        runCurrent()
+        silentChatCapture()
+
+        // The first silence speaks "Sorry, I didn't catch that." with the question, then reopens the mic.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. $HELD_QUESTION"))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertTrue(LockedActionGate.isHeldIn("conv-hold"), "the re-ask keeps the hold live")
+        coVerify(exactly = 2) { voiceInputController.startListening(any()) }
+
+        // The second silence cancels with the cancel text, and nothing runs.
+        silentChatCapture()
+        advanceUntilIdle()
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"), "the second silence cancels the hold")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+        assertTrue(prompts.isEmpty(), "silence never reaches the model")
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    @Test
+    fun `a no after silence cancelled the held question is answered without the model (#2837)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        prompts.clear()
+
+        send(vm, "no")
+        advanceUntilIdle()
+
+        assertTrue(prompts.isEmpty(), "a no after a cancelled hold must not reach the model")
+        assertTrue(vm.getConversationAsText().contains("You: no"), vm.getConversationAsText())
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    @Test
+    fun `a yes after the held question lapsed says it timed out and never reaches the model (#2837)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        prompts.clear()
+
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertTrue(prompts.isEmpty(), "a yes after a cancelled hold must not reach the model")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.LAPSED), vm.getConversationAsText())
         assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
     }
 

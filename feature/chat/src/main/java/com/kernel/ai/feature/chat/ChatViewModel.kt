@@ -292,6 +292,9 @@ internal suspend fun awaitAppForeground(lifecycle: Lifecycle = ProcessLifecycleO
     }
 }
 
+/** #2837: a held question is re-asked after silence only while the hold still covers the re-ask (as #2700). */
+private const val LOCKED_HOLD_REASK_MIN_MS = 15_000L
+
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
@@ -904,6 +907,7 @@ class ChatViewModel @Inject constructor(
             delay(LockedActionGate.remainingHoldMs())
             if (LockedActionGate.cancelWaitingIn(convId, holdId)) {
                 pendingVoiceReply = false
+                cancelledHoldConversation = convId
                 endOpenQuestion(LockedActionReplies.CANCELLED)
             }
         }
@@ -912,12 +916,22 @@ class ChatViewModel @Inject constructor(
     /** The lapse timer of this chat's held question, cancelled when the hold is answered or replaced (#2682 round 7). */
     private var lapseJob: Job? = null
 
+    /**
+     * #2837: the chat whose held question was cancelled (silence or the 45 s lapse). A yes or no it hears next is answered
+     * here with the cancel or lapse text, never by the model, so the model cannot say a change happened.
+     */
+    private var cancelledHoldConversation: String? = null
+
+    /** #2837: the hold already re-asked after silence. One re-ask per hold, as the slot questions do. */
+    private var reaskedHoldId = 0
+
     init {
         // #2673: the lock-screen answer mic heard nothing for this chat's held action, so it is cancelled: say so.
         viewModelScope.launch {
             LockedActionGate.unheardAnswers.collect { heldIn ->
                 if (heldIn == conversationId) {
                     pendingVoiceReply = false
+                    cancelledHoldConversation = heldIn
                     endOpenQuestion(LockedActionReplies.CANCELLED)
                 }
             }
@@ -2857,9 +2871,22 @@ class ChatViewModel @Inject constructor(
      * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
      */
     private fun onSilentChatCapture(message: String, handedOff: Boolean) {
-        // #2673: silence answers a held HIGH action's question with no, so it is cancelled and never re-asked.
-        if (LockedActionGate.isHeldIn(conversationId) && LockedActionGate.cancelPending()) {
-            endOpenQuestion(LockedActionReplies.CANCELLED)
+        // #2837: silence on a held HIGH action's question re-asks once, as a slot question does, then cancels with the
+        // cancel text. A hand-off capture never re-asks (it would restart the failing recognizer, #1853).
+        if (LockedActionGate.isHeldIn(conversationId)) {
+            val heldId = LockedActionGate.askedHoldId()
+            val question = LockedActionGate.heldQuestion()
+            if (!handedOff && question != null && reaskedHoldId != heldId &&
+                LockedActionGate.remainingHoldMs() >= LOCKED_HOLD_REASK_MIN_MS
+            ) {
+                reaskedHoldId = heldId
+                retryChatVoice("Sorry, I didn't catch that. $question", message, reason = "lockedHoldReask")
+                return
+            }
+            if (LockedActionGate.cancelPending()) {
+                cancelledHoldConversation = conversationId
+                endOpenQuestion(LockedActionReplies.CANCELLED)
+            }
             return
         }
         // #2413: a silent miss on an open question counts against its cap, the one typed misses use.
@@ -6833,7 +6860,11 @@ class ChatViewModel @Inject constructor(
         lockHoldDelivered = null
         val question = LockedActionGate.adoptHandoff(convId, text)
         val held = question == null && LockedActionGate.isHeldIn(convId)
-        if (question == null && !held) return false
+        // #2837: a yes or no after the hold was cancelled or lapsed is answered here, never by the model.
+        val unanswered = question == null && !held && cancelledHoldConversation == convId &&
+            (LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text))
+        cancelledHoldConversation = null
+        if (question == null && !held && !unanswered) return false
         lapseJob?.cancel()
         lapseJob = null
         if (held && !LockedActionPolicy.isYes(text) && !LockedActionPolicy.isNo(text)) {
@@ -6850,7 +6881,15 @@ class ChatViewModel @Inject constructor(
             _conversationTitle.value = placeholder
             titleIsPlaceholder = true
         }
-        if (question != null) replyLockGateHold(convId, question) else answerHeldLockedAction(convId, text)
+        when {
+            question != null -> replyLockGateHold(convId, question)
+            held -> answerHeldLockedAction(convId, text)
+            else -> appendAssistantMessage(
+                convId,
+                if (LockedActionPolicy.isNo(text)) LockedActionReplies.CANCELLED else LockedActionReplies.LAPSED,
+                shouldIndex = false,
+            )
+        }
         if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {
             holdReplySpeech(handoffSeq)
         } else {

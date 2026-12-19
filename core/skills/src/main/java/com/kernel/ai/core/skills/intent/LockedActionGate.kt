@@ -205,6 +205,9 @@ object LockedActionGate {
     /** The id of the live hold, or 0 when none is live. Used to tie a lapse timer to its own hold. */
     fun currentHoldId(): Int = if (pending != null && !lapsed()) activeHoldId else 0
 
+    /** The question of the live hold, for a re-ask after silence (#2837). Null when no hold is live. */
+    fun heldQuestion(): String? = if (pending == null || lapsed()) null else pendingQuestion
+
     /** The id of the hold last asked aloud or on screen. An answer passes it to [takeConfirmed] (M-b). */
     fun askedHoldId(): Int = askedHoldId
 
@@ -434,4 +437,6 @@ object LockedActionReplies {
     const val CANCELLED = "Okay, I won't do that."
     const val FAILED = "Sorry, I couldn't do that."
     const val OPEN_CHAT = "Open Jandal chat to confirm that."
+    /** A yes after the held question lapsed or was cancelled (#2837): nothing ran, so the reply says so. */
+    const val LAPSED = "That request timed out, so I didn't do it. Ask me again."
 }
