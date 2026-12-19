@@ -522,7 +522,8 @@ internal object RouterFrames {
             ?: if (word == "quarter") 15 else NUMBER_WORDS.indexOf(word).takeIf { it > 0 }
             ?: return null
         if (before !in 5..59 || (before % 5 != 0 && before < 13)) return null
-        val h = hour.toIntOrNull() ?: return null
+        // A spoken hour ("quarter to six", #2654) reads as its digit, as a digit hour does.
+        val h = hour.toIntOrNull() ?: NUMBER_WORDS.indexOf(hour.lowercase()).takeIf { it > 0 } ?: return null
         // "to 1" is 00:45 or 12:45 by the day (pinned, legacy rules): only hours 2 to 23 are placed here.
         if (h !in 2..23) return null
         return "${h - 1}:${(60 - before).toString().padStart(2, '0')}"
@@ -1518,8 +1519,8 @@ internal object RouterFrames {
     fun noteContent(clause: String): String? {
         val raw = NOTE_HEAD_RE.matchEntire(normalisedApostrophes(clause).trimEnd('.', '!', '?'))?.groupValues?.get(1)?.trim()
             ?: return null
-        // Trailing politeness ("thanks") is not part of the note, as on main's note patterns. "note thank you" keeps its words.
-        val content = RouterLeads.stripTrailingPolite(raw).trim().ifEmpty { raw }
+        // Note content is dictation and keeps its words, sign-offs and politeness included (#2652 round 2). "note thank you" is "thank you".
+        val content = raw.trim().ifEmpty { raw }
         return content.takeIf { it.isNotEmpty() && !NOTE_PLACEHOLDER_RE.matches(it) }
     }
 

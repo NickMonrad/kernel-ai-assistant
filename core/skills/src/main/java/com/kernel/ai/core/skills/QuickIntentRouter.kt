@@ -6481,7 +6481,24 @@ class QuickIntentRouter(
      * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
      */
     private fun keepsPayloadWords(lead: String): Boolean =
-        FORGET_MEMORY_RE.matchEntire(lead.trim()) != null || RouterClauses.split(lead).any { payloadTails(it).isNotEmpty() }
+        FORGET_MEMORY_RE.matchEntire(lead.trim()) != null || NOTE_OR_MEMORY_HEAD_RE.containsMatchIn(lead.trim()) ||
+            RouterClauses.split(lead).any { payloadTails(it).isNotEmpty() }
+
+    /** A note or memory is dictation (#2652 round 2): its words, sign-offs included, are kept as said. */
+    private val NOTE_OR_MEMORY_HEAD_RE = Regex(
+        """^(?:note(?:\s+to\s+self)?\s*[:,]?\s+|make\s+a\s+note\s|remember\s+that\s|save\s+a\s+memory\s|note\s+that\s)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * A reminder that names an afternoon hour the afternoon cannot place ("remind me at 9 this arvo", "11 this afternoon") is
+     * not read as a clock: it falls through and never runs (#2653 round 2). The alarm path asks its am or pm instead.
+     */
+    private val REMINDER_HEAD_RE = Regex("""\b(?:remind|reminder)\b""", RegexOption.IGNORE_CASE)
+    private val AFTERNOON_UNPLACEABLE_RE = Regex(
+        """\b(?:7|8|9|10|11|seven|eight|nine|ten|eleven)(?::\d{2})?\s+(?:this\s+(?:arvo|afternoon)|in\s+the\s+(?:arvo|afternoon))\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private fun routeWithValues(input: String): RouteResult {
         val lead = RouterLeads.strip(input).text
@@ -6489,9 +6506,11 @@ class QuickIntentRouter(
         // (a message body, a note, a reminder task, a forgotten memory) keeps its words, so the politeness strip skips it.
         val stripped = RouterLeads.stripTrailingPolite(lead)
         // A note or memory whose whole content is the polite phrase keeps it: "note thank you" is the content "thank you".
-        val body = if (keepsPayloadWords(lead) || BARE_NOTE_HEAD_RE.matches(stripped.trim())) lead else stripped
+        val body = if (keepsPayloadWords(lead) || BARE_NOTE_HEAD_RE.matches(stripped.trim())) stripReminderSignOff(lead) else stripped
         val valued = routeUnguarded(body, stripTrailing = false)
-        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) return endSlotsAtBoundary(valued)
+        if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) {
+            return endSlotsAtBoundary(valued, endsWithSignOff = RouterLeads.stripTrailingSignOffs(lead) != lead)
+        }
         return routeUnguarded(input)
     }
 
@@ -6506,21 +6525,80 @@ class QuickIntentRouter(
     private val SLOT_BOUNDARY_PARAMS = setOf("device", "location", "label")
 
     /**
+     * pattern:signoff (#2652): a reminder item keeps its words, but a trailing sign-off is not
+     * content. "remind me to call mum cheers" is the item "call mum", and "save a memory that I like jazz mate" is "I like jazz".
+     * Only the trailing sign-off token goes ([RouterLeads.stripTrailingSignOffs] with its binding guard). A message body is
+     * not listed, so "tell Sam thanks" keeps its words.
+     */
+    private val SIGN_OFF_PARAMS = setOf("item")
+
+    /** A true sign-off at the end of a reminder item (#2652, round 2): cheers, ta, thanks, thank you, eh or mate. */
+    private val ITEM_SIGN_OFF_RE = Regex("""(?:^|\s)(?:thank\s+you|thanks|cheers|mate|eh|ta)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+
+    /** A messaging or speech verb anywhere in the payload: the words after it are its object, so a sign-off there is content. call and ring are not speech verbs (owner ruling, round 2). */
+    private val ITEM_SIGN_OFF_VERB_RE = Regex(
+        """\b(?:text|message|tell|say|wish|thank|email)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "so", "I'm" or "I am" before the token: a sentence, not a sign-off ("I'm so sorry"). */
+    private val ITEM_SIGN_OFF_BEFORE_RE = Regex("""(?:\bso|\bi['’]m|\bi\s+am)\s*$""", RegexOption.IGNORE_CASE)
+
+    /** Words that bind the token to what comes before it ("for my mate", "the ta"). */
+    private val ITEM_SIGN_OFF_BINDING = setOf("my", "for", "the", "a", "an", "of", "with", "to", "and", "your", "his", "her", "our", "their", "is", "was")
+
+    /** A reminder head, with its optional "to", before the task (#2652 round 2). */
+    private val REMIND_HEAD_PREFIX_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:to\s+)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The reminder's sign-off is removed before the valued route reads the task, so a day after the task still reads as a day
+     * ("remind me to ring Dave tomorrow cheers" is the item "ring Dave" on tomorrow). The same guards as [stripItemSignOff] run
+     * on the task after the head; other text is returned unchanged.
+     */
+    private fun stripReminderSignOff(lead: String): String {
+        val head = REMIND_HEAD_PREFIX_RE.find(lead) ?: return lead
+        val tail = lead.substring(head.range.last + 1)
+        val stripped = stripItemSignOff(tail)
+        return if (stripped == tail) lead else lead.substring(0, head.range.last + 1) + stripped
+    }
+
+    /**
+     * The conservative item strip (#2652, round 2). It removes one true sign-off at the end of a reminder item, and only when
+     * the item has no messaging or speech verb, no "so" / "I'm" / "I am" before it, no binding word before it, and at least
+     * two words before it. "call mum cheers" keeps "cheers" (a verb is present). "visit mate" keeps "mate" (its only object).
+     */
+    private fun stripItemSignOff(item: String): String {
+        if (ITEM_SIGN_OFF_VERB_RE.containsMatchIn(item)) return item
+        val match = ITEM_SIGN_OFF_RE.find(item) ?: return item
+        val before = item.substring(0, match.range.first).trim()
+        val words = before.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        if (words.size < 2) return item
+        if (ITEM_SIGN_OFF_BEFORE_RE.containsMatchIn(before)) return item
+        if (words.last().lowercase().trimEnd(',') in ITEM_SIGN_OFF_BINDING) return item
+        return before.ifEmpty { item }
+    }
+
+    /**
      * pattern:slot_boundary (ADR-0023 step 4, slot, #2657): a trailing sign-off or filler is not part of a named slot value.
      * The valued copy keeps sign-offs so content words stay (see [routeWithValues]), so this drops only a trailing
      * sign-off from the listed params, with the [RouterLeads] word list and binding guard. "turn on the garage lights cheers"
      * gives device "garage lights". The text the user said, and every other param, is unchanged.
      */
-    private fun endSlotsAtBoundary(result: RouteResult): RouteResult {
+    private fun endSlotsAtBoundary(result: RouteResult, endsWithSignOff: Boolean): RouteResult {
         val intent = when (result) {
             is RouteResult.RegexMatch -> result.intent
             is RouteResult.NeedsSlot -> result.intent
             else -> return result
         }
-        if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS }) return result
+        if (intent.params.keys.none { it in SLOT_BOUNDARY_PARAMS || (endsWithSignOff && it in SIGN_OFF_PARAMS) }) return result
         val ended = intent.params.mapValues { (key, value) ->
+            // Only when the utterance itself ends in a sign-off: "add big cheers to the shopping list" keeps its item.
+            if (key in SIGN_OFF_PARAMS) return@mapValues if (endsWithSignOff) stripItemSignOff(value) else value
             if (key !in SLOT_BOUNDARY_PARAMS) return@mapValues value
-            val stripped = RouterLeads.stripTrailingSignOffs(value)
+            val stripped = RouterLeads.stripSlotBoundarySignOffs(value)
             // The weather location was cleaned of its time words before the sign-off was removed ("Auckland tomorrow cheers").
             // Clean it again, and keep the value if that would leave nothing.
             val retimed = if (intent.intentName == "get_weather" && stripped != value) {
@@ -6928,6 +7006,9 @@ class QuickIntentRouter(
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
         val leadStripped = RouterLeads.strip(input)
         val trimmed = if (stripTrailing) RouterLeads.stripTrailingSignOffs(leadStripped.text) else leadStripped.text
+        if (REMINDER_HEAD_RE.containsMatchIn(trimmed) && AFTERNOON_UNPLACEABLE_RE.containsMatchIn(trimmed)) {
+            return RouteResult.FallThrough(input = trimmed)
+        }
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
@@ -7632,6 +7713,8 @@ class QuickIntentRouter(
         private val NIGHT_BEFORE_HOUR = Regex("""\bnight\s+(?:at\s+)?$""")
         private val EVENING_CUE_BEFORE_HOUR = Regex("""\b(?:tonight|this\s+evening)\s+(?:at\s+|by\s+)?$""")
         private val DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:(?:on\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this)\s+)?(?:at\s+|in\s+the\s+)?(morning|afternoon|evening|night)\b""")
+        /** A day part said before the hour ("this morning at 7") is the time of day, not an alarm label (#2653). */
+        private val DAY_PART_ONLY_LABEL_RE = Regex("""(?:this\s+|in\s+the\s+)?(?:morning|afternoon|evening|night|tonight)""", RegexOption.IGNORE_CASE)
         private val DAY_PART_BEFORE_HOUR = Regex("""\b(morning|afternoon|evening|night)\s+(?:at\s+)?$""")
 
         /**
@@ -7797,7 +7880,7 @@ class QuickIntentRouter(
                         ?.replace(Regex("""\s+(?:for|on|at|by)$"""), "")
                         ?.replace(Regex("""^(?:the|an?)\s+"""), "")
                         ?.trim()
-                        ?.takeIf { it.isNotBlank() }
+                        ?.takeIf { it.isNotBlank() && !DAY_PART_ONLY_LABEL_RE.matches(it) }
                     if (implicitLabel != null) {
                         params["label"] = implicitLabel
                     }

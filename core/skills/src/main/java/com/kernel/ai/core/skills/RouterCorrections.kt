@@ -45,7 +45,7 @@ internal object RouterCorrections {
      * (the lookahead), so a lone "no" is never a marker: "set an alarm for 6 no 7" is not corrected, and a dictated
      * "text mum no I can't make it" keeps its words.
      */
-    private val MARKER_RE = Regex(
+    internal val MARKER_RE = Regex(
         "\\s(?=(?:(?:no|sorry|actually|i\\s+mean(?:t)?)\\b,?\\s*)*(?:sorry|actually|i\\s+mean(?:t)?)\\b)" +
             "(?:(?:no|sorry|actually|i\\s+mean(?:t)?)\\b,?\\s*)+",
         RegexOption.IGNORE_CASE,

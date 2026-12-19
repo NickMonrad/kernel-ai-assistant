@@ -51,11 +51,12 @@ object RouterLeads {
     )
 
     /**
-     * Trailing sign-offs, fillers and tag endings, at the end of the text, followed only by punctuation. The
-     * multi-word forms come first so the leftmost match takes the whole phrase ("cheers mate").
+     * Trailing true sign-offs only: cheers, ta, thanks, thank you, eh, mate (#2652, round 2). Not "sorry", "all good", "cuz",
+     * "bro" or the fillers, which can be content ("note I'm so sorry"). At the end of the text, followed only by punctuation.
+     * The multi-word forms come first so the leftmost match takes the whole phrase ("cheers mate").
      */
     private val TRAILING_SIGN_OFF_RE = Regex(
-        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|sweet\s+as|no\s+worries|all\s+good|ka\s+pai|or\s+what|chur|thank\s+you|cheers|ta|eh|yeah|mate|thanks|sorry|bro|cuz|aye|kapai|please|um|then)[\s,.!?;]*$""",
+        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|thank\s+you|cheers|ta|eh|mate|thanks|chur|ka\s+pai|or\s+what|then|um|please)[\s,.!?;]*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -129,6 +130,18 @@ object RouterLeads {
      * unchanged, so a bare "ta" still reaches the router.
      */
     fun stripTrailingSignOffs(text: String): String = stripTrailing(text, TRAILING_SIGN_OFF_RE)
+
+    /**
+     * The full catalogue list for a slot value that is not dictation: a device, a location and an alarm or timer label
+     * (pattern:slot_boundary, #2652 round 3). "turn on the garage lights yeah" is "garage lights". Dictated items and
+     * note or memory content use [stripTrailingSignOffs] or nothing, never this list.
+     */
+    private val SLOT_BOUNDARY_SIGN_OFF_RE = Regex(
+        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|sweet\s+as|no\s+worries|all\s+good|ka\s+pai|or\s+what|chur|thank\s+you|cheers|ta|eh|yeah|mate|thanks|sorry|bro|cuz|aye|kapai|please|um|then)[\s,.!?;]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun stripSlotBoundarySignOffs(text: String): String = stripTrailing(text, SLOT_BOUNDARY_SIGN_OFF_RE)
 
     /**
      * Removes trailing politeness only ([TRAILING_POLITE_RE]), with the same binding and message-body guards as
