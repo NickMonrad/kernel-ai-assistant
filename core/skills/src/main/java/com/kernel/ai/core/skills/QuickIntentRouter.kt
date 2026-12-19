@@ -1177,6 +1177,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            reject = { alarmNamesDayOfMonth(it) },
             requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
@@ -1186,6 +1187,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            reject = { alarmNamesDayOfMonth(it) },
             requiredSlots = slotContract("set_alarm"),
         ),
         // "wake me up <day> at <time>" — day-anchored wake alarm
@@ -1207,6 +1209,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            reject = { alarmNamesDayOfMonth(it) },
             requiredSlots = slotContract("set_alarm"),
         ),
         // ── Reminder (task + date → list item with notification) ──
@@ -1424,6 +1427,7 @@ class QuickIntentRouter(
                 val time = match.groupValues[1].trim()
                 if (isCalendarBareHour(time)) calendarBareHourParams(time, null, input) else remindAlarmParams(time)
             },
+            reject = { alarmNamesDayOfMonth(it) },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(
@@ -1433,6 +1437,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            reject = { alarmNamesDayOfMonth(it) },
             requiredSlots = slotContract("set_alarm"),
         ),
         // "alarm <time>" without preposition → set_alarm
@@ -6391,16 +6396,23 @@ class QuickIntentRouter(
 
 
     /**
+     * True when an alarm phrase names a day of the month ("the 20th", "on the twentieth", "December 20"). An alarm takes no
+     * date, so the set_alarm patterns skip it and the turn falls through to the model (#2736).
+     */
+    private fun alarmNamesDayOfMonth(match: MatchResult): Boolean = ALARM_DAY_OF_MONTH_RE.containsMatchIn(match.value)
+
+    /**
      * The params of a dated reminder (#2698): the day is the date (its weekday word dropped), the time reads by the
      * bare-hour rule for that day, and a weekday that contradicts the date sets [DAY_CONFLICT_PARAM] with a question.
      */
     private fun datedRemindParams(item: String?, dateRaw: String, timePhrase: String, input: String): Map<String, String> {
         val dateToken = reminderDateToken(dateRaw)
         // "noon" and "midnight" are the clock 12:00 pm and 12:00 am, which the time reader takes as am/pm.
+        // A word clock ("seven", "half past seven") reads as its digits, so it takes the same calendar rule as "at 7" (#2737).
         val time = when (timePhrase.trim().lowercase()) {
             "noon" -> "12:00 pm"
             "midnight" -> "12:00 am"
-            else -> timePhrase.trim()
+            else -> WORD_CLOCK_HOUR_RE.replace(timePhrase.trim()) { CLOCK_HOUR_VALUES.getValue(it.value.lowercase()).toString() }
         }
         return buildMap {
             item?.let { put("item", normalizeReminderItem(it)) }
@@ -7717,8 +7729,11 @@ class QuickIntentRouter(
             "(?:(?:(?:this|next)\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:the\\s+)?$REMIND_DAY(?:\\s+(?:of\\s+)?$REMIND_MONTH)?|the\\s+$REMIND_DAY|$DAY_ORD\\s+(?:of\\s+)?$REMIND_MONTH|(?:the\\s+)?$REMIND_DAY\\s+(?:of\\s+)?$REMIND_MONTH|" +
                 "$REMIND_MONTH\\s+(?:the\\s+)?$REMIND_DAY|christmas(?:\\s+day)?)"
 
+        /** A spoken clock hour, "one" to "twelve", with a word boundary (#2737). Read as its digit by [datedRemindParams]. */
+        private const val WORD_CLOCK_HOUR = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
+
         /** A clock the dated reminder forms accept: a digit clock with an optional am/pm, noon or midnight (#2698). */
-        private const val TIME_STRICT = """(?:noon|midnight|\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?)"""
+        private const val TIME_STRICT = """(?:noon|midnight|(?:(?:half\s+past|quarter\s+(?:past|to))\s+)?$WORD_CLOCK_HOUR(?:\s*[ap]\.?m\.?)?|\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?)"""
 
         /** A date that needs no "on": an ordinal with its suffix, a day and month, a month and day, or christmas (#2698). */
         private const val DATE_STRICT =
@@ -7768,6 +7783,17 @@ class QuickIntentRouter(
         /** "remind me to <task> on <date> at <time> today|tomorrow|tonight": two days, asked (#2698). */
         private val DATED_TWO_DAYS_RE = Regex(
             """${REMIND_PREFIX}(?:to|about)\s+$REMIND_TASK\s+on\s+($REMIND_DATE)\s+(?:at|by)\s+($TIME_STRICT)\s+(today|tomorrow|tonight)[\s.!?]*$""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private val WORD_CLOCK_HOUR_RE = Regex("""\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b""", RegexOption.IGNORE_CASE)
+
+        /**
+         * A day of the month in an alarm phrase (#2736): "the 20th", "on the twentieth", "the 20", "20th", "December 20". A
+         * clock "the 7 am" or "10 am" is not a day. Each alternative is ICU-safe (no lookbehind, no inline flags).
+         */
+        private val ALARM_DAY_OF_MONTH_RE = Regex(
+            """\b(?:on\s+)?the\s+(?:\d{1,2}\b(?!\s*(?::|[ap]\.?m\b))|$DAY_WORD\b)|\b\d{1,2}(?:st|nd|rd|th)\b|\b$REMIND_MONTH\s+(?:the\s+)?(?:\d{1,2}\b(?!\s*(?::|[ap]\.?m\b))|$DAY_WORD\b)""",
             RegexOption.IGNORE_CASE,
         )
 
