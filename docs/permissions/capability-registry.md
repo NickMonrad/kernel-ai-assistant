@@ -17,7 +17,7 @@ Keeping these categories separate lets future UX ask at the moment of use, offer
 
 | Category | Examples | Notes |
 |---|---|---|
-| Runtime permission | `RECORD_AUDIO`, `ACCESS_COARSE_LOCATION`, `READ_CONTACTS`, `CALL_PHONE`, `READ_CALENDAR`, `POST_NOTIFICATIONS` | Can be requested with Android runtime permission APIs when the feature is used. |
+| Runtime permission | `RECORD_AUDIO`, `ACCESS_COARSE_LOCATION`, `READ_CONTACTS`, `CALL_PHONE`, `READ_CALENDAR`, `WRITE_CALENDAR`, `POST_NOTIFICATIONS` | Can be requested with Android runtime permission APIs when the feature is used. |
 | Special access | Notification policy access, write-settings access | Must be explained in-app, then opened via the appropriate Android Settings panel. These are not runtime permissions. |
 | Role | Assistant role | Must use Android role/default-app setup and OEM fallbacks where needed. |
 | Platform readiness | Notifications enabled, exact alarms, full-screen intent, boot restore, foreground microphone service | Read-only checks that describe whether Android will let Jandal deliver the capability reliably. |
@@ -31,6 +31,7 @@ Keeping these categories separate lets future UX ask at the moment of use, offer
 | Contact lookup | `READ_CONTACTS` | — | — | — | Manual phone number or email entry. |
 | Hands-free calling | `CALL_PHONE` | — | — | — | Open the dialer for this call with `ACTION_DIAL`; this is the app-level “this time” path. |
 | Calendar lookup | `READ_CALENDAR` | — | — | — | Manually saved birthdays and important dates. |
+| Calendar events | `READ_CALENDAR`, `WRITE_CALENDAR` | — | — | — | None. Jandal asks for calendar access when you schedule an event. Read access is needed to choose the calendar. |
 | Do Not Disturb control | — | Notification policy access | — | — | Explain that Android requires DND access and offer settings later. |
 | Modify system settings | — | Write-settings access | — | — | Explain that Android requires special access for settings such as brightness. |
 | Default assistant | — | — | Assistant role | — | Manual app launch or existing voice overlay paths where available. |
