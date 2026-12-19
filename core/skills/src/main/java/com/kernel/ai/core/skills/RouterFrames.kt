@@ -310,7 +310,7 @@ internal object RouterFrames {
 
     /** A reminder's own time or day, said before the task: "for 5pm", "for tomorrow at 9", "on friday", "tomorrow", "in 10 minutes", "later". */
     private const val REMIND_WHEN =
-        "(?:in\\s+$REMIND_DURATION|later|(?:(?:at|by|for|on)\\s+)?(?:$REMIND_DAY(?:\\s+(?:at|by|for)\\s+$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)?" +
+        "(?:in\\s+$REMIND_DURATION|later|(?:(?:at|by|for|on)\\s+)?(?:$REMIND_DAY(?:\\s+$REMIND_DAY_PART)?(?:\\s+(?:at|by|for)\\s+$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)?" +
             "|$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?(?:\\s+(?:on\\s+)?$REMIND_DAY)?))"
 
     /**
@@ -326,6 +326,139 @@ internal object RouterFrames {
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget$HEAD_PUNCT\\s+(?:to|about)\\s+()(\\S.*)$",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
+
+    /**
+     * Frame 5, "remind me <time or day> that S" (#2803): "remind me at 5 that the bins go out", "remind me tomorrow that …",
+     * "remind me on Friday that …". Group 1 is the when, group 2 is S. S is the item verbatim, so the time never reads
+     * as an alarm. Without a when, "remind me that S" stays a framed statement (#2744).
+     */
+    private val REMIND_WHEN_THAT_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(.+?)\s*,?\s+that\b(?:\s+(\S.*))?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** One word a remind when may hold (#2803): a day, a day part, a clock, a number word, "half", "past", "am", "pm". */
+    private val REMIND_WHEN_WORD_RE = Regex(
+        """(?:at|by|for|on|around|about|this|next|in|the|a|an|tonight|today|tomorrow|later|morning|afternoon|evening|arvo|night""" +
+            """|noon|midday|midnight|half|quarter|past|to|hours?|hrs?|minutes?|mins?|o['’]?clock|am|pm|[ap]\.?m\.?""" +
+            """|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty""" +
+            """|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun""" +
+            """|\d{1,3}(?:[:.]\d{2})?(?:[ap]\.?m\.?)?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * "N to H" as a clock by the calendar rule (#2807 round 4): "10 to 6" is 5:50, "quarter to 1" is 0:45, so "at 10 to 6
+     * to call mum" is 17:50. N counts minutes only when it is a multiple of 5 or 13 or more, as in the legacy rule. A bare
+     * hour ("7 to 8") returns null and keeps the old reading.
+     */
+    private const val NUMBER_WORD_ALT =
+        "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
+
+    private val NUMBER_WORDS = listOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    )
+
+    fun toHourClock(minute: String, hour: String): String? {
+        val word = minute.lowercase()
+        val before = word.toIntOrNull()
+            ?: if (word == "quarter") 15 else NUMBER_WORDS.indexOf(word).takeIf { it > 0 }
+            ?: return null
+        if (before !in 5..59 || (before % 5 != 0 && before < 13)) return null
+        val h = hour.toIntOrNull() ?: return null
+        // "to 1" is 00:45 or 12:45 by the day (pinned, legacy rules): only hours 2 to 23 are placed here.
+        if (h !in 2..23) return null
+        return "${h - 1}:${(60 - before).toString().padStart(2, '0')}"
+    }
+
+    /** The head time of a remind when with a clock already read ([toHourClock]); the day still reads from the when. */
+    fun withClock(whenText: String?, clock: String): RemindWhen =
+        RemindWhen(REMIND_DAY_FIND_RE.find(whenText.orEmpty().lowercase())?.value?.lowercase(), clock)
+
+    /** True when every word of [text] is a remind when word (#2803): "at 5", "tomorrow morning", "half 5", "on Friday". */
+    fun isThatWhen(text: String): Boolean {
+        val words = text.trim().split(Regex("""\s+""")).map { it.trimEnd(',') }.filter { it.isNotEmpty() }
+        return words.isNotEmpty() && words.all { REMIND_WHEN_WORD_RE.matches(it) }
+    }
+
+    /** True when [text] holds a day part ("morning", "evening", …) (#2803). */
+    fun hasDayPart(text: String): Boolean = REMIND_DAY_PART_RE.containsMatchIn(text)
+
+    private val THAT_CLOCK_RE = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(?:([ap])\.?m\b\.?)?""", RegexOption.IGNORE_CASE)
+    private val THAT_IDIOM_RE = Regex("""\b(?:half|quarter|past|to)\b""", RegexOption.IGNORE_CASE)
+    private val THAT_NOON_RE = Regex("""\b(?:noon|midday)\b""", RegexOption.IGNORE_CASE)
+    private val THAT_MIDNIGHT_RE = Regex("""\bmidnight\b""", RegexOption.IGNORE_CASE)
+
+    private const val MINUTE_NUMBER =
+        "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty"
+
+    /**
+     * A number-word minute next to "past": "five past 5", "twenty past six". The digit alone would drop it, so the reminder asks
+     * (#2807 round 3). "5 past 7", "half past", "quarter to" and "N to H" keep their calendar readings in the to-form.
+     */
+    private val PAST_MINUTE_RE = Regex(
+        """\b(?:$MINUTE_NUMBER)\s+past\s+(?:\d{1,2}|$MINUTE_NUMBER)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a remind when holds a number-word "past" idiom (see [PAST_MINUTE_RE]): its time is asked. */
+    private val HEAD_TIME_IDIOM_RE = Regex("""\b(?:half\s+\d{1,2}(?!\d)|quarter\s+to\b)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * True when a remind when holds a spoken-minute idiom: "five past 5" (see [PAST_MINUTE_RE]), "half 5", "quarter to 6"
+     * (#2807 round 4). Its time is asked, never read as its digit.
+     */
+    fun hasTimeIdiom(whenText: String?): Boolean =
+        whenText != null && (PAST_MINUTE_RE.containsMatchIn(whenText) || HEAD_TIME_IDIOM_RE.containsMatchIn(whenText))
+
+    /**
+     * True when a task holds a number-word minute "past" ("five past 5", "twenty past six") or "half N" (4:30 or 5:30): the digit
+     * alone is not the time, so the reminder asks it (#2807 round 3). "5 past 7", "N to H" and "quarter to H" keep their calendar
+     * readings, as the to-form tests pin them.
+     */
+    private val PAYLOAD_TIME_IDIOM_RE = Regex(
+        """\b(?:$MINUTE_NUMBER)\s+past\s+(?:\d{1,2}|$MINUTE_NUMBER)\b|\bhalf\s+\d{1,2}\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun hasPayloadTimeIdiom(payload: String): Boolean = PAYLOAD_TIME_IDIOM_RE.containsMatchIn(payload)
+
+    /**
+     * The day and the time of a remind when on the statement heads (#2803). The time is null when the reminder must ask it:
+     * "half 5" (4:30 or 5:30), two clocks, no clock, an hour out of range, or a day part with no clock. A day part sets am
+     * (morning) or pm (afternoon, evening, night, arvo). "noon" and "midnight" pass as words, for the clock reading.
+     */
+    fun thatWhen(whenText: String?): RemindWhen {
+        val text = whenText?.lowercase()?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+        if (text.isEmpty()) return RemindWhen(null, null)
+        val day = REMIND_DAY_FIND_RE.find(text)?.value?.lowercase()
+        // Only a plain when reads its clock; any other words ("at half 5 o'clock sharp") ask the time (#2807 round 4).
+        if (!isThatWhen(text)) return RemindWhen(day, null)
+        // "half", "quarter", "five past 5", "ten to 6": a spoken minute the digit alone would drop (#2807 round 3).
+        if (THAT_IDIOM_RE.containsMatchIn(text)) return RemindWhen(day, null)
+        if (THAT_NOON_RE.containsMatchIn(text)) return RemindWhen(day, "noon")
+        if (THAT_MIDNIGHT_RE.containsMatchIn(text)) return RemindWhen(day, "midnight")
+        val clocks = THAT_CLOCK_RE.findAll(text).toList()
+        if (clocks.size != 1) return RemindWhen(day, null)
+        val clock = clocks[0]
+        val hour = clock.groupValues[1].toInt()
+        val minute = clock.groupValues[2]
+        val suffix = clock.groupValues[3].lowercase()
+        if (minute.isNotEmpty() && minute.toInt() > 59) return RemindWhen(day, null)
+        if (suffix.isNotEmpty()) {
+            return if (hour in 1..12) RemindWhen(day, "$hour${if (minute.isEmpty()) "" else ":$minute"}${suffix}m") else RemindWhen(day, null)
+        }
+        val part = REMIND_DAY_PART_RE.find(text)?.value?.lowercase()
+        if (part == null) {
+            if (hour > 23) return RemindWhen(day, null)
+            return RemindWhen(day, if (minute.isEmpty()) "$hour" else "$hour:$minute")
+        }
+        if (hour !in 1..11) return RemindWhen(day, null)
+        val meridiem = if (part == "morning") "am" else "pm"
+        return RemindWhen(day, "$hour${if (minute.isEmpty()) "" else ":$minute"}$meridiem")
+    }
+
 
     /** "remember to remind me" / "don't forget to remind me" with no task: the reminder asks for its item. */
     private val REMIND_BARE_FORGET_RE = Regex(
@@ -351,6 +484,28 @@ internal object RouterFrames {
     private val REMIND_TRAIL_DAY_RE = Regex("^(\\S.*?)\\s+($REMIND_TRAIL_DAY)\\s*[.!?]*$", RegexOption.IGNORE_CASE)
     private val REMIND_ON_PREFIX_RE = Regex("^on\\s+", RegexOption.IGNORE_CASE)
     private val REMIND_HOUR_TO_RE = Regex("""^\d{1,2}(?::\d{2})?\s+to\s+""", RegexOption.IGNORE_CASE)
+    /** "10 to 12 to ring mum": group 1 the "N to H" time, group 2 the task (#2807 round 4). */
+    private val REMIND_HOUR_TO_TASK_RE = Regex("""^(\d{1,2})\s+to\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+    /** A "to" that opens a task, not a clock: "in 10 minutes to text Aroha". "10 to 6" is not one (#2807 round 4). */
+    private val THAT_TASK_TO_RE = Regex("""\bto\s+(?!\d)""", RegexOption.IGNORE_CASE)
+    /**
+     * "at ten to 6 to call mum", "tomorrow at 10 to 6 to call mum" (#2807 round 4): group 1 the when, group 2 the minute N, group 3
+     * the hour H, group 4 the task. The clock is [toHourClock] of N and H, the calendar rule of the trailing form.
+     */
+    private val REMIND_TO_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:at|by|around)\s+(\d{1,2}|quarter|$NUMBER_WORD_ALT))""" +
+            """\s+to\s+(\d{1,2}|$NUMBER_WORD_ALT)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "at half 5 to call mum", "tomorrow at quarter to 6 to call mum": group 1 the when, group 2 the task (#2807 round 4). */
+    private val REMIND_IDIOM_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:(?:at|by|for|around)\s+)?""" +
+            """(?:half\s+\d{1,2}(?!\d)|quarter\s+to\s+\d{1,2}(?!\d)))\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val REMIND_DAY_PART_RE = Regex("""\b(?:morning|afternoon|evening|night|arvo)\b""", RegexOption.IGNORE_CASE)
     /** A clock with am or pm, or noon or midnight: a time that needs no am or pm question. */
     private val REMIND_EXPLICIT_TIME_RE = Regex("""[ap]\.?m\b|noon|midnight""", RegexOption.IGNORE_CASE)
@@ -361,8 +516,11 @@ internal object RouterFrames {
     )
     private val GET_OR_WAKE_UP_RE = Regex("""^(?:get|wake)\s+up\b""", RegexOption.IGNORE_CASE)
 
-    /** A remind clause: the time or day said before the task (from a leading adjunct or the head), and the task X. */
-    class RemindClause(val whenText: String?, val payload: String)
+    /**
+     * A remind clause: the time or day said before the task (from a leading adjunct or the head), and the task X.
+     * [verbatim] is a "remind me <when> that S" clause (#2803): S is the reminder's item as dictated, never read as a task.
+     */
+    class RemindClause(val whenText: String?, val payload: String, val verbatim: Boolean = false, val clock: String? = null)
 
     /** The schedule read from a task that is not a clock command: the item, and its day or time. */
     class RemindTail(val item: String, val day: String?, val time: String?)
@@ -370,9 +528,22 @@ internal object RouterFrames {
     /** The day and the time of a remind "when" phrase, each null when absent. */
     class RemindWhen(val day: String?, val time: String?)
 
+    /** The "remind me" that a lead when may stand before. */
+    private val REMIND_MID_RE = Regex("""\bremind\s+(?:me|us)\b""", RegexOption.IGNORE_CASE)
+
     /** The remind clause of [clause] (frame 5), or null when no remind head starts it or the head's time is not a plain one. */
     fun remindClause(clause: String): RemindClause? {
         val text = clause.replace('’', '\'').replace('‘', '\'').trim()
+        // A when before "remind me" (#2745 round 2, round 3): "tomorrow at ten to 6 remind me to cancel the alarm" reads its when
+        // as the reminder's, so a time before the head is never a command.
+        REMIND_MID_RE.find(text)?.takeIf { it.range.first > 0 }?.let { mid ->
+            val lead = text.substring(0, mid.range.first).trim().trimEnd(',').trim()
+            if (isThatWhen(lead)) {
+                remindClause(text.substring(mid.range.first))?.takeIf { it.whenText == null }?.let { inner ->
+                    return RemindClause(whenText = lead, payload = inner.payload, verbatim = inner.verbatim)
+                }
+            }
+        }
         // #2694: a leading relative time, "in 20 minutes remind me to X", is the reminder's time (not a clock adjunct).
         REMIND_LEADING_RELATIVE_RE.matchEntire(text)?.let { leading ->
             val relative = leading.groupValues[1]
@@ -386,12 +557,47 @@ internal object RouterFrames {
         val adjunctText = adjunct?.value?.trim()?.trimEnd(',')?.trim()
         if (adjunct != null && (adjunctText == null || !REMIND_WHEN_WHOLE_RE.matches(adjunctText))) return null
         val rest = if (adjunct != null) text.substring(adjunct.range.last + 1).trim() else text
+        // Only when words stand before "that". Anything else is not a remind-when statement, and the heads below read it.
+        REMIND_WHEN_THAT_RE.matchEntire(rest)?.let { that ->
+            val statementWhen = that.groupValues[1].trim()
+            if (isThatWhen(statementWhen) && (adjunctText == null || isThatWhen(adjunctText))) {
+                val whenText = listOfNotNull(adjunctText, statementWhen).joinToString(" ")
+                return RemindClause(whenText = whenText, payload = that.groupValues[2].trim(), verbatim = true)
+            }
+        }
+        // #2807 round 4: any other "remind me <when> that S" (a dotted time, "midday", a clock the when words do not parse) is still
+        // a reminder: S is the item and the reminder asks its time. It never falls back to the old set_alarm path. A task
+        // ("remind me to buy milk that …") is not a when, so it is not taken here.
+        REMIND_WHEN_THAT_RE.matchEntire(rest)?.let { that ->
+            val statementWhen = that.groupValues[1].trim()
+            val lower = statementWhen.lowercase()
+            if (adjunct == null && !lower.startsWith("to ") && !lower.startsWith("about ") && !THAT_TASK_TO_RE.containsMatchIn(lower)) {
+                return RemindClause(whenText = statementWhen, payload = that.groupValues[2].trim(), verbatim = true)
+            }
+        }
+        REMIND_TO_HEAD_RE.matchEntire(rest)?.let { to ->
+            val clock = toHourClock(to.groupValues[2], to.groupValues[3])
+            if (adjunct == null) {
+                // A bare hour ("at 7 to 8 to x", "quarter to 1") has no calendar clock here: it keeps the existing rules.
+                clock ?: return null
+                return RemindClause(whenText = to.groupValues[1].trim(), payload = to.groupValues[4].trim(), clock = clock)
+            }
+        }
+        // "at half 5 to call mum", "at quarter to 6 to call mum" (#2807 round 4): the time is asked, the task stays whole.
+        REMIND_IDIOM_HEAD_RE.matchEntire(rest)?.let { idiom ->
+            if (adjunct == null) return RemindClause(whenText = idiom.groupValues[1].trim(), payload = idiom.groupValues[2].trim())
+        }
         val match = REMIND_HEADS.firstNotNullOfOrNull { it.matchEntire(rest) } ?: return null
-        // "10 to 12 to ring mum": the "N to H" time is the reading of the existing reminder rules, not a task.
-        if (REMIND_HOUR_TO_RE.containsMatchIn(match.groupValues[2])) return null
         val headWhen = match.groupValues[1].takeIf { it.isNotBlank() }
+        // "10 to 12 to ring mum" (pinned): the "N to H" time reads like the trailing form, "ring mum at 10 to 12" (#2807 round 4).
+        REMIND_HOUR_TO_TASK_RE.matchEntire(match.groupValues[2].trim())?.let { hour ->
+            val minute = headWhen?.let { Regex("""(\S+)$""").find(it)?.groupValues?.get(1) }
+            val clock = minute?.let { toHourClock(it, hour.groupValues[1]) }
+            if (headWhen == null || adjunct != null || clock == null) return null
+            return RemindClause(whenText = headWhen, payload = hour.groupValues[2], clock = clock)
+        }
+        if (REMIND_HOUR_TO_RE.containsMatchIn(match.groupValues[2])) return null
         if (adjunct != null && headWhen != null) return null
-        if (REMIND_DAY_PART_RE.containsMatchIn(adjunctText ?: headWhen.orEmpty())) return null
         return RemindClause(whenText = adjunctText ?: headWhen, payload = match.groupValues[2].trim())
     }
 
@@ -475,6 +681,44 @@ internal object RouterFrames {
     }
 
     /** The day word of a trailing day phrase, without its "on"; null when empty. */
+    /** A task ending in a bare hour, "at 5" or "by 5:30" (no am or pm), with the hour as the time (#2745). */
+    private val REMIND_TRAIL_BARE_HOUR_RE = Regex("""^(\S.*?)\s+(?:at|by)\s+(\d{1,2}(?::\d{2})?)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+
+    /** The bare-hour reading of a task's trailing time, or null when the task does not end in a bare hour. */
+    fun remindTailBareHour(payload: String): RemindTail? {
+        val text = payload.trim()
+        // A day part is read by the older rules, as before.
+        if (REMIND_DAY_PART_RE.containsMatchIn(text)) return null
+        val bare = REMIND_TRAIL_BARE_HOUR_RE.matchEntire(text) ?: return null
+        val before = bare.groupValues[1]
+        val time = bare.groupValues[2]
+        // "book the dentist on Friday at 2": the day is split off the task, as the other trailing readings do.
+        val item = REMIND_TRAIL_DAY_RE.matchEntire(before)?.let { RemindTail(it.groupValues[1], trailDay(it.groupValues[2]), time) }
+            ?: RemindTail(before, null, time)
+        // "the meeting that starts at 5": the "at 5" belongs to a that/which/when/where/who clause in the item, not to the task.
+        // The task stays whole with no time, so the reminder asks its time (round 4 #2807).
+        if (REMIND_BARE_HOUR_CLAUSE_RE.containsMatchIn(item.item)) return RemindTail(text, null, null)
+        return item.takeIf { !REMIND_BARE_HOUR_DAY_WORD_RE.containsMatchIn(it.item) }
+    }
+
+    /** A relative clause in a bare-hour task's item ("the bus which leaves at 6"): its "at N" is not the task's time (round 4 #2807). */
+    private val REMIND_BARE_HOUR_CLAUSE_RE = Regex("""\b(?:that|which|when|where|who)\b""", RegexOption.IGNORE_CASE)
+
+    /** A "set / add / make / create / schedule a reminder" clause: its task keeps its own old reading, so the bare hour is not read (#2745). */
+    private val REMINDER_SET_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:set|add|make|create|schedule)\s+(?:me\s+)?(?:an?\s+)?reminder\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] is a "set / add a reminder" clause (see [REMINDER_SET_HEAD_RE]). */
+    fun isReminderSetHead(clause: String): Boolean = REMINDER_SET_HEAD_RE.containsMatchIn(clause.trim())
+
+    /** A day word inside a bare-hour task's item: such a task has a schedule the bare reading cannot place. */
+    private val REMIND_BARE_HOUR_DAY_WORD_RE = Regex(
+        """\b(?:today|tomorrow|tonight|morning|afternoon|evening|night|noon|midnight)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun trailDay(phrase: String): String? = phrase.replace(REMIND_ON_PREFIX_RE, "").lowercase().ifEmpty { null }
 
     /** The day (normalised: "this evening" is "tonight") and the time of a remind "when" phrase. */
@@ -580,6 +824,31 @@ internal object RouterFrames {
 
     /** True when [payload] starts with "remind me" or "remind us": frame 5's shape, which frame 7 never takes. */
     fun isRemindPayload(payload: String): Boolean = REMIND_PAYLOAD_RE.containsMatchIn(payload.trim())
+
+    /**
+     * A cancel, stop or dismiss of an alarm, timer or reminder, read from its shape (#2745): "cancel the alarm at 6", "stop the
+     * timer at 5". Its trailing time belongs to it, so a remind task of this shape asks its own time, as a set does. The
+     * route does not have to match: "cancel the alarm at 6" has no clock route with its time.
+     */
+    private val CANCEL_CLOCK_TASK_RE = Regex(
+        """^(?:cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|remove|removed|clear|cleared|dismiss|dismissed|kill|stop|stopped|stopping|snooze|turn\s+off|switch\s+off)""" +
+            """\s+(?:(?:the|my|that|this|a|an|our|your)\s+)?(?:[a-z0-9]+\s+)?(?:alarms?|timers?|reminders?)""" +
+            """(?=\s*$|\s*[.!?,]|\s+(?:at|by|for|on|tomorrow|tonight|today|this|next|in|now|please|thanks|before|after|until)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [payload] is a cancel or stop of an alarm, timer or reminder (see [CANCEL_CLOCK_TASK_RE]). */
+    fun isCancelClockTask(payload: String): Boolean = CANCEL_CLOCK_TASK_RE.containsMatchIn(payload.trim())
+
+    /** A cancel or stop task split from a trailing day (#2745): the task without the day (its time stays), and the day or null. */
+    class CancelTaskDay(val item: String, val day: String?)
+
+    /** The trailing day of a cancel or stop task (sign-offs stripped): "cancel the alarm on friday" is "cancel the alarm" on Friday. */
+    fun cancelTaskDay(payload: String): CancelTaskDay {
+        val text = RouterLeads.stripTrailingPolite(payload.trim()).trim()
+        REMIND_TRAIL_DAY_RE.matchEntire(text)?.let { return CancelTaskDay(it.groupValues[1], trailDay(it.groupValues[2])) }
+        return CancelTaskDay(text, null)
+    }
 
     /** A message head in X ("tell Sarah to …", "text mum that …"): frame 9, not built yet, so the task never runs. */
     private val MESSAGE_PAYLOAD_RE = Regex(
