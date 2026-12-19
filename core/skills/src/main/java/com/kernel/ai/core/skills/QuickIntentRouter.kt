@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
+import com.kernel.ai.core.skills.natives.MoneyArithmetic
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -4555,6 +4556,18 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("expression" to match.groupValues[1].trim()) },
+        ),
+        // pattern:money_arithmetic (#2759): a worded calculator sum over money amounts ("$4.50 plus $1.25", "4 dollars 50
+        // times 2"). The money amounts become decimals here, and the reply is written as money (see NativeIntentHandler).
+        IntentPattern(
+            intentName = "calculate_arithmetic",
+            regex = MoneyArithmetic.EXPRESSION_RE,
+            paramExtractor = { match, _ ->
+                mapOf(
+                    "expression" to MoneyArithmetic.normalizeOperands(match.groupValues[1]).trim(),
+                    MoneyArithmetic.OUTPUT_PARAM to MoneyArithmetic.OUTPUT_MONEY,
+                )
+            },
         ),
         // Worded calculator phrases: "what is 18.5 percent of 240", "12 divided by 3", "5 plus 7"
         IntentPattern(

@@ -5006,6 +5006,36 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `calculate_arithmetic with money output writes cents under one dollar (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "4.50 minus 3.99", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is 51 cents."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output writes dollars at one dollar or more (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "1.50 plus 2.25", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is \$3.75."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output marks an inexact result approximate (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "10 / 3", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is approximately \$3.33."), result)
+    }
+
+    @Test
     fun `calculate_arithmetic rounds spoken summary for approximate replies`() {
         val result = handleIntent("calculate_arithmetic", mapOf("expression" to "1 / 3"))
 

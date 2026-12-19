@@ -3254,6 +3254,10 @@ class NativeIntentHandler @Inject constructor(
 
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
+            // pattern:money_arithmetic (#2759): a money sum is written as money, exact to the cent.
+            if (params[MoneyArithmetic.OUTPUT_PARAM] == MoneyArithmetic.OUTPUT_MONEY) {
+                return SkillResult.DirectReply(MoneyArithmetic.reply(result.value, result.isApproximate))
+            }
             val content = if (result.isApproximate) {
                 // An explicit round(x, n) shows its own scale and is not re-rounded (#2761 review).
                 val written = if (result.fixedScale != null) {
