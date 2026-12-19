@@ -6821,9 +6821,7 @@ class QuickIntentRouter(
             return if (UNSAFE_LIST_NAME_RE.containsMatchIn(list)) null else listAdd(item, list)
         }
         RouterFrames.groceryItem(payload)?.let { return listAdd(it, "shopping list") }
-        // #2619: a lead "add" is the verb, not the item ("don't forget to add party pies" saves "party pies").
-        val todo = payload.replaceFirst(LEAD_ADD_VERB_RE, "").trim().ifEmpty { payload }
-        return listAdd(todo, "to-do list")
+        return listAdd(payload, "to-do list")
     }
 
     /**
@@ -6890,8 +6888,6 @@ class QuickIntentRouter(
         val name = (read as? RouteResult.RegexMatch)?.intent?.intentName ?: (read as? RouteResult.NeedsSlot)?.intent?.intentName
         return read.takeIf { name == "add_reminder" }
     }
-
-    private val LEAD_ADD_VERB_RE = Regex("""^add\s+(?=\S)""", RegexOption.IGNORE_CASE)
 
     /** An add_to_list route with [item] and [list] (a shopping list, a to-do list or a named list). */
     private fun listAdd(item: String, list: String): RouteResult =
