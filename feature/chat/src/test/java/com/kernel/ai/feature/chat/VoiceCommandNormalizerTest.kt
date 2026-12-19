@@ -206,4 +206,108 @@ class VoiceCommandNormalizerTest {
         val intent = intentOf(router.route("add salary to the shopping list"))
         assertEquals("salary", VoiceCommandNormalizer.groceryListParams(intent.intentName, intent.params, voice = false)["item"])
     }
+
+    // #2770: durations, spoken years, ordinals and "hundred and" must survive normalisation.
+
+    @Test
+    fun `alarm duration in minutes is not flattened into a clock time`() {
+        val normalized = VoiceCommandNormalizer.normalize("set an alarm for forty five minutes")
+        assertFalse(normalized.contains("15:30"), normalized)
+    }
+
+    @Test
+    fun `spoken time keeps the space before the following word`() {
+        val normalized = VoiceCommandNormalizer.normalize("wake me at seven thirty called")
+        assertFalse(normalized.contains("7:30called"), normalized)
+        assertTrue(normalized.contains("7:30 called"), normalized)
+    }
+
+    @Test
+    fun `nineteen ninety becomes a year not a sum`() {
+        assertEquals("1990", VoiceCommandNormalizer.normalize("nineteen ninety"))
+    }
+
+    @Test
+    fun `twenty twenty seven becomes a year not a sum`() {
+        assertEquals("2027", VoiceCommandNormalizer.normalize("twenty twenty seven"))
+    }
+
+    @Test
+    fun `nineteen eighty four in arithmetic is a year not a sum`() {
+        assertEquals("what is 1984 plus 20", VoiceCommandNormalizer.normalize("what is nineteen eighty four plus twenty"))
+    }
+
+    @Test
+    fun `twenty first stays an ordinal`() {
+        val normalized = VoiceCommandNormalizer.normalize("twenty first")
+        assertFalse(normalized.contains("20 first"), normalized)
+    }
+
+    @Test
+    fun `a hundred and twenty becomes one hundred twenty`() {
+        assertEquals("a 120", VoiceCommandNormalizer.normalize("a hundred and twenty"))
+    }
+
+    // #2770 review: only nineteen, twenty and "two thousand" start a year, and never after an
+    // alarm or wake phrase or right before a duration unit.
+
+    @Test
+    fun `alarm for thirteen thirty stays thirteen thirty`() {
+        assertEquals("set an alarm for 13:30", VoiceCommandNormalizer.normalize("set an alarm for thirteen thirty"))
+    }
+
+    @Test
+    fun `alarm for sixteen forty five is a 24 hour time`() {
+        assertEquals("set an alarm for 16:45", VoiceCommandNormalizer.normalize("set an alarm for sixteen forty five"))
+    }
+
+    @Test
+    fun `alarm for fifteen twenty is a 24 hour time`() {
+        assertEquals("set an alarm for 15:20", VoiceCommandNormalizer.normalize("set an alarm for fifteen twenty"))
+    }
+
+    @Test
+    fun `remind me at twenty fifteen is a 24 hour time`() {
+        assertEquals("remind me at 20:15", VoiceCommandNormalizer.normalize("remind me at twenty fifteen"))
+    }
+
+    @Test
+    fun `meeting at twenty thirty is a 24 hour time`() {
+        assertEquals("meeting at 20:30", VoiceCommandNormalizer.normalize("meeting at twenty thirty"))
+    }
+
+    @Test
+    fun `what time is twenty thirty is a 24 hour time`() {
+        assertEquals("what time is 20:30", VoiceCommandNormalizer.normalize("what time is twenty thirty"))
+    }
+
+    @Test
+    fun `alarm for nineteen thirty is a time not a year`() {
+        assertEquals("set an alarm for 19:30", VoiceCommandNormalizer.normalize("set an alarm for nineteen thirty"))
+    }
+
+    @Test
+    fun `timer for twenty twenty seconds sums not a year`() {
+        assertEquals("timer for 40 seconds", VoiceCommandNormalizer.normalize("timer for twenty twenty seconds"))
+    }
+
+    @Test
+    fun `ninety ninety is not a year`() {
+        assertEquals("180", VoiceCommandNormalizer.normalize("ninety ninety"))
+    }
+
+    @Test
+    fun `forty fifty is not a year`() {
+        assertEquals("90", VoiceCommandNormalizer.normalize("forty fifty"))
+    }
+
+    @Test
+    fun `wait one second keeps its duration`() {
+        assertEquals("wait 1 second", VoiceCommandNormalizer.normalize("wait one second"))
+    }
+
+    @Test
+    fun `set a five second timer keeps its duration`() {
+        assertEquals("set a 5 second timer", VoiceCommandNormalizer.normalize("set a five second timer"))
+    }
 }
