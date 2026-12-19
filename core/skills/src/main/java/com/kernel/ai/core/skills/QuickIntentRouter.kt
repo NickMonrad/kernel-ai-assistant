@@ -6506,7 +6506,7 @@ class QuickIntentRouter(
         // (a message body, a note, a reminder task, a forgotten memory) keeps its words, so the politeness strip skips it.
         val stripped = RouterLeads.stripTrailingPolite(lead)
         // A note or memory whose whole content is the polite phrase keeps it: "note thank you" is the content "thank you".
-        val body = if (keepsPayloadWords(lead) || BARE_NOTE_HEAD_RE.matches(stripped.trim())) lead else stripped
+        val body = if (keepsPayloadWords(lead) || BARE_NOTE_HEAD_RE.matches(stripped.trim())) stripReminderSignOff(lead) else stripped
         val valued = routeUnguarded(body, stripTrailing = false)
         if (valued is RouteResult.RegexMatch || valued is RouteResult.NeedsSlot) {
             return endSlotsAtBoundary(valued, endsWithSignOff = RouterLeads.stripTrailingSignOffs(lead) != lead)
@@ -6535,9 +6535,9 @@ class QuickIntentRouter(
     /** A true sign-off at the end of a reminder item (#2652, round 2): cheers, ta, thanks, thank you, eh or mate. */
     private val ITEM_SIGN_OFF_RE = Regex("""(?:^|\s)(?:thank\s+you|thanks|cheers|mate|eh|ta)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
 
-    /** A messaging or speech verb anywhere in the payload: the words after it are its object, so a sign-off there is content. */
+    /** A messaging or speech verb anywhere in the payload: the words after it are its object, so a sign-off there is content. call and ring are not speech verbs (owner ruling, round 2). */
     private val ITEM_SIGN_OFF_VERB_RE = Regex(
-        """\b(?:text|message|tell|say|wish|thank|email|ring|call)\b""",
+        """\b(?:text|message|tell|say|wish|thank|email)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -6546,6 +6546,24 @@ class QuickIntentRouter(
 
     /** Words that bind the token to what comes before it ("for my mate", "the ta"). */
     private val ITEM_SIGN_OFF_BINDING = setOf("my", "for", "the", "a", "an", "of", "with", "to", "and", "your", "his", "her", "our", "their", "is", "was")
+
+    /** A reminder head, with its optional "to", before the task (#2652 round 2). */
+    private val REMIND_HEAD_PREFIX_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:to\s+)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * The reminder's sign-off is removed before the valued route reads the task, so a day after the task still reads as a day
+     * ("remind me to ring Dave tomorrow cheers" is the item "ring Dave" on tomorrow). The same guards as [stripItemSignOff] run
+     * on the task after the head; other text is returned unchanged.
+     */
+    private fun stripReminderSignOff(lead: String): String {
+        val head = REMIND_HEAD_PREFIX_RE.find(lead) ?: return lead
+        val tail = lead.substring(head.range.last + 1)
+        val stripped = stripItemSignOff(tail)
+        return if (stripped == tail) lead else lead.substring(0, head.range.last + 1) + stripped
+    }
 
     /**
      * The conservative item strip (#2652, round 2). It removes one true sign-off at the end of a reminder item, and only when

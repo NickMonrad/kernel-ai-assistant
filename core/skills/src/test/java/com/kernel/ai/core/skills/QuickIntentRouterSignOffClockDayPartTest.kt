@@ -41,9 +41,15 @@ class QuickIntentRouterSignOffClockDayPartTest {
     }
 
     @Test
-    fun `a messaging verb keeps the sign-off in the item`() {
-        assertEquals("call mum cheers", params("remind me to call mum cheers").second["item"])
+    fun `call and ring are not speech verbs, so their sign-off is dropped`() {
+        assertEquals("call mum", params("remind me to call mum cheers").second["item"])
+        assertEquals("ring Dave", params("remind me to ring Dave tomorrow cheers").second["item"])
+    }
+
+    @Test
+    fun `a speech verb keeps the sign-off in the item`() {
         assertEquals("text mum thank you", params("remind me to text mum thank you").second["item"])
+        assertEquals("tell Sam thanks", params("remind me to tell Sam thanks").second["item"])
     }
 
     @Test
