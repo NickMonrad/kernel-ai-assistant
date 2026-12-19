@@ -124,7 +124,7 @@ object WhichReminderResolver {
             is Criterion.PartOfDay -> {
                 val matches = candidates.filter { candidate ->
                     val dateTime = candidate.dateTime() ?: return@filter false
-                    criterion.part.matchesHour(dateTime.hour)
+                    criterion.parts.any { it.matchesHour(dateTime.hour) }
                 }
                 if (matches.size == 1) {
                     WhichReminderResolution.Selected(listOf(matches.single().id))
@@ -205,7 +205,7 @@ private sealed interface Criterion {
     /** "the friday one at 9": the day and the time must match together. */
     data class DayTime(val day: DayOfWeek, val time: Time) : Criterion
     /** "the morning one": the part of the day the reminder's time falls in (#2816). */
-    data class PartOfDay(val part: DayPart) : Criterion
+    data class PartOfDay(val parts: Set<DayPart>) : Criterion
     data object None : Criterion
 }
 
@@ -243,7 +243,10 @@ private val SHAPE_DAY = Regex(
     """^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)$""",
     RegexOption.IGNORE_CASE,
 )
-private val SHAPE_PART_OF_DAY = Regex("""^(?:morning|afternoon|evening|night)$""", RegexOption.IGNORE_CASE)
+private val SHAPE_PART_OF_DAY = Regex(
+    """^(?:morning|afternoon|evening|night|tonight|this\s+morning|in\s+the\s+morning)$""",
+    RegexOption.IGNORE_CASE,
+)
 private val NUMBER_WORDS = mapOf(
     "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6,
     "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
@@ -292,19 +295,30 @@ private val DAY_INDEX = mapOf(
     "sunday" to DayOfWeek.SUNDAY, "sun" to DayOfWeek.SUNDAY,
 )
 
-/** Maps a part-of-day answer word to the part of the day it names (#2816). */
-private val DAY_PART_INDEX = mapOf(
-    "morning" to DayPart.MORNING,
-    "afternoon" to DayPart.AFTERNOON,
-    "evening" to DayPart.EVENING,
-    "night" to DayPart.NIGHT,
+/**
+ * Maps a part-of-day answer phrase to the parts of the day it names (#2816). "tonight" is evening or night, and
+ * "this morning" / "in the morning" are the morning.
+ */
+private val DAY_PART_INDEX: Map<String, Set<DayPart>> = mapOf(
+    "morning" to setOf(DayPart.MORNING),
+    "this morning" to setOf(DayPart.MORNING),
+    "in the morning" to setOf(DayPart.MORNING),
+    "afternoon" to setOf(DayPart.AFTERNOON),
+    "evening" to setOf(DayPart.EVENING),
+    "night" to setOf(DayPart.NIGHT),
+    "tonight" to setOf(DayPart.EVENING, DayPart.NIGHT),
 )
 
-/** True when [hour] falls in this part of the day: morning before noon, afternoon noon to five, evening and night from five (#2816). */
+/**
+ * True when [hour] falls in this part of the day (#2816): morning before 12:00, afternoon 12:00 to 16:59, evening 17:00
+ * to 23:59, and night from 17:00 through to 04:59 the next morning. Night overlaps evening, so an 11pm reminder and a
+ * 1am reminder are both night and "the night one" re-asks; a 7pm reminder is still night, as the spec requires.
+ */
 private fun DayPart.matchesHour(hour: Int): Boolean = when (this) {
     DayPart.MORNING -> hour < 12
     DayPart.AFTERNOON -> hour in 12..16
-    DayPart.EVENING, DayPart.NIGHT -> hour >= 17
+    DayPart.EVENING -> hour in 17..23
+    DayPart.NIGHT -> hour >= 17 || hour < 5
 }
 
 /** Strips the filler words wrapping a which-one answer so the criterion regexes see only the answer. */

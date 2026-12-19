@@ -308,4 +308,39 @@ class WhichReminderResolverTest {
         // nothing and re-asks rather than deleting the reminder in position 2.
         assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the 2nd one", dayPair))
     }
+
+    // #2816 review round 1 — night overlaps evening, so 11pm and 1am are both night.
+
+    private val elevenPm = WhichReminderCandidate(6L, epoch(LocalDateTime.of(2026, 12, 16, 23, 0)))
+    private val oneAm = WhichReminderCandidate(7L, epoch(LocalDateTime.of(2026, 12, 17, 1, 0)))
+    private val lateNightPair = listOf(elevenPm, oneAm)
+
+    @Test
+    fun `the night one re-asks when an 11pm and a 1am reminder are both night`() {
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the night one", lateNightPair))
+    }
+
+    @Test
+    fun `the evening one picks the 11pm reminder`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(6L)), WhichReminderResolver.resolve("the evening one", lateNightPair))
+    }
+
+    // #2816 review round 1 — "tonight", "this morning" and "in the morning" are part-of-day answers.
+
+    @Test
+    fun `tonight is evening or night so the 11pm and 1am pair re-asks`() {
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("tonight", lateNightPair))
+    }
+
+    @Test
+    fun `tonight picks the only evening reminder when the other is in the afternoon`() {
+        val afternoon = WhichReminderCandidate(8L, epoch(LocalDateTime.of(2026, 12, 16, 14, 0)))
+        assertEquals(WhichReminderResolution.Selected(listOf(6L)), WhichReminderResolver.resolve("tonight", listOf(afternoon, elevenPm)))
+    }
+
+    @Test
+    fun `this morning and in the morning pick the morning reminder`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("this morning", amPmPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("in the morning", amPmPair))
+    }
 }
