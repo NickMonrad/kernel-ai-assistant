@@ -327,6 +327,16 @@ internal object RouterFrames {
         "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget$HEAD_PUNCT\\s+(?:to|about)\\s+()(\\S.*)$",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
 
+    /**
+     * Frame 5, "remind me <time or day> that S" (#2803): "remind me at 5 that the bins go out", "remind me tomorrow that …",
+     * "remind me on Friday that …". Group 1 is the when, group 2 is S. S is the item verbatim, so the time never reads
+     * as an alarm. Without a when, "remind me that S" stays a framed statement (#2744).
+     */
+    private val REMIND_WHEN_THAT_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+($REMIND_WHEN)\s+that\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** "remember to remind me" / "don't forget to remind me" with no task: the reminder asks for its item. */
     private val REMIND_BARE_FORGET_RE = Regex(
         """^(?:please\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\s+not)\s+forget$HEAD_PUNCT)\s+to\s+remind\s+me[\s.!?]*$""",
@@ -361,8 +371,11 @@ internal object RouterFrames {
     )
     private val GET_OR_WAKE_UP_RE = Regex("""^(?:get|wake)\s+up\b""", RegexOption.IGNORE_CASE)
 
-    /** A remind clause: the time or day said before the task (from a leading adjunct or the head), and the task X. */
-    class RemindClause(val whenText: String?, val payload: String)
+    /**
+     * A remind clause: the time or day said before the task (from a leading adjunct or the head), and the task X.
+     * [verbatim] is a "remind me <when> that S" clause (#2803): S is the reminder's item as dictated, never read as a task.
+     */
+    class RemindClause(val whenText: String?, val payload: String, val verbatim: Boolean = false)
 
     /** The schedule read from a task that is not a clock command: the item, and its day or time. */
     class RemindTail(val item: String, val day: String?, val time: String?)
@@ -386,6 +399,12 @@ internal object RouterFrames {
         val adjunctText = adjunct?.value?.trim()?.trimEnd(',')?.trim()
         if (adjunct != null && (adjunctText == null || !REMIND_WHEN_WHOLE_RE.matches(adjunctText))) return null
         val rest = if (adjunct != null) text.substring(adjunct.range.last + 1).trim() else text
+        REMIND_WHEN_THAT_RE.matchEntire(rest)?.let { that ->
+            val whenText = that.groupValues[1]
+            // Day parts are read by the older reminder rules, as for "to" heads. An adjunct before "remind me" is not read here.
+            if (adjunct != null || REMIND_DAY_PART_RE.containsMatchIn(whenText)) return null
+            return RemindClause(whenText = whenText, payload = that.groupValues[2].trim(), verbatim = true)
+        }
         val match = REMIND_HEADS.firstNotNullOfOrNull { it.matchEntire(rest) } ?: return null
         // "10 to 12 to ring mum": the "N to H" time is the reading of the existing reminder rules, not a task.
         if (REMIND_HOUR_TO_RE.containsMatchIn(match.groupValues[2])) return null
@@ -580,6 +599,29 @@ internal object RouterFrames {
 
     /** True when [payload] starts with "remind me" or "remind us": frame 5's shape, which frame 7 never takes. */
     fun isRemindPayload(payload: String): Boolean = REMIND_PAYLOAD_RE.containsMatchIn(payload.trim())
+
+    /**
+     * A cancel, stop or dismiss of an alarm, timer or reminder, read from its shape (#2745): "cancel the alarm at 6", "stop the
+     * timer at 5". Its trailing time belongs to it, so a remind task of this shape asks its own time, as a set does. The
+     * route does not have to match: "cancel the alarm at 6" has no clock route with its time.
+     */
+    private val CANCEL_CLOCK_TASK_RE = Regex(
+        """^(?:cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|remove|removed|clear|cleared|dismiss|dismissed|kill|stop|stopped|stopping|snooze|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?|reminders?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [payload] is a cancel or stop of an alarm, timer or reminder (see [CANCEL_CLOCK_TASK_RE]). */
+    fun isCancelClockTask(payload: String): Boolean = CANCEL_CLOCK_TASK_RE.containsMatchIn(payload.trim())
+
+    /** A cancel or stop task split from a trailing day (#2745): the task without the day (its time stays), and the day or null. */
+    class CancelTaskDay(val item: String, val day: String?)
+
+    /** The trailing day of a cancel or stop task: "cancel the alarm on friday" is the task "cancel the alarm" on Friday. */
+    fun cancelTaskDay(payload: String): CancelTaskDay {
+        val text = payload.trim()
+        REMIND_TRAIL_DAY_RE.matchEntire(text)?.let { return CancelTaskDay(it.groupValues[1], trailDay(it.groupValues[2])) }
+        return CancelTaskDay(text, null)
+    }
 
     /** A message head in X ("tell Sarah to …", "text mum that …"): frame 9, not built yet, so the task never runs. */
     private val MESSAGE_PAYLOAD_RE = Regex(

@@ -593,22 +593,22 @@ class RouterFramesTest {
             assertEquals("time", slot)
         }
 
-        @ParameterizedTest(name = "[{index}] {0} -> {1} {2}")
+        @ParameterizedTest(name = "[{index}] {0} -> {1}")
         @org.junit.jupiter.params.provider.CsvSource(
             delimiter = '|',
             value = [
-                "remind me to stop the timer at 5pm|stop the timer|17:00",
-                "remind me to stop the timer by 5pm|stop the timer|17:00",
-                "remind me to turn off the alarm at 7pm|turn off the alarm|19:00",
+                "remind me to stop the timer at 5pm|stop the timer at 5pm",
+                "remind me to stop the timer by 5pm|stop the timer by 5pm",
+                "remind me to turn off the alarm at 7pm|turn off the alarm at 7pm",
             ],
         )
-        fun `a cancel task takes a trailing time as the reminder time`(input: String, item: String, time: String) {
+        fun `a cancel task keeps its trailing time, and the reminder asks its own time (#2745)`(input: String, item: String) {
             val result = router.route(input)
-            assertTrue(result is RouteResult.RegexMatch, "got $result for '$input'")
-            val intent = (result as RouteResult.RegexMatch).intent
-            assertEquals("add_reminder", intent.intentName, "intent for '$input'")
-            assertEquals(item, intent.params["item"], "item for '$input'")
-            assertEquals(time, intent.params["time"], "time for '$input'")
+            assertTrue(result is RouteResult.NeedsSlot, "got $result for '$input'")
+            val asked = result as RouteResult.NeedsSlot
+            assertEquals("add_reminder", asked.intent.intentName, "intent for '$input'")
+            assertEquals(item, asked.intent.params["item"], "item for '$input'")
+            assertEquals("time", asked.missingSlot.name, "slot for '$input'")
             assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
         }
 

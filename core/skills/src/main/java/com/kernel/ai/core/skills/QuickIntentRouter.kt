@@ -6380,13 +6380,13 @@ class QuickIntentRouter(
 
     /**
      * Clock intents whose task keeps its own time (frame 5): "set an alarm for 7" and "set a timer for 5" name a time
-     * that belongs to the task, so the reminder asks its own. Cancel and stop tasks have no time of their own (see
-     * [REMIND_CANCEL_CLOCK_INTENTS]).
+     * that belongs to the task, so the reminder asks its own. Cancel and stop tasks keep their time the same way (see
+     * [REMIND_CANCEL_CLOCK_INTENTS], #2745).
      */
     private val REMIND_OWN_TIME_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
 
 
-    /** Clock intents that cancel or stop an alarm or timer: a trailing "at T" or "on DAY" belongs to the reminder. */
+    /** Clock intents that cancel or stop an alarm or timer. They are clock commands too: a trailing "at T" belongs to them (#2745). */
     private val REMIND_CANCEL_CLOCK_INTENTS = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
 
 
@@ -6452,21 +6452,26 @@ class QuickIntentRouter(
         if (RouterFrames.isGetOrWakeUp(parts.payload)) return null
         // #2694: a relative time ("in 10 minutes", "later") is the reminder's time, and the task is kept as the item.
         RouterFrames.relativeWhen(parts.whenText)?.let { return relativeReminderRoute(parts.payload, it, clause) }
-        // A set or add task keeps its own time in the item. Any other task (a task that is not a clock command, or a
-        // cancel or stop) may carry its own time or day, read here. A schedule this reading cannot place is left to the
-        // router as before.
         // #2698: a task with a dated time ("pay rent on the 20th at 7") is read by the dated patterns, which keep the date.
         if (DATED_REMIND_RES.any { it.containsMatchIn(clause) }) return null
-        val tail = if (clockIntentOf(parts.payload) in REMIND_OWN_TIME_INTENTS) {
-            RouterFrames.RemindTail(parts.payload, null, null)
-        } else {
-            RouterFrames.remindTail(parts.payload) ?: return null
+        // #2803: "remind me <when> that S" keeps S verbatim as the item; S is never read, so its time cannot be an alarm.
+        // A set or add task keeps its own time in the item. A cancel or stop task (#2745) keeps its time too, verbatim, and
+        // the reminder asks its own time (ADR 0023 frame 5); its day still reads. Any other task may carry its own time or
+        // day, read here. A schedule this reading cannot place is left to the router as before.
+        val payloadIntent = clockIntentOf(parts.payload)
+        val tail = when {
+            parts.verbatim -> RouterFrames.RemindTail(parts.payload, null, null)
+            payloadIntent in REMIND_OWN_TIME_INTENTS -> RouterFrames.RemindTail(parts.payload, null, null)
+            payloadIntent in REMIND_CANCEL_CLOCK_INTENTS || RouterFrames.isCancelClockTask(parts.payload) ->
+                RouterFrames.cancelTaskDay(parts.payload).let { RouterFrames.RemindTail(it.item, it.day, null) }
+            else -> RouterFrames.remindTail(parts.payload) ?: return null
         }
         val head = RouterFrames.remindWhen(parts.whenText)
         if (head.time != null && tail.time != null) return null
         val day = head.day ?: tail.day
         val time = head.time ?: tail.time
-        val params = linkedMapOf("item" to normalizeReminderItem(tail.item))
+        val item = if (parts.verbatim) parts.payload.trimEnd('.', '!', '?') else normalizeReminderItem(tail.item)
+        val params = linkedMapOf("item" to item)
         day?.let { params["day"] = normalizeDayName(it) }
         if (time != null) params.putAll(reminderTimeParams(clockWord(time), day, clause))
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
