@@ -59,6 +59,7 @@ import com.kernel.ai.core.skills.ImportantDateRecovery
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 import com.kernel.ai.core.skills.intent.CalendarHour
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -187,6 +188,8 @@ class NativeIntentHandler @Inject constructor(
     private val listMutations: ListMutationRepository? = null,
     /** #2581 — the memory a forget_memory question is waiting on; confirm_forget_memory deletes it. */
     private val forgetMemoryPending: ForgetMemoryPending = ForgetMemoryPending(),
+    /** #2795 — the intent contracts that supply the slot question a missing time asks. */
+    private val contractRegistry: IntentContractRegistry = IntentContractRegistry(),
 ) {
 
 
@@ -533,9 +536,19 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Alarm ─────────────────────────────────────────────────────────────────
 
+    /**
+     * #2795 — the question a missing time asks, built from the intent's own contract slot, so the re-ask reads
+     * exactly as the router's NeedsSlot(time) question does. set_alarm and add_reminder always define a time slot.
+     */
+    private fun missingTimeQuestion(intentName: String, params: Map<String, String>): String =
+        checkNotNull(contractRegistry.requiredSlots(intentName)["time"]) {
+            "No time slot contract for $intentName"
+        }.buildPrompt(params)
+
     private fun setAlarm(params: Map<String, String>): SkillResult {
-        val timeStr = params["time"]
-            ?: return SkillResult.Failure("run_intent", "No time specified for alarm.")
+        // #2795 — an invalid or conflicting spoken time reaches here with no time; ask for it, not a dead end.
+        val timeStr = params["time"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: return SkillResult.DirectReply(missingTimeQuestion("set_alarm", params))
         val resolvedTime = resolveTime(timeStr)
             ?: return SkillResult.Failure("run_intent", "Couldn't parse time: $timeStr")
 
@@ -2797,8 +2810,9 @@ class NativeIntentHandler @Inject constructor(
             ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")
         val rawListName = (params["list_name"] ?: "to-do list").trim()
         val dayRaw = params["day"]?.trim()?.takeIf { it.isNotBlank() }
+        // #2795 — an invalid or conflicting spoken time reaches here with no time; ask for it, not a dead end.
         val timeRaw = params["time"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("add_reminder", "No time specified for reminder")
+            ?: return SkillResult.DirectReply(missingTimeQuestion("add_reminder", params))
         val targetTime = resolveTime(timeRaw)
             ?: return SkillResult.Failure("add_reminder", "Could not parse time: $timeRaw")
         // A missing day defaults to the next occurrence of the time (see defaultReminderDate).

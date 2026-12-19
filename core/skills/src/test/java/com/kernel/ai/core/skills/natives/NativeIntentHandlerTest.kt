@@ -3417,6 +3417,15 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `set_alarm with missing time asks for the time instead of a dead end`() {
+        // #2795 — an invalid spoken time reaches the handler with no time; it asks, as the router's NeedsSlot does.
+        val result = handleIntent("set_alarm", emptyMap())
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
+        assertEquals("What time would you like the alarm set for?", reply.content)
+        coVerify(exactly = 0) { clockRepository.createAlarm(any()) }
+    }
+
+    @Test
     fun `set_alarm without explicit date uses internal clock repository`() {
         coEvery { clockRepository.createAlarm(any()) } returns SchedulingResult.Success(ClockAlarm(
             id = "alarm-1",
@@ -6459,9 +6468,11 @@ class NativeIntentHandlerTest {
         }
 
         @Test
-        fun `add_reminder with missing time returns Failure`() {
+        fun `add_reminder with missing time asks for the time instead of a dead end`() {
+            // #2795 — an invalid spoken time reaches the handler with no time; it asks, as the router's NeedsSlot does.
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "monday"))
-            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            assertEquals("What time should I remind you to dentist?", reply.content)
         }
 
         @Test
