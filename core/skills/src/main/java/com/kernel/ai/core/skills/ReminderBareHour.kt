@@ -362,12 +362,11 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
     val hours = parsed.params["hours"]?.toInt()
     // A day part said apart from the hour: "for the morning" sets am directly; "tomorrow night" and "at night" read as evening.
     // "night" followed by another word is a label ("night shift"), so it is not a day part.
-    val dayPart = Regex("""\b(?:morning|afternoon|evening)\b|\bnight\b(?!\s+(?!at\b)[a-z])""").find(cleaned)?.value
-    // An afternoon reads only hours 12 to 6 (#2653 round 2). "9 this arvo" and "11 this afternoon" (19:00 to 23:00 after the pm
-    // reading) are not a clock an afternoon can place, so the hour is asked (am or evening) and the alarm never runs.
-    if (dayPart == "afternoon" && hours != null && hours in 19..23) {
+    val dayPart = DAY_PART_IN_TIME_RE.find(cleaned)?.value
+    // An hour the afternoon cannot place is asked (am or evening), and the alarm never runs (#2653). The reminder time uses the same reader.
+    unplaceableAfternoonHour(raw)?.let { bare ->
         return buildMap {
-            put(BARE_TIME_PARAM, clockText(hours - 12, parsed.params.getValue("minutes").toInt()))
+            put(BARE_TIME_PARAM, clockText(bare.hour, bare.minute))
             parsed.params["day"]?.let { put("day", it) }
         }
     }
@@ -426,6 +425,23 @@ internal fun normalizeAlarmDayPartWords(text: String): String {
         }
     }
     return HALF_DIGIT_HOUR_RE.replace(FIRST_THING_RE.replace(ARVO_WORD_RE.replace(t, "afternoon"), "morning")) { "${it.groupValues[1]}:30" }
+}
+
+/** A day part word in a time phrase, not a label: "night" followed by another word is a label ("night shift"). */
+private val DAY_PART_IN_TIME_RE = Regex("""\b(?:morning|afternoon|evening)\b|\bnight\b(?!\s+(?!at\b)[a-z])""")
+
+/**
+ * The hour an afternoon cannot place, as its am reading, or null (#2653, #2824). "9 this arvo" and "11 this afternoon" read as
+ * 19:00 to 23:00 after the pm reading, so they are asked, never run. An afternoon places only hours 12 to 6. Alarms and
+ * reminder times both use this reader. [raw] has been through [normalizeAlarmDayPartWords].
+ */
+internal fun unplaceableAfternoonHour(raw: String): BareHour? {
+    val cleaned = normalizeSpokenClock(raw.trim().lowercase())
+    if (AM_PM.containsMatchIn(cleaned) || LEADING_ZERO_TIME.containsMatchIn(cleaned)) return null
+    val parsed = QuickIntentRouter.parseClockTime(raw)
+    val hours = parsed.params["hours"]?.toInt() ?: return null
+    if (DAY_PART_IN_TIME_RE.find(cleaned)?.value != "afternoon" || hours !in 19..23) return null
+    return BareHour(hours - 12, parsed.params.getValue("minutes").toInt())
 }
 
 /** Hour 12 with no evening cue or day part: a bare 12, asked midday or midnight (#2234). Null when the clock is explicit. */
