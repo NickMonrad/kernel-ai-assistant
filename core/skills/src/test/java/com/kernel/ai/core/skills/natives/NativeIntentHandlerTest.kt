@@ -2973,10 +2973,10 @@ class NativeIntentHandlerTest {
             mapOf("item" to "call the vet", "list_name" to "reminders"),
         )
 
-        assertEquals(
-            "I found more than one reminder for \"call the vet\". Which one did you mean?",
-            (result as SkillResult.DirectReply).content,
-        )
+        val content = (result as SkillResult.DirectReply).content
+        assertTrue(content.startsWith("I found more than one reminder for \"call the vet\". Which one did you mean?"))
+        // The reply should mention the reminder times (formatted according to DateTimeDisplaySettings)
+        assertTrue(content.contains(":") && (content.contains("am") || content.contains("pm") || content.contains("7:") || content.contains("19:")), "Should mention reminder times: $content")
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
         verify(exactly = 0) { listNotificationScheduler.cancel(any()) }
     }
