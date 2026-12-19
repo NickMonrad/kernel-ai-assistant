@@ -224,23 +224,17 @@ class VoiceCommandNormalizerTest {
 
     @Test
     fun `nineteen ninety becomes a year not a sum`() {
-        val normalized = VoiceCommandNormalizer.normalize("nineteen ninety")
-        assertFalse(normalized.contains("109"), normalized)
-        assertTrue(normalized == "1990" || normalized == "nineteen ninety", normalized)
+        assertEquals("1990", VoiceCommandNormalizer.normalize("nineteen ninety"))
     }
 
     @Test
     fun `twenty twenty seven becomes a year not a sum`() {
-        val normalized = VoiceCommandNormalizer.normalize("twenty twenty seven")
-        assertFalse(normalized.contains("47"), normalized)
-        assertTrue(normalized == "2027" || normalized == "twenty twenty seven", normalized)
+        assertEquals("2027", VoiceCommandNormalizer.normalize("twenty twenty seven"))
     }
 
     @Test
     fun `nineteen eighty four in arithmetic is a year not a sum`() {
-        val normalized = VoiceCommandNormalizer.normalize("what is nineteen eighty four plus twenty")
-        assertFalse(normalized.contains("103"), normalized)
-        assertTrue(normalized.contains("1984"), normalized)
+        assertEquals("what is 1984 plus 20", VoiceCommandNormalizer.normalize("what is nineteen eighty four plus twenty"))
     }
 
     @Test
@@ -251,8 +245,56 @@ class VoiceCommandNormalizerTest {
 
     @Test
     fun `a hundred and twenty becomes one hundred twenty`() {
-        val normalized = VoiceCommandNormalizer.normalize("a hundred and twenty")
-        assertFalse(normalized.contains("100 and 20"), normalized)
-        assertTrue(normalized == "a 120" || normalized == "a hundred and twenty", normalized)
+        assertEquals("a 120", VoiceCommandNormalizer.normalize("a hundred and twenty"))
+    }
+
+    // #2770 review: only nineteen, twenty and "two thousand" start a year, and never after an
+    // alarm or wake phrase or right before a duration unit.
+
+    @Test
+    fun `alarm for thirteen thirty stays thirteen thirty`() {
+        assertEquals("set an alarm for 13:30", VoiceCommandNormalizer.normalize("set an alarm for thirteen thirty"))
+    }
+
+    @Test
+    fun `alarm for sixteen forty five is never sixteen oh zero`() {
+        val normalized = VoiceCommandNormalizer.normalize("set an alarm for sixteen forty five")
+        assertFalse(normalized.contains("16:00"), normalized)
+        assertEquals("set an alarm for 61", normalized)
+    }
+
+    @Test
+    fun `alarm for fifteen twenty stays a time`() {
+        assertEquals("set an alarm for 5:30", VoiceCommandNormalizer.normalize("set an alarm for fifteen twenty"))
+    }
+
+    @Test
+    fun `alarm for nineteen thirty is a time not a year`() {
+        assertEquals("set an alarm for 19:30", VoiceCommandNormalizer.normalize("set an alarm for nineteen thirty"))
+    }
+
+    @Test
+    fun `timer for twenty twenty seconds sums not a year`() {
+        assertEquals("timer for 40 seconds", VoiceCommandNormalizer.normalize("timer for twenty twenty seconds"))
+    }
+
+    @Test
+    fun `ninety ninety is not a year`() {
+        assertEquals("180", VoiceCommandNormalizer.normalize("ninety ninety"))
+    }
+
+    @Test
+    fun `forty fifty is not a year`() {
+        assertEquals("90", VoiceCommandNormalizer.normalize("forty fifty"))
+    }
+
+    @Test
+    fun `wait one second keeps its duration`() {
+        assertEquals("wait 1 second", VoiceCommandNormalizer.normalize("wait one second"))
+    }
+
+    @Test
+    fun `set a five second timer keeps its duration`() {
+        assertEquals("set a 5 second timer", VoiceCommandNormalizer.normalize("set a five second timer"))
     }
 }

@@ -189,17 +189,23 @@ internal object VoiceCommandNormalizer {
     internal fun normalizeSpokenNumbers(text: String): String {
         // #2770: the lookahead after the first word leaves ordinals alone ("twenty first" stays words),
         // and "and" only joins a phrase after "hundred" or "thousand" ("a hundred and twenty" -> 120),
-        // so "twenty five and fifteen" is never summed into 40.
+        // so "twenty five and fifteen" is never summed into 40. "second" is not blocked: a number
+        // followed by "second" is a duration ("wait one second"), not an ordinal.
         val pattern = Regex(
-            "\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock))(?![ -]*(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth)\\b)(?:(?:[ -]+|(?<=hundred)\\s+and\\s+|(?<=thousand)\\s+and\\s+)(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock)))*\\b",
+            "\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock))(?![ -]*(?:first|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth)\\b)(?:(?:[ -]+|(?<=hundred)\\s+and\\s+|(?<=thousand)\\s+and\\s+)(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock)))*\\b",
             RegexOption.IGNORE_CASE,
         )
+        // #2770 review: a year is never read after an alarm or wake phrase ("alarm for nineteen
+        // thirty" is 19:30), and a phrase right before a duration unit is never a year
+        // ("timer for twenty twenty seconds" is 40 seconds, not 2020 seconds).
+        val allowYear = !ALARM_TIME_CONTEXT.containsMatchIn(text)
         return pattern.replace(text) { match ->
-            parseSpokenNumberPhrase(match.value) ?: match.value
+            val beforeDuration = DURATION_UNIT_AFTER_NUMBER.containsMatchIn(text.substring(match.range.last + 1))
+            parseSpokenNumberPhrase(match.value, allowYear && !beforeDuration) ?: match.value
         }
     }
 
-    private fun parseSpokenNumberPhrase(phrase: String): String? {
+    private fun parseSpokenNumberPhrase(phrase: String, allowYear: Boolean = true): String? {
         val tokens = phrase.lowercase()
             .split(Regex("[ -]+"))
             .filter(String::isNotBlank)
@@ -210,15 +216,25 @@ internal object VoiceCommandNormalizer {
             return tokens.joinToString(separator = "") { SINGLE_DIGIT_SPOKEN_NUMBERS.getValue(it).toString() }
         }
 
-        // #2770: a teen or tens word followed by a tens word is a spoken year ("nineteen eighty four"
-        // -> 1984, "twenty twenty seven" -> 2027), never a sum. Anything else after the year digits
-        // returns null so the phrase is left alone.
-        if (tokens.size >= 2 && isYearPrefix(tokens[0]) && TENS_SPOKEN_NUMBERS.containsKey(tokens[1])) {
-            // The last two digits are spoken as one number from 00 to 99: "eighty four" -> 84,
-            // "ninety" -> 90, "twenty seven" -> 27. Anything else leaves the phrase alone.
-            val suffix = parseSpokenNumberPhrase(tokens.drop(1).joinToString(" "))?.toIntOrNull() ?: return null
-            if (suffix !in 0..99) return null
-            return "${yearPrefixValue(tokens[0])}${suffix.toString().padStart(2, '0')}"
+        // #2770: only real year prefixes form a year: "nineteen"/"twenty" followed by a tens word
+        // (1900s, 2020-2099) or "two thousand (and) NN". Other teen or tens words are alarm times
+        // or durations ("thirteen thirty" -> 13:30 via the sum, "ninety ninety" -> 180), never years.
+        if (allowYear) {
+            val yearStart = when {
+                tokens.size >= 2 && (tokens[0] == "nineteen" || tokens[0] == "twenty") &&
+                    TENS_SPOKEN_NUMBERS.containsKey(tokens[1]) -> if (tokens[0] == "nineteen") 1900 else 2000
+                tokens.size >= 3 && tokens[0] == "two" && tokens[1] == "thousand" -> 2000
+                else -> null
+            }
+            if (yearStart != null) {
+                // The last two digits are spoken as one number from 00 to 99: "eighty four" -> 84,
+                // "ninety" -> 90, "twenty seven" -> 27.
+                val suffix = parseSpokenNumberPhrase(
+                    tokens.drop(if (yearStart == 2000 && tokens[1] == "thousand") 2 else 1).joinToString(" "),
+                    allowYear,
+                )?.toIntOrNull()
+                if (suffix != null && suffix in 0..99) return "${yearStart + suffix}"
+            }
         }
 
         var total = 0
@@ -365,18 +381,11 @@ internal object VoiceCommandNormalizer {
         Regex("""\b$heard\b""", RegexOption.IGNORE_CASE) to meant
     }
 
-    /** #2770: true when a token can start a spoken year (a teen such as "nineteen", or a tens word). */
-    private fun isYearPrefix(token: String): Boolean {
-        val value = BASIC_SPOKEN_NUMBERS[token]
-        return (value != null && value in 13..19) || TENS_SPOKEN_NUMBERS.containsKey(token)
-    }
-
-    /** #2770: the leading digits of a spoken year: "nineteen" -> 19, "twenty" -> 20. */
-    private fun yearPrefixValue(token: String): Int {
-        val value = BASIC_SPOKEN_NUMBERS[token]
-        return if (value != null && value in 13..19) value else TENS_SPOKEN_NUMBERS.getValue(token)
-    }
-
+    /** #2770 review: a duration unit right after a number phrase, so the phrase is never a year. */
+    private val DURATION_UNIT_AFTER_NUMBER = Regex(
+        """^\s*(?:seconds?|minutes?|hours?|mins?|secs?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val BASIC_SPOKEN_NUMBERS = mapOf(
         "zero" to 0,
         "one" to 1,
