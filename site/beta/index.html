@@ -56,8 +56,8 @@
         </div>
         <ul class="check-list">
           <li>Android 15 or newer.</li>
-          <li>8 GB+ RAM recommended.</li>
-          <li><strong>Use Wi-Fi for the first launch.</strong> About 2.7 GB to download on first launch (3.8 GB on 12 GB+ phones, which get the bigger model).</li>
+          <li>Works best with 8 GB of RAM or more. Phones with less can still run it, just more slowly.</li>
+          <li><strong>Use Wi-Fi for the first launch.</strong> The first download is about 2.9 GB, or about 4 GB on phones with 12 GB of RAM or more, including a voice and a speech model.</li>
         </ul>
       </div>
     </section>
@@ -157,7 +157,17 @@
           <li><strong>In the app:</strong> Settings › About › Email support.</li>
           <li><strong>By email:</strong> <a href="mailto:jandal.ai.support@gmail.com">jandal.ai.support@gmail.com</a></li>
           <li><strong>Logs:</strong> nothing leaves your phone unless you choose Export logs or Email support.</li>
-          <li><strong>Network use:</strong> model and voice downloads, weather (with approximate location), country lookups, currency rates, Wikipedia lookups and optional Nextcloud list sync use the internet. Online speech recognition is optional and off by default. If you turn it on, your voice audio goes to your phone’s speech service. The <a href="../privacy/">Privacy Policy</a> covers what’s sent and when.</li>
+          <li><strong>Network use:</strong> no sign-in, no account. A few features use the internet, only when you use them or turn them on:
+            <ul class="check-list">
+              <li>Weather: your approximate location (rounded to about 1 km) or a place you type goes to OpenStreetMap and Open-Meteo, or MET Norway as a fallback.</li>
+              <li>Country lookups: the country name goes to REST Countries.</li>
+              <li>Wikipedia: your search goes to Wikipedia.</li>
+              <li>Currency: the currency codes go to Frankfurter for exchange rates. The amount stays on your phone.</li>
+              <li>Downloads: models and voices come from Hugging Face and GitHub.</li>
+              <li>Nextcloud (optional): only the lists you pick, and only to your own server. Once on, sync runs in the background every 15 minutes.</li>
+              <li>Online speech recognition (optional, off by default). If you turn it on, your voice audio goes to your phone’s speech service.</li>
+            </ul>
+            On a locked phone, Jandal only reads personal information if you turn that on. The <a href="../privacy/">Privacy Policy</a> covers what’s sent and when.</li>
         </ul>
         <div class="discord-join">
           <p>Ask questions, report problems and chat with other testers.</p>
@@ -180,7 +190,7 @@
         <a href="https://github.com/NickMonrad/kernel-ai-assistant">GitHub</a>
         <a href="mailto:jandal.ai.support@gmail.com">Support</a>
       </nav>
-      <p class="copyright">Open source. Runs locally. © Jandal AI</p>
+      <p class="copyright">Source code is open source (Apache 2.0). The chat model runs on your phone. © Jandal AI</p>
     </div>
   </footer>
 </body>
