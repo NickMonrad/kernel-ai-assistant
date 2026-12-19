@@ -6281,16 +6281,16 @@ class QuickIntentRouter(
         (name in CLOCK_REQUEST_INTENTS && RouterFrames.startsWithClockVerb(tail)) ||
             (name == "create_calendar_event" && RouterFrames.startsWithCalendarVerb(tail))
 
-    /**
-     * Routes the lead-stripped copy first, sign-offs kept, so a trailing word that is content ("play the album Sorry")
-     * keeps its intent and values. Only when that copy gives no command (fall-through, or a non-slot result) is the
-     * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
-     */
     private val BARE_NOTE_HEAD_RE = Regex(
         """(?:(?:take|make|write|save|add|create)\s+(?:a\s+|an\s+)?)?(?:note|memory)""",
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * Routes the lead-stripped copy first, sign-offs kept, so a trailing word that is content ("play the album Sorry")
+     * keeps its intent and values. Only when that copy gives no command (fall-through, or a non-slot result) is the
+     * sign-off-stripped copy routed, so "turn the lamp on ta" still runs.
+     */
     private fun keepsPayloadWords(lead: String): Boolean =
         FORGET_MEMORY_RE.matchEntire(lead.trim()) != null || RouterClauses.split(lead).any { payloadTails(it).isNotEmpty() }
 

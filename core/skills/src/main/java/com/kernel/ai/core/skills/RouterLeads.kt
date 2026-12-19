@@ -86,6 +86,7 @@ object RouterLeads {
     private val BINDING_WORDS = setOf(
         "my", "for", "the", "nah", "is", "was", "are", "am", "be", "called", "named", "album", "song", "track", "single", "playlist", "say", "says", "said", "saying",
         "call", "ring", "phone", "text", "play", "to", "a", "an", "of", "with", "and", "your", "his", "her", "our",
+        "by", "from", "in", "open",
         "their", "i'm", "i’m",
     )
 
