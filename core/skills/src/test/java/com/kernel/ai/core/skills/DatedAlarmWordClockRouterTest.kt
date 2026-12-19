@@ -135,4 +135,59 @@ class DatedAlarmWordClockRouterTest {
         assertFalse(p["item"].orEmpty().contains("seven"), "item was '${p["item"]}'")
         assertFalse(p["item"].orEmpty().contains("twentieth"), "item was '${p["item"]}'")
     }
+
+    @ParameterizedTest(name = "{0} falls through, no save and no alarm")
+    @CsvSource(
+        "create an alarm for 7 on the 20th",
+        "make an alarm for 7 on the twentieth",
+        "alarm 7am the 20th",
+        "set an alarm for 7 on 20 December",
+        "set an alarm for 7 on the 20th please",
+    )
+    fun `a dated alarm falls through before any later pattern`(phrase: String) {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, router.route(phrase), "route('$phrase')")
+    }
+
+    @ParameterizedTest(name = "{0} keeps set_alarm")
+    @CsvSource(
+        "wake me up at 6 for the first day of school",
+        "set an alarm at 7 for the second time",
+        "set an alarm at 6 for the 3 kids",
+        "set an alarm at 7 so I can catch the 8",
+        "set an alarm at 6 for the 7th inning",
+        "set an alarm at 6 for the 2nd shift",
+        "set an alarm for 7 30 train",
+    )
+    fun `an alarm with an ordinal word or a bare number is not a date`(phrase: String) {
+        assertEquals("set_alarm", intentNameOf(router.route(phrase)), "route('$phrase')")
+    }
+
+    @ParameterizedTest(name = "{0} -> time {1}, day 3rd")
+    @CsvSource(
+        "remind me to call the vet at quarter to eight on the 3rd,19:45",
+        "remind me to call the vet at quarter to 8 on the 3rd,19:45",
+        "remind me to call the vet at ten to six on the 3rd,17:50",
+        "remind me to call the vet at ten to 6 on the 3rd,17:50",
+        "remind me to call the vet at ten to eight on the 3rd,19:50",
+        "remind me to call the vet at quarter past seven on the 3rd,19:15",
+        "remind me to call the vet at 7:45 on the 3rd,19:45",
+        "remind me to call the vet at seven on the 3rd,19:00",
+    )
+    fun `every clock form in a dated reminder reads by one calendar rule and keeps the day`(phrase: String, time: String) {
+        val p = matched(phrase).intent.params
+        assertEquals("3rd", p["day"], "route('$phrase')")
+        assertEquals(time, p["time"], "route('$phrase')")
+    }
+
+    @ParameterizedTest(name = "{0} keeps the day")
+    @CsvSource(
+        "remind me to call the vet at 5 on the 20th please,17:00",
+        "remind me to call the vet on the 20th at seven thanks,19:00",
+        "remind me to call the vet at seven on the 20th thank you,19:00",
+    )
+    fun `a trailing polite word does not drop the day or the time`(phrase: String, time: String) {
+        val p = matched(phrase).intent.params
+        assertEquals("20th", p["day"], "route('$phrase')")
+        assertEquals(time, p["time"], "route('$phrase')")
+    }
 }
