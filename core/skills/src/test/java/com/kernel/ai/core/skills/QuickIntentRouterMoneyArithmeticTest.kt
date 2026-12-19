@@ -54,6 +54,11 @@ class QuickIntentRouterMoneyArithmeticTest {
     }
 
     @Test
+    fun `a number times money gives a money reply, the same as money times a number (#2759 review)`() {
+        assertMoneySum("2 times \$4.50", "2 times 4.50")
+    }
+
+    @Test
     fun `a money sum keeps its decimal operands for the evaluator`() {
         assertMoneySum("\$4.5 plus \$1", "4.5 plus 1")
     }

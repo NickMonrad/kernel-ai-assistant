@@ -63,6 +63,9 @@ class MoneyArithmeticTest {
         assertTrue(MoneyArithmetic.isMoneyResult("\$4.50 plus \$1.25"))
         assertTrue(MoneyArithmetic.isMoneyResult("\$4.50 minus \$3.99"))
         assertTrue(MoneyArithmetic.isMoneyResult("\$4.50 times 2"))
+        // Money on the right of a product is money too: number times money (review #2783).
+        assertTrue(MoneyArithmetic.isMoneyResult("2 times \$4.50"))
+        assertTrue(MoneyArithmetic.isMoneyResult("2 multiplied by \$4.50"))
         assertTrue(MoneyArithmetic.isMoneyResult("\$10 divided by 4"))
         assertTrue(MoneyArithmetic.isMoneyResult("\$10 over 4"))
         assertTrue(MoneyArithmetic.isMoneyResult("15 percent of \$80"))
@@ -73,7 +76,7 @@ class MoneyArithmeticTest {
         assertFalse(MoneyArithmetic.isMoneyResult("\$2 over \$3"))
         assertFalse(MoneyArithmetic.isMoneyResult("\$10 divided by \$2"))
         assertFalse(MoneyArithmetic.isMoneyResult("\$4.50 times \$2"))
-        assertFalse(MoneyArithmetic.isMoneyResult("2 times \$3"))
+        assertFalse(MoneyArithmetic.isMoneyResult("\$4.50 multiplied by \$2"))
         assertFalse(MoneyArithmetic.isMoneyResult("\$2 mod 3"))
         assertFalse(MoneyArithmetic.isMoneyResult("\$2 to the power of 3"))
         assertFalse(MoneyArithmetic.isMoneyResult("\$2 raised to 3"))

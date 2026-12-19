@@ -5052,6 +5052,22 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `calculate_arithmetic with negative money output speaks minus once at a million or more (#2759 review)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "-1234567.89 plus 0", "output" to "money"),
+        )
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is -\$1234567.89.",
+                spokenSummary = "The result is about minus 1.23 million dollars.",
+            ),
+            result,
+        )
+    }
+
+    @Test
     fun `calculate_arithmetic rounds spoken summary for approximate replies`() {
         val result = handleIntent("calculate_arithmetic", mapOf("expression" to "1 / 3"))
 

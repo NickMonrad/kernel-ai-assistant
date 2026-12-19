@@ -58,17 +58,19 @@ internal object MoneyArithmetic {
             }
             val right = part
             val op = pendingOperator
-            if (left != null && op != null && !keepsMoney(op, right)) return false
+            if (left != null && op != null && !keepsMoney(op, left, right)) return false
             left = right
             pendingOperator = null
         }
         return true
     }
 
-    private fun keepsMoney(operator: String, right: String): Boolean = when {
+    private fun keepsMoney(operator: String, left: String, right: String): Boolean = when {
         operator == "plus" || operator == "minus" -> true
-        operator == "times" || operator == "multiplied by" || operator == "divided by" || operator == "over" ->
-            !isMoneyToken(right)
+        // A product keeps money on either side (money times number, number times money); money times money does not.
+        operator == "times" || operator == "multiplied by" -> !(isMoneyToken(left) && isMoneyToken(right))
+        // A quotient keeps money only when the divisor is a plain number.
+        operator == "divided by" || operator == "over" -> !isMoneyToken(right)
         else -> false // mod, modulo, to the power of, raised to
     }
 

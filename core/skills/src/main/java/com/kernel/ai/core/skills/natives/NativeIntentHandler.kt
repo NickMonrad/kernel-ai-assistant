@@ -3260,8 +3260,11 @@ class NativeIntentHandler @Inject constructor(
                 val spokenMoney = if (result.value.abs() >= ARITHMETIC_MILLION) {
                     val spokenLarge = formatSpokenLargeArithmetic(result.value)
                     val about = if (spokenLarge.rounded.compareTo(result.value) != 0) "about " else ""
-                    val sign = if (result.value.signum() < 0) "minus " else ""
-                    "The result is $about$sign${spokenLarge.text} dollars."
+                    // formatSpokenLargeArithmetic already keeps a leading "-"; speak it as "minus" once.
+                    val spoken = spokenLarge.text.removePrefix("-").let { digits ->
+                        if (spokenLarge.text.startsWith("-")) "minus $digits" else digits
+                    }
+                    "The result is $about$spoken dollars."
                 } else {
                     null
                 }
