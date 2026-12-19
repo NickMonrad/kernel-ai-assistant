@@ -15,7 +15,7 @@ internal object VoiceCommandNormalizer {
         val original = text.trim()
         val normalized = normalizeAlarmTimeFragments(
             normalizeCommonVoiceMishears(
-                normalizeSpokenNumbers(normalizeSpokenTimes(original))
+                normalizeSpokenNumbers(normalizeSpokenTimes(normalizeSpoken24HourTimes(original)))
             )
         )
         if (normalized != original) {
@@ -92,7 +92,10 @@ internal object VoiceCommandNormalizer {
         return SPOKEN_TIME_PHRASE.replace(text) { match ->
             val hourWord = match.groupValues[1].lowercase()
             val minutePhrase = match.groupValues[2].trim()
-            val meridiem = match.groupValues[3].trim()
+            val meridiem = match.groupValues[4].trim()
+            // #2770: keep the whitespace that followed the spoken time so "seven thirty called"
+            // does not collapse into "7:30called".
+            val spacing = match.groupValues[3]
             val hour = parseSpokenHour(hourWord) ?: return@replace match.value
             val minute = parseSpokenMinutePhrase(minutePhrase) ?: return@replace match.value
             buildString {
@@ -100,11 +103,62 @@ internal object VoiceCommandNormalizer {
                 append(':')
                 append(minute.toString().padStart(2, '0'))
                 if (meridiem.isNotBlank()) {
-                    append(' ')
+                    append(if (spacing.isEmpty()) " " else spacing)
                     append(meridiem.lowercase())
+                } else {
+                    append(spacing)
                 }
             }
         }
+    }
+
+    /**
+     * #2770 review: 24-hour spoken times ("sixteen forty five" -> 16:45, "twenty fifteen" -> 20:15).
+     * Only in a time context: an alarm or wake phrase, the word "time" or "o'clock", or "at" right
+     * before the number. Outside a time context these words stay numbers or years.
+     */
+    private fun normalizeSpoken24HourTimes(text: String): String {
+        val contextOk = isTimeContext(text)
+        return SPOKEN_24H_TIME.replace(text) { match ->
+            val atBefore = AT_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
+            if (!contextOk && !atBefore) return@replace match.value
+            val hour = spokenHour24(match.groupValues[1]) ?: return@replace match.value
+            val minute = spokenMinute(match.groupValues[2], match.groupValues[3]) ?: return@replace match.value
+            if (hour !in 13..23 || minute !in 0..59) return@replace match.value
+            "$hour:${minute.toString().padStart(2, '0')}"
+        }
+    }
+
+    /** #2770 review: true when the transcript is talking about a clock time, not a year or a count. */
+    private fun isTimeContext(text: String): Boolean =
+        ALARM_TIME_CONTEXT.containsMatchIn(text) || TIME_CONTEXT_WORD.containsMatchIn(text)
+
+    /** #2770 review: the hour of a 24-hour spoken time: "thirteen" -> 13, "twenty-three" -> 23. */
+    private fun spokenHour24(word: String): Int? {
+        val normalized = word.lowercase()
+        BASIC_SPOKEN_NUMBERS[normalized]?.takeIf { it in 13..19 }?.let { return it }
+        if (normalized == "twenty") return 20
+        val parts = normalized.split(' ', '-')
+        if (parts.size == 2 && parts[0] == "twenty") {
+            return when (parts[1]) {
+                "one" -> 21
+                "two" -> 22
+                "three" -> 23
+                else -> null
+            }
+        }
+        return null
+    }
+
+    /** #2770 review: the minutes of a 24-hour spoken time: "forty" + "five" -> 45, "thirty" -> 30. */
+    private fun spokenMinute(tensWord: String, singleWord: String): Int? {
+        val tens = tensWord.lowercase()
+        val base = BASIC_SPOKEN_NUMBERS[tens]?.takeIf { it in 10..19 }
+            ?: TENS_SPOKEN_NUMBERS[tens]?.takeIf { it in 20..50 }
+            ?: return null
+        if (singleWord.isBlank()) return base
+        val single = BASIC_SPOKEN_NUMBERS[singleWord.lowercase()]?.takeIf { it in 1..9 } ?: return null
+        return base + single
     }
 
     private fun parseSpokenMinutePhrase(phrase: String): Int? {
@@ -182,23 +236,56 @@ internal object VoiceCommandNormalizer {
     }
 
     internal fun normalizeSpokenNumbers(text: String): String {
+        // #2770: the lookahead after the first word leaves ordinals alone ("twenty first" stays words),
+        // and "and" only joins a phrase after "hundred" or "thousand" ("a hundred and twenty" -> 120),
+        // so "twenty five and fifteen" is never summed into 40. "second" is not blocked: a number
+        // followed by "second" is a duration ("wait one second"), not an ordinal.
         val pattern = Regex(
-            "\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock))(?:[ -]+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock)))*\\b",
+            "\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock))(?![ -]*(?:first|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth)\\b)(?:(?:[ -]+|(?<=hundred)\\s+and\\s+|(?<=thousand)\\s+and\\s+)(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock)))*\\b",
             RegexOption.IGNORE_CASE,
         )
+        // #2770 review: a year is never read in a time context (alarm, wake me, remind me, "time",
+        // "o'clock", or "at" right before the number: "meeting at twenty thirty" is 20:30), and a
+        // phrase right before a duration unit is never a year ("timer for twenty twenty seconds"
+        // is 40 seconds, not 2020 seconds).
+        val allowYear = !isTimeContext(text)
         return pattern.replace(text) { match ->
-            parseSpokenNumberPhrase(match.value) ?: match.value
+            val beforeDuration = DURATION_UNIT_AFTER_NUMBER.containsMatchIn(text.substring(match.range.last + 1))
+            val atBeforeNumber = AT_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
+            parseSpokenNumberPhrase(match.value, allowYear && !atBeforeNumber && !beforeDuration) ?: match.value
         }
     }
 
-    private fun parseSpokenNumberPhrase(phrase: String): String? {
+    private fun parseSpokenNumberPhrase(phrase: String, allowYear: Boolean = true): String? {
         val tokens = phrase.lowercase()
             .split(Regex("[ -]+"))
             .filter(String::isNotBlank)
+            .filter { it != "and" }
         if (tokens.isEmpty()) return null
 
         if (tokens.size >= 2 && tokens.all { SINGLE_DIGIT_SPOKEN_NUMBERS.containsKey(it) }) {
             return tokens.joinToString(separator = "") { SINGLE_DIGIT_SPOKEN_NUMBERS.getValue(it).toString() }
+        }
+
+        // #2770: only real year prefixes form a year: "nineteen"/"twenty" followed by a tens word
+        // (1900s, 2020-2099) or "two thousand (and) NN". Other teen or tens words are alarm times
+        // or durations ("thirteen thirty" -> 13:30 via the sum, "ninety ninety" -> 180), never years.
+        if (allowYear) {
+            val yearStart = when {
+                tokens.size >= 2 && (tokens[0] == "nineteen" || tokens[0] == "twenty") &&
+                    TENS_SPOKEN_NUMBERS.containsKey(tokens[1]) -> if (tokens[0] == "nineteen") 1900 else 2000
+                tokens.size >= 3 && tokens[0] == "two" && tokens[1] == "thousand" -> 2000
+                else -> null
+            }
+            if (yearStart != null) {
+                // The last two digits are spoken as one number from 00 to 99: "eighty four" -> 84,
+                // "ninety" -> 90, "twenty seven" -> 27.
+                val suffix = parseSpokenNumberPhrase(
+                    tokens.drop(if (yearStart == 2000 && tokens[1] == "thousand") 2 else 1).joinToString(" "),
+                    allowYear,
+                )?.toIntOrNull()
+                if (suffix != null && suffix in 0..99) return "${yearStart + suffix}"
+            }
         }
 
         var total = 0
@@ -256,11 +343,20 @@ internal object VoiceCommandNormalizer {
         RegexOption.IGNORE_CASE,
     )
     private val SPOKEN_TIME_PHRASE = Regex(
-        """\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+((?:oh|o|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s*(am|pm|a\.m\.|p\.m\.)?\b""",
+        """\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+((?:oh|o|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -]+(?:one|two|three|four|five|six|seven|eight|nine))?)(\s*)(am|pm|a\.m\.|p\.m\.)?\b""",
         RegexOption.IGNORE_CASE,
     )
     private val ALARM_TIME_CONTEXT = Regex(
         """\b(?:alarm|wake\s+me|remind\s+me)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2770 review: words that mark a clock-time context: "time", "o'clock". */
+    private val TIME_CONTEXT_WORD = Regex("""\b(?:time|o'clock|oclock)\b""", RegexOption.IGNORE_CASE)
+    /** #2770 review: "at" right before a number phrase. */
+    private val AT_BEFORE_NUMBER = Regex("""\bat\s+$""", RegexOption.IGNORE_CASE)
+    /** #2770 review: a 24-hour spoken time: hour thirteen..twenty-three, minutes ten..fifty-nine. */
+    private val SPOKEN_24H_TIME = Regex(
+        """\b(thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?:[ -](?:one|two|three))?)\s+(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -]+(one|two|three|four|five|six|seven|eight|nine))?\b""",
         RegexOption.IGNORE_CASE,
     )
     private val SPACED_DIGIT_TIME = Regex(
@@ -279,8 +375,9 @@ internal object VoiceCommandNormalizer {
         """\b(\d{1,2})\s+(?:thirty|dirty)\s*(am|pm|a\.m\.|p\.m\.)?\b""",
         RegexOption.IGNORE_CASE,
     )
+    /** #2770: a bare flattened time is never a duration, so "forty five minutes" stays "45 minutes". */
     private val FLATTENED_BARE_THIRTY_TIME = Regex(
-        """(?<![:\d])(3[1-9]|4\d|5[0-3])(?![:\d])""",
+        """(?<![:\d])(3[1-9]|4\d|5[0-3])(?![:\d])(?!\s*(?:minute|minutes|min|mins|hour|hours|hr|hrs|second|seconds|sec|secs)\b)""",
         RegexOption.IGNORE_CASE,
     )
     private val TO_THIRTY_TIME = Regex(
@@ -344,6 +441,11 @@ internal object VoiceCommandNormalizer {
         Regex("""\b$heard\b""", RegexOption.IGNORE_CASE) to meant
     }
 
+    /** #2770 review: a duration unit right after a number phrase, so the phrase is never a year. */
+    private val DURATION_UNIT_AFTER_NUMBER = Regex(
+        """^\s*(?:seconds?|minutes?|hours?|mins?|secs?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val BASIC_SPOKEN_NUMBERS = mapOf(
         "zero" to 0,
         "one" to 1,
