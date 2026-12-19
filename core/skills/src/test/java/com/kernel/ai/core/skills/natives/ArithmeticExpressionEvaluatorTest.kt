@@ -27,7 +27,7 @@ class ArithmeticExpressionEvaluatorTest {
     fun `evaluate supports helper functions and modulo`() {
         val result = ArithmeticExpressionEvaluator.evaluate("round(sqrt((25^2)) + abs(-2.6) + (10 % 3), 2)")
 
-        assertEquals("28.6", result.value.toPlainString())
+        assertEquals("28.60", result.value.toPlainString())
         assertFalse(result.isApproximate)
     }
 
