@@ -10,6 +10,13 @@ android {
     ndkVersion = "28.2.13676358"
 
     // Kokoro phonemis JNI (#2117): the ExecuTorch lane's phonemizer, built into every variant.
+    // CI restores the pinned FetchContent sources from cache and exports these variables (#2779), so CMake
+    // skips its GitHub download. Unset locally, so CMake fetches and verifies them as before.
+    val fetchContentSourceArgs = listOf("PHONEMIS", "VERBALIS").mapNotNull { dep ->
+        System.getenv("FETCHCONTENT_SOURCE_DIR_$dep")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "-DFETCHCONTENT_SOURCE_DIR_$dep=$it" }
+    }
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -21,6 +28,11 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         consumerProguardFiles("consumer-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild {
+            cmake {
+                arguments += fetchContentSourceArgs
+            }
+        }
         ndk {
             // ExecuTorch 1.5.1 supplies only these ABIs; the app-wide filter in :app governs packaging.
             abiFilters += setOf("arm64-v8a", "x86_64")

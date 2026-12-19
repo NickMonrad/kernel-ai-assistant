@@ -157,6 +157,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
+
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
@@ -292,6 +295,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
+
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
@@ -362,6 +368,9 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
@@ -588,6 +597,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
+        with:
+          save: 'true'
+
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
@@ -688,6 +702,9 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
