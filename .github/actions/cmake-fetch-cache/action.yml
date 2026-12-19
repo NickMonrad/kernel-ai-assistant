@@ -1,37 +1,41 @@
 name: Restore core:voice CMake sources
 description: >-
-  Restores the Phonemis and Verbalis source trees that core/voice's CMake build would otherwise download from
-  GitHub on every job (#2779). The cache key is the hash of core/voice/src/main/cpp/CMakeLists.txt, which holds
-  the commit and SHA-256 pins. On a miss the sources are downloaded with retries and checked against those
-  pins. The action then exports FETCHCONTENT_SOURCE_DIR_* so CMake skips its own download. Run after checkout.
+  Provides the Phonemis and Verbalis sources that core/voice's CMake build would otherwise download from GitHub on
+  every job (#2779). The cache holds the two pinned .tar.gz archives, keyed on the hash of
+  core/voice/src/main/cpp/CMakeLists.txt (which holds the commit and SHA-256 pins). On every run, hit or miss,
+  the archives are checked against those pins and extracted into a fresh directory. A mismatch fails the job.
+  The action then exports FETCHCONTENT_SOURCE_DIR_* so CMake skips its own download. Run after checkout.
 inputs:
   save:
-    description: Save the cache on a miss. Set to 'false' in jobs that hold Play secrets (restore-only).
+    description: >-
+      Save the archive cache on a miss. Default 'false' (restore-only). Only the release job sets 'true', to match
+      #2764's convention for Gradle. Jobs that hold Play secrets must keep 'false'.
     required: false
-    default: 'true'
+    default: 'false'
 runs:
   using: composite
   steps:
-    - name: Restore FetchContent sources
+    - name: Restore FetchContent archives
       id: restore
       uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
       with:
-        path: ${{ runner.temp }}/fetchcontent-sources
-        key: cmake-fetch-sources-${{ runner.os }}-${{ hashFiles('core/voice/src/main/cpp/CMakeLists.txt') }}
+        path: ${{ runner.temp }}/fetchcontent-archives
+        key: cmake-fetch-archives-${{ runner.os }}-${{ hashFiles('core/voice/src/main/cpp/CMakeLists.txt') }}
 
-    - name: Download FetchContent sources (cache miss)
-      if: steps.restore.outputs.cache-hit != 'true'
+    - name: Verify and extract FetchContent archives
       shell: bash
       run: |
         bash "$GITHUB_ACTION_PATH/fetch-sources.sh" \
-          core/voice/src/main/cpp/CMakeLists.txt "$RUNNER_TEMP/fetchcontent-sources"
+          core/voice/src/main/cpp/CMakeLists.txt \
+          "$RUNNER_TEMP/fetchcontent-archives" \
+          "$RUNNER_TEMP/fetchcontent-sources"
 
-    - name: Save FetchContent sources
+    - name: Save FetchContent archives
       if: inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae
       with:
-        path: ${{ runner.temp }}/fetchcontent-sources
-        key: cmake-fetch-sources-${{ runner.os }}-${{ hashFiles('core/voice/src/main/cpp/CMakeLists.txt') }}
+        path: ${{ runner.temp }}/fetchcontent-archives
+        key: cmake-fetch-archives-${{ runner.os }}-${{ hashFiles('core/voice/src/main/cpp/CMakeLists.txt') }}
 
     - name: Point CMake at the sources
       shell: bash
