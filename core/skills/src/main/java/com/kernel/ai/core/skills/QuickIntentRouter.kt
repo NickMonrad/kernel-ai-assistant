@@ -6474,13 +6474,19 @@ class QuickIntentRouter(
             }
             // A spoken minute in the task ("call mum at ten to 6") is not a plain time: the reminder asks, the task stays whole.
             RouterFrames.hasPayloadTimeIdiom(parts.payload) -> RouterFrames.RemindTail(parts.payload, null, null)
+            // "at 10 to 6 to call mum": the clock is read from the when (#2807 round 4), so the task is the whole item.
+            parts.clock != null -> RouterFrames.RemindTail(parts.payload, null, null)
             else -> RouterFrames.remindTail(parts.payload)
                 ?: RouterFrames.remindTailBareHour(parts.payload).takeIf { !RouterFrames.isReminderSetHead(clause) }
-                ?: return null
+                // A spoken-minute head ("at half 5 to call mum") has no task time: the reminder asks it (#2807 round 4).
+                ?: if (RouterFrames.hasTimeIdiom(parts.whenText)) RouterFrames.RemindTail(parts.payload, null, null) else return null
         }
         // A day part or a spoken minute in the when is read by thatWhen, which asks the time rather than read a digit (#2807).
-        val head = if (dayPart || RouterFrames.hasTimeIdiom(parts.whenText)) RouterFrames.thatWhen(parts.whenText)
-            else RouterFrames.remindWhen(parts.whenText)
+        val head = when {
+            parts.clock != null -> RouterFrames.withClock(parts.whenText, parts.clock)
+            dayPart || RouterFrames.hasTimeIdiom(parts.whenText) -> RouterFrames.thatWhen(parts.whenText)
+            else -> RouterFrames.remindWhen(parts.whenText)
+        }
         if (head.time != null && tail.time != null) return null
         val day = head.day ?: tail.day
         val time = head.time ?: tail.time
