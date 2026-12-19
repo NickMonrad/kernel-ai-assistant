@@ -32,7 +32,7 @@ Listing copy: [`listing.md`](listing.md).
 | 4 | Lists: "Camping trip" | Parent list with a child group: tent, sleeping bags, head torch, marshmallows, sunscreen | Lists for shopping, packing and more | Show one group expanded to show sub-items. |
 | 5 | Meal plan | A fictional week of dinners with recipe cards and one favourite; a shopping list created from it | Plan the week's dinners, then shop | Needs LLM generation on the RC. If it is not reliable, drop this shot. |
 | 6 | Memory | Three fictional memories, for example "Our dog is called Biscuit" and "I like my coffee as a flat white", each with a delete button | Memory you can see and delete | No real names. Do not show the clear-all control if it is not confirmed on the RC. |
-| 7 | Settings: Voice | Voice choice list (the release-visible Piper voices are Cori, Northern English Male and Jenny) and the press-to-talk setting | Talk to Jandal, and hear it reply | Do not show the Hey Jandal toggle or any wake-word or Usage Access rows. Crop to the voice choice. |
+| 7 | Settings: Voice | Voice choice list (the release-visible Piper voices are Cori, Northern English Male and Jenny). Push-to-talk is the chat mic button, not a setting | Talk to Jandal, and hear it reply | Do not show the Hey Jandal toggle or any wake-word or Usage Access rows. Crop to the voice choice. |
 | 8 | Model management | E-2B ready, with its size, and E-4B shown with its size and status | The AI model is stored on your phone | Show the sizes. Only show "Update" if the RC shows it. Do not show anything that looks like a download in progress that is failing. |
 
 Feature shots not in the set: weather (needs the network, and the place must be fictional), messages and email
