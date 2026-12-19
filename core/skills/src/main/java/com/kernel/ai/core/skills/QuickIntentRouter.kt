@@ -6139,10 +6139,14 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A negated clause ("don't cancel it") never runs and is not handed to the model: it is dropped.
+        // A "remind me that <statement>" clause (#2744) is not run and not dropped (#2634 review round 2): it stays as a
+        // fall-through clause, so ClauseTurnRunner hands its text to the model, as it hands any clause the router cannot
+        // route. Its embedded command never routes (the clause result is a fall-through with no intent).
+        val remindThat = parts.indices.filter { RouterFrames.isRemindThat(parts[it]) }.toSet()
         val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
-        if (kept.any { results[it] is RouteResult.FallThrough }) return null
+        if (kept.any { it !in remindThat && results[it] is RouteResult.FallThrough }) return null
         // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
         if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
@@ -6701,16 +6705,27 @@ class QuickIntentRouter(
                     // capability marker. Otherwise it stays a framed Question.
                     if (verdict.frame == FallThroughFrame.Question) {
                         RouterFrames.canIPayload(leadStripped.text)?.let { payload -> canIRun(payload)?.let { return it } }
+                        // ADR-0023 noun-phrase question frame (#2787): a status question about the user's own timer with its
+                        // duration ("is my 20 minute timer finished") reads the timer. It is a read, so it never sets or cancels.
+                        if (RouterFrames.timerStatusRead(leadStripped.text)) {
+                            return RouteResult.RegexMatch(MatchedIntent(intentName = "get_timer_remaining", params = emptyMap(), source = "regex"))
+                        }
                     }
                     return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
                 }
                 RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
                 null -> {
+                    // "remind me that <statement>" (#2744): no frame, so the model keeps its tools (save_memory, add_reminder), as
+                    // on main. The embedded command is never routed: this returns before any pattern or the classifier runs.
+                    if (RouterFrames.isRemindThat(leadStripped.text)) return RouteResult.FallThrough(input = trimmed)
                     remindFrameRoute(trimmed)?.let { return it }
                     memoryFrameRoute(trimmed)?.let { return it }
                     messageFrameRoute(trimmed)?.let { return it }
                     noteOrListFrameRoute(trimmed)?.let { return it }
                     conditionalFrameRoute(trimmed)?.let { return it }
+                    // #2634 review round 2: a larger request with a "remind me that" clause that no clause split took falls
+                    // through whole. The embedded command is never matched by the sentence-wide patterns.
+                    if (RouterFrames.containsRemindThat(trimmed)) return RouteResult.FallThrough(input = trimmed)
                 }
             }
         }

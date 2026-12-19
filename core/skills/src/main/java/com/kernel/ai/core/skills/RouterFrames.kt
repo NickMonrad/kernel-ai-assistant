@@ -33,7 +33,7 @@ internal object RouterFrames {
      * not negations, because "forget" is not a command verb here.
      */
     private val NEGATED_COMMAND_HEAD_RE = Regex(
-        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
+        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|no\s+need\s+to|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
             """(?:set|sets|setting|create|created|creating|add|added|adding|make|made|making|start|started|starting|schedule|scheduled|scheduling|book|booked|booking|remind|reminded|reminding|reminds|cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|deleting|remove|removed|removing|clear|cleared|clearing|dismiss|dismissed|dismissing|stop|stopped|stopping|turn|turned|turning|switch|switched|switching|enable|enabled|enabling|disable|disabled|disabling|text|texted|texting|send|sent|sending|call|called|calling|ring|ringing|dial|dialed|dialled|dialing|dialling|play|played|playing|open|opened|opening|save|saved|saving|note|noted|noting|log|logged|logging|remember|remembered|remembering)\b""",
         RegexOption.IGNORE_CASE,
     )
@@ -95,10 +95,80 @@ internal object RouterFrames {
             """(?:\s*|-)(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b"""
     private const val TIMER_QUESTION_NOUN = """(?:(?:a|an|the|my|this|that|one)\s+)(?:[a-z]+\s+)?timer\b"""
 
+    /** A clock time or a short clock reading: "7am", "7:30 pm", "6:30". Used by the alarm and reminder question frames. */
+    private const val QUESTION_CLOCK = """(?:\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\d{1,2}:\d{2}\b)"""
+
     private val QUESTION_ABOUT_TIMER_RES = listOf(
         Regex(TIMER_QUESTION_LEAD + "(?:(?:a|an|the|my|this|that|one)\\s+)?" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timers?\\b", RegexOption.IGNORE_CASE),
         Regex(TIMER_QUESTION_LEAD + TIMER_QUESTION_NOUN + "\\s+for\\s+" + TIMER_QUESTION_DURATION, RegexOption.IGNORE_CASE),
     )
+
+    /** ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026). Not for polite passive requests (see [POLITE_PASSIVE_RE]). */
+    private val NOUN_PHRASE_QUESTION_RES = listOf(
+        // ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026): an interrogative lead, a determiner, a clock
+        // value, then an alarm or reminder noun: "is a 7am alarm too early", "would a 6am alarm be too early".
+        Regex(TIMER_QUESTION_LEAD + "(?:a|an|the|my|this|that|one)\\s+" + QUESTION_CLOCK + "\\s+(?:[a-z]+\\s+)?(?:alarms?|reminders?)\\b", RegexOption.IGNORE_CASE),
+        // The slot-then-tail shape: "is 6:30 too early for an alarm", "is 20 minutes too long for a timer".
+        Regex(
+            TIMER_QUESTION_LEAD + "(?:$QUESTION_CLOCK|$TIMER_QUESTION_DURATION)\\s+(?:too\\s+(?:early|late|long|short)|early|late)\\s+for\\s+" +
+                "(?:an?|the|my)\\s+(?:alarms?|timers?|reminders?)\\b",
+            RegexOption.IGNORE_CASE,
+        ),
+    )
+
+    /**
+     * A status question about one of the user's own timers, with its duration ("is my 20 minute timer finished", "how
+     * long is my 20 minute timer", "what's the 20 minute timer at"). Its group 1 is the tail after the timer noun. It is
+     * read by [timerStatusRead] and routes to get_timer_remaining. A tail that is anything else stays a framed question.
+     */
+    private val TIMER_STATUS_RE = Regex(
+        TIMER_QUESTION_LEAD + "(?:my|the|this|that)\\s+" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timer\\b(.*)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val STATUS_TAIL_RE = Regex(
+        """^(?:(?:still\s+)?(?:running|going|left|remaining|finished|done|up|over|ready|at|off|gone\s+off))?(?:\s+(?:yet|now))?\s*[.?!]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] is a timer status question (see [TIMER_STATUS_RE]): a read, not a command, and never a framed question. */
+    fun timerStatusRead(clause: String): Boolean {
+        val match = TIMER_STATUS_RE.matchEntire(withoutAdjunct(clause).trim()) ?: return false
+        return STATUS_TAIL_RE.matches(match.groupValues[1].trim())
+    }
+
+    /**
+     * A polite passive request ("could a 6am alarm be set for tomorrow", "can it be added to my list"): a request, not a
+     * question. It never becomes a framed Question (#2634 review, LOW).
+     */
+    private val POLITE_PASSIVE_RE = Regex(
+        """^(?:could|can|would|will)\s+.*\bbe\s+(?:set|added|made|created|scheduled|booked|moved|cancelled|canceled|deleted|removed|stopped|started)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Frame 5 head for "remind me that <statement>" (#2744): a memory or a fall-through, never a command. */
+    private val REMIND_THAT_HEAD_RE = Regex(
+        """^$REMIND_THAT_LEADS(?:remind\s+(?:me|us)\s*,?\s*that\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The remind-that clause anywhere in a text (after a separator, or inside a larger request). */
+    private val REMIND_THAT_ANYWHERE_RE = Regex("""\bremind\s+(?:me|us)\s*,?\s*that\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [text] holds a "remind me that" clause anywhere (#2634 review round 2): its embedded command never routes. */
+    fun containsRemindThat(text: String): Boolean = REMIND_THAT_ANYWHERE_RE.containsMatchIn(text)
+
+    /** True when [clause] starts with "remind me that" (after an adjunct): a framed statement (#2744). */
+    fun isRemindThat(clause: String): Boolean = REMIND_THAT_HEAD_RE.containsMatchIn(withoutAdjunct(clause).trim())
+
+    /**
+     * The lead words that may come before "remind me that" (#2634 review round 2): "don't forget to", "remember to",
+     * "I need you to", "can / could / would you", "please", "Jandal", "hey" and the connectors. Each is optional and may
+     * repeat, so a lead the router already strips and one it does not are both covered by one pattern.
+     */
+    private const val REMIND_THAT_LEADS =
+        "(?:(?:(?:don['’]?t\\s+forget|remember|i\\s+need\\s+you|(?:can|could|would|will)\\s+you|please|jandal|hey|so|and|then|ok|okay|um|to)" +
+            "(?:\\s+to)?\\s*,?\\s+)*)"
 
     /** The debug-only settings key that bypasses the frame steps (ADR-0023 migration). Set to 1 with adb to compare. */
     const val BYPASS_SETTING = "jandal_router_frames_bypass"
@@ -167,6 +237,9 @@ internal object RouterFrames {
         PAST_CLOCK_STATEMENT_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
         QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
         QUESTION_ABOUT_TIMER_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        if (!POLITE_PASSIVE_RE.containsMatchIn(head)) {
+            NOUN_PHRASE_QUESTION_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        }
         return null
     }
 
