@@ -51,11 +51,12 @@ object RouterLeads {
     )
 
     /**
-     * Trailing sign-offs, fillers and tag endings, at the end of the text, followed only by punctuation. The
-     * multi-word forms come first so the leftmost match takes the whole phrase ("cheers mate").
+     * Trailing true sign-offs only: cheers, ta, thanks, thank you, eh, mate (#2652, round 2). Not "sorry", "all good", "cuz",
+     * "bro" or the fillers, which can be content ("note I'm so sorry"). At the end of the text, followed only by punctuation.
+     * The multi-word forms come first so the leftmost match takes the whole phrase ("cheers mate").
      */
     private val TRAILING_SIGN_OFF_RE = Regex(
-        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|sweet\s+as|no\s+worries|all\s+good|ka\s+pai|or\s+what|chur|thank\s+you|cheers|ta|eh|yeah|mate|thanks|sorry|bro|cuz|aye|kapai|please|um|then)[\s,.!?;]*$""",
+        """(?:^|[\s,])(?:thanks\s+heaps|cheers\s+mate|ta\s+mate|thank\s+you|cheers|ta|eh|mate|thanks|chur|ka\s+pai|or\s+what|then|um|please)[\s,.!?;]*$""",
         RegexOption.IGNORE_CASE,
     )
 

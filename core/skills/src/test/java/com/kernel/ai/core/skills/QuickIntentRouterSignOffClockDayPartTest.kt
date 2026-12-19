@@ -29,22 +29,47 @@ class QuickIntentRouterSignOffClockDayPartTest {
     // pattern:signoff: a trailing sign-off never ends up in a slot value.
 
     @Test
-    fun `a reminder item drops a trailing sign-off`() {
-        val (intent, p) = params("remind me to call mum cheers")
+    fun `a reminder item drops a trailing sign-off after a non-verb`() {
+        val (intent, p) = params("remind me to buy milk cheers")
         assertEquals("add_reminder", intent)
-        assertEquals("call mum", p["item"])
+        assertEquals("buy milk", p["item"])
     }
 
     @Test
     fun `a reminder item drops a trailing ta`() {
-        assertEquals("call mum", params("remind me to call mum ta").second["item"])
+        assertEquals("buy milk", params("remind me to buy milk ta").second["item"])
     }
 
     @Test
-    fun `a memory content drops a trailing mate`() {
+    fun `a messaging verb keeps the sign-off in the item`() {
+        assertEquals("call mum cheers", params("remind me to call mum cheers").second["item"])
+        assertEquals("text mum thank you", params("remind me to text mum thank you").second["item"])
+    }
+
+    @Test
+    fun `a memory content keeps its words`() {
         val (intent, p) = params("save a memory that I like jazz mate")
         assertEquals("save_memory", intent)
-        assertEquals("I like jazz", p["content"])
+        assertEquals("I like jazz mate", p["content"])
+        assertEquals("I'm so sorry", params("note I'm so sorry").second["content"])
+    }
+
+    @Test
+    fun `a sign-off that is the only object of a verb is kept`() {
+        assertEquals("visit mate", params("remind me to visit mate").second["item"])
+        assertEquals("visit my mate", params("remind me to visit my mate").second["item"])
+    }
+
+    @Test
+    fun `an afternoon hour that cannot be placed asks rather than running`() {
+        assertEquals("09:00", params("set an alarm for 9 this afternoon").second["bare_time"])
+        assertEquals("11:00", params("set an alarm for 11 this arvo").second["bare_time"])
+    }
+
+    @Test
+    fun `arvo maps in a wake phrase too, and the last day part after a correction wins`() {
+        assertEquals("15:00", params("wake me at 3 this arvo").second["time"])
+        assertEquals("6:30", params("wake me at half six this arvo no sorry morning").second["time"])
     }
 
     @Test
