@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
+import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -4568,6 +4569,15 @@ class QuickIntentRouter(
                 // Only a sum, a product or quotient by a plain number, or "X percent of Y", is written as money (#2759).
                 if (MoneyArithmetic.isMoneyResult(raw)) params[MoneyArithmetic.OUTPUT_PARAM] = MoneyArithmetic.OUTPUT_MONEY
                 params
+            },
+        ),
+        // pattern:number_scale_word (#2781): a calculator sum with a scale word ("10 million divided by 3", "half a
+        // million plus 1"). The scaled operands become exact plain numbers, and the large result is spoken with scale words.
+        IntentPattern(
+            intentName = "calculate_arithmetic",
+            regex = ScaleWordArithmetic.EXPRESSION_RE,
+            paramExtractor = { match, _ ->
+                mapOf("expression" to ScaleWordArithmetic.normalizeOperands(match.groupValues[1]).trim())
             },
         ),
         // Worded calculator phrases: "what is 18.5 percent of 240", "12 divided by 3", "5 plus 7"
