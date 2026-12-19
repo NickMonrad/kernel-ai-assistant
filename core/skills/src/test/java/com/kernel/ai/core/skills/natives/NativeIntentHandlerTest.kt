@@ -2973,10 +2973,11 @@ class NativeIntentHandlerTest {
             mapOf("item" to "call the vet", "list_name" to "reminders"),
         )
 
-        // #2756 — the dates differ, so each choice names its day as well as the clock time.
+        // #2789 — the which-one reply opens a slot listing the candidates; #2756 — the dates differ, so each choice names its day.
+        val question = result as SkillResult.SlotQuestion
         assertEquals(
             "I found more than one reminder for \"call the vet\". Which one did you mean? Thursday 9:00 am or Friday 9:00 am",
-            (result as SkillResult.DirectReply).content,
+            question.request.promptMessage,
         )
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
         verify(exactly = 0) { listNotificationScheduler.cancel(any()) }
@@ -3118,12 +3119,93 @@ class NativeIntentHandlerTest {
             mapOf("item" to "call the vet at 7", "list_name" to "reminders"),
         )
 
-        // #2756 review — a bare hour matches the am and the pm hour, so both remain and nothing is deleted.
+        // #2789 — the which-one reply opens a slot; #2756 review — a bare hour matches the am and the pm hour, so both remain.
+        val question = result as SkillResult.SlotQuestion
         assertEquals(
             "I found more than one reminder for \"call the vet\". Which one did you mean? 7:00 am or 7:00 pm",
-            (result as SkillResult.DirectReply).content,
+            question.request.promptMessage,
         )
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list removes the reminder a which-one answer selected`() {
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(13L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+        coEvery { listNameDao.getById(2L) } returns com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getById(13L) } returns first
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf(
+                "item" to "call the vet",
+                "list_name" to "reminders",
+                "which_reminder_selection" to "[13]",
+                "which_reminder_list_id" to "2",
+            ),
+        )
+
+        // #2789 — the slot answer resolved to one reminder: remove exactly it, no re-matching.
+        assertEquals("Removed call the vet from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(13L) }
+        coVerify(exactly = 0) { mutations.deleteItem(14L) }
+    }
+
+    @Test
+    fun `remove_from_list removes both reminders when the which-one answer is both`() {
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+        coEvery { listNameDao.getById(2L) } returns com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getById(13L) } returns first
+        coEvery { listItemDao.getById(14L) } returns second
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf(
+                "item" to "call the vet",
+                "list_name" to "reminders",
+                "which_reminder_selection" to "[13,14]",
+                "which_reminder_list_id" to "2",
+            ),
+        )
+
+        // #2789 — "both" removes every candidate.
+        assertEquals("Removed both from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(13L) }
+        coVerify(exactly = 1) { mutations.deleteItem(14L) }
+    }
+
+    @Test
+    fun `remove_from_list adds the date when two reminders share a weekday in different weeks`() {
+        val first = ListItemEntity(id = 31L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 32L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 24, 9, 0)))
+        vetRemindersFixture(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        // #2789 review — the same weekday in different weeks gets identical labels, so the date is added.
+        val style = DateTimeDisplaySettings.current()
+        val firstDate = JandalDateTimeFormat.formatDayMonth(LocalDate.of(2026, 12, 17), style)
+        val secondDate = JandalDateTimeFormat.formatDayMonth(LocalDate.of(2026, 12, 24), style)
+        val question = result as SkillResult.SlotQuestion
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? " +
+                "Thursday 9:00 am ($firstDate) or Thursday 9:00 am ($secondDate)",
+            question.request.promptMessage,
+        )
     }
 
     @Test

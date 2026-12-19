@@ -124,7 +124,7 @@ abstract class ChatViewModelTestFixture {
     protected val mealPlannerCoordinator: MealPlannerCoordinator = mockk(relaxed = true)
     protected val skillRegistry: SkillRegistry = mockk(relaxed = true)
     protected val skillExecutor: SkillExecutor = mockk(relaxed = true)
-    protected val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
+    protected open val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     protected val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
     protected val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     protected val toolProvider: ToolProvider = mockk(relaxed = true)

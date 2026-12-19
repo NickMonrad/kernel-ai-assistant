@@ -22,8 +22,11 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
@@ -33,6 +36,10 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_CANDIDATES
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_LIST_ID
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SELECTION
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SLOT
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
@@ -63,6 +70,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -280,5 +288,49 @@ class ChatViewModelSlotCapTest {
         assertFalse(slotFillerManager.hasPendingFor(convId))
         assertTrue(vm.getConversationAsText().contains("What is the capital of France."))
         verify(exactly = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `the which-one question registers a slot and the Friday answer removes only that reminder`() = runTest(dispatcher) {
+        val thursday = java.time.LocalDateTime.of(2026, 12, 17, 9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val friday = java.time.LocalDateTime.of(2026, 12, 18, 9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        slotFillerManager.startSlotFill(
+            convId,
+            PendingSlotRequest(
+                intentName = "remove_from_list",
+                existingParams = mapOf(
+                    "item" to "call the vet",
+                    "list_name" to "reminders",
+                    WHICH_REMINDER_LIST_ID to "2",
+                    WHICH_REMINDER_CANDIDATES to """[{"id":3,"time":$thursday},{"id":4,"time":$friday}]""",
+                ),
+                missingSlot = SlotSpec(
+                    name = WHICH_REMINDER_SLOT,
+                    promptTemplate = "I found more than one reminder for \"call the vet\". Which one did you mean? Thursday 9:00 am or Friday 9:00 am",
+                ),
+            ),
+        )
+
+        val captured = mutableListOf<Map<String, String>>()
+        val removeSkill = mockk<Skill>()
+        every { removeSkill.name } returns "remove_from_list"
+        coEvery { removeSkill.execute(any()) } coAnswers {
+            captured += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Removed it from your reminders.")
+        }
+        every { skillRegistry.get("remove_from_list") } returns removeSkill
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "the Friday one")
+        advanceUntilIdle()
+
+        // The slot resolved to the Friday reminder only, cleared, and the removal ran with just that id.
+        assertFalse(slotFillerManager.hasPendingFor(convId))
+        assertEquals(1, captured.size)
+        assertEquals("[4]", captured.single()[WHICH_REMINDER_SELECTION])
     }
 }
