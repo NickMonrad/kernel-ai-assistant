@@ -2368,10 +2368,12 @@ class ActionsViewModel @Inject constructor(
         inputMode: InputMode,
         route: IntentRoute = IntentRoute.ACTION_UI,
     ): ExecutedAction {
+        // #2772: a voice list add to a shopping or grocery list gets the homophone fix (flower to flour, salary to celery).
+        val listParams = VoiceCommandNormalizer.groceryListParams(intentName, params, voice = inputMode == InputMode.Voice)
         val directSkill = skillRegistry.get(intentName)
         val (skill, callParams) = when {
-            directSkill != null -> directSkill to params
-            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intentName) + params)
+            directSkill != null -> directSkill to listParams
+            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intentName) + listParams)
         }
         return if (skill != null) {
             // #2673: a voice quick action hands a locked HIGH call to chat, which speaks the question and takes the answer.
@@ -2396,7 +2398,7 @@ class ActionsViewModel @Inject constructor(
                 pendingPhonePermissionAction = PendingPhonePermissionAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                     phoneNumber = phoneNumber,
                     contact = contact,
@@ -2422,7 +2424,7 @@ class ActionsViewModel @Inject constructor(
                 pendingDndAction = PendingDndAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                     enabled = enabled,
                 )
@@ -2445,7 +2447,7 @@ class ActionsViewModel @Inject constructor(
                 pendingWriteSettingsAction = PendingWriteSettingsAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _writeSettingsState.value = WriteSettingsState(
@@ -2462,7 +2464,7 @@ class ActionsViewModel @Inject constructor(
                 pendingWeatherLocationAction = PendingWeatherLocationAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _weatherLocationState.value = WeatherLocationState()
@@ -2479,7 +2481,7 @@ class ActionsViewModel @Inject constructor(
                 pendingContactPermissionAction = PendingContactPermissionAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                     contact = contact,
                 )
@@ -2497,7 +2499,7 @@ class ActionsViewModel @Inject constructor(
                 pendingCalendarLookupAction = PendingCalendarLookupAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _calendarPermissionState.value = CalendarPermissionState()
@@ -2515,13 +2517,13 @@ class ActionsViewModel @Inject constructor(
                     mode = VoiceCaptureMode.Command,
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _microphoneState.value = MicrophoneState()
             }
 
-            val spokenSummary = spokenSummaryFrom(skillResult, params.values)
+            val spokenSummary = spokenSummaryFrom(skillResult, listParams.values)
             if (skillResult is SkillResult.Failure && skillResult.actions.isNotEmpty()) {
                 _settingsActionState.value = SettingsActionState(skillResult.error, skillResult.actions)
             }
