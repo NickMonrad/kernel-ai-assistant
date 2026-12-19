@@ -5121,7 +5121,48 @@ class NativeIntentHandlerTest {
     @Test
     fun `calculate_arithmetic shows explicit round scale without re-rounding`() {
         assertEquals("The result is approximately 3.333333.", arithmeticContent("round(10/3, 6)"))
-        assertEquals("The result is approximately 3.33.", arithmeticSpoken("round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticSpoken("round(10/3, 6)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact results above trillion with scale words`() {
+        assertEquals("The result is 10 quadrillion.", arithmeticSpoken("10000000000000000"))
+        assertEquals("The result is 1 quintillion.", arithmeticSpoken("1000000000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic floors inexact products without dropping whole numbers`() {
+        assertEquals("The result is approximately 10.", arithmeticContent("floor(10/3*3)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny quotients readable instead of rounding to zero`() {
+        assertEquals(
+            "The result is approximately 0.000000000000000000003333.",
+            arithmeticContent("1 / (3 * 10^20)"),
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks large explicit rounds readably`() {
+        assertEquals("The result is approximately 33.3 million.", arithmeticSpoken("round(10^8/3, 0)"))
+        assertEquals("The result is approximately 3.33 times ten to the 24.", arithmeticSpoken("round(10^25/3, 1)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny results with an exponent instead of a run of ohs`() {
+        assertEquals(
+            "The result is approximately 3.33 times ten to the minus 21.",
+            arithmeticSpoken("1 / (3 * 10^20)"),
+        )
+        assertEquals(
+            "The result is approximately 8.88 times ten to the minus 16.",
+            arithmeticSpoken("2^-50"),
+        )
+        assertEquals(
+            "The result is approximately 3.3 times ten to the minus 9.",
+            arithmeticSpoken("round(1/(3*10^8), 10)"),
+        )
     }
 
     @Test

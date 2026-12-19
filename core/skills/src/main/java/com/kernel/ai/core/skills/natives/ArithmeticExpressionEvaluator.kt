@@ -7,10 +7,30 @@ import java.util.Locale
 
 internal object ArithmeticExpressionEvaluator {
     private const val MAX_INPUT_LENGTH = 256
-    private const val APPROXIMATE_SCALE = 16
     private const val MAX_ROUND_SCALE = 16
     private const val MAX_EXPONENT = 1000
-    private val SQRT_CONTEXT = MathContext.DECIMAL128
+
+    // Inexact values carry rounding noise (10/3*3 is 9.99999...); floor/ceil snap to the nearest
+    // integer when within this relative tolerance so the noise does not drop a whole number
+    // (#2765). Inexact operations keep 50 significant digits, so their noise is at most ~5e-50
+    // relative and stays far below max(|x|, 1) * 1e-40 even after exact multipliers amplify it
+    // (10^20/3*3 is 1e-30 from 10^20), while genuinely non-integer values such as 2 - 1/(3*10^13)
+    // sit 3.3e-14 from 2, far above the 2e-40 tolerance. Only inexact operands are snapped; exact
+    // operands floor/ceil exactly.
+    //
+    // Accepted limits (#2765 review): subtraction cancellation can leave noise above the
+    // tolerance (floor(10^11/3*3 - 10^11) gives -1, not 0), and for very large values the
+    // relative tolerance exceeds one, so any fractional part snaps (ceil(1/3*10^45) gives
+    // ...333, not ...334).
+    private val FLOOR_SNAP_RELATIVE_TOLERANCE = BigDecimal("1E-40")
+
+    // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap them
+    // at this many significant figures (#2765).
+    private const val MAX_EXACT_PRECISION = 16
+    // Inexact operations (division, sqrt) use relative precision: a fixed decimal scale rounds
+    // tiny quotients (1 / (3 * 10^20)) to zero and misplaces large ones, and 34-digit noise sits
+    // above the floor/ceil snap tolerance (#2765 review).
+    private val INEXACT_CONTEXT = MathContext(50, RoundingMode.HALF_EVEN)
 
     data class Result(
         val value: BigDecimal,
@@ -29,9 +49,20 @@ internal object ArithmeticExpressionEvaluator {
         parser.skipWhitespace()
         require(parser.isAtEnd()) { "Unexpected token near '${parser.remainingInput()}'" }
 
+        // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap
+        // them at MAX_EXACT_PRECISION significant figures. The rounded value is no longer exact.
+        // Explicit round(x, n) results keep their scale and are never capped (#2765).
+        val capped = value.fixedScale == null && value.exact &&
+            value.number.scale() > 0 && value.number.precision() > MAX_EXACT_PRECISION
+        val number = if (capped) {
+            value.number.round(MathContext(MAX_EXACT_PRECISION, RoundingMode.HALF_UP))
+        } else {
+            value.number
+        }
+
         // An explicit round(x, n) keeps its trailing zeros (round(0.99999, 4) shows 1.0000).
-        val shown = if (value.fixedScale != null) value.number else value.number.normalizeForOutput()
-        return Result(shown, isApproximate = !value.exact, fixedScale = value.fixedScale)
+        val shown = if (value.fixedScale != null) number else number.normalizeForOutput()
+        return Result(shown, isApproximate = !(value.exact && !capped), fixedScale = value.fixedScale)
     }
 
     private fun normalizeInput(rawInput: String): String {
@@ -203,11 +234,13 @@ internal object ArithmeticExpressionEvaluator {
             }
             "floor" -> {
                 require(arguments.size == 1) { "floor() takes exactly 1 argument" }
-                EvaluatedNumber(arguments[0].number.setScale(0, RoundingMode.FLOOR), arguments[0].exact)
+                val argument = arguments[0]
+                EvaluatedNumber(floorCeil(argument.number, argument.exact, RoundingMode.FLOOR), argument.exact)
             }
             "ceil" -> {
                 require(arguments.size == 1) { "ceil() takes exactly 1 argument" }
-                EvaluatedNumber(arguments[0].number.setScale(0, RoundingMode.CEILING), arguments[0].exact)
+                val argument = arguments[0]
+                EvaluatedNumber(floorCeil(argument.number, argument.exact, RoundingMode.CEILING), argument.exact)
             }
             "round" -> round(arguments)
             "sqrt" -> sqrt(arguments)
@@ -234,11 +267,22 @@ internal object ArithmeticExpressionEvaluator {
             )
         }
 
+        // See FLOOR_SNAP_TOLERANCE: inexact operands within the tolerance of an integer take that
+        // integer; everything else floors/ceils exactly.
+        private fun floorCeil(value: BigDecimal, exact: Boolean, mode: RoundingMode): BigDecimal {
+            if (!exact) {
+                val nearest = value.setScale(0, RoundingMode.HALF_UP)
+                val tolerance = value.abs().max(BigDecimal.ONE) * FLOOR_SNAP_RELATIVE_TOLERANCE
+                if (value.subtract(nearest).abs() <= tolerance) return nearest
+            }
+            return value.setScale(0, mode)
+        }
+
         private fun sqrt(arguments: List<EvaluatedNumber>): EvaluatedNumber {
             require(arguments.size == 1) { "sqrt() takes exactly 1 argument" }
             val value = arguments[0].number
             require(value.signum() >= 0) { "sqrt() is undefined for negative numbers" }
-            val result = value.sqrt(SQRT_CONTEXT)
+            val result = value.sqrt(INEXACT_CONTEXT)
             val exact = arguments[0].exact && result.multiply(result).compareTo(value) == 0
             return EvaluatedNumber(result, exact)
         }
@@ -266,10 +310,7 @@ internal object ArithmeticExpressionEvaluator {
             return try {
                 EvaluatedNumber(left.number.divide(right.number), left.exact && right.exact)
             } catch (_: ArithmeticException) {
-                EvaluatedNumber(
-                    left.number.divide(right.number, APPROXIMATE_SCALE, RoundingMode.HALF_UP),
-                    exact = false,
-                )
+                EvaluatedNumber(left.number.divide(right.number, INEXACT_CONTEXT), exact = false)
             }
         }
 
