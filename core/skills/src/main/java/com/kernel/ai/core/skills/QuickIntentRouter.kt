@@ -5617,7 +5617,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "set_brightness",
             regex = Regex(
-                """dim\s+(?:the\s+)?(?:screen|display|lights?)""",
+                """dim\s+(?:the\s+)?(?:screen|display)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> mapOf("direction" to "down") },
@@ -6070,7 +6070,7 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
-        val main = guardSmartHomeTarget(input, routeWithValues(input))
+        val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         if (isJoinedDeviceList(input, main)) {
@@ -6179,6 +6179,18 @@ class QuickIntentRouter(
                 routeSingle(part)
             }
         }
+        // #2815 (Opus round 1): a clause that falls through makes the whole turn fall through, so no part of the request is run
+        // alone ("dim the lights and turn on the fan" must not run the fan). A remind-that clause is kept as before.
+        // A self-correction fragment ("Actually 7") and a one-word interjection ("What? Turn on the light") are read by the
+        // correction and lead steps, not as a clause that falls through.
+        val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
+        if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
+                !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
+                parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
+                !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
+        ) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
         if (parts.indices.any { !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
@@ -6283,14 +6295,68 @@ class QuickIntentRouter(
         // #2742: "make sure the lights are off" gives the device "lights". Any other "make sure" shape goes to the model.
         if (rawDevice.startsWith("make sure", ignoreCase = true)) {
             val device = MAKE_SURE_DEVICE_RE.matchEntire(rawDevice)?.groupValues?.get(1)?.trim().orEmpty()
-            if (device.isEmpty()) return RouteResult.FallThrough(input = input.trim())
+            if (device.isEmpty() || SMART_HOME_JOINED_DEVICE_RE.containsMatchIn(device)) return RouteResult.FallThrough(input = input.trim())
             return RouteResult.RegexMatch(result.intent.copy(params = result.intent.params + ("device" to device)))
         }
+        // #2815: a device name that joins two devices with "and" ("kitchen and lounge lights", "lights in the living and dining room")
+        // falls through everywhere. The router keeps no configured device list, so such a name is never read as one device.
+        if (SMART_HOME_JOINED_DEVICE_RE.containsMatchIn(rawDevice)) return RouteResult.FallThrough(input = input.trim())
         if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(rawDevice) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(rawDevice)) {
             return RouteResult.FallThrough(input = input.trim())
         }
         return result
     }
+
+    /**
+     * #2815: a media title that starts with a device verb ("play turn on the lights and the fan by someone") is a title, not a
+     * device action. It plays as play_media with the title as the query, and no device intent runs. Other "play ... by ..."
+     * titles (call me maybe, set fire to the rain) route as they did before.
+     */
+    private fun playDeviceTitle(input: String, result: RouteResult): RouteResult {
+        val match = PLAY_DEVICE_TITLE_RE.matchEntire(input.trim()) ?: return result
+        val device = (result as? RouteResult.RegexMatch)?.intent?.intentName?.startsWith("smart_home") == true
+        if (!device && result !is RouteResult.FallThrough) return result
+        val params = linkedMapOf("query" to match.groupValues[1].trim(), "artist" to match.groupValues[2].trim())
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "play_media", params = params))
+    }
+
+    /** A statement clause with no command head ("can't sleep", "I'm tired"): main routes it with the rest, so it is not a fall-through clause. */
+    private val STATEMENT_CLAUSE_RE = Regex(
+        """\b(?:can['’]?t|cannot|won['’]?t|don['’]?t|isn['’]?t|i['’]?m|i\s+am|i['’]?ve|it['’]?s)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SELF_CORRECTION_CLAUSE_RE = Regex("""^\s*(?:actually|i\s+mean|sorry|scratch\s+that|make\s+that)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2815 (Opus round 2): a play query that joins a device or dim command ("play music and dim the lights") is not one
+     * title. The whole turn falls through, as for any clause that cannot run, so the query is not garbled.
+     */
+    private fun playJoinedQuery(input: String, result: RouteResult): RouteResult {
+        val query = (result as? RouteResult.RegexMatch)?.intent?.takeIf { it.intentName == "play_media" }
+            ?.params?.get("query") ?: return result
+        return if (PLAY_JOINED_COMMAND_RE.containsMatchIn(query)) RouteResult.FallThrough(input = input.trim()) else result
+    }
+
+    private val PLAY_JOINED_COMMAND_RE = Regex("""\band\s+(?:dim|${RouterFrames.COMMAND_HEAD})\b""", RegexOption.IGNORE_CASE)
+
+    private val PLAY_DEVICE_TITLE_RE = Regex(
+        """^play\s+((?:turn|switch)\s+(?:on|off)\b.*?)\s+by\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2811: an add_reminder whose item carries a timer command ("... and set a timer for 10 minutes") falls through, never runs garbled. */
+    private fun guardReminderItem(input: String, result: RouteResult): RouteResult {
+        val intent = when (result) {
+            is RouteResult.RegexMatch -> result.intent
+            is RouteResult.NeedsSlot -> result.intent
+            else -> return result
+        }
+        if (intent.intentName != "add_reminder") return result
+        return if (RouterFrames.joinedTimerItem(intent.params["item"].orEmpty())) RouteResult.FallThrough(input = input.trim()) else result
+    }
+
+    private val SMART_HOME_JOINED_DEVICE_RE = Regex("""\band\b""", RegexOption.IGNORE_CASE)
 
     /** #2742: a "make sure <thing> is/are" device, with the lead and the state word stripped. */
     private val MAKE_SURE_DEVICE_RE = Regex("""^make\s+sure\s+(?:(?:the|my|that|this)\s+)?(.+?)\s+(?:is|are)$""", RegexOption.IGNORE_CASE)
@@ -6570,6 +6636,16 @@ class QuickIntentRouter(
         }
         // #2694: "remind me in 10 minutes" with no task asks what to remind.
         RouterFrames.relativeRemindBare(clause)?.let { return relativeReminderRoute(null, it, clause) }
+        // #2811: a bare-hour range, a spoken minute step to an hour, or a dropped tail after the clock is read here, so the
+        // task is never cut at the wrong "to" and the time is never garbled. A head it cannot place falls through.
+        if (RouterFrames.garbledClockTail(clause)) return RouteResult.FallThrough(input = clause)
+        RouterFrames.cleanReminderHead(clause)?.let { head ->
+            val params = linkedMapOf("item" to normalizeReminderItem(head.item))
+            head.time?.let { params.putAll(reminderTimeParams(it, null, clause)) }
+            val intent = MatchedIntent(intentName = "add_reminder", params = params)
+            val missing = missingRequiredSlot(slotContract("add_reminder"), params)
+            return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+        }
         val parts = RouterFrames.remindClause(clause) ?: return null
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.
         if (parts.verbatim) return thatRemindRoute(parts, clause)
