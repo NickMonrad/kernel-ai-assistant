@@ -5909,6 +5909,27 @@ class ChatViewModel @Inject constructor(
                             persistHonestActionFailure(thinking)
                             needsHallucinationRetry = false
                         }
+
+                        // #2833: the flow closed with no Complete and no user Stop, and no branch above ended the turn. Partial text is
+                        // kept as the reply. Only an empty bubble gets the generation-failed copy, so the turn is never left blank.
+                        else -> {
+                            // A chat closed mid-turn keeps the reopen notice instead (#2389), so only a live chat gets a bubble.
+                            if (viewModelScope.isActive) {
+                                Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
+                                // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
+                                val unsafe = looksLikeToolConfirmation(fullContent) ||
+                                    if (isToolQueryForTurn) {
+                                        looksLikeRawToolCall(fullContent)
+                                    } else {
+                                        looksLikeUnambiguousToolCall(fullContent)
+                                    }
+                                persistHonestActionFailure(
+                                    thinking,
+                                    message = fullContent.takeIf { it.isNotBlank() && !unsafe } ?: "Sorry, I ran into an error.",
+                                )
+                            }
+                            needsHallucinationRetry = false
+                        }
                     }
                 }
             } while (needsHallucinationRetry)
