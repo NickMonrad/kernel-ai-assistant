@@ -1297,6 +1297,8 @@ class KernelAIToolSet @Inject constructor(
                 is SkillResult.Success -> result.content
                 is SkillResult.DirectReply -> result.content
                 is SkillResult.Failure -> result.error
+                // #2789 — this path registers no slot, so the which-one question is the result the model reads.
+                is SkillResult.SlotQuestion -> result.request.promptMessage
                 else -> result::class.simpleName ?: "Unknown"
             }
             if (skillName != LOAD_SKILL_NAME) {
@@ -1313,6 +1315,8 @@ class KernelAIToolSet @Inject constructor(
             val toolResult = when (result) {
                 is SkillResult.Success -> mapOf("result" to result.content)
                 is SkillResult.DirectReply -> mapOf("result" to result.content)
+                // #2789 — this path registers no slot, so the which-one question is returned to the model as the result.
+                is SkillResult.SlotQuestion -> mapOf("result" to result.request.promptMessage)
                 is SkillResult.Failure -> mapOf("error" to result.error) +
                     (result.technicalDetail?.let { mapOf("detail" to it) } ?: emptyMap())
                 is SkillResult.ParseError -> mapOf("error" to "Parse error: ${result.reason}")

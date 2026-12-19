@@ -123,6 +123,11 @@ class VoiceCommandHandler @Inject constructor(
             resultText = result.content, isSuccess = true,
             presentationJson = result.presentation?.let(ToolPresentationJson::toJsonString),
         )
+        // #2789 — the widget speaks one call and registers no slot, so the which-one question is spoken as the result.
+        is SkillResult.SlotQuestion -> QuickActionEntity(
+            userQuery = query, skillName = skillName,
+            resultText = result.request.promptMessage, isSuccess = true,
+        )
         is SkillResult.Success -> QuickActionEntity(
             userQuery = query, skillName = skillName,
             resultText = result.content, isSuccess = true,
