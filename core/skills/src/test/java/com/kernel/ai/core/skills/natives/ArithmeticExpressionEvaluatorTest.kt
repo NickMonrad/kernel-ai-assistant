@@ -82,6 +82,15 @@ class ArithmeticExpressionEvaluatorTest {
     }
 
     @Test
+    fun `evaluate floors and ceils squares of inexact square roots`() {
+        assertEquals("2", ArithmeticExpressionEvaluator.evaluate("floor(sqrt(2)^2)").value.toPlainString())
+        assertEquals("3", ArithmeticExpressionEvaluator.evaluate("floor(sqrt(3)^2)").value.toPlainString())
+        assertEquals("5", ArithmeticExpressionEvaluator.evaluate("floor(sqrt(5)^2)").value.toPlainString())
+        assertEquals("7", ArithmeticExpressionEvaluator.evaluate("floor(sqrt(7)^2)").value.toPlainString())
+        assertEquals("10", ArithmeticExpressionEvaluator.evaluate("ceil(sqrt(10)^2)").value.toPlainString())
+    }
+
+    @Test
     fun `evaluate does not snap genuinely non-integer values to the nearest whole number`() {
         val result = ArithmeticExpressionEvaluator.evaluate("floor(2 - 1/(3*10^13))")
 

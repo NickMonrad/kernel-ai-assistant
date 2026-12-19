@@ -12,21 +12,25 @@ internal object ArithmeticExpressionEvaluator {
 
     // Inexact values carry rounding noise (10/3*3 is 9.99999...); floor/ceil snap to the nearest
     // integer when within this relative tolerance so the noise does not drop a whole number
-    // (#2765). Division keeps 50 significant digits, so its noise is at most ~5e-50 relative and
-    // stays far below max(|x|, 1) * 1e-40 even after exact multipliers amplify it (10^20/3*3 is
-    // 1e-30 from 10^20), while genuinely non-integer values such as 2 - 1/(3*10^13) sit 3.3e-14
-    // from 2, far above the 2e-40 tolerance. Only inexact operands are snapped; exact operands
-    // floor/ceil exactly.
+    // (#2765). Inexact operations keep 50 significant digits, so their noise is at most ~5e-50
+    // relative and stays far below max(|x|, 1) * 1e-40 even after exact multipliers amplify it
+    // (10^20/3*3 is 1e-30 from 10^20), while genuinely non-integer values such as 2 - 1/(3*10^13)
+    // sit 3.3e-14 from 2, far above the 2e-40 tolerance. Only inexact operands are snapped; exact
+    // operands floor/ceil exactly.
+    //
+    // Accepted limits (#2765 review): subtraction cancellation can leave noise above the
+    // tolerance (floor(10^11/3*3 - 10^11) gives -1, not 0), and for very large values the
+    // relative tolerance exceeds one, so any fractional part snaps (ceil(1/3*10^45) gives
+    // ...333, not ...334).
     private val FLOOR_SNAP_RELATIVE_TOLERANCE = BigDecimal("1E-40")
 
     // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap them
     // at this many significant figures (#2765).
     private const val MAX_EXACT_PRECISION = 16
-    private val APPROXIMATE_CONTEXT = MathContext.DECIMAL128
-
-    // Inexact division uses relative precision: a fixed decimal scale rounds tiny quotients
-    // (1 / (3 * 10^20)) to zero and misplaces large ones (#2765 review).
-    private val DIVISION_CONTEXT = MathContext(50, RoundingMode.HALF_EVEN)
+    // Inexact operations (division, sqrt) use relative precision: a fixed decimal scale rounds
+    // tiny quotients (1 / (3 * 10^20)) to zero and misplaces large ones, and 34-digit noise sits
+    // above the floor/ceil snap tolerance (#2765 review).
+    private val INEXACT_CONTEXT = MathContext(50, RoundingMode.HALF_EVEN)
 
     data class Result(
         val value: BigDecimal,
@@ -278,7 +282,7 @@ internal object ArithmeticExpressionEvaluator {
             require(arguments.size == 1) { "sqrt() takes exactly 1 argument" }
             val value = arguments[0].number
             require(value.signum() >= 0) { "sqrt() is undefined for negative numbers" }
-            val result = value.sqrt(APPROXIMATE_CONTEXT)
+            val result = value.sqrt(INEXACT_CONTEXT)
             val exact = arguments[0].exact && result.multiply(result).compareTo(value) == 0
             return EvaluatedNumber(result, exact)
         }
@@ -306,7 +310,7 @@ internal object ArithmeticExpressionEvaluator {
             return try {
                 EvaluatedNumber(left.number.divide(right.number), left.exact && right.exact)
             } catch (_: ArithmeticException) {
-                EvaluatedNumber(left.number.divide(right.number, DIVISION_CONTEXT), exact = false)
+                EvaluatedNumber(left.number.divide(right.number, INEXACT_CONTEXT), exact = false)
             }
         }
 
