@@ -63,6 +63,15 @@ class ArithmeticExpressionEvaluatorTest {
     }
 
     @Test
+    fun `evaluate floors and ceils inexact multiples with amplified division noise`() {
+        assertEquals("100", ArithmeticExpressionEvaluator.evaluate("floor(1/3*300)").value.toPlainString())
+        assertEquals("1000", ArithmeticExpressionEvaluator.evaluate("floor(1/3*3000)").value.toPlainString())
+        assertEquals("200", ArithmeticExpressionEvaluator.evaluate("ceil(2/3*300)").value.toPlainString())
+        assertEquals("100", ArithmeticExpressionEvaluator.evaluate("ceil(1/7*700)").value.toPlainString())
+        assertEquals("100000000000000000000", ArithmeticExpressionEvaluator.evaluate("floor(10^20/3*3)").value.toPlainString())
+    }
+
+    @Test
     fun `evaluate does not snap genuinely non-integer values to the nearest whole number`() {
         val result = ArithmeticExpressionEvaluator.evaluate("floor(2 - 1/(3*10^13))")
 

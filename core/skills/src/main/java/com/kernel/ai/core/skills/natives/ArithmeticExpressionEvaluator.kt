@@ -12,12 +12,13 @@ internal object ArithmeticExpressionEvaluator {
     private const val MAX_EXPONENT = 1000
 
     // Inexact values carry rounding noise (10/3*3 is 9.99999...); floor/ceil snap to the nearest
-    // integer when within this tolerance so the noise does not drop a whole number (#2765). The
-    // tolerance covers scale-16 division noise (at most 5e-17 per division, amplified by exact
-    // multipliers) while staying far below the 3.3e-14 distance of genuinely non-integer values
-    // such as 2 - 1/(3*10^13), which must still floor to 1. Only inexact operands are snapped;
-    // exact operands floor/ceil exactly.
-    private val FLOOR_SNAP_TOLERANCE = BigDecimal("1E-15")
+    // integer when within this relative tolerance so the noise does not drop a whole number
+    // (#2765). The tolerance scales with the value: division noise (at most 5e-17 per division)
+    // is amplified by exact multipliers (1/3*3000 is 1e-13 from 1000), so a fixed absolute
+    // tolerance misses it, while max(|x|, 1) * 1e-15 stays far below the 3.3e-14 distance of
+    // genuinely non-integer values such as 2 - 1/(3*10^13), which must still floor to 1. Only
+    // inexact operands are snapped; exact operands floor/ceil exactly.
+    private val FLOOR_SNAP_RELATIVE_TOLERANCE = BigDecimal("1E-15")
 
     // Exact fractional results can carry unbounded digits (2^-50 has 50 decimal places); cap them
     // at this many significant figures (#2765).
@@ -264,7 +265,8 @@ internal object ArithmeticExpressionEvaluator {
         private fun floorCeil(value: BigDecimal, exact: Boolean, mode: RoundingMode): BigDecimal {
             if (!exact) {
                 val nearest = value.setScale(0, RoundingMode.HALF_UP)
-                if (value.subtract(nearest).abs() <= FLOOR_SNAP_TOLERANCE) return nearest
+                val tolerance = value.abs().max(BigDecimal.ONE) * FLOOR_SNAP_RELATIVE_TOLERANCE
+                if (value.subtract(nearest).abs() <= tolerance) return nearest
             }
             return value.setScale(0, mode)
         }

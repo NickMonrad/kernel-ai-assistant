@@ -3268,12 +3268,16 @@ class NativeIntentHandler @Inject constructor(
             val spokenSummary = when {
                 result.isApproximate -> {
                     // An explicit round(x, n) speaks its own scale instead of re-rounding, but only
-                    // below one million: from there the speech normaliser reads 7+ digit runs one
-                    // digit at a time, so large values keep the scale-word path (#2765 review).
-                    val spoken = if (result.fixedScale != null && result.value.abs() < ARITHMETIC_MILLION) {
-                        result.value.toPlainString()
-                    } else {
-                        formatSpokenApproximateArithmetic(result.value)
+                    // between one millionth and one million: below that the speech normaliser hears
+                    // a run of "oh"s (exponent style instead), and from one million up it reads 7+
+                    // digit runs one digit at a time (scale-word path instead) (#2765 review).
+                    val magnitude = result.value.abs()
+                    val spoken = when {
+                        result.fixedScale != null && magnitude < ARITHMETIC_TINY_LIMIT ->
+                            formatSpokenTinyArithmetic(result.value)
+                        result.fixedScale != null && magnitude < ARITHMETIC_MILLION ->
+                            result.value.toPlainString()
+                        else -> formatSpokenApproximateArithmetic(result.value)
                     }
                     "The result is approximately $spoken."
                 }
@@ -3321,19 +3325,20 @@ class NativeIntentHandler @Inject constructor(
                     twoDp.stripTrailingZeros().toPlainString()
                 }
             }
-            else -> {
-                val rounded = value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros()
-                if (magnitude < ARITHMETIC_TINY_LIMIT) {
-                    // Below one millionth a plain string is a run of "oh"s; speak the exponent
-                    // instead (#2765 review).
-                    val exponent = rounded.precision() - rounded.scale() - 1
-                    val mantissa = rounded.movePointRight(-exponent)
-                    "${mantissa.toPlainString()} times ten to the minus ${-exponent}"
-                } else {
-                    rounded.toPlainString()
-                }
+            else -> if (magnitude < ARITHMETIC_TINY_LIMIT) {
+                formatSpokenTinyArithmetic(value)
+            } else {
+                value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
             }
         }
+    }
+
+    // Below one millionth a plain string is a run of "oh"s; speak the exponent instead (#2765 review).
+    private fun formatSpokenTinyArithmetic(value: BigDecimal): String {
+        val rounded = value.round(MathContext(3, RoundingMode.HALF_UP)).stripTrailingZeros()
+        val exponent = rounded.precision() - rounded.scale() - 1
+        val mantissa = rounded.movePointRight(-exponent)
+        return "${mantissa.toPlainString()} times ten to the minus ${-exponent}"
     }
 
     private data class SpokenLarge(val text: String, val rounded: BigDecimal)
@@ -3349,8 +3354,16 @@ class NativeIntentHandler @Inject constructor(
             magnitude >= ARITHMETIC_BILLION -> 9 to "billion"
             else -> 6 to "million"
         }
-        val number = rounded.movePointLeft(exponent).stripTrailingZeros().toPlainString()
-        return SpokenLarge("$number $word", rounded)
+        val number = rounded.movePointLeft(exponent).stripTrailingZeros()
+        return if (number.abs().toPlainString().length > 6) {
+            // A 7+ digit run above the largest scale word is read digit by digit; speak the
+            // exponent instead (#2765 review).
+            val fullExponent = rounded.precision() - rounded.scale() - 1
+            val mantissa = rounded.movePointRight(-fullExponent)
+            SpokenLarge("${mantissa.toPlainString()} times ten to the $fullExponent", rounded)
+        } else {
+            SpokenLarge("${number.toPlainString()} $word", rounded)
+        }
     }
 
     private val ARITHMETIC_WHOLE_NUMBER_LIMIT = BigDecimal("1000000000")
