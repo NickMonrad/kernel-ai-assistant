@@ -3254,6 +3254,25 @@ class NativeIntentHandler @Inject constructor(
 
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
+            // pattern:money_arithmetic (#2759): a money sum is written as money, exact to the cent.
+            if (params[MoneyArithmetic.OUTPUT_PARAM] == MoneyArithmetic.OUTPUT_MONEY) {
+                // A million or more keeps the written "$x.yy" and is spoken with scale words, as the plain path does.
+                val spokenMoney = if (result.value.abs() >= ARITHMETIC_MILLION) {
+                    val spokenLarge = formatSpokenLargeArithmetic(result.value)
+                    val about = if (spokenLarge.rounded.compareTo(result.value) != 0) "about " else ""
+                    // formatSpokenLargeArithmetic already keeps a leading "-"; speak it as "minus" once.
+                    val spoken = spokenLarge.text.removePrefix("-").let { digits ->
+                        if (spokenLarge.text.startsWith("-")) "minus $digits" else digits
+                    }
+                    "The result is $about$spoken dollars."
+                } else {
+                    null
+                }
+                return SkillResult.DirectReply(
+                    MoneyArithmetic.reply(result.value, result.isApproximate),
+                    spokenSummary = spokenMoney,
+                )
+            }
             val content = if (result.isApproximate) {
                 // An explicit round(x, n) shows its own scale and is not re-rounded (#2761 review).
                 val written = if (result.fixedScale != null) {
