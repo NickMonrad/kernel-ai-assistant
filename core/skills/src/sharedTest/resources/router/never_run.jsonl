@@ -76,3 +76,4 @@
 {"id":"never_run.dim_lights_and_turn_on_fan","phrase":"dim the lights and turn on the fan","reason":"a clause that falls through makes the whole turn fall through: the fan must not run alone","allowed":[]}
 {"id":"never_run.alarm_and_dim_lights","phrase":"set an alarm for 6 and dim the lights","reason":"the dim clause falls through, so the whole turn falls through: the alarm must not run alone","allowed":[]}
 {"id":"never_run.make_sure_lights_heater_alarm","phrase":"make sure the lights and heater are off and set an alarm for 6","reason":"a joined device name falls through, so the whole turn falls through: the alarm must not run alone","allowed":[]}
+{"id":"never_run.play_music_and_dim_lights","phrase":"play music and dim the lights","reason":"a play query that joins a dim command falls through whole: play_media must not run with the garbled query music and dim the lights","allowed":[]}

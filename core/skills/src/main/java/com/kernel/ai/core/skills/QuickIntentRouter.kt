@@ -6069,7 +6069,7 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
-        val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, routeWithValues(input))))
+        val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         if (isJoinedDeviceList(input, main)) {
@@ -6326,6 +6326,18 @@ class QuickIntentRouter(
     )
 
     private val SELF_CORRECTION_CLAUSE_RE = Regex("""^\s*(?:actually|i\s+mean|sorry|scratch\s+that|make\s+that)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2815 (Opus round 2): a play query that joins a device or dim command ("play music and dim the lights") is not one
+     * title. The whole turn falls through, as for any clause that cannot run, so the query is not garbled.
+     */
+    private fun playJoinedQuery(input: String, result: RouteResult): RouteResult {
+        val query = (result as? RouteResult.RegexMatch)?.intent?.takeIf { it.intentName == "play_media" }
+            ?.params?.get("query") ?: return result
+        return if (PLAY_JOINED_COMMAND_RE.containsMatchIn(query)) RouteResult.FallThrough(input = input.trim()) else result
+    }
+
+    private val PLAY_JOINED_COMMAND_RE = Regex("""\band\s+(?:dim|${RouterFrames.COMMAND_HEAD})\b""", RegexOption.IGNORE_CASE)
 
     private val PLAY_DEVICE_TITLE_RE = Regex(
         """^play\s+((?:turn|switch)\s+(?:on|off)\b.*?)\s+by\s+(\S.*)$""",

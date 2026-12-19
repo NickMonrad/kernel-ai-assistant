@@ -241,7 +241,7 @@ internal object RouterFrames {
     /** A tail with a day, a time word, a minute phrase or a self-correction is not a plain dropped tail: the framed reader keeps it. */
     private val TAIL_UNSAFE_RE = Regex(
         """\b(?:tomorrow|today|tonight|morning|afternoon|evening|night|arvo|am|pm|monday|tuesday|wednesday|thursday|friday|saturday|""" +
-            """sunday|past|to|half|quarter|oclock|o'clock|sharp|cheers|thanks|mate|ta|i|actually|sorry|wait|scratch|no|not|on|at|by|every|each|""" +
+            """sunday|past|to|half|quarter|cheers|thanks|mate|ta|i|actually|sorry|wait|scratch|no|not|on|at|by|every|each|""" +
             """one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)\b|\d""",
         RegexOption.IGNORE_CASE,
     )
@@ -260,7 +260,7 @@ internal object RouterFrames {
     private val GARBLED_CLOCK_TAIL_RE = Regex(
         """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+\S.*?\s+(?:at|by)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?\s+""" +
             """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|quarter|half|""" +
-            """o'clock|oclock|sharp|cheers|thanks|mate|ta)\b""",
+            """cheers|thanks|mate|ta)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -272,6 +272,12 @@ internal object RouterFrames {
     private val GARBLED_AT_HEAD_RE = Regex(
         """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:at|by)\s+\d{1,2}\s+""" +
             """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|quarter|half|sharp)\s+to\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A clock read with a filler after it ("at 5 o'clock", "at 5 sharp", "at 5 sharp please"): the filler is part of the clock. */
+    private val CLOCK_FILLER_TAIL_RE = Regex(
+        """^(?:o['’]?clock|sharp)(?:\s+(?:please|thanks))?[\s.!?]*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -295,6 +301,7 @@ internal object RouterFrames {
             // A task with its own day ("call mum on the 20th at 7") or a joined clause is not a dropped tail: the framed reader keeps it.
             val task = m.groupValues[1].trim()
             if (TASK_DATE_OR_JOIN_RE.containsMatchIn(task)) return null
+            if (CLOCK_FILLER_TAIL_RE.matchEntire(m.groupValues[3].trim()) != null) return CleanHead(task, m.groupValues[2])
             val tail = m.groupValues[3].trim()
             if (TAIL_UNSAFE_RE.containsMatchIn(tail)) return null
             val (clock, dropped) = reminderClockTail("${m.groupValues[2]} $tail")
