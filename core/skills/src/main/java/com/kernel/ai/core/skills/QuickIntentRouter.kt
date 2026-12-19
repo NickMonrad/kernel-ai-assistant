@@ -6142,6 +6142,9 @@ class QuickIntentRouter(
         val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
+        // "remind me that <statement>" (#2744) is a framed statement: the whole request falls through, so no command in
+        // any other part runs (the whole-sentence regex would otherwise match the statement's own command).
+        if (kept.any { RouterFrames.isRemindThat(parts[it]) }) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Statement)
         if (kept.any { results[it] is RouteResult.FallThrough }) return null
         // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
         if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
@@ -6701,6 +6704,11 @@ class QuickIntentRouter(
                     // capability marker. Otherwise it stays a framed Question.
                     if (verdict.frame == FallThroughFrame.Question) {
                         RouterFrames.canIPayload(leadStripped.text)?.let { payload -> canIRun(payload)?.let { return it } }
+                        // ADR-0023 noun-phrase question frame (#2787): a status question about the user's own timer with its
+                        // duration ("is my 20 minute timer finished") reads the timer. It is a read, so it never sets or cancels.
+                        if (RouterFrames.timerStatusRead(leadStripped.text)) {
+                            return RouteResult.RegexMatch(MatchedIntent(intentName = "get_timer_remaining", params = emptyMap(), source = "regex"))
+                        }
                     }
                     return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
                 }

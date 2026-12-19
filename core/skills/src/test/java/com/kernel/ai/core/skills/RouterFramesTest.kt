@@ -1069,4 +1069,76 @@ class RouterFramesTest {
             return params["item"] to params["list_name"]
         }
     }
+
+    /** #2724, #2744, #2787 and the noun-phrase question frame (ADR-0023 PR 2, #2634). Phrasings are fresh, not copied from golden.jsonl. */
+    @Nested
+    @DisplayName("Negation, remind-that and noun-phrase question frames (#2634, #2724, #2744, #2787)")
+    inner class PrFrames {
+
+        @ParameterizedTest(name = "[{index}] {0} is a negation and never reaches the classifier")
+        @ValueSource(
+            strings = [
+                "no need to set an alarm for 6, I'm already up",
+                "no need to cancel the alarm",
+                "no need to set a timer, I've got it",
+                "tomorrow don't cancel the alarm",
+                "at 5pm don't set an alarm for 6",
+            ],
+        )
+        fun `no need to and an adjunct before a negation are framed negations`(input: String) {
+            assertFrame(input, FallThroughFrame.Negation)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a question and never reaches the classifier")
+        @ValueSource(strings = ["should I set an alarm for 7", "did I set an alarm for 7", "did I cancel the alarm", "should I cancel the alarm"])
+        fun `should I and did I about an alarm are framed questions`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a framed question, not an alarm (#2787)")
+        @ValueSource(strings = ["is a 7am alarm too early", "would a 6am alarm be too early", "is 6:30 too early for an alarm"])
+        fun `noun-phrase questions about an alarm fall through as questions`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} reads the timer (#2787)")
+        @ValueSource(strings = ["is my 20 minute timer finished", "how long is my 20 minute timer", "what's the 20 minute timer at"])
+        fun `status questions about my own timer with its duration read get_timer_remaining`(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "get_timer_remaining",
+                "'$input' should read the timer, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a duration question about my timer that is not a status read stays a framed question`() {
+            assertFrame("is my 20 minute timer enough for rice", FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a remind-that statement (#2744)")
+        @ValueSource(
+            strings = [
+                "remind me that I set an alarm for 7",
+                "Jandal, remind me that I set an alarm for 7",
+                "remind me that the alarm is set for 7",
+            ],
+        )
+        fun `remind me that a statement is a framed statement, never a command`(input: String) {
+            assertFrame(input, FallThroughFrame.Statement)
+        }
+
+        @Test
+        fun `a remind-that statement after a timer makes the whole request fall through, so no alarm is set`() {
+            val result = router.route("set a timer for 10 minutes then remind me that I set an alarm for 7")
+            assertTrue(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Statement,
+                "joined remind-that must fall through as a statement, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} keeps its pre-PR route (commands stay commands)")
+        @ValueSource(strings = ["could you set an alarm for 7", "I need to set an alarm", "I need to set a timer for 5 minutes", "set a 7am alarm"])
+        fun `commands and the D7 clock statements keep their pre-PR routes`(input: String) {
+            assertNotFramed(input)
+        }
+    }
 }
