@@ -115,4 +115,87 @@ class IntentContractRegistryTest {
         assertEquals(IntentRiskLevel.MEDIUM, contract!!.riskLevel)
         assertEquals(setOf("item", "time"), contract.requiredSlots.keys)
     }
+
+    @Test
+    fun `reminder time question reads naturally for a verb item`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "call mum"))
+        assertNotNull(slot)
+        assertEquals("time", slot!!.name)
+        assertEquals("What time should I remind you to call mum?", slot.buildPrompt(mapOf("item" to "call mum")))
+    }
+
+    @Test
+    fun `reminder time question reads naturally for a noun item`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "the dentist"))
+        assertNotNull(slot)
+        assertEquals("time", slot!!.name)
+        assertEquals("What time should I remind you about the dentist?", slot.buildPrompt(mapOf("item" to "the dentist")))
+    }
+
+    @Test
+    fun `reminder time question reads naturally for an item that starts with that`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "that I called the vet"))
+        assertNotNull(slot)
+        assertEquals("time", slot!!.name)
+        assertEquals(
+            "What time should I remind you about that I called the vet?",
+            slot.buildPrompt(mapOf("item" to "that I called the vet")),
+        )
+    }
+
+    @Test
+    fun `reminder time question keeps to for a verb not on any list`() {
+        // "stretch" is not in any noun list: the default "to" keeps the wording main has always used.
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "stretch"))
+        assertNotNull(slot)
+        assertEquals("What time should I remind you to stretch?", slot!!.buildPrompt(mapOf("item" to "stretch")))
+    }
+
+    @Test
+    fun `reminder time question reads about for a noun phrase that is not a single word`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "phone bill"))
+        assertNotNull(slot)
+        assertEquals("What time should I remind you about phone bill?", slot!!.buildPrompt(mapOf("item" to "phone bill")))
+    }
+
+    @Test
+    fun `reminder time question reads about for an item opening with an article`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "the vet"))
+        assertNotNull(slot)
+        assertEquals("What time should I remind you about the vet?", slot!!.buildPrompt(mapOf("item" to "the vet")))
+    }
+
+    @Test
+    fun `reminder time question reads about for a single common reminder noun`() {
+        val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to "dentist"))
+        assertNotNull(slot)
+        assertEquals("What time should I remind you about dentist?", slot!!.buildPrompt(mapOf("item" to "dentist")))
+    }
+
+    @Test
+    fun `reminder time question keeps to for verb phrases that end in a reminder noun`() {
+        // The head-noun check must not catch verb phrases: "pay the phone bill", "call the dentist", "book the vet".
+        for (item in listOf("pay the phone bill", "call the dentist", "book the vet")) {
+            val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to item))
+            assertNotNull(slot)
+            assertEquals(
+                "What time should I remind you to $item?",
+                slot!!.buildPrompt(mapOf("item" to item)),
+                item,
+            )
+        }
+    }
+
+    @Test
+    fun `reminder time question reads about for short noun phrases`() {
+        for (item in listOf("the bins", "vet appointment")) {
+            val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to item))
+            assertNotNull(slot)
+            assertEquals(
+                "What time should I remind you about $item?",
+                slot!!.buildPrompt(mapOf("item" to item)),
+                item,
+            )
+        }
+    }
 }
