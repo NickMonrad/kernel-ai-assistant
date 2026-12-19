@@ -2710,6 +2710,13 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
             presentationJson = result.presentation?.let(ToolPresentationJson::toJsonString),
         )
+        // #2789 — Quick Actions runs one shot and registers no slot, so the which-one question is shown as the result.
+        is SkillResult.SlotQuestion -> QuickActionEntity(
+            userQuery = query,
+            skillName = skillName,
+            resultText = result.request.promptMessage,
+            isSuccess = true,
+        )
         is SkillResult.Success -> QuickActionEntity(
             userQuery = query,
             skillName = skillName,
