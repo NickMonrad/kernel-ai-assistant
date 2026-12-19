@@ -433,4 +433,29 @@ class VoiceCommandNormalizerTest {
     fun `fifteen thirty in arithmetic outside a cue sums as on main`() {
         assertEquals("what is 45 plus 2", VoiceCommandNormalizer.normalize("what is fifteen thirty plus two"))
     }
+
+    // #2795 round 2: the alarm cue must not turn quantities and years after "alarm" into times.
+
+    @Test
+    fun `alarm me about the twenty thirty litre bags is not a time`() {
+        val normalized = VoiceCommandNormalizer.normalize("alarm me about the twenty thirty litre bags")
+        assertFalse(normalized.contains("20:30"), normalized)
+    }
+
+    @Test
+    fun `the alarm rang twenty fifteen times is not a time`() {
+        val normalized = VoiceCommandNormalizer.normalize("the alarm rang twenty fifteen times")
+        assertFalse(normalized.contains("20:15"), normalized)
+    }
+
+    @Test
+    fun `my alarm from twenty twenty still works is not a time`() {
+        val normalized = VoiceCommandNormalizer.normalize("my alarm from twenty twenty still works")
+        assertFalse(normalized.contains("20:20"), normalized)
+    }
+
+    @Test
+    fun `the alarm went off in nineteen ninety nine is a year`() {
+        assertEquals("the alarm went off in 1999", VoiceCommandNormalizer.normalize("the alarm went off in nineteen ninety nine"))
+    }
 }

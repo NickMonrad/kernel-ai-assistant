@@ -405,11 +405,13 @@ internal object VoiceCommandNormalizer {
     private val AT_BEFORE_NUMBER = Regex("""\bat\s+$""", RegexOption.IGNORE_CASE)
     /**
      * #2795: a time cue right before a number phrase: "at" ("remind me at", "meeting at"),
-     * "alarm ... for" ("set an alarm for"), or "time is" ("what time is twenty thirty"). A cue
-     * anywhere else in the sentence does not make a number a clock time.
+     * "alarm" followed only by allowlisted words ("set an alarm for tomorrow"), or "time is"
+     * ("what time is twenty thirty"). The words between "alarm" and the time are restricted to a
+     * small allowlist (at most 3) so quantities and years after "alarm" ("the alarm rang twenty
+     * fifteen times") are not read as clock times. A cue anywhere else does not make a number a time.
      */
     private val TIME_CUE_BEFORE_NUMBER = Regex(
-        """\bat\s+$|\balarm\b(?:\s+\S+){0,3}\s+$|\btime\s+is\s+$""",
+        """\bat\s+$|\balarm\b(?:\s+(?:for|at|tomorrow|today|tonight|this|morning|evening|on|monday|tuesday|wednesday|thursday|friday|saturday|sunday)){0,3}\s+$|\btime\s+is\s+$""",
         RegexOption.IGNORE_CASE,
     )
     /** #2795 review: "am"/"a.m." right after a spoken 24-hour time; a 13-23 hour never carries am. */
