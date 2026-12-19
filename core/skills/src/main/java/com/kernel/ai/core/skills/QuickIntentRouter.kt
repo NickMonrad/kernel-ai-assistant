@@ -414,6 +414,18 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
+
+    /** #2619: a bare "add <one to four words>" payload, the shape the bare-add list route reads. */
+    private val BARE_ADD_PAYLOAD_RE = Regex("""add\s+[a-z][a-z']*(?:\s+[a-z][a-z']*){0,3}[.!?]*""", RegexOption.IGNORE_CASE)
+
+    /** #2619: words that make a bare "add …" a sentence, not a list item ("add some detail to your explanation"). */
+    private val BARE_ADD_STOP_WORDS = setOf(
+        "a", "an", "the", "some", "something", "someone", "me", "my", "your", "our", "this", "that", "it", "them", "one",
+        "another", "up", "together", "more", "all", "in", "on", "at", "by", "for", "to", "from", "with", "back", "off", "out",
+        "about", "and", "or", "so", "too", "also", "today", "tomorrow", "tonight", "next", "this", "monday", "tuesday",
+        "wednesday", "thursday", "friday", "saturday", "sunday", "important", "special", "date", "reminder", "note",
+        "alarm", "timer", "event", "contact", "memory",
+    )
     // #2488 — dictated-list shapes. The lead-in is optional ("ok, so here is my ..."); modifiers are dropped from a list name.
     private val DICTATED_LEAD =
         """$WAKE_NAME_LEAD(?:(?:ok|okay|so|right|alright)[,\s]++){0,3}(?:(?:here(?:'s|\s++is)|this\s++is|these\s++are)\s++)?my\s++"""
@@ -1890,7 +1902,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_calendar_event",
             regex = Regex(
-                """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a\s+|an\s+)?(?!(?:calendar\s+)?voice\s+memo\b)(?:calendar\s+)?(?:event|appointment|meeting|entry|invite|session|booking|class|lesson|training|assembly|gathering|get.?together|party|celebration)\b""",
+                """(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a\s+|an\s+)?(?!(?:calendar\s+)?voice\s+memo\b)(?:calendar\s+)?(?:event|appointment|meeting|entry|invite|session|booking|class|lesson|training|assembly|gathering|get.?together)\b|(?:add|create|schedule|put|book|set(?:\s+up)?)\s+(?:a|an)\s+(?:calendar\s+)?(?:party|celebration)\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
@@ -1939,7 +1951,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_calendar_event",
             regex = Regex(
-                """(?:add|create|schedule|book|put)\s+(?:a\s+|an\s+)?(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?|(?:dentist|gym|school|dental|hair|haircut|massage|doctor|eye|therapy|soccer|football|basketball|cricket|tennis|swim|swimming|physical|surgery|consultation|interview|wedding|party|date|playdate|play\s+date|movie|film|concert|show|dinner|lunch|breakfast|brunch|coffee|drinks)\s+(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?(?:\s+(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))?|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))))""",
+                """(?:add|create|schedule|book|put)\s+(?:a\s+|an\s+)?(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together)(?:s|es)?|(?:birthday|celebration)(?:s|es)?(?=\s+(?:today|tomorrow|tonight|next|this|on|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d))|(?:dentist|gym|school|dental|hair|haircut|massage|doctor|eye|therapy|soccer|football|basketball|cricket|tennis|swim|swimming|physical|surgery|consultation|interview|wedding|party|date|playdate|play\s+date|movie|film|concert|show|dinner|lunch|breakfast|brunch|coffee|drinks)\s+(?:(?:appointment|meeting|event|session|booking|class|lesson|training|checkup|assembly|gathering|get\.?together|birthday|celebration)(?:s|es)?(?:\s+(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)))?|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|morning|afternoon)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))))""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, raw -> extractCalendarHints(raw, calendarClock()) },
@@ -5011,6 +5023,20 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_to_list"),
         ),
+        // #2619: "add party pies" / "add birthday candles" (one to four plain words, no list named) is a shopping item. A
+        // preposition, article or reference word in the item means it is a sentence, not a bare item, so it falls through.
+        IntentPattern(
+            intentName = "add_to_list",
+            regex = Regex(
+                """^add\s+([a-z][a-z']*(?:\s+[a-z][a-z']*){0,3})[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                normalizeOptionalItem(match.groupValues[1])?.let { mapOf("item" to it, "list_name" to "shopping list") } ?: emptyMap()
+            },
+            requiredSlots = slotContract("add_to_list"),
+            reject = { match -> match.groupValues[1].split(' ').any { it.lowercase() in BARE_ADD_STOP_WORDS } },
+        ),
         // "add to my list" / "add something to my list" / "add to the shopping list" (no item) → ask what
         IntentPattern(
             intentName = "add_to_list",
@@ -6055,6 +6081,9 @@ class QuickIntentRouter(
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
             return RouteResult.FallThrough(input = input)
         }
+        // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
+        // is not split off, so no part of the request runs alone.
+        if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
         return routeClauses(input) ?: routeSingle(input)
     }
 
@@ -6338,7 +6367,24 @@ class QuickIntentRouter(
         return if (PLAY_JOINED_COMMAND_RE.containsMatchIn(query)) RouteResult.FallThrough(input = input.trim()) else result
     }
 
-    private val PLAY_JOINED_COMMAND_RE = Regex("""\band\s+(?:dim|${RouterFrames.COMMAND_HEAD})\b""", RegexOption.IGNORE_CASE)
+    /**
+     * #2819: the command words that join a play request. "tell" and "show" are common title words ("kiss and tell", "show and
+     * tell"), so they never join a play request. Every other command head does.
+     */
+    private val PLAY_JOIN_HEAD =
+        "dim|set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
+            "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
+            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid"
+
+    private val PLAY_JOINED_COMMAND_RE = Regex("""\b(?:and|then)\s+(?:then\s+)?(?:$PLAY_JOIN_HEAD)\b""", RegexOption.IGNORE_CASE)
+
+    private val PLAY_START_RE = Regex("""^play\b""", RegexOption.IGNORE_CASE)
+
+    /** #2819: true when the request starts with "play" and a command word joins it ("play music and turn on the lights"). */
+    private fun playJoinedToCommand(input: String): Boolean {
+        val text = RouterLeads.strip(input).text.trim()
+        return PLAY_START_RE.containsMatchIn(text) && PLAY_JOINED_COMMAND_RE.containsMatchIn(text)
+    }
 
     private val PLAY_DEVICE_TITLE_RE = Regex(
         """^play\s+((?:turn|switch)\s+(?:on|off)\b.*?)\s+by\s+(\S.*)$""",
@@ -6778,7 +6824,12 @@ class QuickIntentRouter(
         if (RouterFrames.isMessagePayload(payload)) return RouteResult.FallThrough(input = clause.trim())
         if (RouterFrames.joinedToCommand(payload)) return null
         val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
-        val name = (read as? RouteResult.RegexMatch)?.intent?.intentName ?: (read as? RouteResult.NeedsSlot)?.intent?.intentName
+        // A bare "add X" payload ("remember to add Tom") is an item, not a list command: the bare-add route does not read it.
+        val name = if (BARE_ADD_PAYLOAD_RE.matchEntire(payload.trim()) != null) {
+            null
+        } else {
+            (read as? RouteResult.RegexMatch)?.intent?.intentName ?: (read as? RouteResult.NeedsSlot)?.intent?.intentName
+        }
         if (parts.whenText == null) {
             // Rule 1: a set_alarm or set_timer that starts X runs (asking am or pm), and so does a calendar event (owner, 17 Dec).
             if (name in CLOCK_REQUEST_INTENTS && RouterFrames.startsWithClockVerb(payload)) return read
