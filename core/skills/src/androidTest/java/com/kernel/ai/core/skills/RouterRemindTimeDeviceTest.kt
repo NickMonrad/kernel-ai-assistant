@@ -40,6 +40,27 @@ class RouterRemindTimeDeviceTest {
     }
 
     @Test
+    fun thatWhenAsksWhatIsNotAPlainClock() {
+        // "half 5" is 4:30 or 5:30, so the reminder asks; a day part sets am or pm; "at 7 tomorrow morning" is 7 am.
+        assertNull(RouterFrames.thatWhen("at half 5").time)
+        assertNull(RouterFrames.thatWhen("tomorrow morning").time)
+        assertEquals("7am", RouterFrames.thatWhen("at 7 tomorrow morning").time)
+        assertEquals("tomorrow", RouterFrames.thatWhen("at 7 tomorrow morning").day)
+        assertEquals("5pm", RouterFrames.thatWhen("at 5pm").time)
+        assertTrue(RouterFrames.isThatWhen("at 5"))
+        assertFalse(RouterFrames.isThatWhen("to buy milk"))
+    }
+
+    @Test
+    fun cancelNounMustFollowTheVerb() {
+        assertFalse(RouterFrames.isCancelClockTask("stop by the shop for timer batteries at 5"))
+        assertFalse(RouterFrames.isCancelClockTask("remove the alarm clock batteries at 5"))
+        assertFalse(RouterFrames.isCancelClockTask("clear the table before the alarm at 5"))
+        assertTrue(RouterFrames.isCancelClockTask("cancel the oven timer at 5"))
+        assertTrue(RouterFrames.isCancelClockTask("cancel the alarm at 6 thanks"))
+    }
+
+    @Test
     fun cancelTaskKeepsItsTimeAndSplitsItsDay() {
         assertTrue(RouterFrames.isCancelClockTask("cancel the alarm at 6"))
         assertTrue(RouterFrames.isCancelClockTask("stop the timer at 5"))
