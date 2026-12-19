@@ -19,7 +19,7 @@ Limits are from Play Console (app name 30, short description 80, full descriptio
 | Short description alt 1 | 49 | 80 | OK |
 | Short description alt 2 | 66 | 80 | OK |
 | Short description alt 3 | 67 | 80 | OK |
-| Full description | 3497 | 4000 | OK |
+| Full description | 3743 | 4000 | OK |
 
 Counts are Python `len()` on the text in the code blocks (Unicode code points, no trailing newline). The full
 description count includes the two URL placeholders; the real URLs will change it a little. Re-check after any edit.
@@ -62,19 +62,20 @@ Brain, memory, action
 
 What it can do
 - Pick its personality. Full Jandal for all the slang, Half a Jandal (the default) for a lighter touch, or Boring AI Mode for plain replies.
-- Knows its Kiwiana. Over 140 NZ sayings and cultural references, from "she'll be right" to "nah yeah".
+- Knows its Kiwiana. Over 140 NZ sayings and cultural references, from "she'll be right" to "yeah, nah".
 - Memory you can see. Search, review and add to what Jandal remembers. Tell it about yourself once and it keeps that in mind.
-- Lists and notes. Shopping lists, to-dos and quick notes.
+- Lists and notes. Shopping lists, to-dos and quick notes. Sync the lists you pick with your own Nextcloud.
 - Meal planning. Plan the week's dinners and turn the plan into a shopping list.
 - Alarms, timers and a built-in clock.
 - Important dates. Birthdays and other dates that matter, including birthdays in your calendar if you allow it.
 - Calendar events from a sentence. Say what's on and Jandal adds it to your calendar.
 - Maps and places. Start navigation or find a coffee nearby.
 - Messages and email. Jandal drafts them and opens them in your app. You check and send them yourself.
+- Contact nicknames. In People & Contacts, save what you call someone, like "Mum" or "my wife". Then say "text Mum" or "call my wife". Calls dial straight away.
 - Weather, Wikipedia and country facts.
 - Conversions. Cups to millilitres, flour to grams, and currency.
 - Torch and music controls.
-- Voice. Talk to Jandal and hear replies read aloud. Speech recognition runs on your phone by default. "Hey Jandal" is optional and off by default.
+- Voice. Talk to Jandal and hear replies read aloud, in a choice of voices. Speech recognition runs on your phone by default. "Hey Jandal" is optional and off by default.
 - Make it yours. Use your phone's colours or the Jandal theme, set the text size, and add a chat wallpaper.
 
 What goes online
@@ -82,9 +83,9 @@ A few features use the internet, only when you use them or turn them on:
 - Weather: your approximate location (rounded to about 1 km) or a place you type goes to OpenStreetMap and Open-Meteo, or MET Norway as a fallback.
 - Country lookups: the country name goes to REST Countries.
 - Wikipedia: your search goes to Wikipedia.
-- Currency: Jandal fetches exchange rates. The amount stays on your phone.
+- Currency: the currency codes go to Frankfurter for exchange rates. The amount stays on your phone.
 - Downloads: models and voices come from Hugging Face and GitHub.
-- Nextcloud (optional): sync the lists you pick with your own Nextcloud server. Once on, it syncs in the background every 15 minutes.
+- Nextcloud (optional): only the lists you pick, and only to your own server. Once on, sync runs in the background every 15 minutes.
 - Online speech recognition (optional, off by default).
 On a locked phone, Jandal only reads personal information if you turn that on.
 
@@ -103,7 +104,7 @@ Credits
 Jandal's source code is open source (Apache 2.0). Some models and voices have their own licences. The chat model is Gemma 4 from Google, run with LiteRT-LM. Gemma is a trademark of Google LLC.
 
 Support
-Email jandal.ai.support@gmail.com, or tap Report response in the app to email us about a reply.
+Email jandal.ai.support@gmail.com, or use Email support in the app's About screen.
 ```
 
 ## Owner decisions and open items
@@ -117,7 +118,7 @@ Email jandal.ai.support@gmail.com, or tap Report response in the app to email us
 4. **Speech recognition wording.** "Runs on your phone by default" follows PRIVACY.md. Verify on the release
    candidate (open item #1260).
 5. **Kokoro.** Experimental and for high-end phones only (owner, 16 Dec), so it is left out.
-6. **Report response.** PRIVACY.md describes it as shipped. Confirm #1680 status before publishing.
+6. **Support route.** The listing names only the support email and Email support on the About screen (owner, 19 Dec).
 7. **Placeholders.** The privacy policy and terms URLs are not set yet.
 8. **Calendar events.** The site says you "confirm it in your calendar app", but the code writes the event
    straight to the default calendar (after calendar permission) and confirms in chat. The copy says Jandal adds
@@ -138,22 +139,24 @@ Internal only. Do not paste into Play Console.
 | Personality modes: Full Jandal, Half a Jandal (default), Boring AI Mode | `feature/settings/.../ModelManagementScreen.kt` (`PersonaMode` labels; "Half a Jandal is the default") |
 | Over 140 NZ sayings and cultural references | `core/inference/src/main/assets/nz_truth_memories.json` (170 entries); `jandal_vocab.json` (sayings such as "sweet as"); site "Knows its Kiwiana" |
 | Memory you can see: search, review, add | site "Memory you can see"; `docs/play-store/screenshots/README.md` (`05-memory.png`); README "Memory" |
-| Lists, notes | README "Feature areas" |
+| Lists, notes; chosen lists sync to your own Nextcloud | README "Feature areas"; PRIVACY.md "Optional Nextcloud list sync" |
 | Meal planning to a shopping list | README "Feature areas" (meal planning, ingredient export to lists) |
 | Alarms, timers, built-in clock | README "Action" and "Feature areas"; screenshots `02`, `03` |
 | Important dates, birthdays from calendar if allowed | `core/skills/.../natives/CalendarBirthdayLookup.kt`; `AndroidManifest.xml` (`READ_CALENDAR`, `READ_CONTACTS`); owner decision on PR #2792 (19 Dec) |
 | Calendar event from a sentence, added to the calendar | `core/skills/.../natives/NativeIntentHandler.kt` (`create_calendar_event` inserts through `CalendarEventStore.insertEvent` after calendar permission, then replies with a confirmation). The site's "then confirm it in your calendar app" does not match the code, so the copy does not repeat it |
 | Navigation, coffee nearby | site "Maps and places"; `core/skills/.../QuickIntentRouter.kt` and `AppLaunchIntents.kt` (`find_nearby`) |
 | Messages and email open in the user's app; user checks and sends | TERMS.md section 4; PRIVACY.md "Actions handed to other apps"; `.omp/AGENTS.md` (ACTION_SENDTO rule) |
+| Contact nicknames: saved in People & Contacts; "text Mum", "call my wife"; calls dial straight away | `feature/settings/.../ContactAliasesScreen.kt` ("Add contact alias", "What do you call them?", e.g. mum, wife, boss); `core/memory/.../ContactAliasRepository.kt`; `NativeIntentHandler.kt` (alias resolved first, strips "my"/"the"; `ACTION_CALL` dials at once, by design); `ContactLookupRecovery.kt` (an unknown relationship word offers the add-alias flow) |
 | Weather, Wikipedia, country facts; conversions incl. currency | site "Weather and facts", "Conversions"; README "Feature areas" |
 | Torch and music controls | README "Feature areas" (media controls); `RunIntentSkill.kt` and `IntentPolicyContracts.kt` (torch) |
 | Voice; speech recognition on the phone by default | PRIVACY.md "Speech, microphone, and wake word" ("Use online speech recognition" off by default) |
+| A choice of voices | `feature/settings/.../SpeakingSection.kt` (voice list); `screenshot-plan.md` shot 7 (Cori, Northern English Male, Jenny). Kokoro is high-end only, so the copy names no voice |
 | "Hey Jandal" optional, off by default | `core/voice/.../WakeWordPreferences.kt` (`heyJandalEnabled` defaults to false) |
 | Make it yours: phone colours or Jandal theme, text size, chat wallpaper | `core/ui/.../theme/Theme.kt` (`dynamicColor`); `core/memory/.../prefs/ChatPreferences.kt` (`fontSize`, `wallpaperType`) |
 | Weather: location rounded to about 1 km or typed place; OpenStreetMap, Open-Meteo, MET Norway fallback | PRIVACY.md "Weather, location, currency, and Wikipedia"; `GetWeatherSkill.kt` (`roundDeviceLocationCoordinate`, 2 dp) |
 | Country lookups via REST Countries | PRIVACY.md (country-capital lookup); `GetWeatherSkill.kt` (`restcountries.com`) |
 | Wikipedia search text sent | PRIVACY.md "Weather, location, currency, and Wikipedia" |
-| Currency rates fetched; amount stays local | PRIVACY.md (Frankfurter: currency codes only); `CurrencyConversionService.kt` |
+| Currency: codes go to Frankfurter for rates; amount stays local | `core/skills/.../natives/CurrencyConversionService.kt` (`api.frankfurter.dev/v1/latest` and `/v1/currencies`; "ECB reference rate via Frankfurter"); PRIVACY.md (Frankfurter: currency codes only) |
 | Model and voice downloads from Hugging Face and GitHub | PRIVACY.md "Model and voice downloads"; README "Models and downloads" |
 | Nextcloud: chosen lists, own server, background sync every 15 minutes once on | PRIVACY.md "Optional Nextcloud list sync"; `core/memory/.../worker/NextcloudSyncWorker.kt` (periodic work) |
 | Online speech recognition optional, off by default | PRIVACY.md "Speech, microphone, and wake word" |
@@ -165,7 +168,7 @@ Internal only. Do not paste into Play Console.
 | Can get things wrong; not for medical, legal, financial decisions or emergencies | TERMS.md sections 2 and 3 |
 | Source code open source (Apache 2.0); models and voices have their own licences | README "Licence"; TERMS.md sections 1 and 7; `docs/LEGAL_AND_ATTRIBUTION.md`; `NOTICE` |
 | Gemma 4 from Google, LiteRT-LM; Gemma trademark | README "Tech stack"; `docs/LEGAL_AND_ATTRIBUTION.md` |
-| Support email; Report response | PRIVACY.md "Support emails" and "Actions handed to other apps"; TERMS.md section 9 |
+| Support email; Email support on the About screen | `feature/settings/.../AboutScreen.kt` ("Email support" row and sheet); `SupportEmail.kt`; PRIVACY.md "Support emails"; TERMS.md section 9 |
 
 Not in the copy, and why:
 
