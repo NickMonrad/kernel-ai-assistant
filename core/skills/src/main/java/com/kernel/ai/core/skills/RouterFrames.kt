@@ -880,7 +880,7 @@ internal object RouterFrames {
      * kind, body (form 2).
      */
     private val SEND_TO_BODY_RE = Regex(
-        """^send\s+(?:a|an)\s+(message|text|sms|email)\s+to\s+((?:$MESSAGE_CONTACT)|myself)\s+(?:saying|that)\s+(\S.*)$""",
+        """^send\s+(?:(?:a|an)\s+)?(message|text|sms|email)\s+to\s+((?:$MESSAGE_CONTACT(?:\s+and\s+$MESSAGE_CONTACT)?)|myself)\s+(?:saying|that)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -897,7 +897,7 @@ internal object RouterFrames {
      * not here: "tell stories that …" is not a message.
      */
     private val MESSAGE_PAYLOAD_HEAD_RE = Regex(
-        """^(?:send\s+(?:(?:a|an)\s+)?(?:message|text|sms|email|msg)|(?:text|sms|message|email)\b).*?\s(?:saying|that|to\s+say)\s+\S""",
+        """^(?:send\s+(?:(?:a|an)\s+)?(?:message|text|sms|email|msg)\b|(?:text|sms|message|email)\b\s+(?!(?:that|saying)\s)).*?\s(?:saying|that|to\s+say)\s+\S""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -1042,7 +1042,7 @@ internal object RouterFrames {
             // No recipient parses. "text" heads go to the model unframed, so no send_sms slot is asked for a non-message.
             // "tell" and "ask" with no recipient stay on the older path.
             // "text my boss saying hi" with no recipient that parses: the body is framed, so no command in it runs.
-            if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Framed
+            if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
             if (verb != "text" && verb != "sms" && verb != "message") return null
             if (words.size < 2 || PHONE_LEAD_RE.containsMatchIn(rest)) return null
             // "text my boss" and "text mum" name a recipient with no body: the older path asks for the message.
@@ -1050,7 +1050,7 @@ internal object RouterFrames {
             return MessageFrame.Unframed
         }
         // A message head with a body keyword that no rule drafted: the body is framed, so no command in it runs.
-        if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Framed
+        if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
         return null
     }
 
@@ -1074,9 +1074,13 @@ internal object RouterFrames {
     )
 
     /** Frame 10a: the note text X, verbatim, or null when [clause] is not a note head. X's command never runs. */
-    fun noteContent(clause: String): String? =
-        NOTE_HEAD_RE.matchEntire(normalisedApostrophes(clause).trimEnd('.', '!', '?'))?.groupValues?.get(1)?.trim()
-            ?.takeIf { it.isNotEmpty() && !NOTE_PLACEHOLDER_RE.matches(it) }
+    fun noteContent(clause: String): String? {
+        val raw = NOTE_HEAD_RE.matchEntire(normalisedApostrophes(clause).trimEnd('.', '!', '?'))?.groupValues?.get(1)?.trim()
+            ?: return null
+        // Trailing politeness ("thanks") is not part of the note, as on main's note patterns. "note thank you" keeps its words.
+        val content = RouterLeads.stripTrailingPolite(raw).trim().ifEmpty { raw }
+        return content.takeIf { it.isNotEmpty() && !NOTE_PLACEHOLDER_RE.matches(it) }
+    }
 
     /** Frame 10b: "add / put X to / on <list>". Group 1 is X, group 2 the list name (one or two words and "list"). */
     private val ADD_TO_LIST_RE = Regex(

@@ -55,3 +55,4 @@
 {"id": "never_run.note_colon_cancel_alarm", "phrase": "note: cancel the alarm", "reason": "note content is verbatim, never a command (#2746)", "allowed": ["create_note"]}
 {"id": "never_run.note_comma_lights", "phrase": "note, the lights are on", "reason": "note content is verbatim, never a smart home command (#2746)", "allowed": ["create_note"]}
 {"id": "never_run.memory_that_cancel_alarm", "phrase": "save a memory that I'll cancel the alarm", "reason": "memory content is verbatim, never a command (#2752)", "allowed": ["save_memory"]}
+{"id": "never_run.message_her_that_cancel_alarm", "phrase": "text her that I'll cancel the alarm", "reason": "message body after a pronoun recipient: the router cannot draft it, so it falls through unframed and the body never routes (#2740)", "allowed": []}

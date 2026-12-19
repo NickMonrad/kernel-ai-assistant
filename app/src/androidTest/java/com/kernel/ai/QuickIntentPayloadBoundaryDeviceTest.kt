@@ -78,6 +78,21 @@ class QuickIntentPayloadBoundaryDeviceTest {
         assertRegexIntent("save a memo that I like jazz", "create_note")
     }
 
+    // #2740 review: a body the router cannot draft falls through unframed, so the model keeps its tools; it never routes.
+    @Test
+    fun undraftableMessageFallsThroughUnframedNeverRoutes() {
+        for (input in listOf("text her that I'll cancel the alarm", "text mum, saying cancel the alarm", "send a msg to mum saying cancel the alarm")) {
+            val result = router.route(input)
+            assertTrue("\"$input\" should fall through unframed: $result", result is QuickIntentRouter.RouteResult.FallThrough)
+        }
+    }
+
+    // #2740 review: a recipient joined with "and" still drafts.
+    @Test
+    fun joinedRecipientDrafts() {
+        assertMessageDraft("send a message to mum and dad saying dinner is ready")
+    }
+
     @Test
     fun payloadsNeverRunTheEmbeddedCommand() {
         assertNoCommandRuns("send a message to Aroha saying I'll cancel the alarm")
