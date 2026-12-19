@@ -127,6 +127,10 @@ internal object VoiceCommandNormalizer {
             val hour = spokenHour24(match.groupValues[1]) ?: return@replace match.value
             val minute = spokenMinute(match.groupValues[2], match.groupValues[3]) ?: return@replace match.value
             if (hour !in 13..23 || minute !in 0..59) return@replace match.value
+            // #2795 review: a 13-23 hour with "am" conflicts (am is 00:00-12:59), so it must not
+            // produce a time; leave the words so the router asks. "pm" is dropped below instead.
+            val after = text.substring(match.range.last + 1)
+            if (AM_AFTER_24H_TIME.containsMatchIn(after)) return@replace match.value
             "$hour:${minute.toString().padStart(2, '0')}"
         }
         return SPOKEN_24H_WITH_MERIDIEM.replace(cued) { match ->
@@ -261,7 +265,9 @@ internal object VoiceCommandNormalizer {
             // it stays words and the router asks. Without a cue it is a year only when unambiguous.
             if (!beforeDuration && SPOKEN_TIME_SHAPE.matches(match.value)) {
                 val cueBefore = TIME_CUE_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
-                return@replace uncuedTimeShape(match.value, cueBefore) ?: match.value
+                if (cueBefore) return@replace match.value
+                uncuedTimeShape(match.value)?.let { return@replace it }
+                if (isAmbiguousTwentyThirty(match.value)) return@replace match.value
             }
             val atBeforeNumber = AT_BEFORE_NUMBER.containsMatchIn(text.substring(0, match.range.first))
             parseSpokenNumberPhrase(match.value, allowYear && !atBeforeNumber && !beforeDuration) ?: match.value
@@ -269,24 +275,34 @@ internal object VoiceCommandNormalizer {
     }
 
     /**
-     * #2795: the year reading of a time-shaped phrase outside a time cue, or null to keep the words.
-     * "nineteen NN" is a year ("nineteen ninety" -> 1990, "nineteen forty five" -> 1945). "twenty NN"
-     * is a year only when NN is spoken as two words ("twenty twenty seven" -> 2027): a single tens
-     * word ("twenty thirty") is a clock time shape, so it stays words rather than guessing 2030.
+     * #2795: the year reading of a time-shaped phrase outside a time cue, or null when it is not a
+     * year. "nineteen NN" is a year ("nineteen ninety" -> 1990, "nineteen forty five" -> 1945).
+     * "twenty NN" is a year when NN is two words ("twenty twenty seven" -> 2027) or a single tens
+     * word other than "thirty" ("twenty ten" -> 2010, "twenty twenty" -> 2020). "twenty thirty" is
+     * left to [isAmbiguousTwentyThirty], because 20:30 is a far more common spoken time than 2030.
      */
-    private fun uncuedTimeShape(phrase: String, cueBefore: Boolean): String? {
-        if (cueBefore) return null
+    private fun uncuedTimeShape(phrase: String): String? {
         val tokens = phrase.lowercase().split(Regex("[ -]+")).filter(String::isNotBlank)
         val hourWords = if (tokens[0] == "twenty" && tokens.size >= 2 && tokens[1] in setOf("one", "two", "three")) 2 else 1
         val suffix = tokens.drop(hourWords)
         if (suffix.isEmpty()) return null
         val yearStart = when (tokens[0]) {
             "nineteen" -> 1900
-            "twenty" -> if (suffix.size >= 2) 2000 else null
+            "twenty" -> when {
+                suffix.size >= 2 -> 2000
+                suffix[0] == "thirty" -> null
+                else -> 2000
+            }
             else -> null
         } ?: return null
         val suffixValue = parseSpokenNumberPhrase(suffix.joinToString(" "), allowYear = false)?.toIntOrNull() ?: return null
         return if (suffixValue in 0..99) "${yearStart + suffixValue}" else null
+    }
+
+    /** #2795 review: "twenty thirty" is the spoken time 20:30 far more often than the year 2030, so outside a time cue it stays words. */
+    private fun isAmbiguousTwentyThirty(phrase: String): Boolean {
+        val tokens = phrase.lowercase().split(Regex("[ -]+")).filter(String::isNotBlank)
+        return tokens.size == 2 && tokens[0] == "twenty" && tokens[1] == "thirty"
     }
 
     private fun parseSpokenNumberPhrase(phrase: String, allowYear: Boolean = true): String? {
@@ -393,9 +409,11 @@ internal object VoiceCommandNormalizer {
      * anywhere else in the sentence does not make a number a clock time.
      */
     private val TIME_CUE_BEFORE_NUMBER = Regex(
-        """\bat\s+$|\balarm\b(?:\s+\S+){0,3}\s+for\s+$|\btime\s+is\s+$""",
+        """\bat\s+$|\balarm\b(?:\s+\S+){0,3}\s+$|\btime\s+is\s+$""",
         RegexOption.IGNORE_CASE,
     )
+    /** #2795 review: "am"/"a.m." right after a spoken 24-hour time; a 13-23 hour never carries am. */
+    private val AM_AFTER_24H_TIME = Regex("""^\s*(?:am|a\.m\.)(?![a-zA-Z])""", RegexOption.IGNORE_CASE)
     /** #2795: a spoken 24-hour time shape: hour thirteen..twenty-three, minutes ten..ninety. */
     private val SPOKEN_TIME_SHAPE = Regex(
         """\b(?:thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?:[ -](?:one|two|three))?)\s+(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -]+(?:one|two|three|four|five|six|seven|eight|nine))?\b""",
@@ -403,7 +421,7 @@ internal object VoiceCommandNormalizer {
     )
     /** #2795: a 24-hour digit time carrying am/pm; the meridiem is dropped. */
     private val SPOKEN_24H_WITH_MERIDIEM = Regex(
-        """\b(1[3-9]|2[0-3]):([0-5]\d)\s*(?:am|pm|a\.m\.|p\.m\.)\b""",
+        """\b(1[3-9]|2[0-3]):([0-5]\d)\s*(?:am|pm|a\.m\.|p\.m\.)(?![a-zA-Z])""",
         RegexOption.IGNORE_CASE,
     )
     /** #2770 review: a 24-hour spoken time: hour thirteen..twenty-three, minutes ten..fifty-nine. */

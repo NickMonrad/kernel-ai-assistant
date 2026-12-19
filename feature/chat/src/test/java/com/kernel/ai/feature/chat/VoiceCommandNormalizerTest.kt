@@ -363,4 +363,74 @@ class VoiceCommandNormalizerTest {
     fun `forty five minutes becomes 45 minutes`() {
         assertEquals("45 minutes", VoiceCommandNormalizer.normalize("forty five minutes"))
     }
+
+    // #2795 Opus review: an am after a 13-23 hour must not set an alarm, compound hours, alarm
+    // phrasings without "for" right before the time, year readings outside a cue, dotted meridiems,
+    // and arithmetic outside a cue.
+
+    @Test
+    fun `sixteen forty five am after a cue stays words and never sets an alarm`() {
+        assertEquals(
+            "remind me at sixteen forty five am",
+            VoiceCommandNormalizer.normalize("remind me at sixteen forty five am"),
+        )
+    }
+
+    @Test
+    fun `fifteen twenty am after a cue stays words and never sets an alarm`() {
+        assertEquals(
+            "remind me at fifteen twenty am",
+            VoiceCommandNormalizer.normalize("remind me at fifteen twenty am"),
+        )
+    }
+
+    @Test
+    fun `alarm for twenty one fifteen is a compound hour time`() {
+        assertEquals("set an alarm for 21:15", VoiceCommandNormalizer.normalize("set an alarm for twenty one fifteen"))
+    }
+
+    @Test
+    fun `alarm for twenty two thirty is a compound hour time`() {
+        assertEquals("set an alarm for 22:30", VoiceCommandNormalizer.normalize("set an alarm for twenty two thirty"))
+    }
+
+    @Test
+    fun `alarm for twenty three forty five is a compound hour time`() {
+        assertEquals("set an alarm for 23:45", VoiceCommandNormalizer.normalize("set an alarm for twenty three forty five"))
+    }
+
+    @Test
+    fun `alarm for tomorrow sixteen thirty is a time`() {
+        assertEquals("set an alarm for tomorrow 16:30", VoiceCommandNormalizer.normalize("set an alarm for tomorrow sixteen thirty"))
+    }
+
+    @Test
+    fun `set alarm sixteen thirty is a time`() {
+        assertEquals("set alarm 16:30", VoiceCommandNormalizer.normalize("set alarm sixteen thirty"))
+    }
+
+    @Test
+    fun `twenty twenty outside a time cue is a year`() {
+        assertEquals("2020", VoiceCommandNormalizer.normalize("twenty twenty"))
+    }
+
+    @Test
+    fun `twenty ten outside a time cue is a year`() {
+        assertEquals("2010", VoiceCommandNormalizer.normalize("twenty ten"))
+    }
+
+    @Test
+    fun `twenty fifteen outside a time cue is a year`() {
+        assertEquals("2015", VoiceCommandNormalizer.normalize("twenty fifteen"))
+    }
+
+    @Test
+    fun `sixteen forty five p m with dots drops the meridiem`() {
+        assertEquals("remind me at 16:45", VoiceCommandNormalizer.normalize("remind me at sixteen forty five p.m."))
+    }
+
+    @Test
+    fun `fifteen thirty in arithmetic outside a cue sums as on main`() {
+        assertEquals("what is 45 plus 2", VoiceCommandNormalizer.normalize("what is fifteen thirty plus two"))
+    }
 }
