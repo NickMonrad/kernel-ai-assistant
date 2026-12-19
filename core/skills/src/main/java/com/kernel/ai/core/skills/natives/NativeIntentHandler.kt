@@ -54,6 +54,14 @@ import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_CANDIDATES
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_LIST_ID
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SELECTION
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SLOT
+import org.json.JSONArray
+import org.json.JSONObject
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.ImportantDateRecovery
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
@@ -2389,22 +2397,74 @@ class NativeIntentHandler @Inject constructor(
         return SkillResult.DirectReply("Your reminder for \"$item\" is set for $setFor. I didn't remove it.")
     }
 
-    /** #2747 — several reminders share the text: ask rather than remove one of them. #2756 — when the dates
-     * differ, each choice names its day too, so two reminders at the same clock time stay distinguishable. */
-    private fun ambiguousReminderReply(item: String, matches: List<ListItemEntity>): SkillResult {
+    /**
+     * #2747 — several reminders share the text: ask rather than remove one of them. #2756 — when the dates differ,
+     * each choice names its day too, so two reminders at the same clock time stay distinguishable. #2789 — the reply
+     * opens a [PendingSlotRequest] listing the candidates, so "the one at 7", "the Friday one", "the second one" or
+     * "both" is resolved against them instead of falling through to the model.
+     */
+    private fun ambiguousReminderReply(
+        item: String,
+        matches: List<ListItemEntity>,
+        listId: Long,
+        params: Map<String, String>,
+    ): SkillResult {
         val style = DateTimeDisplaySettings.current()
         val dateTimes = matches.map { reminder ->
             reminder.notificationTime?.let { epochMs ->
                 java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
             }
         }
-        val datesDiffer = dateTimes.map { it?.toLocalDate() }.distinct().size > 1
-        val choices = dateTimes.map { dateTime ->
-            val time = dateTime?.let { JandalDateTimeFormat.formatTime(it.toLocalTime(), style) } ?: "unknown time"
-            val day = dateTime?.let { JandalDateTimeFormat.formatWeekdayName(it.toLocalDate(), style) }
-            if (datesDiffer && day != null) "$day $time" else time
+        val choices = whichReminderChoices(dateTimes, style)
+        val candidates = JSONArray()
+        matches.forEach { reminder ->
+            candidates.put(
+                JSONObject().apply {
+                    put("id", reminder.id)
+                    reminder.notificationTime?.let { put("time", it) }
+                },
+            )
         }
-        return SkillResult.DirectReply("I found more than one reminder for \"$item\". Which one did you mean? ${choices.joinToString(" or ")}")
+        val existingParams = params + mapOf(
+            "item" to item,
+            "choices" to choices.joinToString(" or "),
+            WHICH_REMINDER_CANDIDATES to candidates.toString(),
+            WHICH_REMINDER_LIST_ID to listId.toString(),
+        )
+        return SkillResult.SlotQuestion(
+            PendingSlotRequest(
+                intentName = "remove_from_list",
+                existingParams = existingParams,
+                missingSlot = SlotSpec(
+                    name = WHICH_REMINDER_SLOT,
+                    promptTemplate = "I found more than one reminder for \"{item}\". Which one did you mean? {choices}",
+                ),
+            ),
+        )
+    }
+
+    /**
+     * The labels the which-one reply lists (#2747, #2756). When the dates differ each label names its weekday; when two
+     * reminders on the same weekday in different weeks would label identically, the date is added too (#2789 review).
+     */
+    private fun whichReminderChoices(dateTimes: List<LocalDateTime?>, style: com.kernel.ai.core.datetime.DateTimeStyle): List<String> {
+        fun time(dateTime: LocalDateTime?): String =
+            dateTime?.let { JandalDateTimeFormat.formatTime(it.toLocalTime(), style) } ?: "unknown time"
+        fun day(dateTime: LocalDateTime?): String? =
+            dateTime?.let { JandalDateTimeFormat.formatWeekdayName(it.toLocalDate(), style) }
+        val datesDiffer = dateTimes.map { it?.toLocalDate() }.distinct().size > 1
+        if (!datesDiffer) return dateTimes.map { time(it) }
+        fun dayAndTime(dateTime: LocalDateTime?): String {
+            val weekday = day(dateTime)
+            return if (weekday != null) "$weekday ${time(dateTime)}" else time(dateTime)
+        }
+        val labels = dateTimes.map { dayAndTime(it) }
+        if (labels.distinct().size == labels.size) return labels
+        return dateTimes.map { dateTime ->
+            val date = dateTime?.let { JandalDateTimeFormat.formatDayMonth(it.toLocalDate(), style) }
+            val label = dayAndTime(dateTime)
+            if (date != null) "$label ($date)" else label
+        }
     }
 
     /**
@@ -2618,6 +2678,10 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun removeFromList(params: Map<String, String>): SkillResult {
+        // #2789 — a which-one slot answer resolved to specific reminder(s): remove exactly those, no re-matching.
+        params[WHICH_REMINDER_SELECTION]?.let { selection ->
+            return removeSelectedReminders(params, selection)
+        }
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
         // #2645 — adds store items without a leading spoken article ("add a bottle brush" → "bottle brush"),
@@ -2684,7 +2748,9 @@ class NativeIntentHandler @Inject constructor(
                     else -> nameMatches
                 }
             }
-            if (reminderMatches.size > 1) return ambiguousReminderReply(displayName, reminderMatches)
+            if (reminderMatches.size > 1) {
+                return ambiguousReminderReply(displayName, reminderMatches, fallbackList.id, params)
+            }
             reminderMatches.singleOrNull()?.let { return removeListItem(fallbackList, it) }
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
@@ -2707,6 +2773,44 @@ class NativeIntentHandler @Inject constructor(
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
             ListConfirmationText.removed(match.text, list.name),
+            presentation = buildListPreview(list.name, remaining, "No items left."),
+        )
+    }
+
+    /**
+     * #2789 — removes the reminder(s) a which-one slot answer chose. [selection] is the JSON array of chosen reminder
+     * ids and [params] carries the list they live in. Nothing is deleted unless the selection resolves to stored
+     * reminders, so a stale or malformed selection fails instead of guessing.
+     */
+    private fun removeSelectedReminders(params: Map<String, String>, selection: String): SkillResult {
+        val ids = selection.trim().removeSurrounding("[", "]")
+            .split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+        val list = params[WHICH_REMINDER_LIST_ID]?.toLongOrNull()
+            ?.let { listId -> runBlocking { listNameDao.getById(listId) } }
+            ?: return SkillResult.Failure("remove_from_list", "I couldn't find those reminders.")
+        if (ids.isEmpty()) {
+            return SkillResult.Failure("remove_from_list", "I couldn't find those reminders.")
+        }
+        val items = runBlocking { ids.mapNotNull { listItemDao.getById(it) } }
+        if (items.isEmpty()) {
+            return SkillResult.Failure("remove_from_list", "I couldn't find those reminders.")
+        }
+        val remaining = runBlocking {
+            items.forEach { item ->
+                listMutations?.deleteItem(item.id) ?: listItemDao.deleteItem(item.id)
+                listNotificationScheduler.cancel(item.id)
+            }
+            listItemDao.getByList(list.id)
+        }
+        ListsDataChanged.broadcast(context)
+        val confirmation = when (items.size) {
+            1 -> ListConfirmationText.removed(items.single().text, list.name)
+            2 -> "Removed both from your ${list.name}."
+            else -> "Removed ${items.size} reminders from your ${list.name}."
+        }
+        return SkillResult.DirectReply(
+            confirmation,
             presentation = buildListPreview(list.name, remaining, "No items left."),
         )
     }

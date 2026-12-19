@@ -3916,6 +3916,34 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // #2795: a RegexMatch quick route with a missing required slot asks for it through the same slot path
+            // NeedsSlot uses, instead of executing with empty params. Opening the pending slot is what lets the reply
+            // be captured and the mic reopen on voice; the handler's own re-ask is a safety net behind this gate.
+            // ClassifierMatch is deliberately excluded: the classifier only names the intent and always carries empty
+            // params, so gating it would ask for the first slot on every classifier hit instead of handing the full
+            // sentence to the model (which extracts the params). Those keep main's behaviour, including the
+            // create_calendar_event hand-off below.
+            if (matchedIntent != null && routeResult is QuickIntentRouter.RouteResult.RegexMatch) {
+                val missingSlot = intentContractRegistry.nextMissingSlot(matchedIntent.intentName, matchedIntent.params)
+                if (missingSlot != null) {
+                    reaskEchoPrompt = null
+                    slotFillerManager.startSlotFill(
+                        convId,
+                        PendingSlotRequest(
+                            intentName = matchedIntent.intentName,
+                            existingParams = matchedIntent.params,
+                            missingSlot = missingSlot,
+                        ),
+                    )
+                    appendAssistantMessage(
+                        convId,
+                        slotFillerManager.pendingRequestFor(convId)?.promptMessage ?: "What would you like to say?",
+                        shouldIndex = false,
+                    )
+                    return@launch
+                }
+            }
+
             // #968: a question for one saved value is answered before the model runs, so the stored text reaches
             // the user exactly as saved (the model restated digits from injected memory and corrupted them).
             // #968 saved-value route (#2673: gated while locked with the setting off).
@@ -4244,6 +4272,22 @@ class ChatViewModel @Inject constructor(
                         // confirm_forget_memory, which deletes that memory; the skill deletes nothing on its own.
                         if (matchedIntent.intentName == "forget_memory") rearmForgetQuestion()
                         when (skillResult) {
+                            is com.kernel.ai.core.skills.SkillResult.SlotQuestion -> {
+                                // #2789 — the skill paused to ask which candidate to act on: open a slot so the answer
+                                // is resolved against the candidates instead of falling through to the model. The slot
+                                // is registered before the reply is spoken, so a one-shot voice turn reopens the mic.
+                                slotFillerManager.startSlotFill(convId, skillResult.request)
+                                appendAssistantMessageWithToolCall(
+                                    convId = convId,
+                                    content = skillResult.request.promptMessage,
+                                    skillName = matchedIntent.intentName,
+                                    requestJson = callParams.toString(),
+                                    isSuccess = true,
+                                    spokenSummary = skillResult.request.promptMessage,
+                                )
+                                Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=slot_question")
+                                return true
+                            }
                             is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
                                 // Skill produced a complete, self-contained reply — show it verbatim
                                 // and bypass the LLM entirely to avoid number/unit corruption.
@@ -6265,6 +6309,20 @@ class ChatViewModel @Inject constructor(
                 )
                 Pair(toolCall, result.content)
             }
+            is SkillResult.SlotQuestion -> {
+                // #2789 — a model tool call hit an ambiguous candidate. This path registers no slot, so the question
+                // is returned as the tool result and the model relays it, as it did before the slot existed.
+                val skillName = try {
+                    org.json.JSONObject(extracted).optString("name", "unknown")
+                } catch (e: Exception) { "unknown" }
+                val toolCall = ToolCallInfo(
+                    skillName = skillName,
+                    requestJson = extracted,
+                    resultText = result.request.promptMessage,
+                    isSuccess = true,
+                )
+                Pair(toolCall, result.request.promptMessage)
+            }
             is SkillResult.Failure -> {
                 val toolCall = ToolCallInfo(
                     skillName = result.skillName,
@@ -7037,6 +7095,8 @@ class ChatViewModel @Inject constructor(
             is SkillResult.Success -> clauseDone(intent.intentName, skillResult.content, skillResult, callParams)
             is SkillResult.Failure -> failedClause(intent.intentName, skillResult, callParams, hints)
             is SkillResult.CapabilityRequired -> ClauseOutcome.NeedsCapability(skillResult, intent.intentName, callParams)
+            // #2789 — a clause that found several candidates opens a slot, as the single path does.
+            is SkillResult.SlotQuestion -> askClauseSlot(convId, skillResult.request)
             else -> ClauseOutcome.HandOff
         }
     }
