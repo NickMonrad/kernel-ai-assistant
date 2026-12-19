@@ -6055,7 +6055,10 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(input: String): RouteResult {
+    fun route(rawInput: String): RouteResult {
+        // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
+        // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
+        val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
         // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
             return RouteResult.FallThrough(input = input)
@@ -6063,8 +6066,25 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
-        return routeClauses(input) ?: routeSingle(input)
+        return withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)
     }
+
+    /**
+     * #2831: a slot value the user spoke loses its trailing sentence punctuation ("mum." is "mum"). Only a value that appears
+     * in the input is changed, so generated text (a prompt such as "Did you mean ...?") keeps its wording. A dictated payload
+     * slot ([RouterLeads.PAYLOAD_SLOTS]) keeps its punctuation.
+     */
+    private fun withoutSlotPunctuation(result: RouteResult, input: String): RouteResult = when (result) {
+        is RouteResult.RegexMatch -> result.copy(intent = withoutSlotPunctuation(result.intent, input))
+        is RouteResult.NeedsSlot -> result.copy(intent = withoutSlotPunctuation(result.intent, input))
+        else -> result
+    }
+
+    private fun withoutSlotPunctuation(intent: MatchedIntent, input: String): MatchedIntent = intent.copy(
+        params = intent.params.mapValues { (key, value) ->
+            if (key in RouterLeads.PAYLOAD_SLOTS || !input.contains(value, ignoreCase = true)) value else RouterLeads.stripSlotPunctuation(value)
+        },
+    )
 
     /**
      * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
