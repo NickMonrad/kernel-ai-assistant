@@ -7,6 +7,19 @@ package com.kernel.ai.core.skills
  */
 object RouterLeads {
 
+    /**
+     * The one politeness word list (#2788). The lead, the trailing step and the anaphoric per-item tails all derive from
+     * it, so they cannot drift. AnaphoricListAddResolver strips these per item.
+     */
+    val POLITE_TAIL_WORDS: List<String> = listOf("please", "pls", "thanks", "thank you")
+
+    /** Sign-offs that are politeness too: stripped at the end of a command's valued copy, not per list item. */
+    private val POLITE_SIGN_OFF_WORDS: List<String> = listOf("cheers", "ta")
+
+    /** A regex alternation of [words]; a space in a word matches any run of whitespace. Longest first. */
+    private fun politeAlternation(words: List<String>): String =
+        words.sortedByDescending { it.length }.joinToString("|") { it.replace(" ", """\s+""") }
+
     /** [text] with its leads removed. [politeQuestion] is true when a "can / could / would you" or "can't you" lead was removed. */
     data class Result(val text: String, val politeQuestion: Boolean)
 
@@ -51,7 +64,7 @@ object RouterLeads {
      * strips these (see [stripTrailingPolite]); other sign-offs ("sorry", "mate") stay, as they can be content.
      */
     private val TRAILING_POLITE_RE = Regex(
-        """(?:^|[\s,])(?:thank\s+you|thanks|please|pls|cheers|ta)[\s,.!?;]*$""",
+        """(?:^|[\s,])(?:${politeAlternation(POLITE_TAIL_WORDS + POLITE_SIGN_OFF_WORDS)})[\s,.!?;]*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -59,19 +72,10 @@ object RouterLeads {
      * Leading thanks with a comma or "and" after it: "thanks, now set an alarm for 7", "thank you, and add eggs too".
      * "thanks Jandal" and a bare "thank you" are not leads: they fall through as typed.
      */
-    private val THANKS_LEAD_RE = Regex("""^(?:thank\s+you|thanks)(?:,\s*(?:and\s+)?|\s+and\s+)""", RegexOption.IGNORE_CASE)
-
-    /**
-     * "add milk please to the shopping list" and "put eggs thanks on the list": a politeness word between an add or put
-     * command's item and its list preposition. The word is not part of the item (the item is "milk").
-     */
-    private val MID_LIST_POLITE_RE = Regex(
-        """^((?:add|put|chuck|stick|bung|pop|toss)\s+.+?)\s+(?:please|pls|thanks|cheers)\s+((?:to|on|onto|into)\s+.+)$""",
+    private val THANKS_LEAD_RE = Regex(
+        """^(?:${politeAlternation(POLITE_TAIL_WORDS.filter { it.startsWith("thank") })})(?:,\s*(?:and\s+)?|\s+and\s+)""",
         RegexOption.IGNORE_CASE,
     )
-
-    /** The polite words a lead or trailing step strips. Shared with AnaphoricListAddResolver's per-item tails. */
-    val POLITE_TAIL_WORDS: List<String> = listOf("please", "pls", "thanks", "thank you")
 
     private val WHITESPACE_RE = Regex("""\s+""")
 
@@ -80,7 +84,7 @@ object RouterLeads {
      * "play thanks", "turn on Mate", "I said sorry". The guard keeps the word in the matching copy as well.
      */
     private val BINDING_WORDS = setOf(
-        "my", "for", "the", "nah", "is", "was", "are", "am", "be", "called", "named", "album", "say", "says", "said", "saying",
+        "my", "for", "the", "nah", "is", "was", "are", "am", "be", "called", "named", "album", "song", "track", "single", "playlist", "say", "says", "said", "saying",
         "call", "ring", "phone", "text", "play", "to", "a", "an", "of", "with", "and", "your", "his", "her", "our",
         "their", "i'm", "i’m",
     )
@@ -114,7 +118,6 @@ object RouterLeads {
             if (POLITE_QUESTION_LEAD_RE.containsMatchIn(match.value)) polite = true
             current = stripWake(rest)
         }
-        current = MID_LIST_POLITE_RE.replace(current, "$1 $2")
         return Result(text = current, politeQuestion = polite)
     }
 
