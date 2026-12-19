@@ -1138,19 +1138,52 @@ class RouterFramesTest {
             assertUngatedFallThrough(input)
         }
 
+        /** Joined (#2634 review round 2): the timer runs, and the remind-that clause goes to the model as a clause, not dropped. */
         @Test
-        fun `a remind-that clause in a joined request is skipped and the timer still runs`() {
+        fun `a remind-that clause in a joined request goes to the model as its own clause and the timer still runs`() {
             val result = router.route("set a timer for 10 minutes and remind me that the oven is on")
-            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "set_timer",
-                "the timer must still run, got $result")
+            assertTrue(result is RouteResult.Clauses, "joined remind-that must be a Clauses result, got $result")
+            val clauses = (result as RouteResult.Clauses).clauses
+            assertEquals(2, clauses.size, "two clauses: the timer and the remind-that clause")
+            assertTrue(clauses[0].result is RouteResult.RegexMatch && (clauses[0].result as RouteResult.RegexMatch).intent.intentName == "set_timer")
+            assertTrue(clauses[1].result is RouteResult.FallThrough && (clauses[1].result as RouteResult.FallThrough).frame == null,
+                "the remind-that clause must fall through to the model, got ${clauses[1].result}")
             assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
         }
 
         @Test
-        fun `a remind-that clause after a timer never sets an alarm`() {
+        fun `a remind-that clause after a timer never sets an alarm and the statement reaches the model`() {
             val result = router.route("set a timer for 10 minutes then remind me that I set an alarm for 7")
-            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "set_timer",
-                "the timer must run and the embedded alarm must not, got $result")
+            assertTrue(result is RouteResult.Clauses, "joined remind-that must be a Clauses result, got $result")
+            val clauses = (result as RouteResult.Clauses).clauses
+            assertTrue(clauses.none { c -> (c.result as? RouteResult.RegexMatch)?.intent?.intentName == "set_alarm" || c.result is RouteResult.NeedsSlot },
+                "no alarm may be set or asked for, got $result")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} never opens a set_alarm slot (#2634 review round 2)")
+        @ValueSource(
+            strings = [
+                "don't forget to remind me that I set an alarm for 7",
+                "remember to remind me that I set an alarm for 7",
+                "I need you to remind me that I set an alarm for 7",
+                "remind me, that I set an alarm for 7",
+                "can you remind me, that I set an alarm for 7",
+            ],
+        )
+        fun `remind-that with a lead or a comma never routes its embedded alarm`(input: String) {
+            val result = router.route(input)
+            assertTrue(result !is RouteResult.NeedsSlot && result !is RouteResult.RegexMatch,
+                "'$input' must not route its command, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a remind-that clause inside a larger request never routes its embedded command`() {
+            val result = router.route("tell me a joke and then remind me that I set an alarm for 7")
+            assertTrue(result !is RouteResult.NeedsSlot && result !is RouteResult.RegexMatch,
+                "the embedded alarm must not route, got $result")
+            assertTrue(spy.calls.none { it.contains("remind", ignoreCase = true) },
+                "the remind-that text must never reach the classifier: ${spy.calls}")
         }
 
         @Test

@@ -147,10 +147,28 @@ internal object RouterFrames {
     )
 
     /** Frame 5 head for "remind me that <statement>" (#2744): a memory or a fall-through, never a command. */
-    private val REMIND_THAT_HEAD_RE = Regex("""^remind\s+(?:me|us)\s+that\b""", RegexOption.IGNORE_CASE)
+    private val REMIND_THAT_HEAD_RE = Regex(
+        """^$REMIND_THAT_LEADS(?:remind\s+(?:me|us)\s*,?\s*that\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The remind-that clause anywhere in a text (after a separator, or inside a larger request). */
+    private val REMIND_THAT_ANYWHERE_RE = Regex("""\bremind\s+(?:me|us)\s*,?\s*that\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [text] holds a "remind me that" clause anywhere (#2634 review round 2): its embedded command never routes. */
+    fun containsRemindThat(text: String): Boolean = REMIND_THAT_ANYWHERE_RE.containsMatchIn(text)
 
     /** True when [clause] starts with "remind me that" (after an adjunct): a framed statement (#2744). */
     fun isRemindThat(clause: String): Boolean = REMIND_THAT_HEAD_RE.containsMatchIn(withoutAdjunct(clause).trim())
+
+    /**
+     * The lead words that may come before "remind me that" (#2634 review round 2): "don't forget to", "remember to",
+     * "I need you to", "can / could / would you", "please", "Jandal", "hey" and the connectors. Each is optional and may
+     * repeat, so a lead the router already strips and one it does not are both covered by one pattern.
+     */
+    private const val REMIND_THAT_LEADS =
+        "(?:(?:(?:don['’]?t\\s+forget|remember|i\\s+need\\s+you|(?:can|could|would|will)\\s+you|please|jandal|hey|so|and|then|ok|okay|um|to)" +
+            "(?:\\s+to)?\\s*,?\\s+)*)"
 
     /** The debug-only settings key that bypasses the frame steps (ADR-0023 migration). Set to 1 with adb to compare. */
     const val BYPASS_SETTING = "jandal_router_frames_bypass"

@@ -6139,13 +6139,14 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A negated clause ("don't cancel it") never runs and is not handed to the model: it is dropped.
-        // A "remind me that <statement>" clause (#2744) is skipped like a negated clause, and its embedded command never runs;
-        // the other clauses run (#2634 review, HIGH). It is not added to `skipped`, so no "I won't remind" line is said.
+        // A "remind me that <statement>" clause (#2744) is not run and not dropped (#2634 review round 2): it stays as a
+        // fall-through clause, so ClauseTurnRunner hands its text to the model, as it hands any clause the router cannot
+        // route. Its embedded command never routes (the clause result is a fall-through with no intent).
         val remindThat = parts.indices.filter { RouterFrames.isRemindThat(parts[it]) }.toSet()
-        val kept = parts.indices.filter { it !in remindThat && (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
+        val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
-        if (kept.any { results[it] is RouteResult.FallThrough }) return null
+        if (kept.any { it !in remindThat && results[it] is RouteResult.FallThrough }) return null
         // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
         if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
@@ -6722,6 +6723,9 @@ class QuickIntentRouter(
                     messageFrameRoute(trimmed)?.let { return it }
                     noteOrListFrameRoute(trimmed)?.let { return it }
                     conditionalFrameRoute(trimmed)?.let { return it }
+                    // #2634 review round 2: a larger request with a "remind me that" clause that no clause split took falls
+                    // through whole. The embedded command is never matched by the sentence-wide patterns.
+                    if (RouterFrames.containsRemindThat(trimmed)) return RouteResult.FallThrough(input = trimmed)
                 }
             }
         }
