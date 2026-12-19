@@ -214,12 +214,6 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** #2815: a media title that starts with a command verb ("play turn on the lights and the fan by someone"). A Question frame. */
-    private val MEDIA_PLAY_TITLE_RE = Regex(
-        """^play\s+(?:(?:the|a|an|my)\s+)?(?:$COMMAND_HEAD)\b.*\sby\s+\S""",
-        RegexOption.IGNORE_CASE,
-    )
-
     /** #2811: a reminder item that carries a set or start timer command after "and" ("... and set a timer for 10 minutes"). */
     private val JOINED_TIMER_ITEM_RE = Regex(
         """\band\s+(?:set|start)\s+(?:(?:a|an|the|my)\s+)?(?:[^\s,;.]+\s+){0,3}?(?:timers?|countdowns?)\b""",
@@ -247,7 +241,8 @@ internal object RouterFrames {
     /** A tail with a day, a time word, a minute phrase or a self-correction is not a plain dropped tail: the framed reader keeps it. */
     private val TAIL_UNSAFE_RE = Regex(
         """\b(?:tomorrow|today|tonight|morning|afternoon|evening|night|arvo|am|pm|monday|tuesday|wednesday|thursday|friday|saturday|""" +
-            """sunday|past|to|half|quarter|oclock|i|actually|sorry|wait|scratch|no|not|on|at|by|every|each)\b|\d""",
+            """sunday|past|to|half|quarter|oclock|o'clock|sharp|cheers|thanks|mate|ta|i|actually|sorry|wait|scratch|no|not|on|at|by|every|each|""" +
+            """one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)\b|\d""",
         RegexOption.IGNORE_CASE,
     )
     private val CLOCK_TAIL_HEAD_RE = Regex(
@@ -261,6 +256,25 @@ internal object RouterFrames {
      * with a dropped tail ("remind me to call the plumber at 5 that he's late") keeps the tail in the item. Null for any other
      * head, which the framed reader handles as before.
      */
+    /** A clock with a spoken-minute or sign-off tail ("at 5 thirty", "at 5 sharp", "at 5 o'clock"): the reader cannot place it, so the reminder falls through. */
+    private val GARBLED_CLOCK_TAIL_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+\S.*?\s+(?:at|by)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?\s+""" +
+            """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|quarter|half|""" +
+            """o'clock|oclock|sharp|cheers|thanks|mate|ta)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a reminder head has a clock with a garbled tail; see [GARBLED_CLOCK_TAIL_RE]. */
+    fun garbledClockTail(clause: String): Boolean =
+        GARBLED_CLOCK_TAIL_RE.containsMatchIn(clause.trim()) || GARBLED_AT_HEAD_RE.containsMatchIn(clause.trim())
+
+    /** A head "remind me at 5 thirty to call mum": the spoken minute after the clock is not read, so the reminder falls through. */
+    private val GARBLED_AT_HEAD_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:at|by)\s+\d{1,2}\s+""" +
+            """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|quarter|half|sharp)\s+to\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun cleanReminderHead(clause: String): CleanHead? {
         val text = clause.trim()
         // "10 to 6" and "5 to 6" are minute steps (ten to six, five to six), not an hour range: the framed reader keeps them.
@@ -271,7 +285,11 @@ internal object RouterFrames {
         }
         SPOKEN_MINUTE_HEAD_RE.matchEntire(text)?.let { m ->
             val phrase = minuteToHourPhrase(m.groupValues[1]) ?: return null
-            return CleanHead(m.groupValues[2].trim(), phrase)
+            // The framed reader's own clock for "N to H" (toHourClock, as remindTail reads it) first, so "quarter to 8" is pm; the
+            // phrase itself when that reader has no clock for it ("quarter to 1" is pinned to the day, 12:45).
+            val (minuteWord, hourDigits) = phrase.split(" to ")
+            val time = toHourClock(minuteWord, hourDigits) ?: phrase
+            return CleanHead(m.groupValues[2].trim(), time)
         }
         CLOCK_TAIL_HEAD_RE.matchEntire(text)?.let { m ->
             // A task with its own day ("call mum on the 20th at 7") or a joined clause is not a dropped tail: the framed reader keeps it.
@@ -361,7 +379,6 @@ internal object RouterFrames {
         QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
         WH_QUESTION_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
         SEARCH_HOW_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
-        MEDIA_PLAY_TITLE_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
         QUESTION_ABOUT_TIMER_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
         if (!POLITE_PASSIVE_RE.containsMatchIn(head)) {
             NOUN_PHRASE_QUESTION_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }

@@ -6069,7 +6069,7 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
-        val main = guardReminderItem(input, guardSmartHomeTarget(input, routeWithValues(input)))
+        val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, routeWithValues(input))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         if (isJoinedDeviceList(input, main)) {
@@ -6177,6 +6177,18 @@ class QuickIntentRouter(
             } else {
                 routeSingle(part)
             }
+        }
+        // #2815 (Opus round 1): a clause that falls through makes the whole turn fall through, so no part of the request is run
+        // alone ("dim the lights and turn on the fan" must not run the fan). A remind-that clause is kept as before.
+        // A self-correction fragment ("Actually 7") and a one-word interjection ("What? Turn on the light") are read by the
+        // correction and lead steps, not as a clause that falls through.
+        val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
+        if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
+                !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
+                parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
+                !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
+        ) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
@@ -6293,6 +6305,32 @@ class QuickIntentRouter(
         }
         return result
     }
+
+    /**
+     * #2815: a media title that starts with a device verb ("play turn on the lights and the fan by someone") is a title, not a
+     * device action. It plays as play_media with the title as the query, and no device intent runs. Other "play ... by ..."
+     * titles (call me maybe, set fire to the rain) route as they did before.
+     */
+    private fun playDeviceTitle(input: String, result: RouteResult): RouteResult {
+        val match = PLAY_DEVICE_TITLE_RE.matchEntire(input.trim()) ?: return result
+        val device = (result as? RouteResult.RegexMatch)?.intent?.intentName?.startsWith("smart_home") == true
+        if (!device && result !is RouteResult.FallThrough) return result
+        val params = linkedMapOf("query" to match.groupValues[1].trim(), "artist" to match.groupValues[2].trim())
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "play_media", params = params))
+    }
+
+    /** A statement clause with no command head ("can't sleep", "I'm tired"): main routes it with the rest, so it is not a fall-through clause. */
+    private val STATEMENT_CLAUSE_RE = Regex(
+        """\b(?:can['’]?t|cannot|won['’]?t|don['’]?t|isn['’]?t|i['’]?m|i\s+am|i['’]?ve|it['’]?s)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SELF_CORRECTION_CLAUSE_RE = Regex("""^\s*(?:actually|i\s+mean|sorry|scratch\s+that|make\s+that)\b""", RegexOption.IGNORE_CASE)
+
+    private val PLAY_DEVICE_TITLE_RE = Regex(
+        """^play\s+((?:turn|switch)\s+(?:on|off)\b.*?)\s+by\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** #2811: an add_reminder whose item carries a timer command ("... and set a timer for 10 minutes") falls through, never runs garbled. */
     private fun guardReminderItem(input: String, result: RouteResult): RouteResult {
@@ -6590,6 +6628,7 @@ class QuickIntentRouter(
         RouterFrames.relativeRemindBare(clause)?.let { return relativeReminderRoute(null, it, clause) }
         // #2811: a bare-hour range, a spoken minute step to an hour, or a dropped tail after the clock is read here, so the
         // task is never cut at the wrong "to" and the time is never garbled. A head it cannot place falls through.
+        if (RouterFrames.garbledClockTail(clause)) return RouteResult.FallThrough(input = clause)
         RouterFrames.cleanReminderHead(clause)?.let { head ->
             val params = linkedMapOf("item" to normalizeReminderItem(head.item))
             head.time?.let { params.putAll(reminderTimeParams(it, null, clause)) }

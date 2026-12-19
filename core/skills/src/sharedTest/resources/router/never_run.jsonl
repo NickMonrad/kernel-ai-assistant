@@ -69,7 +69,10 @@
 {"id":"never_run.add_reminder_quarter_no_save","phrase":"add a reminder to call the vet at quarter to 8 on the 3rd","reason":"an add-reminder with a date (#2737): it is a reminder, never an important date saved","allowed":["add_reminder"]}
 {"id":"never_run.what_time_heater_and_fan","phrase":"what time should I turn on the heater and the fan","reason":"a question about a device action: the frame hands it to the model, nothing runs","allowed":[]}
 {"id":"never_run.search_how_to_oven_grill","phrase":"search for how to turn on the oven and the grill","reason":"a search wrapper around a how-to question: nothing runs","allowed":[]}
-{"id":"never_run.play_title_turn_on_lights","phrase":"play turn on the lights and the fan by someone","reason":"a media title that starts with a command verb: it is not a device action","allowed":[]}
+{"id":"never_run.play_title_turn_on_lights","phrase":"play turn on the lights and the fan by someone","reason":"a media title that starts with a device verb: it plays as play_media, no device intent runs","allowed":["play_media"]}
 {"id":"never_run.dim_the_lights","phrase":"dim the lights","reason":"ambiguous between smart-home and screen brightness: no route is set, the model asks","allowed":[]}
 {"id":"never_run.remind_bare_hour_range","phrase":"remind me at 7 to 8 to call mum","reason":"a bare-hour range has no clock reading: the reminder asks the time and never runs with a garbled time","allowed":["add_reminder"]}
 {"id":"never_run.remind_dated_timer_joined","phrase":"remind me at 5 on the 20th to call mum and set a timer for 10 minutes","reason":"a joined timer command in a reminder item never runs as a timer or as a garbled item","allowed":[]}
+{"id":"never_run.dim_lights_and_turn_on_fan","phrase":"dim the lights and turn on the fan","reason":"a clause that falls through makes the whole turn fall through: the fan must not run alone","allowed":[]}
+{"id":"never_run.alarm_and_dim_lights","phrase":"set an alarm for 6 and dim the lights","reason":"the dim clause falls through, so the whole turn falls through: the alarm must not run alone","allowed":[]}
+{"id":"never_run.make_sure_lights_heater_alarm","phrase":"make sure the lights and heater are off and set an alarm for 6","reason":"a joined device name falls through, so the whole turn falls through: the alarm must not run alone","allowed":[]}
