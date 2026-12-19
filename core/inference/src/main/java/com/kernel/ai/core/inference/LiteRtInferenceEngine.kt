@@ -176,6 +176,13 @@ internal fun isNoCallbackPassTimedOut(
     limitMs: Long = PASS_NO_CALLBACK_TIMEOUT_MS,
 ): Boolean = visibleChunks == 0 && nowMs - silentSinceMs >= limitMs
 
+/**
+ * Silence limit for a pass with no visible text (#2833). Before the send's first callback, prefill is silent, so the limit
+ * adds the send's prefill allowance (#2591). After a callback, the plain bound applies. An override drops the allowance.
+ */
+internal fun noCallbackLimitMs(callbackSinceSend: Boolean, prefillAllowanceMs: Long): Long =
+    PASS_NO_CALLBACK_TIMEOUT_MS + if (callbackSinceSend) 0L else prefillAllowanceMs
+
 /** Debug-only override for [PASS_IDLE_AFTER_TEXT_MS], read from Settings.Global like [DEBUG_THINKING_WALL_CLOCK_SETTING] (#2595). */
 private const val DEBUG_IDLE_AFTER_TEXT_SETTING = "pr2595_idle_after_text_ms"
 
@@ -1276,8 +1283,9 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /**
      * The shared conversation the one-shot installed, or null. [cancelGeneration] cancels only this handle, never whatever
-     * [conversation] is at that moment (#2833). Set and cleared under [conversationCloseLock].
+     * [conversation] is at that moment (#2833). Set by the one-shot without a lock; read under [conversationCloseLock].
      */
+    @Volatile
     private var oneShotConversation: Conversation? = null
 
     /** Test seam: runs in [cancelGeneration] after it reads the one-shot id and before it takes the lock (#2833). */
@@ -1967,6 +1975,10 @@ class LiteRtInferenceEngine @Inject constructor(
             prefillAllowanceMs((chatConfig?.systemPrompt?.length ?: 0) + userMessage.length)
         }
         val lastCallbackMs = AtomicLong(start)
+        // True once a callback has arrived since the current send started. Before it, the send is still prefilling (#2833).
+        val callbackSinceSend = AtomicBoolean(false)
+        // Prefill allowance for the current send's silence bound: this pass's prompt, then the tool result on a continuation.
+        val noCallbackAllowanceMs = AtomicLong(sendAllowanceMs)
         // When the last visible token was emitted, or when a tool finished (#2595). The idle cut after text is measured from this.
         val lastVisibleMs = AtomicLong(start)
         val idleAfterTextMs = idleAfterTextOverrideMs ?: debugIdleAfterTextMs() ?: PASS_IDLE_AFTER_TEXT_MS
@@ -2147,6 +2159,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         visibleChunks = visibleChunkCount.get(),
                         silentSinceMs = maxOf(lastCallbackMs.get(), sendStartedMs.get()),
                         nowMs = now,
+                        limitMs = noCallbackLimitMs(callbackSinceSend.get(), noCallbackAllowanceMs.get()),
                     ) -> "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_callback"
                     // A side-effecting tool ran: the char budget and thought clock stay off, so a cut cannot make the
                     // blank-response retry run the tool again. Only the send timeout ends the pass, with the tool's result (#2591).
@@ -2184,6 +2197,8 @@ class LiteRtInferenceEngine @Inject constructor(
                 fedCharsBeforeVisible.set(0)
                 thinkingStartedMs.set(-1L)
                 sendStartedMs.set(System.currentTimeMillis())
+                callbackSinceSend.set(false)
+                noCallbackAllowanceMs.set(sendAllowanceMs)
                 lastTracedFedChars = 0
                 val settled = CompletableDeferred<Unit>()
                 sendSettled.set(settled)
@@ -2285,6 +2300,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                         // does not count against the continuation's timeout (#2591). The clock restarts
                                         // before the flag clears, so a cut check never sees a stale start with the flag down.
                                         sendStartedMs.set(System.currentTimeMillis())
+                                        callbackSinceSend.set(false)
+                                        noCallbackAllowanceMs.set(if (prefillOverridden) 0L else prefillAllowanceMs(toolResultChars))
                                         // The idle clock restarts too: the time a tool ran is not silence (#2595).
                                         lastVisibleMs.set(System.currentTimeMillis())
                                         // The continuation's first visible token gets the prefill allowance for the tool response (#2603, M2).
@@ -2310,6 +2327,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
                                     lastCallbackMs.set(System.currentTimeMillis())
+                                    callbackSinceSend.set(true)
                                     if (visibleChunkCount.get() == 0) {
                                         val addedChars = fedCharsForCallback(channelDelta, raw)
                                         val fed = fedCharsBeforeVisible.addAndGet(addedChars)
@@ -2566,15 +2584,12 @@ class LiteRtInferenceEngine @Inject constructor(
         }
     }.flowOn(LlmDispatcher)
 
-    /** Sets [oneShotConversation] under [conversationCloseLock], so a one-shot cancel never reads a half-updated handle (#2833). */
+    /**
+     * Sets [oneShotConversation]. No lock: a blocking lock here would hang the one-shot on LlmDispatcher while it holds
+     * generationMutex, if a native close holds the close lock (#2562). [cancelGeneration] re-checks the handle under the lock.
+     */
     private fun setOneShotConversation(conv: Conversation?) {
-        val lock = conversationCloseLock
-        lock.lock()
-        try {
-            oneShotConversation = conv
-        } finally {
-            lock.unlock()
-        }
+        oneShotConversation = conv
     }
 
     override fun cancelGeneration() {

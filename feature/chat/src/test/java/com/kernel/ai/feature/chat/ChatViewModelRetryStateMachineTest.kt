@@ -526,11 +526,29 @@ class ChatViewModelRetryStateMachineTest {
             viewModel.sendMessage()
             advanceUntilIdle()
 
-            assertEquals(
-                "I wasn't able to complete that action — please try again, or try phrasing it differently.",
-                savedContents.last(),
-            )
+            assertEquals("Sorry, I ran into an error.", savedContents.last())
         }
+
+    @Test
+    fun `#2833 partial text before a close with no Complete is kept as the reply`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "tell me a fun fact about kiwi birds",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Thinking("considering kiwi facts"))
+            emit(GenerationResult.Token("Kiwis are flightless birds."))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("tell me a fun fact about kiwi birds")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("Kiwis are flightless birds.", savedContents.last())
+    }
 
     @Test
     fun `#2609 bare query_wikipedia call on a non-tool-query turn is never shown raw`() = runTest(dispatcher) {
