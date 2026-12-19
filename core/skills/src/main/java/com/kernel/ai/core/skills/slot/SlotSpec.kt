@@ -31,22 +31,22 @@ data class SlotSpec(
 }
 
 /**
- * The joining word for a reminder item (#2810): "to" by default, so a verb phrase ("call mum", "stretch") reads
- * "remind you to {item}" as it always has. "about" only for a clear noun phrase: an item that opens with an article
- * or possessive ("the dentist", "my appointment"), with the word "that" ("that I called the vet"), or whose head noun
- * is a common reminder noun ("dentist", "phone bill", "the bins"). The item text is never rewritten — only the
- * joining word changes. Plain string checks only, so it is ICU-safe.
+ * The joining word for a reminder item (#2810): "to" by default, so a verb phrase ("call mum", "stretch",
+ * "pay the phone bill") reads "remind you to {item}" as it always has. "about" only for a clear noun phrase:
+ * an item that opens with an article or possessive ("the dentist", "my appointment") or with the word "that"
+ * ("that I called the vet"), or a one- or two-word item whose head noun is a common reminder noun ("dentist",
+ * "phone bill", "vet appointment") unless it opens with a verb ("pay rent", "book flight"). The item text is
+ * never rewritten — only the joining word changes. Plain string checks only, so it is ICU-safe.
  */
 fun reminderItemJoiningWord(item: String): String {
     val words = item.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     val first = words.firstOrNull()?.lowercase()?.trimEnd(',', '.', '!', '?').orEmpty()
-    // The head noun of a noun phrase is its last word: "phone bill", "vet appointment", "budget meeting".
     val head = words.lastOrNull()?.lowercase()?.trimEnd(',', '.', '!', '?').orEmpty()
-    return if (first == "that" || first in REMINDER_NOUN_DETERMINERS || head in REMINDER_NOUN_ITEMS) {
-        "about"
-    } else {
-        "to"
-    }
+    // (a) An article, possessive or "that" opens a noun phrase.
+    if (first == "that" || first in REMINDER_NOUN_DETERMINERS) return "about"
+    // (b) A short item whose head noun is a common reminder noun, unless it opens with a verb.
+    if (words.size in 1..2 && head in REMINDER_NOUN_ITEMS && first !in REMINDER_LEADING_VERBS) return "about"
+    return "to"
 }
 
 /** Articles and possessives that open a noun phrase, so the question reads "remind you about {item}". */
@@ -54,7 +54,16 @@ private val REMINDER_NOUN_DETERMINERS = setOf(
     "the", "a", "an", "my", "our", "your", "his", "her", "their",
 )
 
-/** Common reminder nouns: an item that is one of these, or whose head noun is one, reads "about". */
+/**
+ * Verbs a short reminder item may open with, so "pay rent" and "book flight" stay verb phrases ("to"). "phone" is
+ * deliberately absent: in "phone bill" it is a noun modifier, and the pinned test reads "phone bill" as "about".
+ */
+private val REMINDER_LEADING_VERBS = setOf(
+    "call", "ring", "text", "email", "pay", "book", "see", "visit", "take", "cancel", "renew", "check", "feed",
+    "walk", "collect", "pick",
+)
+
+/** Common reminder nouns: a short item that is one of these, or whose head noun is one, reads "about". */
 private val REMINDER_NOUN_ITEMS = setOf(
     "dentist", "doctor", "appointment", "meeting", "bins", "rubbish", "recycling", "birthday", "anniversary",
     "bill", "rent", "flight", "haircut", "physio", "vet", "school", "work",

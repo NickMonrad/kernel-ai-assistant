@@ -171,4 +171,31 @@ class IntentContractRegistryTest {
         assertNotNull(slot)
         assertEquals("What time should I remind you about dentist?", slot!!.buildPrompt(mapOf("item" to "dentist")))
     }
+
+    @Test
+    fun `reminder time question keeps to for verb phrases that end in a reminder noun`() {
+        // The head-noun check must not catch verb phrases: "pay the phone bill", "call the dentist", "book the vet".
+        for (item in listOf("pay the phone bill", "call the dentist", "book the vet")) {
+            val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to item))
+            assertNotNull(slot)
+            assertEquals(
+                "What time should I remind you to $item?",
+                slot!!.buildPrompt(mapOf("item" to item)),
+                item,
+            )
+        }
+    }
+
+    @Test
+    fun `reminder time question reads about for short noun phrases`() {
+        for (item in listOf("the bins", "vet appointment")) {
+            val slot = registry.nextMissingSlot("add_reminder", mapOf("item" to item))
+            assertNotNull(slot)
+            assertEquals(
+                "What time should I remind you about $item?",
+                slot!!.buildPrompt(mapOf("item" to item)),
+                item,
+            )
+        }
+    }
 }
