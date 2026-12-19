@@ -6069,12 +6069,12 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
+        val main = guardSmartHomeTarget(input, routeWithValues(input))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
-        // whole turn goes to the model, so no part of the request is dropped.
-        if (JOINED_OBJECT_LIST_RE.containsMatchIn(input)) {
+        // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
+        if (isJoinedDeviceList(input, main)) {
             RouteResult.FallThrough(input = input.trim())
         } else {
-            val main = guardSmartHomeTarget(input, routeWithValues(input))
             payloadCommandBlock(input, main) ?: main
         }
     } catch (_: StackOverflowError) {
@@ -6092,6 +6092,14 @@ class QuickIntentRouter(
      */
     private fun correctedTimeRoute(input: String): RouteResult? {
         val corrected = RouterCorrections.resolve(input)
+        // #2749 review: a time correction whose rest is ambiguous ("6 actually 7 at 8 pm", "7 for work") is not applied, and the
+        // uncorrected value must not run either. Only an alarm, timer or reminder falls through; other intents keep their route.
+        if (RouterCorrections.declines(corrected)) {
+            val plain = routeSingleUncorrected(input)
+            val plainName = (plain as? RouteResult.RegexMatch)?.intent?.intentName
+                ?: (plain as? RouteResult.NeedsSlot)?.intent?.intentName
+            return if (plainName in SELF_CORRECTED_TIME_INTENTS) RouteResult.FallThrough(input = input.trim()) else null
+        }
         if (corrected == input.trim()) return null
         val routed = routeSingleUncorrected(corrected)
         // #2749: a corrected relative reminder that still needs its item ("remind me in 15 minutes") is a question, not a run,
@@ -6295,9 +6303,27 @@ class QuickIntentRouter(
         """\b(?:turn|switch|put|shut)\s+(?:on\s+|off\s+)?(?:(?:the|my|that|this)\s+)?\w+(?:\s+\w+)?\s+and\s+""" +
             """(?!(?:call|text|message|remind|set|add|open|play|send|take|tell|ring|check|start|stop|cancel|find|search|book|""" +
             """dial|note|remember|navigate|show|read|write|email|buy|get|wake|snooze|delete|create|convert|calculate|""" +
-            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock)\b)(?:(?:the|my|that|this|a|an)\s+)?\w+""",
+            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock|turn)\b)(?:(?:the|my|that|this|a|an)\s+)?\w+""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Device and toggle intents that a joined object list must not drop a part of (#2742 review). */
+    private val JOINED_DEVICE_INTENTS = setOf("set_volume", "cancel_alarm")
+
+    /**
+     * #2742 review: the joined-list check applies only to a device or toggle route. A payload (a text, a note, a reminder, a
+     * list item) keeps its words, so its route is never blocked here.
+     */
+    private fun isJoinedDeviceList(input: String, result: RouteResult): Boolean {
+        val name = when (result) {
+            is RouteResult.RegexMatch -> result.intent.intentName
+            is RouteResult.NeedsSlot -> result.intent.intentName
+            else -> return false
+        }
+        if (name in PAYLOAD_OUTPUT_INTENTS) return false
+        val device = name.startsWith("smart_home_") || name.startsWith("toggle_") || name in JOINED_DEVICE_INTENTS
+        return device && JOINED_OBJECT_LIST_RE.containsMatchIn(input)
+    }
 
     /** Intents that a payload frame itself produces (a reminder, a list or memory entry, a draft). They never count as a run. */
     private val PAYLOAD_OUTPUT_INTENTS = setOf("add_reminder", "add_to_list", "save_memory", "save_important_date", "create_note", "send_sms", "forget_memory")

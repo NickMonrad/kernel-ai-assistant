@@ -94,6 +94,22 @@ internal object RouterCorrections {
     }
 
     /**
+     * True when [input] still holds a correction that [resolve] declines: a marker, a value and a time slot line up, but the
+     * rest of the correction is ambiguous ("6 actually 7 at 8 pm"). The caller falls through; the uncorrected value never runs.
+     */
+    fun declines(input: String): Boolean {
+        val text = input.trim()
+        if (text.length > RouterClauses.PASTE_CHARS) return false
+        val marker = MARKER_RE.findAll(text).lastOrNull() ?: return false
+        val head = text.substring(0, marker.range.first).trimEnd(',', ';', '.')
+        val tail = text.substring(marker.range.last + 1).trim()
+        val correction = CORRECTION_RE.matchEntire(tail) ?: return false
+        SLOT_AT_END_RE.find(head) ?: return false
+        val rest = correction.groupValues[4].trim().trim(',', ';', '.', '!', '?').trim()
+        return REST_AMBIGUOUS_RE.containsMatchIn(rest)
+    }
+
+    /**
      * [input] with each self-correction of a time slot applied. Input with no marker, a tail that does not start with a
      * value, or a marker with no time slot before it comes back unchanged (trimmed). Input over [RouterClauses.PASTE_CHARS]
      * is returned unchanged: it is a paste, not a dictated command.
