@@ -177,11 +177,12 @@ internal fun isNoCallbackPassTimedOut(
 ): Boolean = visibleChunks == 0 && nowMs - silentSinceMs >= limitMs
 
 /**
- * Silence limit for a pass with no visible text (#2833). Before the send's first callback, prefill is silent, so the limit
- * adds the send's prefill allowance (#2591). After a callback, the plain bound applies. An override drops the allowance.
+ * Silence limit for a pass with no visible text (#2833). Before the send's first callback, prefill is silent (tool
+ * declarations and the prompt), so the limit is the existing send timeout [sendTimeoutMs]: the cut never fires earlier
+ * than the old send timeout during prefill. After a callback, the plain [PASS_NO_CALLBACK_TIMEOUT_MS] applies.
  */
-internal fun noCallbackLimitMs(callbackSinceSend: Boolean, prefillAllowanceMs: Long): Long =
-    PASS_NO_CALLBACK_TIMEOUT_MS + if (callbackSinceSend) 0L else prefillAllowanceMs
+internal fun noCallbackLimitMs(callbackSinceSend: Boolean, sendTimeoutMs: Long): Long =
+    if (callbackSinceSend) PASS_NO_CALLBACK_TIMEOUT_MS else sendTimeoutMs
 
 /** Debug-only override for [PASS_IDLE_AFTER_TEXT_MS], read from Settings.Global like [DEBUG_THINKING_WALL_CLOCK_SETTING] (#2595). */
 private const val DEBUG_IDLE_AFTER_TEXT_SETTING = "pr2595_idle_after_text_ms"
@@ -1977,8 +1978,6 @@ class LiteRtInferenceEngine @Inject constructor(
         val lastCallbackMs = AtomicLong(start)
         // True once a callback has arrived since the current send started. Before it, the send is still prefilling (#2833).
         val callbackSinceSend = AtomicBoolean(false)
-        // Prefill allowance for the current send's silence bound: this pass's prompt, then the tool result on a continuation.
-        val noCallbackAllowanceMs = AtomicLong(sendAllowanceMs)
         // When the last visible token was emitted, or when a tool finished (#2595). The idle cut after text is measured from this.
         val lastVisibleMs = AtomicLong(start)
         val idleAfterTextMs = idleAfterTextOverrideMs ?: debugIdleAfterTextMs() ?: PASS_IDLE_AFTER_TEXT_MS
@@ -2153,14 +2152,6 @@ class LiteRtInferenceEngine @Inject constructor(
                     limitMs = wallClockMs + sendAllowanceMs,
                 )
                 val reason = when {
-                    // Silent since the later of the last callback and the send start, with no visible text: end the pass (#2833).
-                    // A tool's execution holds the watchdog off through toolInFlight, so a long tool is not cut.
-                    isNoCallbackPassTimedOut(
-                        visibleChunks = visibleChunkCount.get(),
-                        silentSinceMs = maxOf(lastCallbackMs.get(), sendStartedMs.get()),
-                        nowMs = now,
-                        limitMs = noCallbackLimitMs(callbackSinceSend.get(), noCallbackAllowanceMs.get()),
-                    ) -> "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_callback"
                     // A side-effecting tool ran: the char budget and thought clock stay off, so a cut cannot make the
                     // blank-response retry run the tool again. Only the send timeout ends the pass, with the tool's result (#2591).
                     sideEffectToolRan.get() ->
@@ -2177,6 +2168,19 @@ class LiteRtInferenceEngine @Inject constructor(
                         if (thinkingEnabledForGeneration) "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_thought"
                         else "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_visible_text"
                     else -> null
+                } ?: if (
+                    // Silent past the bound with no visible text (#2833). It is the fallback, so the existing reasons above keep
+                    // their names. Before the first callback the limit is the old send timeout; after one, the plain 30 s.
+                    isNoCallbackPassTimedOut(
+                        visibleChunks = visibleChunkCount.get(),
+                        silentSinceMs = maxOf(lastCallbackMs.get(), sendStartedMs.get()),
+                        nowMs = now,
+                        limitMs = noCallbackLimitMs(callbackSinceSend.get(), sendTimeoutMs = wallClockMs + sendAllowanceMs),
+                    )
+                ) {
+                    "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_callback"
+                } else {
+                    null
                 }
                 // A refused cut keeps the watchdog running: the next tick checks again (#2603 review H2).
                 if (reason != null && cutRunawayThinking(stream, reason)) return@launch
@@ -2198,7 +2202,6 @@ class LiteRtInferenceEngine @Inject constructor(
                 thinkingStartedMs.set(-1L)
                 sendStartedMs.set(System.currentTimeMillis())
                 callbackSinceSend.set(false)
-                noCallbackAllowanceMs.set(sendAllowanceMs)
                 lastTracedFedChars = 0
                 val settled = CompletableDeferred<Unit>()
                 sendSettled.set(settled)
@@ -2301,7 +2304,6 @@ class LiteRtInferenceEngine @Inject constructor(
                                         // before the flag clears, so a cut check never sees a stale start with the flag down.
                                         sendStartedMs.set(System.currentTimeMillis())
                                         callbackSinceSend.set(false)
-                                        noCallbackAllowanceMs.set(if (prefillOverridden) 0L else prefillAllowanceMs(toolResultChars))
                                         // The idle clock restarts too: the time a tool ran is not silence (#2595).
                                         lastVisibleMs.set(System.currentTimeMillis())
                                         // The continuation's first visible token gets the prefill allowance for the tool response (#2603, M2).

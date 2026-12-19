@@ -85,26 +85,22 @@ class ThinkingBudgetTest {
     }
 
     @Test
-    fun `a long prompt with no callback yet is not cut at 31 s but is cut past its prefill allowance`() {
-        // #2833: prefill sends no callback until its first token, so the first-callback limit includes the prefill allowance.
+    fun `a prompt with tool declarations and no callback yet is not cut at 85 s`() {
+        // #2833 review: prefill before the first callback keeps the old send timeout, so ~1k tokens of tool declarations fit.
         val sendStart = 1_000_000L
-        val allowance = prefillAllowanceMs(promptChars = 60_000)
-        assertTrue(allowance > 1_000L, "the test needs a prompt whose prefill allowance exceeds 1 s")
-        val limit = noCallbackLimitMs(callbackSinceSend = false, prefillAllowanceMs = allowance)
-        assertFalse(isNoCallbackPassTimedOut(0, sendStart, sendStart + 31_000L, limitMs = limit))
-        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + limit, limitMs = limit))
+        val sendAllowance = prefillAllowanceMs(promptChars = 3_000)
+        val oldSendTimeout = THINKING_WALL_CLOCK_MS + sendAllowance
+        val limit = noCallbackLimitMs(callbackSinceSend = false, sendTimeoutMs = oldSendTimeout)
+        assertEquals(oldSendTimeout, limit, "the pre-callback limit must be the existing send timeout")
+        assertFalse(isNoCallbackPassTimedOut(0, sendStart, sendStart + 85_000L, limitMs = limit))
+        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + oldSendTimeout, limitMs = limit))
     }
 
     @Test
-    fun `after a callback the plain 30 s bound applies, and an override drops the prefill allowance`() {
+    fun `after a callback the plain 30 s bound applies`() {
         val sendStart = 1_000_000L
-        val allowance = prefillAllowanceMs(promptChars = 60_000)
-        // A callback has arrived: the plain bound applies even for a long prompt.
-        val afterCallback = noCallbackLimitMs(callbackSinceSend = true, prefillAllowanceMs = allowance)
-        assertEquals(PASS_NO_CALLBACK_TIMEOUT_MS, afterCallback)
-        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + 31_000L, limitMs = afterCallback))
-        // An override passes a zero allowance, so the plain bound applies before the first callback too.
-        val overridden = noCallbackLimitMs(callbackSinceSend = false, prefillAllowanceMs = 0L)
-        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + 31_000L, limitMs = overridden))
+        val limit = noCallbackLimitMs(callbackSinceSend = true, sendTimeoutMs = THINKING_WALL_CLOCK_MS + 60_000L)
+        assertEquals(PASS_NO_CALLBACK_TIMEOUT_MS, limit)
+        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + 31_000L, limitMs = limit))
     }
 }

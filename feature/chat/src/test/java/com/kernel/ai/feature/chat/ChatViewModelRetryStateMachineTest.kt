@@ -551,6 +551,27 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `#2833 partial tool confirmation closed with no Complete gets the error copy, not the text`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "set an alarm for 7am",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Thinking("setting the alarm"))
+            emit(GenerationResult.Token("I've set your alarm for 7am."))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("set an alarm for 7am")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("Sorry, I ran into an error.", savedContents.last())
+    }
+
+    @Test
     fun `#2609 bare query_wikipedia call on a non-tool-query turn is never shown raw`() = runTest(dispatcher) {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
