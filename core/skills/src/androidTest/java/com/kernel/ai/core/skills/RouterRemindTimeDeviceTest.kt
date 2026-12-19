@@ -47,6 +47,13 @@ class RouterRemindTimeDeviceTest {
         assertEquals("7am", RouterFrames.thatWhen("at 7 tomorrow morning").time)
         assertEquals("tomorrow", RouterFrames.thatWhen("at 7 tomorrow morning").day)
         assertEquals("5pm", RouterFrames.thatWhen("at 5pm").time)
+        // A spoken minute is asked, never read as its digit: "five past 5" is not 17:00, "ten to 6" is not 18:00.
+        assertNull(RouterFrames.thatWhen("at five past 5").time)
+        assertNull(RouterFrames.thatWhen("at ten to 6").time)
+        assertNull(RouterFrames.thatWhen("at 20 past 6").time)
+        assertNull(RouterFrames.thatWhen("this afternoon").time)
+        assertTrue(RouterFrames.hasPayloadTimeIdiom("call mum at ten to 6"))
+        assertFalse(RouterFrames.hasPayloadTimeIdiom("go to the shop at 5"))
         assertTrue(RouterFrames.isThatWhen("at 5"))
         assertFalse(RouterFrames.isThatWhen("to buy milk"))
     }

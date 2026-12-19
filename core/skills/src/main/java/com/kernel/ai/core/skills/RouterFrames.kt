@@ -357,7 +357,36 @@ internal object RouterFrames {
     fun hasDayPart(text: String): Boolean = REMIND_DAY_PART_RE.containsMatchIn(text)
 
     private val THAT_CLOCK_RE = Regex("""\b(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\b\.?)?""", RegexOption.IGNORE_CASE)
-    private val THAT_HALF_OR_QUARTER_RE = Regex("""\b(?:half|quarter)\b""", RegexOption.IGNORE_CASE)
+    private val THAT_IDIOM_RE = Regex("""\b(?:half|quarter|past|to)\b""", RegexOption.IGNORE_CASE)
+    private val THAT_NOON_RE = Regex("""\bnoon\b""", RegexOption.IGNORE_CASE)
+    private val THAT_MIDNIGHT_RE = Regex("""\bmidnight\b""", RegexOption.IGNORE_CASE)
+
+    private const val MINUTE_NUMBER =
+        "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty"
+
+    /**
+     * A number-word minute next to "past": "five past 5", "twenty past six". The digit alone would drop it, so the reminder asks
+     * (#2807 round 3). "5 past 7", "half past", "quarter to" and "N to H" keep their calendar readings in the to-form.
+     */
+    private val PAST_MINUTE_RE = Regex(
+        """\b(?:$MINUTE_NUMBER)\s+past\s+(?:\d{1,2}|$MINUTE_NUMBER)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a remind when holds a number-word "past" idiom (see [PAST_MINUTE_RE]): its time is asked. */
+    fun hasTimeIdiom(whenText: String?): Boolean = whenText != null && PAST_MINUTE_RE.containsMatchIn(whenText)
+
+    /**
+     * True when a task holds a number-word minute "past" ("five past 5", "twenty past six") or "half N" (4:30 or 5:30): the digit
+     * alone is not the time, so the reminder asks it (#2807 round 3). "5 past 7", "N to H" and "quarter to H" keep their calendar
+     * readings, as the to-form tests pin them.
+     */
+    private val PAYLOAD_TIME_IDIOM_RE = Regex(
+        """\b(?:$MINUTE_NUMBER)\s+past\s+(?:\d{1,2}|$MINUTE_NUMBER)\b|\bhalf\s+\d{1,2}\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun hasPayloadTimeIdiom(payload: String): Boolean = PAYLOAD_TIME_IDIOM_RE.containsMatchIn(payload)
 
     /**
      * The day and the time of a remind when on the statement heads (#2803). The time is null when the reminder must ask it:
@@ -368,9 +397,10 @@ internal object RouterFrames {
         val text = whenText?.lowercase()?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
         if (text.isEmpty()) return RemindWhen(null, null)
         val day = REMIND_DAY_FIND_RE.find(text)?.value?.lowercase()
-        if (THAT_HALF_OR_QUARTER_RE.containsMatchIn(text)) return RemindWhen(day, null)
-        if (text.contains("noon")) return RemindWhen(day, "noon")
-        if (text.contains("midnight")) return RemindWhen(day, "midnight")
+        // "half", "quarter", "five past 5", "ten to 6": a spoken minute the digit alone would drop (#2807 round 3).
+        if (THAT_IDIOM_RE.containsMatchIn(text)) return RemindWhen(day, null)
+        if (THAT_NOON_RE.containsMatchIn(text)) return RemindWhen(day, "noon")
+        if (THAT_MIDNIGHT_RE.containsMatchIn(text)) return RemindWhen(day, "midnight")
         val clocks = THAT_CLOCK_RE.findAll(text).toList()
         if (clocks.size != 1) return RemindWhen(day, null)
         val clock = clocks[0]
@@ -438,16 +468,20 @@ internal object RouterFrames {
     /** The day and the time of a remind "when" phrase, each null when absent. */
     class RemindWhen(val day: String?, val time: String?)
 
-    /** A when directly before "remind me" ("tomorrow at 7 remind me to …", "at 5pm, remind me to …"): group 1 the when, group 2 the rest. */
-    private val REMIND_LEAD_WHEN_RE = Regex("""^($REMIND_WHEN)(?:,\s*|\s+)(remind\s+(?:me|us)\b.*)$""", RegexOption.IGNORE_CASE)
+    /** The "remind me" that a lead when may stand before. */
+    private val REMIND_MID_RE = Regex("""\bremind\s+(?:me|us)\b""", RegexOption.IGNORE_CASE)
 
     /** The remind clause of [clause] (frame 5), or null when no remind head starts it or the head's time is not a plain one. */
     fun remindClause(clause: String): RemindClause? {
         val text = clause.replace('’', '\'').replace('‘', '\'').trim()
-        // A when before "remind me" (#2745 round 2): "tomorrow at 7 remind me to cancel the alarm" reads its when as the reminder's.
-        REMIND_LEAD_WHEN_RE.matchEntire(text)?.let { lead ->
-            remindClause(lead.groupValues[2])?.takeIf { it.whenText == null }?.let { inner ->
-                return RemindClause(whenText = lead.groupValues[1], payload = inner.payload, verbatim = inner.verbatim)
+        // A when before "remind me" (#2745 round 2, round 3): "tomorrow at ten to 6 remind me to cancel the alarm" reads its when
+        // as the reminder's, so a time before the head is never a command.
+        REMIND_MID_RE.find(text)?.takeIf { it.range.first > 0 }?.let { mid ->
+            val lead = text.substring(0, mid.range.first).trim().trimEnd(',').trim()
+            if (isThatWhen(lead)) {
+                remindClause(text.substring(mid.range.first))?.takeIf { it.whenText == null }?.let { inner ->
+                    return RemindClause(whenText = lead, payload = inner.payload, verbatim = inner.verbatim)
+                }
             }
         }
         // #2694: a leading relative time, "in 20 minutes remind me to X", is the reminder's time (not a clock adjunct).
