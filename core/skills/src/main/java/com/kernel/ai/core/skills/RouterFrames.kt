@@ -33,7 +33,7 @@ internal object RouterFrames {
      * not negations, because "forget" is not a command verb here.
      */
     private val NEGATED_COMMAND_HEAD_RE = Regex(
-        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|no|no\s+need\s+to|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
+        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|no\s+need\s+to|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
             """(?:set|sets|setting|create|created|creating|add|added|adding|make|made|making|start|started|starting|schedule|scheduled|scheduling|book|booked|booking|remind|reminded|reminding|reminds|cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|deleting|remove|removed|removing|clear|cleared|clearing|dismiss|dismissed|dismissing|stop|stopped|stopping|turn|turned|turning|switch|switched|switching|enable|enabled|enabling|disable|disabled|disabling|text|texted|texting|send|sent|sending|call|called|calling|ring|ringing|dial|dialed|dialled|dialing|dialling|play|played|playing|open|opened|opening|save|saved|saving|note|noted|noting|log|logged|logging|remember|remembered|remembering)\b""",
         RegexOption.IGNORE_CASE,
     )
@@ -48,7 +48,7 @@ internal object RouterFrames {
             """(?:set|cancell?ed|stopped|deleted|removed|dismissed|cleared|turned\s+off|switched\s+off|started|ended|paused|reset|silenced)""" +
             """\s+(?:\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b""" +
             """|(?:(?:already|just|also|now|finally)\s+)*(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)""" +
-            """\s+(?:\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b""" +
+            """\s+(?:(?!(?:set|add|create|make|start|schedule|book|remind)\b)\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b(?!.*\b(?:set|add|create|make|start|schedule|book|remind)\b)""" +
             """|my\s+(?:alarm|timer|reminder|countdown)s?\s+(?:is|are|was|were|has\s+been|have\s+been)\b)""",
         RegexOption.IGNORE_CASE,
     )
@@ -103,14 +103,6 @@ internal object RouterFrames {
     private val QUESTION_ABOUT_TIMER_RES = listOf(
         Regex(TIMER_QUESTION_LEAD + "(?:(?:a|an|the|my|this|that|one)\\s+)?" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timers?\\b", RegexOption.IGNORE_CASE),
         Regex(TIMER_QUESTION_LEAD + TIMER_QUESTION_NOUN + "\\s+for\\s+" + TIMER_QUESTION_DURATION, RegexOption.IGNORE_CASE),
-        // #2634 (guard removal): a wh-question about a timer or alarm being cancelled or stopped ("why does my timer stop",
-        // "why is my alarm cancelled"). It replaces the question half of TIMER_CANCEL_VETO_LEAD_RE.
-        Regex(
-            """^(?:why|what|how|when|where)\s+(?:[a-z']+\s+){0,3}?(?:does|do|did|is|are|was|were|will|would|should|could|can|has|have)\s+""" +
-                """(?:(?:my|the|a|an|this|that|our|your)\s+)?(?:timers?|countdowns?|alarms?)\s+(?:[a-z']+\s+){0,2}?""" +
-                """(?:cancel|cancell?ed|stop|stopped|dismiss|dismissed|delete|deleted|remove|removed|clear|cleared|end|ended)\b""",
-            RegexOption.IGNORE_CASE,
-        ),
     )
 
     /** ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026). Not for polite passive requests (see [POLITE_PASSIVE_RE]). */

@@ -474,6 +474,17 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val TIMER_CANCEL_INTENTS = setOf("cancel_timer", "cancel_timer_named")
+    private val TIMER_CANCEL_VERB_RE = Regex(
+        """\b(?:cancel|stop|dismiss|delete|remove|clear|end|get\s+rid\s+of)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2155-style lead veto for timer cancels. A negation or question lead in the same clause, before the verb
+    // ("don't remove the timer", "how do I cancel my timer", "should I get rid of the egg timer"), means the user
+    // asks about cancelling, so the model answers. A verb elsewhere in the sentence still cancels.
+    private val TIMER_CANCEL_VETO_LEAD_RE = Regex(
+        """\b(?:no\b(?!-)|not|never|without|don'?t|doesn'?t|do\s+not|does\s+not|can'?t|cannot|won'?t|will\s+not|why|what|how\s+(?:do|can|should|would)\s+i|(?:should|can|could|would|do)\s+i)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     // #2205 — a preposition followed by a determiner marks a timer name that is a different sentence: "batteries from
     // the kitchen", "calendar for the", "reminder for the 5 minute". "and set/start/make/create" opens a second clause:
     // "stop the music and set a timer" is not a cancel of "music and set a". "cup of tea", "time to go", "fish and chips"
@@ -482,6 +493,20 @@ class QuickIntentRouter(
         """\b(?:from|off|with|into|onto|for|to|of)\s+(?:the|my|our|your|a|an)\b|\band\s+(?:set|start|make|create)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // #2205 — the classifier drop only applies when the sentence names a timer. Without one, a cancel verb after
+    // "what" or "how do I" is not about a timer ("what time does the rain stop", "how do I end a call").
+    private val TIMER_MENTION_RE = Regex("""\b(?:timers?|countdowns?)\b""", RegexOption.IGNORE_CASE)
+
+    private fun timerCancelVetoed(text: String, verbStart: Int): Boolean {
+        val clauseBefore = text.substring(0, verbStart).takeLastWhile { it !in ".!?,;:" }
+        return TIMER_CANCEL_VETO_LEAD_RE.containsMatchIn(clauseBefore)
+    }
+
+    private fun timerCancelVetoed(text: String): Boolean {
+        val verb = TIMER_CANCEL_VERB_RE.find(text) ?: return false
+        return timerCancelVetoed(text, verb.range.first)
+    }
+
     // #2217 — an alarm cancel names the alarm by its clock time: "cancel the alarm for 19:30", "delete the 7:30 alarm",
     // "remove my 6 am alarm", "cancel the alarm at half past six". The handler matches the alarm at that time. A cancel
     // with no time stays the next-alarm cancel.
@@ -532,6 +557,7 @@ class QuickIntentRouter(
      */
     private fun alarmCancelByTime(text: String, routeInput: String): RouteResult? {
         val clause = alarmCancelClause(text) ?: return null
+        if (timerCancelVetoed(text, clause.range.first)) return RouteResult.FallThrough(input = routeInput)
         val match = ALARM_CANCEL_TIME_RE.find(text)
             ?: return if (ALARM_TIME_CUE_RE.containsMatchIn(text)) RouteResult.FallThrough(input = routeInput) else null
         val spoken = match.groupValues[1].ifEmpty { match.groupValues[2] }
@@ -5796,7 +5822,8 @@ class QuickIntentRouter(
             // rule create a timer for "don't cancel the 5 minute timer". Lead veto: negation or question before the verb.
             // Name veto: a preposition followed by a determiner inside the name.
             if (pattern.intentName in TIMER_CANCEL_INTENTS &&
-                extracted["name"]?.let { TIMER_NAME_UNSAFE_RE.containsMatchIn(it) } == true
+                (timerCancelVetoed(trimmed, match.range.first) ||
+                    extracted["name"]?.let { TIMER_NAME_UNSAFE_RE.containsMatchIn(it) } == true)
             ) {
                 return RouteResult.FallThrough(input = routeInput)
             }
@@ -7187,6 +7214,14 @@ class QuickIntentRouter(
             // #2205, #2217 — a removal or alarm cancel never becomes a timer, alarm or reminder create, even when the
             // classifier says so.
             if (cancelRequest && result != null && result.intentName in REMOVAL_BLOCKED_INTENTS) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            // #2205 — a vetoed timer cancel in a sentence that names a timer ("don't cancel the 5 minute timer") sends the
+            // whole route to the LLM. The classifier's answer is dropped whatever it is: set_timer, set_alarm, add_reminder
+            // or a cancel. Without a timer mention the answer stands ("what time does the rain stop" → get_weather).
+            if (result != null && TIMER_MENTION_RE.containsMatchIn(regexNormalized) &&
+                timerCancelVetoed(regexNormalized)
+            ) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             // #2256 round 3 — a DND toggle never runs on a call or mic request. "unmute phone call" reaches DND-off through
