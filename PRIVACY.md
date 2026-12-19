@@ -28,25 +28,25 @@ When you request a currency conversion, Frankfurter receives currency codes for 
 
 ### Model and voice downloads
 
-Some model or voice downloads are started in Settings; some feature setup can queue required files automatically. Jandal retrieves files from the configured Hugging Face or GitHub host over HTTPS and rejects insecure download redirects. No model in the current catalog is gated, so downloads are unauthenticated.
+After you choose a download network in setup (Wi-Fi only, or Wi-Fi and mobile data), Jandal downloads the files it needs without asking again: the chat model for your phone and the required embedding model, a speech recognition model once you accept the Terms of Use, and a Piper voice when that is your phone's default spoken voice. On a phone that is slow to speak with that voice, Jandal also downloads a medium-quality Piper voice. Choosing the Inflect Micro or Kokoro voice in setup downloads that voice's files. Turning on Hey Jandal also downloads a speech model it uses to check the wake phrase. Other models and voices download when you start them in Settings. Downloads use the network you chose, unless you choose **Use mobile data** for a single download.
 
-Downloaded model and voice files can be removed through the app's storage controls. Jandal does not control or verify file-host retention of request metadata.
+Files come from Hugging Face (huggingface.co) and GitHub (github.com) over HTTPS, and Jandal rejects insecure download redirects. No account or sign-in is needed. These hosts, and the download servers they redirect to, receive your IP address and the file request. Downloaded model and voice files can be removed through the app's storage controls. Jandal does not control or verify file-host retention of request metadata.
 
 ### Optional Nextcloud list sync
 
-If you configure a Nextcloud server and enable sync for a list, Jandal exchanges that list and its task items with the server using CalDAV. The server URL, username, and app password are saved in encrypted preferences backed by Android Keystore. Jandal can create, update, and delete corresponding remote list/task resources as you use sync. If you share a synced list with other Nextcloud users, the name you search for is sent to your server, and the people you share with can see and edit that list. The Nextcloud server operator controls server-side access and retention.
+If you configure a Nextcloud server and enable sync for a list, Jandal exchanges that list and its task items with the server using CalDAV. The server URL, username, and app password are saved in encrypted preferences backed by Android Keystore. Jandal can create, update, and delete corresponding remote list/task resources for those lists. Once a server is set up, Jandal syncs the lists that have sync turned on in the background about every 15 minutes when the phone has a network connection, when the app starts, and soon after you change one of those lists. If you share a synced list with other Nextcloud users, the name you search for is sent to your server, and the people you share with can see and edit that list. The Nextcloud server operator controls server-side access and retention.
 
 Nextcloud login and CalDAV sync require HTTPS. Explicit HTTP is rejected before a connection is opened. Redirects are followed only to the same HTTPS origin (same host and effective port); redirects to HTTP or another origin are refused. The app's network security policy denies cleartext traffic.
 
 ### Actions handed to other apps
 
-When you ask Jandal to use a device capability, it may pass the relevant text or destination to an Android app or service. Email and SMS actions open a composer with the chosen recipient and content; you decide whether to send. A Report response action opens an email composer containing the selected assistant reply, app version, model, and an editable reason. You choose whether to send it through your email app; Jandal does not send or retain the report. The report is addressed to jandal.ai.support@gmail.com. Map actions pass a destination or search query to Google Maps or another compatible maps app. A call action can hand a resolved number to Android's call action; media actions may pass a search query to a media app or browser. Those apps and their service providers handle information they receive under their own policies.
+When you ask Jandal to use a device capability, it may pass the relevant text or destination to an Android app or service. Email and SMS actions open a composer with the chosen recipient and content; you decide whether to send. A Report response action opens an email composer containing the selected assistant reply, app version, model, and an editable reason. You choose whether to send it through your email app; Jandal does not send or retain the report. The report is addressed to jandal.ai.support@gmail.com. Map actions pass a destination or search query to Google Maps or another compatible maps app. A call action can hand a resolved number to Android's call action; media actions may pass a search query to a media app or browser. A podcast request, and a weather request handled as a device action, open a Google search in your browser with the show or place name. Those apps and their service providers handle information they receive under their own policies.
 
 ### Files and sharing
 
 The chat attachment picker can select an image, audio item, or file. In the current chat flow, Jandal reads the selected item's display name and adds its type and name to the chat text; it does not read the selected file's contents through that chat picker. Other user-selected file flows are separate: a wallpaper image can be copied into app storage, and Lists can import a Jandal list package selected through Android's document picker. When you export or share a list, note, or diagnostic bundle, Jandal passes the chosen content to the Android share sheet and the app you select.
 
-Some features can read contacts or calendar entries when you grant the corresponding Android access and invoke the feature that needs them. This access does not, by itself, mean that Jandal uploads your contacts or calendar.
+Some features can read contacts or calendar entries when you grant the corresponding Android access and invoke the feature that needs them. When you ask Jandal to schedule something and you have granted calendar read and write access (`READ_CALENDAR` and `WRITE_CALENDAR`), Jandal adds the event through Android's calendar provider to the first calendar on your phone that is switched on and that Jandal can write to. The event contains the title, date and time, and any description or location you gave. If that calendar syncs with an online account, the account's sync service handles the event under its own policy. This access does not, by itself, mean that Jandal uploads your contacts or calendar.
 
 ### Logs and sharing
 
@@ -84,4 +84,4 @@ This policy may be updated when Jandal's features or the services it connects to
 
 Jandal AI is open-source software developed at [github.com/NickMonrad/kernel-ai-assistant](https://github.com/NickMonrad/kernel-ai-assistant). For privacy questions or requests, email **[jandal.ai.support@gmail.com](mailto:jandal.ai.support@gmail.com)**.
 
-_Effective date: 20 November 2026._
+_Effective date: 19 December 2026._
