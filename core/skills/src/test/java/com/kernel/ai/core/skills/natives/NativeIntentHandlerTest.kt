@@ -3011,6 +3011,116 @@ class NativeIntentHandlerTest {
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
     }
 
+    // #2756 — a trailing time or day on the removal item picks between reminders of the same name.
+
+    private fun epochOf(dateTime: LocalDateTime): Long =
+        dateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun vetRemindersFixture(vararg reminders: ListItemEntity) {
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(todo)
+        coEvery { listItemDao.getByList(2L) } returns reminders.toList()
+    }
+
+    @Test
+    fun `remove_from_list picks the 7am vet reminder for at 7 and the 5pm one for at 5pm or 24-hour time`() {
+        val morning = ListItemEntity(id = 21L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val evening = ListItemEntity(id = 22L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 17, 0)))
+        vetRemindersFixture(morning, evening)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        for (item in listOf("call the vet at 7", "call the vet at 5pm", "call the vet at 17:00")) {
+            handleIntent(
+                handlerWithListMutations(mutations),
+                "remove_from_list",
+                mapOf("item" to item, "list_name" to "reminders"),
+            )
+        }
+
+        coVerify(exactly = 1) { mutations.deleteItem(21L) }
+        coVerify(exactly = 2) { mutations.deleteItem(22L) }
+    }
+
+    @Test
+    fun `remove_from_list picks a vet reminder by trailing tomorrow or on Friday when the days differ`() {
+        val clock = java.time.Clock.fixed(
+            java.time.Instant.ofEpochMilli(epochOf(LocalDateTime.of(2026, 12, 16, 12, 0))),
+            java.time.ZoneId.systemDefault(),
+        )
+        val tomorrow = ListItemEntity(id = 23L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val friday = ListItemEntity(id = 24L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(tomorrow, friday)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        handleIntent(
+            handlerWithListMutations(mutations, clock),
+            "remove_from_list",
+            mapOf("item" to "call the vet tomorrow", "list_name" to "reminders"),
+        )
+        handleIntent(
+            handlerWithListMutations(mutations, clock),
+            "remove_from_list",
+            mapOf("item" to "call the vet on Friday", "list_name" to "reminders"),
+        )
+
+        coVerify(exactly = 1) { mutations.deleteItem(23L) }
+        coVerify(exactly = 1) { mutations.deleteItem(24L) }
+    }
+
+    @Test
+    fun `remove_from_list reports the actual time when a single vet reminder does not match the requested time`() {
+        val reminder = ListItemEntity(id = 25L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 5pm", "list_name" to "reminders"),
+        )
+
+        val content = (result as SkillResult.DirectReply).content
+        val actualTime = JandalDateTimeFormat.formatTime(LocalTime.of(7, 0), DateTimeDisplaySettings.current())
+        assertTrue(content.contains(actualTime), "reply must state the reminder's actual time: $content")
+        assertFalse(content.contains("couldn't find"))
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list says not found for a trailing time with no matching name and deletes nothing`() {
+        vetRemindersFixture(ListItemEntity(id = 26L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0))))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 9", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet at 9 in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list keeps a reminder genuinely named meeting at 7 intact`() {
+        val reminder = ListItemEntity(id = 27L, listId = 2L, text = "meeting at 7", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(27L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "meeting at 7", "list_name" to "reminders"),
+        )
+
+        assertEquals("Removed meeting at 7 from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(27L) }
+    }
+
     @Test
     fun `reading a long list speaks a summary instead of every bullet`() {
         val hierarchy = com.kernel.ai.core.memory.entity.ListNameEntity(
