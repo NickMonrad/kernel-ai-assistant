@@ -1076,6 +1076,22 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_reminder"),
         ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_TO_TASK_ON_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[2], match.groupValues[3], match.groupValues[1], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = DATED_ADD_RE,
+            paramExtractor = { match, input ->
+                datedRemindParams(match.groupValues[1], match.groupValues[3], match.groupValues[2], input)
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
         // ── Flashlight ──
         // Pattern: "turn/switch on the torch" — verb + on + object
         IntentPattern(
@@ -6033,7 +6049,13 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(input: String): RouteResult = routeClauses(input) ?: routeSingle(input)
+    fun route(input: String): RouteResult {
+        // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
+        if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
+            return RouteResult.FallThrough(input = input)
+        }
+        return routeClauses(input) ?: routeSingle(input)
+    }
 
     /**
      * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
@@ -6402,8 +6424,7 @@ class QuickIntentRouter(
     private fun alarmNamesDayOfMonth(match: MatchResult): Boolean = ALARM_DAY_OF_MONTH_RE.containsMatchIn(match.value)
 
     /** True for an alarm, wake or remind-at phrase that names a day of the month (#2736). */
-    private fun alarmWithDateFallsThrough(text: String): Boolean =
-        ALARM_HEAD_RE.containsMatchIn(text) && ALARM_DAY_OF_MONTH_RE.containsMatchIn(text)
+    private fun alarmWithDateFallsThrough(text: String): Boolean = ALARM_FALLTHROUGH_RE.containsMatchIn(text)
 
     /**
      * The params of a dated reminder (#2698): the day is the date (its weekday word dropped), the time reads by the
@@ -6419,6 +6440,14 @@ class QuickIntentRouter(
             else -> normalizeClockPhrases(
                 DATED_CLOCK_WORD_RE.replace(timePhrase.trim()) { DATED_WORD_DIGITS.getValue(it.value.lowercase()).toString() },
             )
+        }
+        // "half 5" (#2807) has no time the reminder can read: it asks the time, and keeps the day.
+        if (HALF_N_CLOCK_RE.containsMatchIn(time)) {
+            return buildMap {
+                item?.let { put("item", normalizeReminderItem(it)) }
+                put("day", dateToken)
+                weekdayConflict(dateRaw)?.let { put(DAY_CONFLICT_PARAM, it) }
+            }
         }
         return buildMap {
             item?.let { put("item", normalizeReminderItem(it)) }
@@ -6461,6 +6490,14 @@ class QuickIntentRouter(
         if (RouterFrames.isBareForgetRemind(clause)) {
             val itemSlot = slotContract("add_reminder")["item"] ?: return null
             return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = emptyMap()), itemSlot)
+        }
+        // #2737 round 3: "remind me at 5 on the 20th that the bins go out" is a dated reminder, the statement kept verbatim.
+        DATED_DATE_THAT_RE.find(clause)?.let { m ->
+            val params = datedRemindParams(null, m.groupValues[2], m.groupValues[1], clause).toMutableMap()
+            params["item"] = m.groupValues[3].trim().trimEnd('.', '!', '?')
+            val intent = MatchedIntent(intentName = "add_reminder", params = params)
+            val missing = missingRequiredSlot(slotContract("add_reminder"), params)
+            return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
         }
         // #2694: "remind me in 10 minutes" with no task asks what to remind.
         RouterFrames.relativeRemindBare(clause)?.let { return relativeReminderRoute(null, it, clause) }
@@ -7758,7 +7795,7 @@ class QuickIntentRouter(
          * A clock the dated reminder forms accept: noon, midnight, or a digit or word hour, with an optional am/pm. A minute
          * phrase may lead it ("half past seven", "quarter to 8", "ten to eight", "7:45" is a digit clock) (#2813).
          */
-        private const val TIME_STRICT = """(?:noon|midnight|(?:(?:half\s+past|quarter\s+(?:past|to)|(?:\d{1,2}|five|ten|fifteen|twenty)\s+(?:past|to))\s+)?(?:$WORD_CLOCK_HOUR|\d{1,2}(?::\d{2})?)(?:\s*[ap]\.?m\.?)?)"""
+        private const val TIME_STRICT = """(?:noon|midnight|half\s+(?:$WORD_CLOCK_HOUR|\d{1,2})|(?:(?:half\s+past|quarter\s+(?:past|to)|(?:\d{1,2}|five|ten|fifteen|twenty)\s+(?:past|to))\s+)?(?:$WORD_CLOCK_HOUR|\d{1,2}(?:[:.]\d{2})?)(?:\s*[ap]\.?m\.?)?)"""
 
         /** A date that needs no "on": an ordinal with its suffix, a day and month, a month and day, or christmas (#2698). */
         private const val DATE_STRICT =
@@ -7812,36 +7849,62 @@ class QuickIntentRouter(
         )
 
 
-        /** What must follow a date in an alarm phrase: the end, a close punctuation mark, or a word that closes the phrase. */
-        private const val ALARM_DATE_END = """(?=\s*(?:\z|[.!?,;]|(?:at|by|please|pls|thanks|cheers|for|on)\b))"""
+        /** What must follow a date in an alarm phrase: the end, a close punctuation mark, or a word that closes the phrase (#2736 round 3: and, then). */
+        private const val ALARM_DATE_END = """(?=\s*(?:\z|[.!?,;]|(?:at|by|please|pls|thanks|cheers|for|on|and|then)\b))"""
 
-        /** An alarm, wake or remind-at phrase head (#2736). The alarm guard runs on these only. */
-        private val ALARM_HEAD_RE = Regex(
-            """^(?:(?:set|create|make)\s+(?:an?\s+)?alarm|alarm|(?:wake|get)\s+me\s+up|wake\s+me|remind\s+me\s+(?:at|by))\b""",
-            RegexOption.IGNORE_CASE,
-        )
+        /** The alarm heads. "remind me at/by" is a reminder, so it is not one (#2736 round 3). */
+        private const val ALARM_HEADS = """(?:(?:set|create|make)\s+(?:an?\s+)?alarm|alarm|(?:wake|get)\s+me\s+up|wake\s+me)"""
 
         /**
-         * A day of the month that an alarm phrase must not carry (#2736, #2814). Date context is required: "on the Nth" or
-         * "for the Nth" (an ordinal, a spoken ordinal, or a digit after "on the"), a day and month ("20 December", "the 20th
-         * of December", "December 20th"), or a clock with "the Nth" straight after it ("alarm 7am the 20th"). The date must
-         * end the phrase or be followed by a word that closes it (at, by, please, ...), so "the first day of school", "the
-         * second time", "the 7th inning" and "the 3 kids" are not dates. ICU-safe: no lookbehind, no inline flags.
+         * A date an alarm phrase must not carry (#2736, #2814, round 3). The date is the alarm's only when it follows the alarm
+         * time directly ("set an alarm for 7 on the 20th", "alarm 7am the 20th", "set an alarm for the 20th at 7"), with the
+         * date and closing words only. A reason clause in between ("so I can call mum on the 20th", "for the trip on the
+         * 20th") is not the alarm's date. Date forms: "the Nth" with a suffix or a spoken ordinal, "on the N", a day and
+         * month. An ordinal followed by a noun ("first day", "second time", "7th inning") is not a date. ICU-safe.
          */
-        private val ALARM_DAY_OF_MONTH_RE = Regex(
-            listOf(
-                """\b(?:on|for)\s+the\s+(?:\d{1,2}(?:st|nd|rd|th)|$DAY_WORD)\b(?:\s+(?:of\s+)?$REMIND_MONTH\b)?$ALARM_DATE_END""",
-                """\bon\s+the\s+\d{1,2}\b(?:\s+(?:of\s+)?$REMIND_MONTH\b)?$ALARM_DATE_END""",
-                """\b(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)|$DAY_WORD)\s+(?:of\s+)?$REMIND_MONTH\b$ALARM_DATE_END""",
-                """\b\d{1,2}\s+$REMIND_MONTH\b$ALARM_DATE_END""",
-                """\b$REMIND_MONTH\s+(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?|$DAY_WORD)\b$ALARM_DATE_END""",
-                """\b\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\b)?\s+the\s+(?:\d{1,2}(?:st|nd|rd|th)|$DAY_WORD)\b$ALARM_DATE_END""",
-            ).joinToString("|", transform = { "(?:$it)" }),
+        private const val ALARM_DATE_SHAPE =
+            "(?:(?:the\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)|$DAY_WORD\\b)(?:\\s+(?:of\\s+)?$REMIND_MONTH\\b)?|" +
+                "(?:the\\s+)?\\d{1,2}\\s+$REMIND_MONTH\\b|$REMIND_MONTH\\b\\s+(?:the\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?|$DAY_WORD\\b))"
+
+        private const val ALARM_CLOCK_SHAPE = """\d{1,2}(?:[:.]\d{2})?(?:\s*[ap]\.?m\b)?"""
+
+        private fun alarmDatedRegex(heads: String): Regex {
+            // A: "set an alarm for the 20th at 7", "set an alarm on the 20th". B: "set an alarm for 7 on the 20th", "alarm 7am the 20th".
+            val a = "\\b$heads\\s+(?:for|at|by|on)\\s+(?:the\\s+\\d{1,2}\\b|$ALARM_DATE_SHAPE)$ALARM_DATE_END"
+            val b = "\\b$heads\\s+(?:(?:for|at|by)\\s+)?$ALARM_CLOCK_SHAPE\\s+(?:(?:on|for)\\s+)?(?:the\\s+\\d{1,2}\\b|$ALARM_DATE_SHAPE)$ALARM_DATE_END"
+            // Anchored at the clause start: an alarm phrase inside a reminder task ("remind me to set an alarm for 6 on the 20th") is not one.
+            return Regex("^\\s*(?:(?:$a)|(?:$b))", RegexOption.IGNORE_CASE)
+        }
+
+        /** An alarm phrase that names a date, for the whole-turn fall-through (#2736). Only alarm heads. */
+        private val ALARM_FALLTHROUGH_RE = alarmDatedRegex(ALARM_HEADS)
+
+        /** The reject for the set_alarm patterns: an alarm head, or a "remind me at/by" head that would become an alarm (#2736). */
+        private val ALARM_DAY_OF_MONTH_RE = alarmDatedRegex("(?:$ALARM_HEADS|remind\\s+me\\s+(?:at|by))")
+
+        /** "remind me at/by <time> to <task> on <date>" (#2737 round 3): the date after the task. */
+        private val DATED_TO_TASK_ON_RE = Regex(
+            """${REMIND_PREFIX}(?:at|by)\s+($TIME_STRICT)\s+(?:to|about)\s+$REMIND_TASK\s+on\s+($REMIND_DATE)$DATED_POLITE_TAIL[\s.!?]*$""",
             RegexOption.IGNORE_CASE,
         )
 
+        /** "add a reminder to <task> at <time> on <date>" (#2737 round 3). */
+        private val DATED_ADD_RE = Regex(
+            """^(?:add|create|make|put)\s+(?:an?\s+)?reminder\s+(?:to|about)\s+$REMIND_TASK\s+(?:at|by)\s+($TIME_STRICT)\s+on\s+($REMIND_DATE)$DATED_POLITE_TAIL[\s.!?]*$""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** "remind me at/by <time> [on] <date> that <statement>": the statement is the item, verbatim (#2737 round 3). */
+        private val DATED_DATE_THAT_RE = Regex(
+            """${REMIND_PREFIX}(?:at|by)\s+($TIME_STRICT)\s+(?:on\s+)?($REMIND_DATE)\s+that\s+(\S.*?)[\s.!?]*$""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** "half 5" or "half five", not "half past": a clock the reminder cannot read (#2807). */
+        private val HALF_N_CLOCK_RE = Regex("""^half\s+(?!past\b)""", RegexOption.IGNORE_CASE)
+
         /** The dated forms above, as the remind frame checks them: a clause one of these reads is not the frame's (#2698). */
-        private val DATED_REMIND_RES = listOf(DATED_ON_RE, DATED_TO_RE, DATED_SET_RE, DATED_AT_ON_RE, DATED_AT_TO_RE, DATED_NO_ON_RE, DATED_TWO_DAYS_RE)
+        private val DATED_REMIND_RES = listOf(DATED_ON_RE, DATED_TO_RE, DATED_SET_RE, DATED_AT_ON_RE, DATED_AT_TO_RE, DATED_NO_ON_RE, DATED_TWO_DAYS_RE, DATED_TO_TASK_ON_RE)
 
         /**
          * The day word of a reminder pattern: whitespace collapsed, "this evening" as the evening cue ("tonight"), and

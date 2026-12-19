@@ -190,4 +190,69 @@ class DatedAlarmWordClockRouterTest {
         assertEquals("20th", p["day"], "route('$phrase')")
         assertEquals(time, p["time"], "route('$phrase')")
     }
+
+    @ParameterizedTest(name = "{0} falls through as a whole turn")
+    @CsvSource(
+        "set a timer for 5 minutes and set an alarm for 7 on the 20th",
+        "set an alarm for 7 on the 20th and remind me to call mum",
+        "set an alarm for 7 on the 20th then set a timer for 5 minutes",
+    )
+    fun `a turn with a dated alarm clause never runs only some clauses`(phrase: String) {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, router.route(phrase), "route('$phrase')")
+    }
+
+    @ParameterizedTest(name = "{0} keeps set_alarm: the date is a reason, not the alarm's date")
+    @CsvSource(
+        "wake me up at 6am so I can call mum on the 20th",
+        "set an alarm for 7am because the exam is on the 20th",
+        "set an alarm for 6am for the trip on the 20th",
+    )
+    fun `a date in a reason clause is not the alarm date`(phrase: String) {
+        assertEquals("set_alarm", intentNameOf(router.route(phrase)), "route('$phrase')")
+    }
+
+    @ParameterizedTest(name = "{0} -> time {1}, day 20th")
+    @CsvSource(
+        "remind me at 5 to pay the rent on the 20th,17:00",
+        "remind me by 5 to pay the rent on the 20th,17:00",
+        "remind me at 5 to call mum on the 20th please,17:00",
+    )
+    fun `a to-task reminder with a date after the task keeps the date`(phrase: String, time: String) {
+        val p = matched(phrase).intent.params
+        assertEquals("20th", p["day"], "route('$phrase')")
+        assertEquals(time, p["time"], "route('$phrase')")
+        assertFalse(p["item"].orEmpty().contains("20th"), "item was '${p["item"]}'")
+    }
+
+    @Test
+    fun `remind me at 5 on the 20th that the bins go out is a dated reminder with the statement verbatim`() {
+        val p = matched("remind me at 5 on the 20th that the bins go out").intent.params
+        assertEquals("the bins go out", p["item"])
+        assertEquals("20th", p["day"])
+        assertEquals("17:00", p["time"])
+    }
+
+    @Test
+    fun `add a reminder with a quarter to clock and a date is add_reminder on the date`() {
+        val p = matched("add a reminder to call the vet at quarter to 8 on the 3rd").intent.params
+        assertEquals("call the vet", p["item"])
+        assertEquals("3rd", p["day"])
+        assertEquals("19:45", p["time"])
+    }
+
+    @Test
+    fun `a dotted clock keeps the date`() {
+        val p = matched("remind me to call the vet at 7.30 on the 3rd").intent.params
+        assertEquals("3rd", p["day"])
+        assertEquals("19:30", p["time"])
+    }
+
+    @Test
+    fun `half 5 asks the time and keeps the date`() {
+        val result = router.route("remind me at half 5 on the 20th to call mum")
+        val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("time", slot.missingSlot.name)
+        assertEquals("20th", slot.intent.params["day"])
+        assertEquals("call mum", slot.intent.params["item"])
+    }
 }
