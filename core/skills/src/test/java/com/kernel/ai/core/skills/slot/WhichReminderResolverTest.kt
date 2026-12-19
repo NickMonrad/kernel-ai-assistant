@@ -230,4 +230,82 @@ class WhichReminderResolverTest {
         assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("none", dayPair))
         assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("keep them", dayPair))
     }
+
+    // #2816 — part-of-day answers.
+
+    @Test
+    fun `the morning one picks the am reminder when the pm one is in the evening`() {
+        // amPmPair: 7:00 am (morning) and 7:00 pm (evening).
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("the morning one", amPmPair))
+    }
+
+    @Test
+    fun `the evening one and the night one pick the pm reminder`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("the evening one", amPmPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("the night one", amPmPair))
+    }
+
+    @Test
+    fun `a bare part of day picks the only reminder in that part`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("morning", amPmPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("evening", amPmPair))
+    }
+
+    @Test
+    fun `part of day boundaries morning before noon afternoon to five evening from five`() {
+        val eleven = WhichReminderCandidate(1L, epoch(LocalDateTime.of(2026, 12, 16, 11, 0)))
+        val noon = WhichReminderCandidate(2L, epoch(LocalDateTime.of(2026, 12, 16, 12, 0)))
+        val fivePm = WhichReminderCandidate(3L, epoch(LocalDateTime.of(2026, 12, 16, 17, 0)))
+        val trio = listOf(eleven, noon, fivePm)
+        // 11:00 is morning, 12:00 is afternoon (not morning), 17:00 is evening (not afternoon).
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("the morning one", trio))
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("the afternoon one", trio))
+        assertEquals(WhichReminderResolution.Selected(listOf(3L)), WhichReminderResolver.resolve("the evening one", trio))
+        assertEquals(WhichReminderResolution.Selected(listOf(3L)), WhichReminderResolver.resolve("the night one", trio))
+    }
+
+    @Test
+    fun `two morning candidates re-ask`() {
+        val sevenAm = WhichReminderCandidate(1L, epoch(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val nineAm = WhichReminderCandidate(2L, epoch(LocalDateTime.of(2026, 12, 16, 9, 0)))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the morning one", listOf(sevenAm, nineAm)))
+    }
+
+    // #2816 — keep both / delete both / remove both.
+
+    @Test
+    fun `keep both declines and deletes nothing`() {
+        assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("keep both", dayPair))
+        assertEquals(WhichReminderResolution.Decline, WhichReminderResolver.resolve("keep both of them", dayPair))
+    }
+
+    @Test
+    fun `delete both and remove both count as both with exactly two candidates`() {
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L)), WhichReminderResolver.resolve("delete both", dayPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L)), WhichReminderResolver.resolve("remove both", dayPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(3L, 4L)), WhichReminderResolver.resolve("delete both of them", dayPair))
+    }
+
+    @Test
+    fun `delete both with three candidates re-asks`() {
+        val triple = dayPair + WhichReminderCandidate(5L, epoch(LocalDateTime.of(2026, 12, 19, 9, 0)))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("delete both", triple))
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("remove both", triple))
+    }
+
+    // #2816 — position ordinals on a same-date set.
+
+    @Test
+    fun `the 2nd one on a same-date set is list position 2`() {
+        // amPmPair: both on Wed 16 Dec, so the date carries no information and "the 2nd one" is the second listed.
+        assertEquals(WhichReminderResolution.Selected(listOf(2L)), WhichReminderResolver.resolve("the 2nd one", amPmPair))
+        assertEquals(WhichReminderResolution.Selected(listOf(1L)), WhichReminderResolver.resolve("the 1st one", amPmPair))
+    }
+
+    @Test
+    fun `the 2nd one when dates differ keeps the date-first rule`() {
+        // dayPair: Thu 17 and Fri 18, dates differ, so "the 2nd one" reads as the 2nd of the month, which matches
+        // nothing and re-asks rather than deleting the reminder in position 2.
+        assertEquals(WhichReminderResolution.Reask, WhichReminderResolver.resolve("the 2nd one", dayPair))
+    }
 }

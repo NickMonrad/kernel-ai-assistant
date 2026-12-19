@@ -47,10 +47,12 @@ sealed interface WhichReminderResolution {
 
 /**
  * Reads a which-one reminder reply (#2789) and picks the candidate(s) it names. The reply can name a time ("the one
- * at 7", "at 7pm"), a day ("the Friday one"), an ordinal ("the second one") or all of them ("both"). A bare hour with
- * no am/pm picks the only reminder at that hour and re-asks when the am and the pm one both match. Anything else —
- * including a time or day that matches nothing, or several — is [WhichReminderResolution.Reask]. Nothing is ever
- * selected on a guess.
+ * at 7", "at 7pm"), a day ("the Friday one"), a part of the day ("the morning one"), an ordinal ("the second one",
+ * "the 2nd one") or all of them ("both", "delete both"). A bare hour with no am/pm picks the only reminder at that
+ * hour and re-asks when the am and the pm one both match. A part of the day picks only when exactly one candidate is
+ * in that part. When every candidate is on one date, an ordinal with a suffix reads as a list position (#2816).
+ * Anything else — including a time or day that matches nothing, or several — is [WhichReminderResolution.Reask].
+ * Nothing is ever selected on a guess.
  */
 object WhichReminderResolver {
 
@@ -117,6 +119,19 @@ object WhichReminderResolver {
                     WhichReminderResolution.Reask
                 }
             }
+            // "the morning one" filters by the part of the day the time falls in; it picks only when exactly one
+            // candidate is in that part, and re-asks otherwise (#2816).
+            is Criterion.PartOfDay -> {
+                val matches = candidates.filter { candidate ->
+                    val dateTime = candidate.dateTime() ?: return@filter false
+                    criterion.part.matchesHour(dateTime.hour)
+                }
+                if (matches.size == 1) {
+                    WhichReminderResolution.Selected(listOf(matches.single().id))
+                } else {
+                    WhichReminderResolution.Reask
+                }
+            }
             // "the friday one at 9" must match the day and the time together.
             is Criterion.DayTime -> {
                 val hours = targetHours(criterion.time.hour, criterion.time.meridiem)
@@ -135,12 +150,24 @@ object WhichReminderResolver {
             // position. A date match that disagrees with the position reading ("the 1st" when the reminder on the 1st
             // is the second one listed) re-asks too (#2809 review round 2).
             is Criterion.DayOfMonth -> {
-                val byDay = candidates.filter { it.dateTime()?.dayOfMonth == criterion.day }
-                val position = candidates.getOrNull(criterion.day - 1)
-                if (byDay.size == 1 && (position == null || position.id == byDay.single().id)) {
-                    WhichReminderResolution.Selected(listOf(byDay.single().id))
+                // When every candidate is on one date the date carries no information, so "the 2nd" reads as list
+                // position 2 (#2816). When the dates differ the date still comes first (#2809).
+                val dates = candidates.map { it.dateTime()?.toLocalDate() }
+                if (dates.all { it != null } && dates.toSet().size == 1) {
+                    val position = candidates.getOrNull(criterion.day - 1)
+                    if (position != null) {
+                        WhichReminderResolution.Selected(listOf(position.id))
+                    } else {
+                        WhichReminderResolution.Reask
+                    }
                 } else {
-                    WhichReminderResolution.Reask
+                    val byDay = candidates.filter { it.dateTime()?.dayOfMonth == criterion.day }
+                    val position = candidates.getOrNull(criterion.day - 1)
+                    if (byDay.size == 1 && (position == null || position.id == byDay.single().id)) {
+                        WhichReminderResolution.Selected(listOf(byDay.single().id))
+                    } else {
+                        WhichReminderResolution.Reask
+                    }
                 }
             }
             Criterion.None -> WhichReminderResolution.Reask
@@ -177,14 +204,19 @@ private sealed interface Criterion {
     data class Day(val day: DayOfWeek) : Criterion
     /** "the friday one at 9": the day and the time must match together. */
     data class DayTime(val day: DayOfWeek, val time: Time) : Criterion
+    /** "the morning one": the part of the day the reminder's time falls in (#2816). */
+    data class PartOfDay(val part: DayPart) : Criterion
     data object None : Criterion
 }
+
+/** The part of a day a part-of-day answer names (#2816). */
+private enum class DayPart { MORNING, AFTERNOON, EVENING, NIGHT }
 
 /** Filler words that may wrap a which-one answer; stripped from both ends before reading the criterion. */
 private val ANSWER_FILLERS = setOf("the", "one", "at", "on", "that", "please", "um")
 
 /** A reply that declines every candidate: cancel the question with a short line, delete nothing. */
-private val DECLINE_ANSWER = Regex("""^(?:neither|none|keep\s+them)$""", RegexOption.IGNORE_CASE)
+private val DECLINE_ANSWER = Regex("""^(?:neither|none|keep\s+them|keep\s+both(?:\s+of\s+them)?)$""", RegexOption.IGNORE_CASE)
 
 /** A reply that negates a candidate is never an answer (#2789 review). */
 private val NEGATION = Regex("""\bnot\b|\b\w+n't\b""", RegexOption.IGNORE_CASE)
@@ -194,7 +226,7 @@ private val NEGATION = Regex("""\bnot\b|\b\w+n't\b""", RegexOption.IGNORE_CASE)
  * the shape but are neither [BOTH_ANSWER] nor [ALL_ANSWER], so they re-ask instead of deleting every candidate.
  */
 private val SHAPE_ALL_WORD = Regex(
-    """^(?:both|all|either|each|every\s+one|all\s+of\s+them|both\s+of\s+them|either\s+of\s+them|either\s+one|each\s+one)$""",
+    """^(?:both|all|either|each|every\s+one|all\s+of\s+them|both\s+of\s+them|either\s+of\s+them|either\s+one|each\s+one|(?:delete|remove)\s+both(?:\s+of\s+them)?)$""",
     RegexOption.IGNORE_CASE,
 )
 private val SHAPE_ORDINAL_WORD = Regex(
@@ -226,8 +258,8 @@ private val SHAPE_DAY_TIME = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-/** "both" / "both of them": removes every candidate only when there are exactly two. */
-private val BOTH_ANSWER = Regex("""^(?:both|both\s+of\s+them)$""", RegexOption.IGNORE_CASE)
+/** "both" / "both of them" / "delete both" / "remove both": removes every candidate only when there are exactly two (#2816). */
+private val BOTH_ANSWER = Regex("""^(?:(?:delete|remove)\s+)?both(?:\s+of\s+them)?$""", RegexOption.IGNORE_CASE)
 /** "all" / "all of them" / "every one": removes every candidate. */
 private val ALL_ANSWER = Regex("""^(?:all|all\s+of\s+them|every\s+one)$""", RegexOption.IGNORE_CASE)
 
@@ -259,6 +291,21 @@ private val DAY_INDEX = mapOf(
     "saturday" to DayOfWeek.SATURDAY, "sat" to DayOfWeek.SATURDAY,
     "sunday" to DayOfWeek.SUNDAY, "sun" to DayOfWeek.SUNDAY,
 )
+
+/** Maps a part-of-day answer word to the part of the day it names (#2816). */
+private val DAY_PART_INDEX = mapOf(
+    "morning" to DayPart.MORNING,
+    "afternoon" to DayPart.AFTERNOON,
+    "evening" to DayPart.EVENING,
+    "night" to DayPart.NIGHT,
+)
+
+/** True when [hour] falls in this part of the day: morning before noon, afternoon noon to five, evening and night from five (#2816). */
+private fun DayPart.matchesHour(hour: Int): Boolean = when (this) {
+    DayPart.MORNING -> hour < 12
+    DayPart.AFTERNOON -> hour in 12..16
+    DayPart.EVENING, DayPart.NIGHT -> hour >= 17
+}
 
 /** Strips the filler words wrapping a which-one answer so the criterion regexes see only the answer. */
 private fun stripFillers(text: String): String {
@@ -292,6 +339,7 @@ private fun parseCriterion(answer: String): Criterion {
     if (normalized.isBlank()) return Criterion.None
     if (BOTH_ANSWER.matches(normalized)) return Criterion.Both
     if (ALL_ANSWER.matches(normalized)) return Criterion.All
+    DAY_PART_INDEX[normalized]?.let { return Criterion.PartOfDay(it) }
 
     ORDINAL_WORD.find(normalized)?.let { match ->
         val word = match.groupValues[1].lowercase()
