@@ -31,42 +31,33 @@ data class SlotSpec(
 }
 
 /**
- * The joining word for a reminder item (#2810): "to" when the item opens with a verb ("call mum", "buy milk"),
- * "about" otherwise ("dentist", "the bins", "my appointment"). The item text is never rewritten — only the joining
- * word changes. An item that opens with "that" ("that I called the vet") reads "about", since "to that ..." is not
- * natural. Plain string checks only, so it is ICU-safe.
+ * The joining word for a reminder item (#2810): "to" by default, so a verb phrase ("call mum", "stretch") reads
+ * "remind you to {item}" as it always has. "about" only for a clear noun phrase: an item that opens with an article
+ * or possessive ("the dentist", "my appointment"), with the word "that" ("that I called the vet"), or whose head noun
+ * is a common reminder noun ("dentist", "phone bill", "the bins"). The item text is never rewritten — only the
+ * joining word changes. Plain string checks only, so it is ICU-safe.
  */
 fun reminderItemJoiningWord(item: String): String {
-    val firstWord = item.trimStart().split(Regex("\\s+"), limit = 2).firstOrNull().orEmpty().lowercase()
-    // An item that opens with the word "that" ("that I called the vet") reads "about", since "to that ..." is not
-    // natural. The whole word is matched, so "that" is not confused with a verb that happens to start with it.
-    return if (firstWord == "that") "about" else if (firstWord in REMINDER_ITEM_VERBS) "to" else "about"
+    val words = item.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val first = words.firstOrNull()?.lowercase()?.trimEnd(',', '.', '!', '?').orEmpty()
+    // The head noun of a noun phrase is its last word: "phone bill", "vet appointment", "budget meeting".
+    val head = words.lastOrNull()?.lowercase()?.trimEnd(',', '.', '!', '?').orEmpty()
+    return if (first == "that" || first in REMINDER_NOUN_DETERMINERS || head in REMINDER_NOUN_ITEMS) {
+        "about"
+    } else {
+        "to"
+    }
 }
 
-/**
- * The verbs a reminder item may open with that make it a verb phrase, so the question reads "remind you to {item}".
- * Kept to common action verbs; a noun that happens to share a spelling ("order", "book", "ticket") is rare enough
- * that the occasional "to" is acceptable, while a clear noun ("dentist", "bins", "appointment") reads "about".
- */
-private val REMINDER_ITEM_VERBS = setOf(
-    "call", "text", "email", "take", "buy", "pick", "pay", "book", "check", "ring", "put", "get", "send", "feed",
-    "water", "go", "do", "make", "clean", "cancel", "renew", "bring", "wash", "drive", "fill", "return", "drop",
-    "grab", "print", "post", "reply", "write", "set", "start", "stop", "turn", "switch", "lock", "unlock", "open",
-    "close", "fix", "repair", "change", "update", "confirm", "schedule", "arrange", "plan", "prepare", "pack",
-    "load", "empty", "clear", "wipe", "dust", "mop", "sweep", "cook", "bake", "boil", "fry", "heat", "charge",
-    "recharge", "download", "upload", "install", "uninstall", "delete", "remove", "add", "save", "back", "backup",
-    "sync", "restart", "reboot", "reset", "power", "unplug", "plug", "connect", "disconnect", "pair", "unpair",
-    "transfer", "move", "copy", "paste", "cut", "scan", "submit", "apply", "register", "sign", "vote", "donate",
-    "volunteer", "attend", "join", "leave", "exit", "enter", "park", "refuel", "fuel", "top", "collect", "fetch",
-    "carry", "hold", "keep", "store", "stash", "hide", "find", "search", "look", "watch", "see", "meet", "visit",
-    "catch", "chase", "throw", "toss", "hang", "dry", "iron", "fold", "sew", "knit", "paint", "draw", "sketch",
-    "build", "assemble", "tidy", "organise", "organize", "sort", "align", "level", "measure", "weigh", "count",
-    "calculate", "estimate", "budget", "track", "log", "record", "note", "journal", "diary", "remind", "alert",
-    "notify", "warn", "ping", "message", "chat", "dial", "phone", "sms", "fax", "ship", "deliver", "receive",
-    "accept", "reject", "decline", "approve", "deny", "reschedule", "postpone", "delay", "advance", "shift",
-    "swap", "trade", "exchange", "refund", "reimburse", "compensate", "claim", "insure", "vet", "inspect", "test",
-    "try", "attempt", "practice", "train", "rehearse", "ready", "reserve", "walk", "run", "jog", "cycle", "ride",
-    "sail", "fly",
+/** Articles and possessives that open a noun phrase, so the question reads "remind you about {item}". */
+private val REMINDER_NOUN_DETERMINERS = setOf(
+    "the", "a", "an", "my", "our", "your", "his", "her", "their",
+)
+
+/** Common reminder nouns: an item that is one of these, or whose head noun is one, reads "about". */
+private val REMINDER_NOUN_ITEMS = setOf(
+    "dentist", "doctor", "appointment", "meeting", "bins", "rubbish", "recycling", "birthday", "anniversary",
+    "bill", "rent", "flight", "haircut", "physio", "vet", "school", "work",
 )
 
 
