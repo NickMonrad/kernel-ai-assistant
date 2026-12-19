@@ -6069,8 +6069,14 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
-        val main = guardSmartHomeTarget(input, routeWithValues(input))
-        payloadCommandBlock(input, main) ?: main
+        // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
+        // whole turn goes to the model, so no part of the request is dropped.
+        if (JOINED_OBJECT_LIST_RE.containsMatchIn(input)) {
+            RouteResult.FallThrough(input = input.trim())
+        } else {
+            val main = guardSmartHomeTarget(input, routeWithValues(input))
+            payloadCommandBlock(input, main) ?: main
+        }
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
@@ -6088,6 +6094,11 @@ class QuickIntentRouter(
         val corrected = RouterCorrections.resolve(input)
         if (corrected == input.trim()) return null
         val routed = routeSingleUncorrected(corrected)
+        // #2749: a corrected relative reminder that still needs its item ("remind me in 15 minutes") is a question, not a run,
+        // so it is the corrected route. The plain route would run the wrong duration ("remind me in 10 minutes actually 15").
+        if (routed is RouteResult.NeedsSlot && routed.intent.intentName == "add_reminder" && routed.missingSlot.name == "item") {
+            return routed
+        }
         // Only a valid time counts: a complete match with a time, or a bare hour that asks am/pm (NeedsSlot time_of_day with
         // bare_time set, as the app's registry gives). Any other NeedsSlot, such as an invalid time, keeps the plain route.
         val intent = when (routed) {
@@ -6259,12 +6270,34 @@ class QuickIntentRouter(
         if (result !is RouteResult.RegexMatch) return result
         val name = result.intent.intentName
         if (name != "smart_home_off" && name != "smart_home_on") return result
-        val device = result.intent.params["device"]?.trim().orEmpty()
-        if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(device) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(device)) {
+        val rawDevice = result.intent.params["device"]?.trim().orEmpty()
+        // #2742: "make sure the lights are off" gives the device "lights". Any other "make sure" shape goes to the model.
+        if (rawDevice.startsWith("make sure", ignoreCase = true)) {
+            val device = MAKE_SURE_DEVICE_RE.matchEntire(rawDevice)?.groupValues?.get(1)?.trim().orEmpty()
+            if (device.isEmpty()) return RouteResult.FallThrough(input = input.trim())
+            return RouteResult.RegexMatch(result.intent.copy(params = result.intent.params + ("device" to device)))
+        }
+        if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(rawDevice) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(rawDevice)) {
             return RouteResult.FallThrough(input = input.trim())
         }
         return result
     }
+
+    /** #2742: a "make sure <thing> is/are" device, with the lead and the state word stripped. */
+    private val MAKE_SURE_DEVICE_RE = Regex("""^make\s+sure\s+(?:(?:the|my|that|this)\s+)?(.+?)\s+(?:is|are)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2742: a verb with a joined object list, "turn on the torch and the lights", "turn the torch and the lights off". A tail
+     * that opens with a command verb is a second command ("remind me to turn off the oven and call mum"), not an object.
+     * ICU-safe: no lookbehind, no inline flags.
+     */
+    private val JOINED_OBJECT_LIST_RE = Regex(
+        """\b(?:turn|switch|put|shut)\s+(?:on\s+|off\s+)?(?:(?:the|my|that|this)\s+)?\w+(?:\s+\w+)?\s+and\s+""" +
+            """(?!(?:call|text|message|remind|set|add|open|play|send|take|tell|ring|check|start|stop|cancel|find|search|book|""" +
+            """dial|note|remember|navigate|show|read|write|email|buy|get|wake|snooze|delete|create|convert|calculate|""" +
+            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock)\b)(?:(?:the|my|that|this|a|an)\s+)?\w+""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Intents that a payload frame itself produces (a reminder, a list or memory entry, a draft). They never count as a run. */
     private val PAYLOAD_OUTPUT_INTENTS = setOf("add_reminder", "add_to_list", "save_memory", "save_important_date", "create_note", "send_sms", "forget_memory")
