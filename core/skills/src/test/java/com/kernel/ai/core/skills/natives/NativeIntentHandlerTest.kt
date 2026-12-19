@@ -2962,8 +2962,8 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `remove_from_list asks which reminder when two reminders share the text`() {
-        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
-        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_100_000_000L)
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
         reminderFixtures(first, second)
         val mutations = mockk<ListMutationRepository>(relaxed = true)
 
@@ -2973,10 +2973,11 @@ class NativeIntentHandlerTest {
             mapOf("item" to "call the vet", "list_name" to "reminders"),
         )
 
-        val content = (result as SkillResult.DirectReply).content
-        assertTrue(content.startsWith("I found more than one reminder for \"call the vet\". Which one did you mean?"))
-        // The reply should mention the reminder times (formatted according to DateTimeDisplaySettings)
-        assertTrue(content.contains(":") && (content.contains("am") || content.contains("pm") || content.contains("7:") || content.contains("19:")), "Should mention reminder times: $content")
+        // #2756 — the dates differ, so each choice names its day as well as the clock time.
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? Thursday 9:00 am or Friday 9:00 am",
+            (result as SkillResult.DirectReply).content,
+        )
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
         verify(exactly = 0) { listNotificationScheduler.cancel(any()) }
     }
@@ -3102,6 +3103,45 @@ class NativeIntentHandlerTest {
 
         assertEquals("I couldn't find call the vet at 9 in your reminders.", (result as SkillResult.DirectReply).content)
         coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list asks which reminder when a bare hour matches both the am and the pm one`() {
+        val morning = ListItemEntity(id = 28L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val evening = ListItemEntity(id = 29L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 19, 0)))
+        vetRemindersFixture(morning, evening)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 7", "list_name" to "reminders"),
+        )
+
+        // #2756 review — a bare hour matches the am and the pm hour, so both remain and nothing is deleted.
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? 7:00 am or 7:00 pm",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list splits every candidate form so an article-stripped name still matches`() {
+        val reminder = ListItemEntity(id = 30L, listId = 2L, text = "call", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(30L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "a call at 7", "list_name" to "reminders"),
+        )
+
+        // #2756 review — the article-stripped form "call at 7" must survive the split as a name term.
+        assertEquals("Removed call from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(30L) }
     }
 
     @Test

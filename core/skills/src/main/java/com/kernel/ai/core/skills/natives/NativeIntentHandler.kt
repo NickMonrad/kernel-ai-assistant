@@ -2389,14 +2389,20 @@ class NativeIntentHandler @Inject constructor(
         return SkillResult.DirectReply("Your reminder for \"$item\" is set for $setFor. I didn't remove it.")
     }
 
-    /** #2747 — several reminders share the text: ask rather than remove one of them. */
+    /** #2747 — several reminders share the text: ask rather than remove one of them. #2756 — when the dates
+     * differ, each choice names its day too, so two reminders at the same clock time stay distinguishable. */
     private fun ambiguousReminderReply(item: String, matches: List<ListItemEntity>): SkillResult {
         val style = DateTimeDisplaySettings.current()
-        val choices = matches.map { reminder ->
-            val time = reminder.notificationTime?.let { epochMs ->
-                java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+        val dateTimes = matches.map { reminder ->
+            reminder.notificationTime?.let { epochMs ->
+                java.time.Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
             }
-            time?.let { JandalDateTimeFormat.formatTime(it, style) } ?: "unknown time"
+        }
+        val datesDiffer = dateTimes.map { it?.toLocalDate() }.distinct().size > 1
+        val choices = dateTimes.map { dateTime ->
+            val time = dateTime?.let { JandalDateTimeFormat.formatTime(it.toLocalTime(), style) } ?: "unknown time"
+            val day = dateTime?.let { JandalDateTimeFormat.formatWeekdayName(it.toLocalDate(), style) }
+            if (datesDiffer && day != null) "$day $time" else time
         }
         return SkillResult.DirectReply("I found more than one reminder for \"$item\". Which one did you mean? ${choices.joinToString(" or ")}")
     }
@@ -2646,11 +2652,14 @@ class NativeIntentHandler @Inject constructor(
             val exactMatches = allReminders.filter { reminder ->
                 reminderTerms.any { term -> reminder.text.equals(term, ignoreCase = true) }
             }
+            // #2756 — replies name the reminder without the trailing time or day the request added.
+            var displayName = stripLeadingTo(item)
             val reminderMatches = if (exactMatches.isNotEmpty()) {
                 exactMatches
             } else {
                 // #2756 — a trailing time or day on the item picks between reminders of the same name.
                 val (nameTerms, trailingTimeOrDay) = splitTrailingTimeOrDay(reminderTerms)
+                displayName = nameTerms.firstOrNull() ?: displayName
                 val nameMatches = allReminders.filter { reminder ->
                     nameTerms.any { term -> reminder.text.equals(term, ignoreCase = true) }
                 }
@@ -2669,13 +2678,13 @@ class NativeIntentHandler @Inject constructor(
                         if (reminderMatchesTime(only.notificationTime!!, trailingTimeOrDay, LocalDate.now(clock))) {
                             nameMatches
                         } else {
-                            return reminderTimeMismatchReply(stripLeadingTo(item), only)
+                            return reminderTimeMismatchReply(displayName, only)
                         }
                     }
                     else -> nameMatches
                 }
             }
-            if (reminderMatches.size > 1) return ambiguousReminderReply(stripLeadingTo(item), reminderMatches)
+            if (reminderMatches.size > 1) return ambiguousReminderReply(displayName, reminderMatches)
             reminderMatches.singleOrNull()?.let { return removeListItem(fallbackList, it) }
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
@@ -4471,21 +4480,24 @@ private val REMINDER_LIST_NAMES = setOf("reminders", "reminders list", "reminder
 internal fun splitTrailingTimeOrDay(terms: List<String>): Pair<List<String>, String?> {
     if (terms.isEmpty()) return emptyList<String>() to null
     
-    // Try to extract trailing time/day from the first term
-    val firstTerm = terms.first()
+    // #2756 — split every candidate form, not just the first: the article-stripped form ("call at 7" from
+    // "a call at 7") must survive as a name term too.
     val timeDayPattern = Regex(
         """\s+(?:at\s+\d+(?::\d+)?\s*(?:am|pm)?|tomorrow|today|tonight|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s*$""",
         RegexOption.IGNORE_CASE
     )
     
-    val match = timeDayPattern.find(firstTerm)
-    return if (match != null) {
-        val name = firstTerm.substringBeforeLast(match.value).trim()
-        val timeDay = match.value.trim()
-        listOf(name) to timeDay
-    } else {
-        terms to null
-    }
+    var timeDay: String? = null
+    val names = terms.map { term ->
+        val match = timeDayPattern.find(term)
+        if (match == null) {
+            term
+        } else {
+            if (timeDay == null) timeDay = match.value.trim()
+            term.substringBeforeLast(match.value).trim()
+        }
+    }.distinct()
+    return if (timeDay == null) terms to null else names to timeDay
 }
 
 /**
@@ -4510,13 +4522,16 @@ internal fun reminderMatchesTime(
         val minute = timeMatch.groupValues[2].ifEmpty { "0" }.toInt()
         val meridiem = timeMatch.groupValues[3].lowercase()
         
-        val targetHour = when {
-            meridiem == "pm" && hour < 12 -> hour + 12
-            meridiem == "am" && hour == 12 -> 0
-            else -> hour
+        // #2756 — a bare hour with no am/pm matches the am and the pm hour, the way cancel_alarm does (#2217);
+        // an explicit meridiem or a 24-hour hour stays exact.
+        val targetHours = when {
+            meridiem == "pm" && hour < 12 -> setOf(hour + 12)
+            meridiem == "am" && hour == 12 -> setOf(0)
+            meridiem.isEmpty() && hour < 13 -> setOf(hour, if (hour == 12) 0 else hour + 12)
+            else -> setOf(hour)
         }
         
-        return reminderDateTime.toLocalTime().hour == targetHour && reminderDateTime.toLocalTime().minute == minute
+        return targetHours.contains(reminderDateTime.toLocalTime().hour) && reminderDateTime.toLocalTime().minute == minute
     }
     
     // #2756 — day words compare the reminder's date with the requested day relative to [now].
