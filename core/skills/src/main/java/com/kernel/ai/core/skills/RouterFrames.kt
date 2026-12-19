@@ -47,6 +47,8 @@ internal object RouterFrames {
         """^(?:(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:(?:already|just|also|now|finally|did)\s+)*""" +
             """(?:set|cancell?ed|stopped|deleted|removed|dismissed|cleared|turned\s+off|switched\s+off|started|ended|paused|reset|silenced)""" +
             """\s+(?:\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b""" +
+            """|(?:(?:already|just|also|now|finally)\s+)*(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)""" +
+            """\s+(?:(?!(?:set|add|create|make|start|schedule|book|remind)\b)\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b(?!.*\b(?:set|add|create|make|start|schedule|book|remind)\b)""" +
             """|my\s+(?:alarm|timer|reminder|countdown)s?\s+(?:is|are|was|were|has\s+been|have\s+been)\b)""",
         RegexOption.IGNORE_CASE,
     )

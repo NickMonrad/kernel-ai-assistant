@@ -531,15 +531,8 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MERIDIEM_RE = Regex("""(?<![a-z])[ap]\.?m(?![a-z])""", RegexOption.IGNORE_CASE)
-    // #2217 — a past-tense cancel ("deleted the 5 minute timer", "cancelled the alarm for 19:30") asks nothing to be
-    // created or cancelled. Only a timer or alarm noun triggers it, so "I deleted milk from my list" is untouched.
-    private val PAST_CANCEL_RE = Regex(
-        """\b(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)\b""",
-        RegexOption.IGNORE_CASE,
-    )
     /** Clock intents (frame 3 D7, frame 4 "can I"): they run only with a clock verb at the payload's first token. */
     private val CLOCK_REQUEST_INTENTS = setOf("set_alarm", "set_timer")
-    private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
 
     // #2566 moved to RouterFrames.NEGATED_COMMAND_HEAD_RE (frame 2, #2634).
 
@@ -7078,10 +7071,6 @@ class QuickIntentRouter(
                     if (RouterFrames.containsRemindThat(trimmed)) return RouteResult.FallThrough(input = trimmed)
                 }
             }
-        }
-        // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
-        if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
-            return RouteResult.FallThrough(input = trimmed)
         }
         // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
         FORGET_MEMORY_RE.matchEntire(trimmed)?.let { match ->
