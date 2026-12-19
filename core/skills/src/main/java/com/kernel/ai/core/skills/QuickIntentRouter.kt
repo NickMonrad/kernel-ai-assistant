@@ -6070,7 +6070,13 @@ class QuickIntentRouter(
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
         val main = guardSmartHomeTarget(input, routeWithValues(input))
-        payloadCommandBlock(input, main) ?: main
+        // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
+        // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
+        if (isJoinedDeviceList(input, main)) {
+            RouteResult.FallThrough(input = input.trim())
+        } else {
+            payloadCommandBlock(input, main) ?: main
+        }
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
@@ -6086,8 +6092,21 @@ class QuickIntentRouter(
      */
     private fun correctedTimeRoute(input: String): RouteResult? {
         val corrected = RouterCorrections.resolve(input)
+        // #2749 review: a time correction whose rest is ambiguous ("6 actually 7 at 8 pm", "7 for work") is not applied, and the
+        // uncorrected value must not run either. Only an alarm, timer or reminder falls through; other intents keep their route.
+        if (RouterCorrections.declines(corrected)) {
+            val plain = routeSingleUncorrected(input)
+            val plainName = (plain as? RouteResult.RegexMatch)?.intent?.intentName
+                ?: (plain as? RouteResult.NeedsSlot)?.intent?.intentName
+            return if (plainName in SELF_CORRECTED_TIME_INTENTS) RouteResult.FallThrough(input = input.trim()) else null
+        }
         if (corrected == input.trim()) return null
         val routed = routeSingleUncorrected(corrected)
+        // #2749: a corrected relative reminder that still needs its item ("remind me in 15 minutes") is a question, not a run,
+        // so it is the corrected route. The plain route would run the wrong duration ("remind me in 10 minutes actually 15").
+        if (routed is RouteResult.NeedsSlot && routed.intent.intentName == "add_reminder" && routed.missingSlot.name == "item") {
+            return routed
+        }
         // Only a valid time counts: a complete match with a time, or a bare hour that asks am/pm (NeedsSlot time_of_day with
         // bare_time set, as the app's registry gives). Any other NeedsSlot, such as an invalid time, keeps the plain route.
         val intent = when (routed) {
@@ -6259,11 +6278,63 @@ class QuickIntentRouter(
         if (result !is RouteResult.RegexMatch) return result
         val name = result.intent.intentName
         if (name != "smart_home_off" && name != "smart_home_on") return result
-        val device = result.intent.params["device"]?.trim().orEmpty()
-        if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(device) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(device)) {
+        val rawDevice = result.intent.params["device"]?.trim().orEmpty()
+        // #2742: "make sure the lights are off" gives the device "lights". Any other "make sure" shape goes to the model.
+        if (rawDevice.startsWith("make sure", ignoreCase = true)) {
+            val device = MAKE_SURE_DEVICE_RE.matchEntire(rawDevice)?.groupValues?.get(1)?.trim().orEmpty()
+            if (device.isEmpty()) return RouteResult.FallThrough(input = input.trim())
+            return RouteResult.RegexMatch(result.intent.copy(params = result.intent.params + ("device" to device)))
+        }
+        if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(rawDevice) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(rawDevice)) {
             return RouteResult.FallThrough(input = input.trim())
         }
         return result
+    }
+
+    /** #2742: a "make sure <thing> is/are" device, with the lead and the state word stripped. */
+    private val MAKE_SURE_DEVICE_RE = Regex("""^make\s+sure\s+(?:(?:the|my|that|this)\s+)?(.+?)\s+(?:is|are)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2742 (round 3): a device clause with a joined object list, anchored to the START of a clause after any leads:
+     * "turn on the torch and the lights", "switch off the tv and the lights", "put the heater and fan on", "make sure the
+     * lights and the fan are off". A verb inside a label or purpose ("set a timer to turn off the oven and the hob") is not
+     * a device clause. An alarm or timer object is not a device ("turn off the alarm and go back to sleep"). A tail that
+     * opens with a command verb ("turn on the fan and call mum") is not an object either. ICU-safe: no lookbehind, no
+     * inline flags, no possessive quantifiers.
+     */
+    private val JOINED_DEVICE_CLAUSE_RE = Regex(
+        """^(?:(?:please|can\s+you|could\s+you|would\s+you|will\s+you|hey|ok|okay|jandal|just|and|then|also)\s*,?\s+)*""" +
+            """(?:""" +
+            """(?:turn|switch|put|shut)\s+(?:on\s+|off\s+)?""" +
+            """(?!(?:(?:the|my|that|this)\s+)?(?:alarms?|timers?|reminders?)\b)""" +
+            """(?:(?:the|my|that|this)\s+)?\w+(?:\s+\w+)?\s+and\s+""" +
+            """(?!(?:call|text|message|remind|set|add|open|play|send|take|tell|ring|check|start|stop|cancel|find|search|book|""" +
+            """dial|note|remember|navigate|show|read|write|email|buy|get|wake|snooze|delete|create|convert|calculate|""" +
+            """translate|pay|order|remove|save|forget|mute|unmute|lock|unlock|turn)\b)""" +
+            """(?:(?:the|my|that|this|a|an)\s+)?\w+""" +
+            """|make\s+sure\s+(?:(?:the|my)\s+\w+(?:\s+\w+)?\s+and\s+(?:the|my)\s+\w+""" +
+            """|(?:the|my)\s+[\w ]+?\s+(?:is|are)\s+(?:on|off)\s+and\s+(?:the|my)\s)""" +
+            """)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2742 review (round 2, narrowed in round 3): a joined device list never half-runs. When a clause of the turn is a device
+     * clause with a joined object list, and the route the turn would take is not a payload intent, the whole turn falls
+     * through, so a device clause followed by another command ("... then set a timer") drops nothing. The check runs on each
+     * clause from the splitter, not on the whole turn. A payload keeps its route.
+     */
+    private fun isJoinedDeviceList(input: String, result: RouteResult): Boolean {
+        val name = when (result) {
+            is RouteResult.RegexMatch -> result.intent.intentName
+            is RouteResult.NeedsSlot -> result.intent.intentName
+            else -> return false
+        }
+        // A payload intent (a text, note, memory, reminder, list item or email) keeps the dictated words.
+        if (name in PAYLOAD_OUTPUT_INTENTS || name == "send_email") return false
+        // The whole turn is anchored too: the splitter cuts "turn on the light and close the blinds" at "and close".
+        if (JOINED_DEVICE_CLAUSE_RE.containsMatchIn(input.trim())) return true
+        return RouterClauses.split(input.trim()).any { JOINED_DEVICE_CLAUSE_RE.containsMatchIn(it.trim()) }
     }
 
     /** Intents that a payload frame itself produces (a reminder, a list or memory entry, a draft). They never count as a run. */

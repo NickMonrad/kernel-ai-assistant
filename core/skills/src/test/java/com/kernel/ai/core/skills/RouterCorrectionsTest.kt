@@ -271,4 +271,50 @@ class RouterCorrectionsTest {
         assertUnchanged("set an alarm for 6 actually 99", checkResolve = false)
         assertEquals("06:00", clockOf(router.route("set an alarm for 6 actually 99")))
     }
+
+    // ── #2749: markers in a run, a sign-off, a day, a full stop, a rest of command, "in" ──
+
+    @Test
+    fun `a run of markers is one marker in any order, with or without commas`() {
+        assertEquals("set an alarm for 7", RouterCorrections.resolve("set an alarm for 6 sorry I meant 7"))
+        assertEquals("set an alarm for 7", RouterCorrections.resolve("set an alarm for 6 no actually I meant 7"))
+        assertEquals("set an alarm for 7", RouterCorrections.resolve("set an alarm for 6 no, sorry, I meant 7"))
+        assertEquals("set a timer for 15 minutes", RouterCorrections.resolve("set a timer for 10 minutes, sorry, I meant 15"))
+    }
+
+    @Test
+    fun `a lone no is not a marker`() {
+        assertEquals("set an alarm for 6 no 7", RouterCorrections.resolve("set an alarm for 6 no 7"))
+    }
+
+    @Test
+    fun `a sign-off, a day or a rest of command after the value is kept`() {
+        assertEquals("set an alarm for 7 thanks", RouterCorrections.resolve("set an alarm for 6 actually 7, thanks"))
+        assertEquals("set an alarm for 7 please", RouterCorrections.resolve("set an alarm for 6 actually 7 please"))
+        assertEquals("set an alarm for 7 tomorrow", RouterCorrections.resolve("set an alarm for 6 actually 7 tomorrow"))
+        assertEquals("remind me at 7 to call mum", RouterCorrections.resolve("remind me at 6 actually 7 to call mum"))
+    }
+
+    @Test
+    fun `a full stop before the marker ends the head`() {
+        assertEquals("set an alarm for 7", RouterCorrections.resolve("set an alarm for 6. Actually 7."))
+    }
+
+    @Test
+    fun `an in duration is a slot`() {
+        assertEquals("remind me in 15 minutes", RouterCorrections.resolve("remind me in 10 minutes actually 15 minutes"))
+    }
+
+    @Test
+    fun `a rest that carries its own time is not corrected`() {
+        assertEquals("set an alarm for 6 actually 7 at 8 pm", RouterCorrections.resolve("set an alarm for 6 actually 7 at 8 pm"))
+    }
+
+    @Test
+    fun `dictated messages keep sorry, no and i meant word for word`() {
+        for (text in listOf("text mum sorry I'm late", "text mum no I can't make it", "text mum no sorry I'm late", "text mum I meant to call you")) {
+            assertEquals(text, RouterCorrections.resolve(text))
+        }
+        assertEquals("note that I meant to buy milk actually", RouterCorrections.resolve("note that I meant to buy milk actually"))
+    }
 }

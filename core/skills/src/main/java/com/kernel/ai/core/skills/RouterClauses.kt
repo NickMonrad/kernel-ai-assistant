@@ -25,7 +25,7 @@ internal object RouterClauses {
 
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
         RegexOption.IGNORE_CASE,
     )
 
