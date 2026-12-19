@@ -880,7 +880,16 @@ internal object RouterFrames {
      * kind, body (form 2).
      */
     private val SEND_TO_BODY_RE = Regex(
-        """^send\s+(?:(?:a|an)\s+)?(message|text|sms|email)\s+to\s+((?:$MESSAGE_CONTACT(?:\s+and\s+$MESSAGE_CONTACT)?)|myself)\s+(?:saying|that)\s+(\S.*)$""",
+        """^send\s+(?:(?:a|an)\s+)?(text\s+message|text\s+msg|message|text|sms|email)\s+to\s+((?:$MESSAGE_CONTACT(?:\s+and\s+$MESSAGE_CONTACT)?)|myself)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Self-send with a body keyword (#2740 review round 2): "email me saying …", "text me that …". The recipient is "myself", as
+     * main's self-send route names it, and the body after the keyword is the draft text, never a command.
+     */
+    private val MESSAGE_SELF_BODY_RE = Regex(
+        """^(text|sms|message|email)\s+(?:me|myself)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note|email)\s+)?(?:to|that|saying)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -1011,6 +1020,9 @@ internal object RouterFrames {
             } else {
                 MessageFrame.Framed
             }
+        }
+        MESSAGE_SELF_BODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(email = match.groupValues[1].equals("email", ignoreCase = true), contact = "myself", body = match.groupValues[2].trim())
         }
         MESSAGE_NOBODY_RE.matchEntire(text)?.let { match ->
             return MessageFrame.Draft(email = false, contact = null, body = match.groupValues[2].trim())
