@@ -92,4 +92,47 @@ class QuickIntentRouterReminderClockDayPartTest {
             result("set an alarm for 10 arvo")::class,
         )
     }
+
+    /** #2856: "quarter to <spoken hour> <day part> to <task>" reads the hour as its digit, and the task stays whole. */
+    @Test
+    fun `quarter to a spoken hour this arvo is 16 45 and the task is call mum exactly`() {
+        val p = reminderParams("remind me at quarter to five this arvo to call mum")
+        assertEquals("16:45", p["time"])
+        assertEquals("call mum", p["item"])
+    }
+
+    @Test
+    fun `quarter to a spoken hour reads the same with and without at, and with each day part`() {
+        assertEquals("16:45", reminderParams("remind me quarter to five this arvo to call mum")["time"])
+        assertEquals("4:45", reminderParams("remind me at quarter to five this morning to call mum")["time"])
+        assertEquals("16:45", reminderParams("remind me at quarter to five this afternoon to call mum")["time"])
+        assertEquals("16:45", reminderParams("remind me at quarter to five this evening to call mum")["time"])
+        assertEquals("call mum", reminderParams("remind me at quarter to five this evening to call mum")["item"])
+    }
+
+    @Test
+    fun `quarter to one this arvo is 12 45 not midnight`() {
+        assertEquals("12:45", reminderParams("remind me at quarter to one this arvo to call mum")["time"])
+        assertEquals("12:45", reminderParams("remind me at quarter to 1 this arvo to call mum")["time"])
+    }
+
+    @Test
+    fun `a spoken hour and a digit hour read the same, and the task keeps its own case`() {
+        assertEquals(
+            reminderParams("remind me at quarter to 5 this arvo to call mum"),
+            reminderParams("remind me at quarter to five this arvo to call mum"),
+        )
+        assertEquals("call Mum", reminderParams("remind me at quarter to five this arvo to call Mum")["item"])
+    }
+
+    @Test
+    fun `half a spoken hour this arvo is half past the afternoon hour`() {
+        assertEquals("17:30", reminderParams("remind me at half five this arvo to call mum")["time"])
+        assertEquals("15:30", reminderParams("remind me at half three this arvo to call mum")["time"])
+    }
+
+    @Test
+    fun `a spoken quarter to an hour the afternoon cannot place asks for the time`() {
+        assertAsksForTime("remind me at quarter to nine this arvo to call mum")
+    }
 }

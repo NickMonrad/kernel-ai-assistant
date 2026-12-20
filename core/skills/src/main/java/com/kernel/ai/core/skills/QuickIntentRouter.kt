@@ -6849,6 +6849,10 @@ class QuickIntentRouter(
         // A day part ("tomorrow morning") is read by the older rules, except for a clock command: that never runs, and the
         // reminder asks its time (#2745 round 2, ADR 0023 frame 5).
         val dayPart = parts.whenText?.let { RouterFrames.hasDayPart(it) } == true
+        // #2856: a spoken-minute clock with a day part ("at quarter to five this arvo to call mum") is read whole, as its time phrase.
+        if (dayPart && !clockTask && parts.clock == null && RouterFrames.hasTimeIdiom(parts.whenText)) {
+            return spokenMinuteDayPartRoute(parts, clause)
+        }
         if (dayPart && !clockTask) return null
         // A set or add task keeps its own time in the item. A cancel or stop task (#2745) keeps its time too, verbatim, and
         // the reminder asks its own time (ADR 0023 frame 5); its day still reads. Any other task may carry its own time or
@@ -6880,6 +6884,31 @@ class QuickIntentRouter(
         val params = linkedMapOf("item" to normalizeReminderItem(tail.item))
         day?.let { params["day"] = normalizeDayName(it) }
         if (time != null) params.putAll(reminderTimeParams(clockWord(time), day, clause))
+        val intent = MatchedIntent(intentName = "add_reminder", params = params)
+        val missing = missingRequiredSlot(slotContract("add_reminder"), params)
+        return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+    }
+
+    private val QUARTER_TO_HOUR_SPAN_RE = Regex("""\bquarter\s+to\s+(\d{1,2})(?!\d)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2856: "at quarter to five this arvo to call mum". The when is a spoken-minute clock with a day part, so its time phrase
+     * (already rewritten to digits in the when span, see [RouterFrames.remindClause]) is read as a reminder time, by the same
+     * day-part reader as "at quarter to 5 this arvo". The task stays whole and verbatim. A time the reader cannot place asks.
+     */
+    private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, clause: String): RouteResult? {
+        val whenText = parts.whenText ?: return null
+        val item = normalizeReminderItem(parts.payload)
+        val params = linkedMapOf("item" to item)
+        val day = RouterFrames.thatWhen(whenText).day
+        day?.let { params["day"] = normalizeDayName(it) }
+        // "quarter to H" is the clock (H-1):45, and 1 is 12 (quarter to 1 is 12:45). The day part then sets am or pm.
+        val timePhrase = QUARTER_TO_HOUR_SPAN_RE.replace(whenText) { m ->
+            val hour = m.groupValues[1].toInt()
+            if (hour !in 1..12) return@replace m.value
+            "${if (hour == 1) 12 else hour - 1}:45"
+        }
+        params.putAll(reminderTimeParams(timePhrase, day, clause))
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
         val missing = missingRequiredSlot(slotContract("add_reminder"), params)
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
