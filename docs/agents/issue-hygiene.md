@@ -26,6 +26,10 @@ Set these when filing. They are labels and fields, not body text.
 - **Domain labels**: one or more existing labels such as `voice`, `ui`, `testing`, `technical-debt`, `documentation`, `skills`, `memory`. Check the list with `gh label list`. Do not invent a label; if a needed label is missing, say so under Decisions.
 - **`go:needs-research`**: add when the architecture is still open.
 
+### Choosing the milestone
+
+A bug goes in the current build only if it meets the triage bar in [`docs/BUILD_PROCESS.md`](../BUILD_PROCESS.md#3-bug-triage). Otherwise file it in the next build or "Tech Debt & Research". Decide this when you file.
+
 ### Filing
 
 Copy `docs/agents/agent-issue-body.md` to a temp file, fill in the headings, then file it:
