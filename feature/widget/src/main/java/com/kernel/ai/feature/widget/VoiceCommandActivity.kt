@@ -178,13 +178,13 @@ internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (even
     else -> false
 }
 
+/** #2858: longest wait for the cancel line to end before the locked-answer overlay closes. */
+internal const val LOCKED_CANCEL_LINE_MAX_MS = 6_000L
+
 /**
  * #2700 (MED-1): the hold must outlast the whole re-ask — the prompt plus a full listening window (the native
  * alert session's silence budget is 10 s) — or the second silence would find a lapsed hold and say nothing.
  */
-/** #2858: longest wait for the cancel line to end before the locked-answer overlay closes. */
-internal const val LOCKED_CANCEL_LINE_MAX_MS = 6_000L
-
 internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = LockedActionGate.REASK_MIN_HOLD_MS
 
 /**
@@ -689,6 +689,8 @@ class VoiceCommandActivity : ComponentActivity() {
 
             val eventCollectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
                 voiceInputController.events.collect { event ->
+                    // #2858: while the cancel line speaks, the recognizer's ListeningStopped or a late Error must not close the overlay.
+                    if (!cancelLine.mayCloseOn()) return@collect
                     if (ownedCaptureSessionId == null || event.captureSessionId != ownedCaptureSessionId) return@collect
                     when (event) {
                         is VoiceInputEvent.PartialTranscript -> {
@@ -804,18 +806,33 @@ class VoiceCommandActivity : ComponentActivity() {
      * speaking it. This activity speaks the line and closes only after it has ended (bounded by
      * [LOCKED_CANCEL_LINE_MAX_MS]), so nothing in the chat's lifecycle, which follows the overlay closing, can cut it.
      */
+    /** #2858: the locked-answer cancel line's speech and the close decision it controls. */
+    private val cancelLine = LockedCancelLine()
+
     private fun cancelLockedAnswerWithLine() {
         val cancelled = LockedActionGate.answerNotHeard(overlaySpeaksCancel = true)
+        // Stop taking this capture: nothing else may close the overlay while the line speaks.
+        ownedCaptureSessionId = null
+        cancelLine.begin()
         lifecycleScope.launch {
             if (cancelled && voiceOutputPreferences.spokenResponsesEnabled.first()) {
-                // Subscribed before speak, so the end of the line cannot be missed.
-                val ended = async(start = CoroutineStart.UNDISPATCHED) {
-                    withTimeoutOrNull(LOCKED_CANCEL_LINE_MAX_MS) {
-                        voiceOutputController.events.first { it is VoiceOutputEvent.SpeakingStopped }
+                // One bound over speak and the line's end. Android TTS speak returns only after playback.
+                val spokenInFull = withTimeoutOrNull(LOCKED_CANCEL_LINE_MAX_MS) {
+                    // Subscribed before speak, so the line's own start and end cannot be missed.
+                    val ended = async(start = CoroutineStart.UNDISPATCHED) {
+                        voiceOutputController.events.first { cancelLine.onVoiceOutput(it) }
                     }
+                    val result = voiceOutputController.speak(VoiceSpeakRequest(LockedActionReplies.CANCELLED))
+                    if (result !is VoiceOutputResult.Spoken) {
+                        // The chat shows the line but does not speak it when the overlay speaks it, so a refused line is not heard.
+                        Log.w(TAG, "VoiceCommandActivity: cancel line not spoken — $result")
+                        ended.cancel()
+                        return@withTimeoutOrNull false
+                    }
+                    ended.await()
+                    true
                 }
-                val result = voiceOutputController.speak(VoiceSpeakRequest(LockedActionReplies.CANCELLED))
-                if (result is VoiceOutputResult.Spoken) ended.await() else ended.cancel()
+                if (spokenInFull == null) Log.w(TAG, "VoiceCommandActivity: cancel line did not end within the bound")
             }
             finish()
         }

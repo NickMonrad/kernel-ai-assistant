@@ -912,7 +912,6 @@ class ChatViewModel @Inject constructor(
     /** The lapse timer of this chat's held question, cancelled when the hold is answered or replaced (#2682 round 7). */
     private var lapseJob: Job? = null
 
-
     /** #2837: the hold already re-asked after silence. One re-ask per hold, as the slot questions do. */
     private var reaskedHoldId = 0
 
