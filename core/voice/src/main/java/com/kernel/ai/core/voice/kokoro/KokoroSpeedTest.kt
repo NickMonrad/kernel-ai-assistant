@@ -42,8 +42,16 @@ sealed interface KokoroSpeedResult {
         fun allowsWithin(maxRtf: Double): Boolean = medianRealTimeFactor <= maxRtf
         val allowsKokoro: Boolean get() = allowsWithin(KOKORO_SELECT_MAX_MEDIAN_RTF)
     }
-    /** [memoryShort]: no load was attempted because of free memory; [details] are the numbers the gate read. */
-    data class Unavailable(val message: String, val details: String? = null, val memoryShort: Boolean = false) : KokoroSpeedResult
+    /**
+     * [memoryShort]: no load was attempted because of free memory; [details] are the numbers the gate read.
+     * [timedOut]: the check did not finish within its bound (#2840); no speed verdict.
+     */
+    data class Unavailable(
+        val message: String,
+        val details: String? = null,
+        val memoryShort: Boolean = false,
+        val timedOut: Boolean = false,
+    ) : KokoroSpeedResult
 }
 
 /**

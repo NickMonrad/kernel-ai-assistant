@@ -80,4 +80,14 @@ class InflectMicroSpeedCheckTest {
             inflectLowMemoryMessage(),
         )
     }
+
+    @Test
+    fun `a timed-out check is recognised and is not a speed verdict (#2840)`() {
+        val timedOut = KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+
+        assertTrue(isInflectCheckTimeout(timedOut))
+        assertFalse(isInflectMemoryRefusal(timedOut))
+        assertFalse(isInflectCheckTimeout(KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)))
+        assertFalse(isInflectCheckTimeout(KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE)))
+    }
 }
