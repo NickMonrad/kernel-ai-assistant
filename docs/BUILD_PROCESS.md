@@ -36,7 +36,7 @@ We log every bug. The current build takes a bug only if it meets at least one of
 
 1. **Crash, hang, or data loss or corruption.**
 2. **A core flow fails for a common, realistic phrasing.** Core flows: chat, voice in and out, alarms, timers, reminders, lists, memory save/recall/forget, and the call and SMS hand-off.
-3. **A wrong action, or a false statement with consequences.** Examples: the wrong time or day is set; Jandal says it changed something when it did not; Jandal acts on a stale offer.
+3. **A wrong action, or a false statement with consequences.** Examples: the wrong time or day is set; Jandal says it changed something when it did not; Jandal acts on a stale offer. Rule 3 applies to any wrong time or day for a phrasing a user would plausibly say. How common the phrasing is only matters for rule 2.
 4. **A Play policy, privacy, permissions or store-listing requirement.**
 5. **A regression since the last release.**
 6. **A fix that already has a PR nearly done.**
