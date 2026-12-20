@@ -22,12 +22,12 @@ A build is a GitHub milestone named `Build N — <theme>`, for example `Build 14
 |---|---|---|
 | Plan | Set the theme, the goal and the first issue list. Create the milestone. | Owner sets the theme and goal. Agents draft the issue list; the owner approves it. |
 | Work in waves | Agents take issues in waves. Each issue gets its own branch, PR, independent review and CI. See section 5. | Coordinating agent assigns and verifies. Worker agents build and fix. Opus reviews. |
-| Feature freeze | The build stops taking new features. After the freeze, only bugs that meet the triage bar (section 3) go in. | Owner decides when to freeze. |
-| Release candidate | `main` at a known commit becomes the candidate. Agents test it and file what they find. | Agents. |
-| Golden journeys | Run the golden-journey validation (#1329) on the S21 and the S23U. Evidence format: [test-evidence-workflow.md](../.docs/agents/test-evidence-workflow.md). | Agents, on the test phones. |
+| Feature freeze | The freeze is the first release candidate. See section 4. | Agents finish the planned work first. |
+| Release candidate | `main` at a known commit becomes the candidate. Agents test it and file what they find. Cut a new candidate only when no open current-build bug meets the triage bar, so each candidate is a real candidate for the owner's smoke test. | Agents. |
+| Golden journeys | Run the golden-journey validation (#1329) on the S21 and the S23U. Each phone needs its own passing record. See section 4 for partial journeys. Evidence format: [test-evidence-workflow.md](../.docs/agents/test-evidence-workflow.md). | Agents, on the test phones. |
 | Play internal | Upload the candidate to the internal track. See [PLAY_RELEASE_BUILD.md, Release steps](PLAY_RELEASE_BUILD.md#release-steps). | Agents prepare the release notes PR. The upload needs the owner's explicit approval. |
 | Owner smoke test | The owner installs the internal build on their own phone and checks it. | Owner. |
-| Promotion | The same build moves internal, then open testing (beta), then production. Each step needs the owner's approval. Closed testing (alpha) is no longer on the path (owner, 17 Dec 2026, #2678). See [production-runbook.md](play-store/production-runbook.md). | Owner approves each step. Agents dispatch the workflow and watch vitals. |
+| Promotion | The same build moves internal, then open testing (beta), then production. Each step needs the owner's approval. Closed testing (alpha) is not on the path (owner decision, 17 Dec 2026, [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678#issuecomment-7784434768)). See [production-runbook.md](play-store/production-runbook.md). | Owner approves each step. Agents dispatch the workflow and watch vitals. |
 | Close out | Move the build's open issues to the next build or `Tech Debt & Research`. Finish the release notes. Close the milestone. | Agents do it; the owner checks the release notes. |
 
 ## 3. Bug triage
@@ -57,30 +57,36 @@ Release-candidate testing finds about ten small bugs a day. If the build had to 
 
 ## 4. Freeze and done criteria
 
-After the freeze, only bugs that meet the triage bar go into the build.
+The freeze is the first release candidate. When the first candidate goes to Play internal, the planned work must be done. After that, only bugs that meet the triage bar go into the build.
+
+When the owner pulls an issue that does not meet the bar into a frozen build, the next candidate includes it. It does not restart validation of flows it does not touch. Its own flow gets a golden-journey check. (Agent default; the owner may change it.)
 
 A build is ready to release when all of these hold:
 
 - no open bug in the build milestone meets the triage bar;
 - CI is green on `main`;
-- the golden journeys pass on the S21 and the S23U.
+- the golden journeys pass on the S21 and the S23U, with a passing record for each phone.
 
-## 5. Merge rules (summary)
+A `partial` or `manual_remaining` journey does not block the release if both hold:
+
+- the release record or the release notes say what was not covered;
+- the journey is not a core flow (section 3, rule 2).
+
+## 5. Hotfix builds
+
+A hotfix uses a lighter process and keeps the checks.
+
+- Skip the plan, the waves and the freeze.
+- Keep the independent Opus review and green CI.
+- Run the golden journeys for the affected flows on one phone.
+- The owner smoke tests the internal build before promotion.
+
+The Play path is the same as for any build. See [production-runbook.md, section 6](play-store/production-runbook.md#6-hotfix-path).
+
+## 6. Merge rules (summary)
 
 The full rules are in [.omp/AGENTS.md](../.omp/AGENTS.md), "Usage rules" and "Branches, commits, PRs".
 
 - Every PR needs an independent Opus review.
-- Router PRs go round until the review is clean. They also need the router golden-table run on the S21 ([router-golden-table.md](testing/router-golden-table.md)).
+- Router PRs go round until the review is clean. They also need the router golden-table run on the S21 ([router-golden-table.md](testing/router-golden-table.md)). The S21 is the lower-end phone, so it covers ICU regex and timing. Use the S23U only when the S21 is unavailable, and say so in the PR.
 - Merge on a clean review plus green CI. Never use GitHub auto-merge.
-
-## 6. Open points for the owner
-
-These are not settled by the existing docs or decisions. Each needs an owner answer before this doc states a rule.
-
-1. **When to freeze.** Is the freeze a date, a point in the issue list (for example, all planned features merged), or an owner call each time?
-2. **Release-candidate cadence.** How often do we cut a new candidate during testing: after each fix, once a day, or when the triage-qualifying list is empty?
-3. **Hotfix builds.** The runbook says a hotfix takes the same Play path (internal, smoke test, beta, staged production). Does a hotfix also skip the plan, waves and freeze steps, and does it need the full golden journeys on both phones, or a smaller check?
-4. **Golden journeys on both phones.** The golden-journey record holds one device. Do we need two passing records (S21 and S23U), and does a `manual_remaining` or `partial` journey block the release?
-5. **Router device test phone.** [router-golden-table.md](testing/router-golden-table.md) allows the S21 or the S23U. Should router PRs require the S21 only?
-6. **Promotion path wording.** This doc follows the 17 Dec 2026 decision: internal, then open testing (beta), then production, with closed testing dropped. Confirm that is still the path.
-7. **Pulling issues in after the freeze.** When the owner pulls a non-qualifying issue into a frozen build, does it reset the release-candidate testing?
