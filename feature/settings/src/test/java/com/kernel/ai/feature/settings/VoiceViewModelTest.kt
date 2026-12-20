@@ -75,6 +75,7 @@ import com.kernel.ai.core.voice.inflectSpeedCheckKey
 import com.kernel.ai.core.voice.voiceSpeedCheckLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -293,6 +294,26 @@ class VoiceViewModelTest {
 
         assertEquals(null, viewModel.uiState.value.activeVoiceSample)
         coVerify(exactly = 1) { androidTextToSpeechController.stop() }
+    }
+
+    @Test
+    fun `a stuck Inflect check completes its waiters at the bound and its late result is not applied (#2840)`() = runTest {
+        inflectReadyForCheck()
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        val outcome = inflectSettingsCheck.join(VoiceOutputEngine.AndroidTts)
+        testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS + 1)
+        testDispatcher.scheduler.runCurrent()
+
+        assertTrue(outcome.isCompleted)
+        assertTrue((outcome.getCompleted() as KokoroSpeedResult.Unavailable).timedOut)
+        assertEquals(InflectSettingsCheckStatus.TimedOut, inflectSettingsCheck.status.value)
+
+        // The stuck load finishes late: it must not measure, and a retry must not wait on it.
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify(exactly = 0) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+        assertTrue((outcome.getCompleted() as KokoroSpeedResult.Unavailable).timedOut)
     }
 
     /** One app-wide check per test: a reopened screen shares it, as the app's singleton does (#2840). */
@@ -1953,7 +1974,7 @@ class VoiceViewModelTest {
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
         testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS + 1)
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         // The user comes back while the native load is still stuck: the new screen must not say "Getting ready".
@@ -1985,7 +2006,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         gate.complete(ChatModelLoadResult.Loaded)
@@ -2003,7 +2024,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         gate.complete(ChatModelLoadResult.Loaded)
@@ -2022,7 +2043,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         // The user picks another voice while the check is still running.
@@ -2042,7 +2063,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         gate.complete(ChatModelLoadResult.Loaded)
@@ -2062,7 +2083,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         gate.complete(ChatModelLoadResult.Loaded)
@@ -2084,7 +2105,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
 
         gate.complete(ChatModelLoadResult.Loaded)
@@ -2103,7 +2124,7 @@ class VoiceViewModelTest {
         val gate1 = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate1)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
         gate1.complete(ChatModelLoadResult.Loaded)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -2126,23 +2147,25 @@ class VoiceViewModelTest {
     }
 
     @Test
-    fun `a reopened card during a stall shows Inflect selected once a late pass lands (#2868)`() = runTest {
+    fun `a late pass after the bound is ignored, and a reopened card keeps the retry (#2840)`() = runTest {
         inflectReadyForCheck()
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
         testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS + 1)
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
         viewModel.viewModelScope.cancel()
         viewModel = newViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.CannotRun)
 
+        // The stuck load finishes after the bound: its pass is ignored, so Inflect is not selected and the retry stays.
         gate.complete(ChatModelLoadResult.Loaded)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(VoiceOutputEngine.InflectMicroExperimental, viewModel.uiState.value.selectedOutputEngine)
-        assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.inflectSpeed)
+        assertEquals(VoiceOutputEngine.AndroidTts, viewModel.uiState.value.selectedOutputEngine)
+        assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.CannotRun)
+        coVerify(exactly = 0) { inflectMicroVoiceOutputController.measureSpeed(any()) }
     }
 
     @Test
@@ -2162,7 +2185,7 @@ class VoiceViewModelTest {
         val gate = CompletableDeferred<ChatModelLoadResult>()
         uncancellableLoad(gate)
         viewModel.checkInflectSpeedAgain()
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
 
         viewModel.viewModelScope.cancel()
         selectedOutputEngine.value = VoiceOutputEngine.InflectMicroExperimental
@@ -2194,7 +2217,7 @@ class VoiceViewModelTest {
         testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS - 1)
         assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.Checking)
         testDispatcher.scheduler.advanceTimeBy(2)
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
 
         assertEquals(
             KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE, null),
@@ -2212,8 +2235,8 @@ class VoiceViewModelTest {
         // The load frees: the next Check again finds the model ready and selects Inflect.
         gate.complete(ChatModelLoadResult.Loaded)
         testDispatcher.scheduler.advanceUntilIdle()
-        // The stuck check settled its own pass once nobody waited (#2868): exactly one store before the final tap.
-        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
+        // The stuck check's late result is ignored after the bound (#2840): nothing is stored before the final tap.
+        coVerify(exactly = 0) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
         viewModel.checkInflectSpeedAgain()
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -2254,7 +2277,7 @@ class VoiceViewModelTest {
 
         viewModel.checkInflectSpeedAgain()
         testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS + 1)
-        testDispatcher.scheduler.advanceUntilIdle()
+        testDispatcher.scheduler.runCurrent()
 
         assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.CannotRun)
         coVerify(exactly = 0) { voiceOutputPreferences.setInflectSpeedPass(any()) }

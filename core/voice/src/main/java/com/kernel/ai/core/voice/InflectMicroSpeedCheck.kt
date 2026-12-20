@@ -28,11 +28,17 @@ const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.70
 const val INFLECT_CHECK_TIMEOUT_MS = 2 * NATIVE_LOAD_BUDGET_MS + 30_000L
 
 /** Shown when the check does not finish within [INFLECT_CHECK_TIMEOUT_MS]. "Check again" is the existing retry. */
-const val INFLECT_CHECK_TIMED_OUT_MESSAGE = "Inflect Micro's check took too long. Your voice hasn't changed. Tap Check again."
+const val INFLECT_CHECK_TIMED_OUT_MESSAGE = "Couldn't check the voice speed — try again. Your voice hasn't changed."
 
 /** Shown when the setup check times out. There is no button on the setup snackbar, so it names Settings (#2840). */
 const val INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE =
     "Inflect Micro's check took too long. Your voice hasn't changed. You can check again in Settings → Voice."
+
+/** How long a check waits for the synthesis lock before it gives up because a reply holds it (#2840). */
+const val INFLECT_LOCK_WAIT_MS = 20_000L
+
+/** Shown when the Inflect check cannot finish in time, or the voice is busy with a reply (#2840). No speed verdict. */
+const val INFLECT_CHECK_BUSY_OR_TIMED_OUT_MESSAGE = "Couldn't check the voice speed — try again. Your voice hasn't changed."
 
 /** Shown when the Inflect check is refused for want of a chat model. Names Inflect, not Kokoro. */
 const val INFLECT_NO_CHAT_MODEL_MESSAGE = "Inflect Micro can't be checked until a chat model is downloaded."

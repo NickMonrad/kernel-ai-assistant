@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 
 internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stays off until the app restarts."
@@ -209,10 +210,18 @@ class InflectMicroVoiceOutputController @Inject constructor(
      */
     suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
         val cancellation = currentCoroutineContext()
-        synthesisLock.withLock {
+        // A reply holding the synthesis lock is not waited for past INFLECT_LOCK_WAIT_MS: the check reports busy (#2840).
+        val acquired = withTimeoutOrNull(INFLECT_LOCK_WAIT_MS) { synthesisLock.lock() } != null
+        if (!acquired) {
+            Log.w(TAG, "Inflect check: voice busy with a reply; gave up after ${INFLECT_LOCK_WAIT_MS}ms")
+            return@withContext KokoroSpeedResult.Unavailable(INFLECT_CHECK_BUSY_OR_TIMED_OUT_MESSAGE, timedOut = true)
+        }
+        try {
             measureSpeedLocked(cancellation, onRun).also { result ->
                 Log.i(TAG, kokoroSpeedCheckLogLine(result, INFLECT_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context), label = "Inflect check:"))
             }
+        } finally {
+            synthesisLock.unlock()
         }
     }
 
