@@ -761,13 +761,15 @@ internal object RouterFrames {
         val task = m.groupValues[2].trim()
         // #2893: a task with an inner "to" is kept verbatim, except after a bare spoken hour ("at one point to call mum"): that
         // "to" reads as the old path reads it, so the spoken hour never takes the item.
-        if (THAT_TASK_TO_RE.containsMatchIn(task) && REMIND_BARE_SPOKEN_HOUR_WHEN_RE.matches(whenText)) return null
         // #2898: "at ten to 5" is an "N to M" clock, read as the to form reads it (toHourClock). An unplaceable one is not read here.
         REMIND_N_TO_M_WHEN_RE.matchEntire(whenText)?.let { n ->
             val clock = toHourClock(minuteDigits(n.groupValues[2]) ?: return null, n.groupValues[3]) ?: return null
             val lead = n.groupValues[1].trim().replace(REMIND_LEAD_AT_RE, "").trim()
             return RemindClause(whenText = lead.ifEmpty { null }, payload = task, clock = clock)
         }
+        // #2893 round 3: a task with an inner "to" is read here only after a plain clock ("at 5", "tomorrow at 9 pm", "at 5 this arvo").
+        // Any other when ("half past five", "quarter past 5", "5 30", "half 5") keeps the old path, which places its time.
+        if (THAT_TASK_TO_RE.containsMatchIn(task) && !REMIND_PLAIN_CLOCK_WHEN_RE.matches(whenText)) return null
         return RemindClause(whenText = whenText, payload = task)
     }
 
@@ -804,10 +806,15 @@ internal object RouterFrames {
     /** #2898: a remind clause whose "N to M" clock is followed by a day or day part ("at 5 to 6 this arvo go to the shops"). */
     private val NTM_DAY_AFTER_CLAUSE_RE = Regex(
         """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?""" +
-            """(?:at|by)\s+($NTM_MINUTE_ALT)\s+to\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)\s+(?:tomorrow|today|tonight|this|morning|afternoon|evening|arvo|night)\b.*""",
+            """(?:at|by)\s+($NTM_MINUTE_ALT)\s+to\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)\s+(?:this\s+|next\s+|on\s+)?(?:morning|afternoon|evening|arvo|night)\b.*""",
         RegexOption.IGNORE_CASE,
     )
     private val REMIND_LEAD_AT_RE = Regex("""\s*\b(?:at|by)$""", RegexOption.IGNORE_CASE)
+    /** #2893 round 3: a plain digit clock when, with an optional day, am or pm, or day part ("at 5", "tomorrow at 9 pm", "at 5 this arvo"). */
+    private val REMIND_PLAIN_CLOCK_WHEN_RE = Regex(
+        """^(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?(?:\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|night|tonight))?$""",
+        RegexOption.IGNORE_CASE,
+    )
     /** #2893: a bare spoken hour when, with no digit, minute or day part ("at one", "tomorrow at five"). */
     private val REMIND_BARE_SPOKEN_HOUR_WHEN_RE = Regex(
         """^(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+(?:$CLOCK_HOUR_WORD_ALT)$""",
@@ -843,7 +850,12 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
     /** #2898: a day word right after the "N to M" clock, tomorrow / today / tonight: group 1 the day, group 2 the task. */
-    private val NTM_DAY_AFTER_RE = Regex("""^(tomorrow|today|tonight)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+    private val NTM_DAY_AFTER_RE = Regex(
+        """^((?:tomorrow|today|tonight)|(?:on|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2898 round 3: a leading "to" after the day ("at 5 to 6 tomorrow to call mum"): the task is the rest. */
+    private val LEADING_TO_RE = Regex("""^to\s+""", RegexOption.IGNORE_CASE)
     /** #2898: a day part right after the "N to M" clock: not placed (the clock is an afternoon reading), so the clause falls through. */
     private val NTM_DAYPART_AFTER_RE = Regex("""^(?:this\s+)?(?:morning|afternoon|evening|arvo|night)\b""", RegexOption.IGNORE_CASE)
     /** #2898: the task after "N to M": group 1 the hour M, group 2 the task. */
@@ -957,10 +969,12 @@ internal object RouterFrames {
         if (headWhen != null && adjunct == null) {
             NTM_HOUR_WHEN_RE.matchEntire(headWhen)?.let { w ->
                 NTM_PAYLOAD_RE.matchEntire(match.groupValues[2].trim())?.let { pm ->
-                    val clock = toHourClock(w.groupValues[2], pm.groupValues[1]) ?: return null
                     val after = pm.groupValues[2].trim()
+                    // An unplaceable clock ("7 to 8") is not guessed: it falls through (#2898).
+                    val clock = toHourClock(w.groupValues[2], pm.groupValues[1])
+                        ?: return RemindClause(whenText = headWhen, payload = after, fallThrough = true)
                     NTM_DAY_AFTER_RE.matchEntire(after)?.let { d ->
-                        val task = d.groupValues[2].trim()
+                        val task = d.groupValues[2].trim().replace(LEADING_TO_RE, "")
                         // "tomorrow this arvo go…": a day part after the day is not placed either.
                         val partAfterDay = NTM_DAYPART_AFTER_RE.containsMatchIn(task)
                         return RemindClause(whenText = "$headWhen ${d.groupValues[1]}", payload = task, clock = clock, fallThrough = partAfterDay)

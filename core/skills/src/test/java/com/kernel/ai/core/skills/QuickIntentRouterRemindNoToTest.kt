@@ -211,4 +211,24 @@ class QuickIntentRouterRemindNoToTest {
         assertEquals("walk the dog", tomorrow.params["item"])
         fallsThrough("remind me at 5 to 6 this arvo walk the dog")
     }
+
+    @Test
+    fun `a day after the N to M clock with a to-task is the day and the task (#2898 round 3)`() {
+        val friday = reminder("remind me at 5 to 6 on Friday to call mum")
+        assertEquals("call mum", friday.params["item"])
+        assertEquals("17:55", friday.params["time"])
+        assertEquals("friday", friday.params["day"])
+        val tonight = reminder("remind me at 5 to 6 tonight to call mum")
+        assertEquals("call mum", tonight.params["item"])
+        assertEquals("17:55", tonight.params["time"])
+        assertEquals("08:50", reminder("remind me at ten to 9 tomorrow to go to the doctor").params["time"])
+        assertEquals("go to the doctor", reminder("remind me at ten to 9 tomorrow to go to the doctor").params["item"])
+        assertEquals("16:45", reminder("remind me at quarter to 5 tomorrow to call mum").params["time"])
+    }
+
+    @Test
+    fun `a plain clock with an inner to keeps its verb (#2893 round 3)`() {
+        assertEquals("go to the gym", reminder("remind me at 5 pm go to the gym").params["item"])
+        assertEquals("go to the gym", reminder("remind me at 5 this arvo go to the gym").params["item"])
+    }
 }
