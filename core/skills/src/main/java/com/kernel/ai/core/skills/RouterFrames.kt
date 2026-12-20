@@ -974,6 +974,16 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * #2907 round 2: a date, month, holiday or relative span in a task ("on the 23rd", "on 23 December", "on Christmas Eve", "next month",
+     * "in two days"). Any of these is a day the lead default would overwrite, so the clause falls through.
+     */
+    private val NTM_DATE_TASK_RE = Regex(
+        """\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b|""" +
+            """christmas|easter|new\s+year|\b(?:month|fortnight|weeks?|days?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun nToMDayPartClock(clause: String): NToMDayPart? {
         val text = clause.replace('’', '\'').trim()
         val m = NTM_DAYPART_TO_FORM_RE.matchEntire(text) ?: return null
@@ -984,6 +994,8 @@ internal object RouterFrames {
         if (joinedAlarmOrTimer(task)) return NToMDayPart(null)
         // A day named in the task ("to call mum on Friday", "to call mum tomorrow") is a second day: the lead default would lose it, so it falls through.
         if (hasDayWord(task)) return NToMDayPart(null)
+        // A date, a month, a holiday or a relative span in the task ("on the 23rd", "next month", "in two days") is a day too: it falls through.
+        if (NTM_DATE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
         // "quarter to 7 this evening" is main's route (with its day cue): it is not rewritten. An arvo clock with no lead is main's too.
         if (m.groupValues[3].equals("quarter", ignoreCase = true)) return null
         if (leadWord.isEmpty() && part != "evening") return null
