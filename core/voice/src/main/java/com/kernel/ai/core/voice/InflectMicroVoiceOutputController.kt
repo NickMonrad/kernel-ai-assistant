@@ -42,6 +42,13 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
 internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stays off until the app restarts."
+/**
+ * Audio the Inflect producer may synthesize ahead of playback (#2839). Chunks are 6-8 s long, so 12 s holds about two.
+ * Under memory pressure a long chunk can take longer to synthesize than the short ones before it play; this budget lets
+ * synthesis start it early. Worst-case PCM at 24 kHz float: 12 s is about 1.15 MB queued, plus one chunk held by the
+ * producer and one by playback (each about 0.6 MB for a 6.5 s chunk).
+ */
+internal const val INFLECT_LOOKAHEAD_AUDIO_MS = 12_000L
 
 /** Inflect Micro runtime text -> IPA -> ONNX -> AudioTrack controller. */
 @Singleton
@@ -177,6 +184,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 gain = gain,
                 pitch = pitch,
                 scope = playbackScope,
+                lookaheadAudioMs = INFLECT_LOOKAHEAD_AUDIO_MS,
             )
             activeReply.getAndSet(reply)?.abort()
             reply
