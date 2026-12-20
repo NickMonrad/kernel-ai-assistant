@@ -22,12 +22,15 @@ class VoiceReplyLookaheadTest {
     private val sampleRate = 24_000
 
     /** Holds the first write until released; records the marker (synthesis index + 1) of every chunk written. */
-    private class GatedSink(private val firstWriteGate: CountDownLatch) : VoicePcmSink {
+    private class GatedSink(private val firstWriteGate: CountDownLatch, private val failFirstWrite: Boolean) : VoicePcmSink {
         val written = CopyOnWriteArrayList<Float>()
 
         override fun open(sampleRate: Int, pitch: Float): VoicePcmTrack = object : VoicePcmTrack {
             override fun write(samples: FloatArray, gain: Float, isCurrent: () -> Boolean) {
-                if (written.isEmpty()) firstWriteGate.await(5, TimeUnit.SECONDS)
+                if (written.isEmpty()) {
+                    if (failFirstWrite) throw IllegalStateException("device lost")
+                    firstWriteGate.await(5, TimeUnit.SECONDS)
+                }
                 written += samples.max()
             }
 
@@ -44,9 +47,13 @@ class VoiceReplyLookaheadTest {
         override fun onPlaybackEnded(generation: Long) = Unit
     }
 
-    private inner class Rig(lookaheadAudioMs: Long) {
+    private inner class Rig(
+        lookaheadAudioMs: Long,
+        failFirstWrite: Boolean = false,
+        private val units: String = "700,900,6500,6500,6500",
+    ) {
         val gate = CountDownLatch(1)
-        val sink = GatedSink(gate)
+        val sink = GatedSink(gate, failFirstWrite)
         val synthesized = CopyOnWriteArrayList<Long>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val stream = VoiceReplyStream<String>(
@@ -74,7 +81,7 @@ class VoiceReplyLookaheadTest {
 
         /** Short, short, long, long, long: the shape of the near miss in #2839 run 1. */
         fun startReply(): kotlinx.coroutines.Job = scope.launch {
-            stream.append("700,900,6500,6500,6500", isFinal = true)
+            stream.append(units, isFinal = true)
         }
     }
 
@@ -126,6 +133,54 @@ class VoiceReplyLookaheadTest {
             rig.stream.awaitPlayback()
             assertEquals(listOf(1f), rig.sink.written.toList())
             assertEquals(4, rig.synthesized.size)
+        } finally {
+            rig.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a playback failure ends a producer waiting on the budget`() = runBlocking {
+        val rig = Rig(lookaheadAudioMs = 12_000L, failFirstWrite = true)
+        try {
+            val job = rig.startReply()
+            withTimeout(5_000L) { while (rig.synthesized.size < 4) delay(5L) }
+            // The first write throws; playback closes the audio, which wakes the producer, so the append returns.
+            withTimeout(5_000L) { job.join() }
+            rig.stream.awaitPlayback()
+            assertEquals(4, rig.synthesized.size)
+            assertEquals(0, rig.sink.written.size)
+        } finally {
+            rig.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `cancel ends a producer waiting on the budget and plays what is queued`() = runBlocking {
+        val rig = Rig(lookaheadAudioMs = 12_000L)
+        try {
+            val job = rig.startReply()
+            withTimeout(5_000L) { while (rig.synthesized.size < 4) delay(5L) }
+            // Caller cancel: queued audio (chunks 1-2) still plays, and chunk 3 is never synthesized into the queue.
+            rig.stream.cancel()
+            rig.gate.countDown()
+            withTimeout(5_000L) { job.join() }
+            rig.stream.awaitPlayback()
+            assertEquals(4, rig.synthesized.size)
+            assertEquals(listOf(1f, 2f, 3f), rig.sink.written.toList())
+        } finally {
+            rig.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a single chunk longer than the budget is admitted to an empty queue`() = runBlocking {
+        val rig = Rig(lookaheadAudioMs = 12_000L, units = "13000")
+        try {
+            val job = rig.startReply()
+            withTimeout(5_000L) { job.join() }
+            rig.gate.countDown()
+            withTimeout(5_000L) { rig.stream.awaitPlayback() }
+            assertEquals(listOf(1f), rig.sink.written.toList())
         } finally {
             rig.scope.cancel()
         }

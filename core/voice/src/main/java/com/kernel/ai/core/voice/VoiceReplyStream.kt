@@ -46,8 +46,9 @@ interface VoiceReplyHooks {
 
 /**
  * One reply's streaming pipeline, shared by every engine. [chunker] splits the appended text into synthesis units
- * [T] lazily, in order; [synthesize] returns the waveform for one unit. Waveforms go through a one-slot channel to a
- * single track; playback starts with the first queued waveform.
+ * [T] lazily, in order; [synthesize] returns the waveform for one unit. Waveforms go through a channel to a single
+ * track; playback starts with the first queued waveform. The channel holds one waveform at the default
+ * [lookaheadAudioMs] of 0. Above 0 the producer may run ahead until the queued audio reaches that budget.
  *
  * [engine] labels log lines and error messages. [sampleRate] is the rate of every waveform [synthesize] returns.
  *
@@ -58,7 +59,9 @@ interface VoiceReplyHooks {
  * when playback failed before any audio was written.
  *
  * Cancellation contract: [cancel] (caller cancelled) finishes queued audio and synthesizes nothing more, like
- * Sherpa. [abort] (the controller's stop, which bumps the generation first) silences the reply at once.
+ * Sherpa. With lookahead on, that queued audio can be up to the budget, so [cancel] lets up to [lookaheadAudioMs]
+ * of audio play out. [abort] (the controller's stop, which bumps the generation first) silences the reply at once
+ * and drops everything queued.
  */
 class VoiceReplyStream<T>(
     private val engine: String,

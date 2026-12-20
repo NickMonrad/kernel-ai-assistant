@@ -45,8 +45,9 @@ internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stay
 /**
  * Audio the Inflect producer may synthesize ahead of playback (#2839). Chunks are 6-8 s long, so 12 s holds about two.
  * Under memory pressure a long chunk can take longer to synthesize than the short ones before it play; this budget lets
- * synthesis start it early. Worst-case PCM at 24 kHz float: 12 s is about 1.15 MB queued, plus one chunk held by the
- * producer and one by playback (each about 0.6 MB for a 6.5 s chunk).
+ * synthesis start it early. Worst-case PCM at 24 kHz float, 4 bytes a sample: the budget is about 1.15 MB. That count
+ * includes the chunk being written, since it leaves the count only when its write returns. One more chunk the producer
+ * holds while it waits for room, adds up to about 1.5 MB. About 2.7 MB in all, at most.
  */
 internal const val INFLECT_LOOKAHEAD_AUDIO_MS = 12_000L
 
