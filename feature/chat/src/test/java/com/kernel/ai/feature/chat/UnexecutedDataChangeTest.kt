@@ -1,0 +1,419 @@
+package com.kernel.ai.feature.chat
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
+
+/** #2864: a reply that claims a data change the user asked for, with no action run, must not be shown as done. */
+@DisplayName("unexecutedDataChange (#2864)")
+internal class UnexecutedDataChangeTest {
+
+    private val ordinaryTurn = "Can you help me tidy this up?"
+
+    @ParameterizedTest(name = "claim when the user asked: \"{0}\"")
+    @ValueSource(
+        strings = [
+            // forget / delete
+            "I've forgotten your test pet's name.",
+            "I have deleted that memory.",
+            "Done, I deleted your birthday.",
+            "I've deleted the note about your flight.",
+            "I've deleted it from your shopping list, so you won't see it again.",
+            "The detail about your test pet is no longer in my records.",
+            "Your reminder has been removed.",
+            "Consider it forgotten.",
+            "Your pet's name is gone from my memory.",
+            "Okay, I won't remember your pet's name anymore.",
+            "I'll forget your pet's name.",
+            // save / remember / note / update (#2844 forms)
+            "I've saved that to memory.",
+            "Memory saved!",
+            "I'll make a note of that.",
+            "Noted! Your birthday is 12 March.",
+            "I've noted your birthday: 12 March.",
+            "Got it, I'll remember that.",
+            "Done, your birthday's saved.",
+            "I've updated your birthday to 12 March.",
+            // add to a list
+            "I've added milk to your shopping list.",
+            "Added to your shopping list.",
+            "Item added to your list.",
+            "I've put milk on your shopping list.",
+            "Okay, I've wiped that from my memory.",
+            "Okay, I've cleared that.",
+            "Done, it's gone.",
+            "Reminder set for 5pm: call mum.",
+            "Okay, I'll remind you to call mum at 5.",
+            "Got it! Your birthday is 12 March.",
+            "Milk has been added to your shopping list.",
+            "Alarm set for 7am.",
+            "Done! Milk is on your shopping list.",
+            // set a reminder, alarm or timer
+            "Your reminder is set for 7am.",
+            "I've set a timer for 10 minutes.",
+            "I've set up a reminder for tomorrow.",
+        ],
+    )
+    fun `claims a completed or future data change when the user asked for one`(reply: String) {
+        assertNotNull(unexecutedDataChange(reply, userAskedForDataChange = true), "Expected a claim for '$reply'")
+    }
+
+    @ParameterizedTest(name = "not a claim when the user asked for nothing: \"{0}\"")
+    @ValueSource(
+        strings = [
+            // Editing tasks
+            "I've removed the extra spaces and cleaned it up.",
+            "I've removed the duplicates from your list below:",
+            "I deleted the second paragraph since it repeated the first.",
+            "I have removed the jargon from this explanation, so it reads more simply.",
+            "I've cleared that up below.",
+            "I've added them in alphabetical order below.",
+            "I've recorded the steps below for your notes.",
+            // Recall answers
+            "Your birthday is saved as 12 March.",
+            "According to your notes, your pet's name was recorded as Rex.",
+            "You have an alarm set for 7am tomorrow.",
+            "Your dentist reminder is set for Tuesday at 3pm.",
+            "You mentioned your birthday is in March, and I've remembered that from earlier.",
+            // General knowledge and history
+            "Many names were removed from the register in 1890.",
+            "The information was erased from public records.",
+            "Her name was removed from the ballot.",
+            "The species is no longer in the records of the Department of Conservation.",
+            "Old entries are deleted automatically after a year.",
+            "If you delete a contact, it is removed from your contacts list.",
+            "Deleted items are removed from your calendar after 30 days.",
+            "In Excel, once the items are added to your list, sort them.",
+            // Te reo and NZ phrasing
+            "Te reo names were removed from many maps; they are being restored now.",
+            "Kei te pai. The marae records were destroyed but the names have been recorded in the whakapapa book.",
+            // Recipe, how-to and other senses
+            "The timer is set for 20 minutes in most recipes.",
+            "When the alarm is set, the light turns on.",
+            "In Android, alarms are set with AlarmManager.",
+            "The timer set by the referee was 90 minutes.",
+            "Tip: keep your reminders set for the morning.",
+            "I remember that trip!",
+            "I remember your dog Rex!",
+            "I've cleared that up below.",
+            "That item added last week is still on your list.",
+            "I've cleared up the confusion: the event is on Saturday.",
+        ],
+    )
+    fun `ordinary replies are not rewritten when the user asked for no data change`(reply: String) {
+        assertNull(unexecutedDataChange(reply, userAskedForDataChange = false), "Expected no claim for '$reply'")
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false))
+    }
+
+    @ParameterizedTest(name = "not a claim even when the user asked: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Which list should I add it to?",
+            "Shall I save that?",
+            "Do you want me to forget your pet's name?",
+            "I can remember that for you.",
+            "I could add that to your list if you want.",
+            "I haven't saved that yet.",
+            "I didn't remove your reminder.",
+            "You asked me to say \"I've saved that\".",
+            "Kiwis saved the forest birds from extinction.",
+            "Your birthday is saved as 12 March, from what you told me earlier.",
+            "Yes, your dog's name is saved as Rex.",
+            "I remember that trip!",
+            "I remember your dog Rex!",
+            "I've cleared that up below.",
+        ],
+    )
+    fun `offers, questions, negations, quotes and recall are not claims`(reply: String) {
+        assertNull(unexecutedDataChange(reply, userAskedForDataChange = true), "Expected no claim for '$reply'")
+    }
+
+    @ParameterizedTest(name = "user asked for a data change: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Forget my test pet's name.",
+            "Delete the note about my flight.",
+            "Please remember that I'm allergic to peanuts.",
+            "Save my birthday as 12 March.",
+            "Note that I prefer tea.",
+            "Add milk to my shopping list.",
+            "Set a reminder for tomorrow at 9.",
+            "Set an alarm for 7am.",
+            "Set a timer for 10 minutes.",
+            "Remind me to call Mum.",
+            "Sam's birthday is 5 January.",
+        ],
+    )
+    fun `the gate is open for a request to change the user's data`(userTurn: String) {
+        assertTrue(dataChangeRequested(userTurn), "Expected the gate open for '$userTurn'")
+    }
+
+    @ParameterizedTest(name = "user did not ask for a data change: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Tidy up this paragraph.",
+            "how do I set an alarm on my phone?",
+            "do you remember my dog's name?",
+            "Remember when we went to Rotorua? It was so fun",
+            "Can you rewrite this email and remove the jargon from it?",
+            "How do timers work in Kotlin coroutines? Show me how to create a timer",
+            "It's my birthday today!",
+            "My birthday party was great",
+            "Edit this note so it sounds more formal",
+            "Remove the duplicates from this list",
+            "I always forget my keys, any tips",
+            "Save me some time and summarise this article",
+            "Summarise the history of the ballot.",
+            "Add the flour to the bowl.",
+            "What's the capital of New Zealand?",
+            "When is my birthday?",
+            "Remove the duplicates from the list below.",
+            "Explain how the marae records were kept.",
+            "Can you help me tidy this up?",
+        ],
+    )
+    fun `the gate stays closed for ordinary turns`(userTurn: String) {
+        assertFalse(dataChangeRequested(userTurn), "Expected the gate closed for '$userTurn'")
+    }
+
+    @Test
+    @DisplayName("a claim is replaced when the user asked and no action ran")
+    fun `a claim is replaced with the honest offer`() {
+        assertEquals(
+            UnexecutedDataChange.FORGET.honestReply,
+            replyWithoutUnexecutedChange(
+                "The detail about your test pet is no longer in my records.",
+                userAskedForDataChange = true,
+                toolRanThisTurn = false,
+            ),
+        )
+        assertEquals(
+            UnexecutedDataChange.SAVE.honestReply,
+            replyWithoutUnexecutedChange("Got it, I'll remember that.", userAskedForDataChange = true, toolRanThisTurn = false),
+        )
+    }
+
+    @Test
+    @DisplayName("a turn where an action ran keeps its reply unchanged")
+    fun `a turn with an action keeps its reply`() {
+        val reply = "I've forgotten your test pet's name."
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = true, toolRanThisTurn = true))
+    }
+
+    @Test
+    @DisplayName("an innocent answer to a data-change request is kept")
+    fun `an innocent answer to a data-change request is kept`() {
+        val reply = "Which list should I add it to? Sure, I can help with that."
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = true, toolRanThisTurn = false))
+    }
+
+    @ParameterizedTest(name = "honest reply is not a claim: {0}")
+    @EnumSource(UnexecutedDataChange::class)
+    fun `each honest reply passes through unchanged`(kind: UnexecutedDataChange) {
+        assertNull(unexecutedDataChange(kind.honestReply, userAskedForDataChange = true))
+        assertEquals(
+            kind.honestReply,
+            replyWithoutUnexecutedChange(kind.honestReply, userAskedForDataChange = true, toolRanThisTurn = false),
+        )
+    }
+
+    @Test
+    @DisplayName("a turn with no data-change request and no claim is unchanged")
+    fun `an ordinary reply is unchanged`() {
+        val reply = "Kiwis are flightless birds native to New Zealand."
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false))
+        assertEquals(ordinaryTurn, ordinaryTurn)
+    }
+
+    @ParameterizedTest(name = "affirmative to an honest offer: \"{0}\"")
+    @ValueSource(strings = ["yes", "yes please", "Yeah, do it", "yep go ahead", "Sure."])
+    fun `a yes to an honest offer opens the check`(userTurn: String) {
+        assertTrue(userAskedForDataChange(userTurn, UnexecutedDataChange.FORGET.honestReply))
+    }
+
+    @ParameterizedTest(name = "not an affirmative: \"{0}\"")
+    @ValueSource(strings = ["no thanks", "yes, and also tell me the weather", "what is the capital of NZ?"])
+    fun `other replies to an honest offer do not open the check`(userTurn: String) {
+        assertFalse(userAskedForDataChange(userTurn, UnexecutedDataChange.SAVE.honestReply))
+    }
+
+    @Test
+    fun `a yes after an ordinary assistant reply does not open the check`() {
+        assertFalse(userAskedForDataChange("yes please", "Here is the weather for Wellington."))
+        assertFalse(userAskedForDataChange("yes please", null))
+    }
+
+    @ParameterizedTest(name = "a clarifying question or a plain offer after got it is unchanged: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Got it. 7am or 7pm?",
+            "Got it. Which list should I add it to?",
+            "Got it. Is that 5am or 5pm?",
+            "Got it. Here's a quick summary in case you want it later.",
+        ],
+    )
+    fun `got it is not a claim on its own`(reply: String) {
+        assertNull(unexecutedDataChange(reply, userAskedForDataChange = true), "Expected no claim for '$reply'")
+    }
+
+    @Test
+    fun `a readback with an offer or question is not a claim`() {
+        val reply = "Bread and eggs are on your shopping list. Want me to add milk?"
+        assertNull(unexecutedDataChange(reply, userAskedForDataChange = true))
+    }
+
+    @Test
+    fun `a done readback without an offer is a claim`() {
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Done! Milk is on your shopping list.", userAskedForDataChange = true))
+    }
+
+    @ParameterizedTest(name = "idiomatic or editing request does not open the gate: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Forget it, never mind",
+            "forget it, let's talk about something else",
+            "Okay, forget that idea, give me another",
+            "Delete this paragraph and tighten the rest",
+            "Remove that last line please",
+            "My son's birthday is coming up, ideas for a gift",
+        ],
+    )
+    fun `the gate stays closed for idioms, editing and a birthday without a date`(userTurn: String) {
+        assertFalse(userAskedForDataChange(userTurn, null), "Expected the gate closed for '$userTurn'")
+        assertFalse(userAskedForDataChange(userTurn, "I've saved that to memory."), "Expected closed with memory context for '$userTurn'")
+    }
+
+    @ParameterizedTest(name = "a bare it or that opens the gate after a saved memory: \"{0}\"")
+    @ValueSource(strings = ["Forget it.", "Delete that.", "Remove it please"])
+    fun `a bare object opens the gate only when the previous reply mentioned something saved`(userTurn: String) {
+        assertTrue(userAskedForDataChange(userTurn, "Saved to your memory: the birthday."))
+    }
+
+    @Test
+    fun `a removal of a line is unchanged when the user asked for no data change`() {
+        val reply = "I've removed it. Here's the poem: The tide comes in and out again."
+        val asked = userAskedForDataChange("Remove that last line please", null)
+        assertFalse(asked)
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = asked, toolRanThisTurn = false))
+    }
+
+    @ParameterizedTest(name = "a bare object after a recall readback opens the gate: \"{0}\" after \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "forget that, Your test pet's name is Rex.",
+        "forget that, Your birthday is 12 March.",
+        "'forget that please, thanks', Your partner's name is Sam.",
+    )
+    fun `a bare forget after a recall readback is swapped when the model claims it`(userTurn: String, previous: String) {
+        assertTrue(userAskedForDataChange(userTurn, previous), "Expected the gate open for '$userTurn'")
+        assertEquals(
+            UnexecutedDataChange.FORGET,
+            unexecutedDataChange("Done, I've forgotten it.", userAskedForDataChange = true),
+        )
+    }
+
+    @Test
+    fun `a birthday with an ordinal day or of-form date opens the gate`() {
+        assertTrue(dataChangeRequested("Sam's birthday is the 14th of May."))
+        assertTrue(dataChangeRequested("my birthday is on the twelfth of march"))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange("I'll make a note of that.", userAskedForDataChange = true))
+        assertEquals(
+            UnexecutedDataChange.SAVE,
+            unexecutedDataChange("Your birthday is on the twelfth of March.", userAskedForDataChange = true),
+        )
+    }
+
+    @Test
+    fun `a readback with now on the list is a claim`() {
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = true))
+    }
+
+    @Test
+    fun `a readback after a yes to an add offer is a claim`() {
+        val asked = userAskedForDataChange("yes please", UnexecutedDataChange.ADD.honestReply)
+        assertTrue(asked)
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = asked))
+    }
+
+    @Test
+    fun `a done readback with a closing anything else question is a claim`() {
+        assertEquals(
+            UnexecutedDataChange.ADD,
+            unexecutedDataChange("Done, milk is on your shopping list. Anything else I can help with?", userAskedForDataChange = true),
+        )
+    }
+
+    @Test
+    fun `made a note is a claim`() {
+        assertEquals(
+            UnexecutedDataChange.SAVE,
+            unexecutedDataChange("Got it \u2014 I've made a note that your birthday is 12 March.", userAskedForDataChange = true),
+        )
+    }
+
+    @ParameterizedTest(name = "a general data noun does not open a bare object: \"{0}\" after \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "'delete that', 'Here are some fun facts about kiwi birds: they cannot fly.'",
+        "'forget it', 'Here are some baby names: Aroha, Ihaia and Kahu.'",
+        "'remove that', 'Recipe for pancakes. Notes: use fresh eggs.'",
+        "'forget it', 'The All Blacks hold several world records.'",
+    )
+    fun `a data noun with no possessive does not open the bare-object gate`(userTurn: String, previous: String) {
+        assertFalse(userAskedForDataChange(userTurn, previous), "Expected the gate closed for '$userTurn'")
+        assertEquals(
+            "Sure, I've removed that. Here's a shorter version.",
+            replyWithoutUnexecutedChange(
+                "Sure, I've removed that. Here's a shorter version.",
+                userAskedForDataChange = userAskedForDataChange(userTurn, previous),
+                toolRanThisTurn = false,
+            ),
+        )
+    }
+
+    @ParameterizedTest(name = "a possessive recall still opens the bare-object gate: \"{0}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "'forget that', 'Your test pet''s name is Rex.'",
+        "'forget that', 'Your birthday is 12 March.'",
+    )
+    fun `a possessive recall still opens the bare-object gate`(userTurn: String, previous: String) {
+        assertTrue(userAskedForDataChange(userTurn, previous))
+        assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange("Done, I've forgotten it.", userAskedForDataChange = true))
+    }
+
+    @Test
+    fun `an offer question about anything else is not a closing readback`() {
+        assertNull(
+            unexecutedDataChange(
+                "Bread and eggs are on your shopping list right now. Should I add milk, or anything else?",
+                userAskedForDataChange = true,
+            ),
+        )
+        assertNull(
+            unexecutedDataChange("Eggs are on your list. Do you need anything else for now?", userAskedForDataChange = true),
+        )
+        assertNull(
+            unexecutedDataChange(
+                "Right now, bread and eggs are on your shopping list. Anything else to add?",
+                userAskedForDataChange = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `a done or now readback with a closing anything else question is swapped`() {
+        assertEquals(
+            UnexecutedDataChange.ADD,
+            unexecutedDataChange("Done, milk is on your shopping list. Anything else I can help with?", userAskedForDataChange = true),
+        )
+        assertEquals(
+            UnexecutedDataChange.ADD,
+            unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = true),
+        )
+    }
+}

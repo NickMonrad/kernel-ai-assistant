@@ -2884,7 +2884,8 @@ class ChatViewModelRetryStateMachineTest {
         setUpBlankRetryScenario()
         // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS.
         coEvery { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
+            // Not a claim of a saved list (#2864): "Noted." with no tool would be replaced and add a history replay.
+            flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
             flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
 
