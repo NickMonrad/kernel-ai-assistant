@@ -6896,12 +6896,18 @@ class QuickIntentRouter(
      */
     private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, clause: String, clockTask: Boolean): RouteResult? {
         val whenText = parts.whenText ?: return null
+        // A leading day the handler cannot read ("next week", "in a fortnight", "on the 25th") is never dropped:
+        // dropping it would book today. The route falls through instead, as main does (#2856).
+        val leadingDay = RouterFrames.thatWhen(whenText).day?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }
+        // The day cue is also read from the span: LEADING_DAY_WORDS_RE strips it before the day reader sees it.
+        val leadingCue = LEADING_DAY_WORDS_RE.find(whenText)?.value?.trim()
+            ?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }?.removePrefix("on ")?.trim()
+        val unreadable = listOfNotNull(leadingDay, leadingCue).any { resolveCalendarDate(it, calendarClock()) == null }
+        if (unreadable) return null
         val item = normalizeReminderItem(parts.payload)
         val params = linkedMapOf("item" to item)
         // Only a day the handler can resolve is a day. A day part ("this arvo") is not a date: it sets the time, not the day.
-        val day = RouterFrames.thatWhen(whenText).day
-            ?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }
-            ?.takeIf { resolveCalendarDate(it, calendarClock()) != null }
+        val day = leadingDay?.takeIf { resolveCalendarDate(it, calendarClock()) != null }
         day?.let { params["day"] = normalizeDayName(it) }
         // A clock the day part cannot place asks for the time: the reminder never reads its span as a calendar time (#2856).
         // A clock-command task ("to stop the timer") keeps its task and asks its own time (ADR 0023 frame 5).

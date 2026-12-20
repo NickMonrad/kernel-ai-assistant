@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import java.time.LocalDateTime
@@ -250,4 +251,42 @@ class QuickIntentRouterReminderClockDayPartTest {
         assertNull(p["label"], "a label leaked: ${p["label"]}")
         assertHandlerReadsDay(p)
     }
+
+    /**
+     * #2856 review round 3: a leading day the handler cannot read is never dropped, because dropping it booked today.
+     * The route falls through to main, which does the same for these phrases.
+     */
+    @Test
+    fun `a leading day the handler cannot read falls through and never books today at the clock`() {
+        for (phrase in listOf(
+            "remind me next week at quarter to five this arvo to call dad",
+            "remind me in a fortnight at quarter to five this arvo to call mum",
+            "remind me the day after tomorrow at quarter to five this arvo to call mum",
+            "remind me on the 25th at quarter to five this arvo to call mum",
+        )) {
+            val r = result(phrase)
+            assertTrue(r is QuickIntentRouter.RouteResult.FallThrough, "$phrase => $r")
+        }
+    }
+
+    /** #2856 review round 3: the handler cannot read these days, so they must not be a day it resolves. */
+    @Test
+    fun `the days that do not resolve are not read by the handler`() {
+        val clock = LocalDateTime.of(2026, 12, 20, 9, 0).atZone(ZoneId.systemDefault()).toInstant()
+            .let { java.time.Clock.fixed(it, ZoneId.systemDefault()) }
+        for (day in listOf("next week", "in a fortnight", "the day after tomorrow", "on the 25th")) {
+            assertNull(resolveCalendarDate(day, clock), day)
+        }
+    }
+
+    /** #2856 review round 3: a resolvable day still runs with its full params, and "the 25th" is the 25th. */
+    @Test
+    fun `the 25th at a clock time keeps the day with full params`() {
+        val p = reminderParams("remind me on the 25th at 4:45pm to call mum")
+        assertEquals("25th", p["day"])
+        assertEquals("16:45", p["time"])
+        assertEquals("call mum", p["item"])
+        assertHandlerReadsDay(p)
+    }
 }
+
