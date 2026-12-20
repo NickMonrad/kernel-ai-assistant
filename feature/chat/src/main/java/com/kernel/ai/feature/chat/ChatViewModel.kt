@@ -207,6 +207,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 private const val TAG = "KernelAI"
+
+/**
+ * #2858: whether a background (Home or app switch) stops chat speech. Screen off or locked keeps speech running (#1918).
+ * While the lock-screen overlay's own cancel line ("Okay, I won't do that.") is playing, the overlay closing is not Home:
+ * the line must reach the end, so the stop is skipped.
+ */
+internal fun shouldStopSpeechOnBackground(screenOff: Boolean, overlayCancelInFlight: Boolean): Boolean =
+    !screenOff && !overlayCancelInFlight
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 
@@ -912,6 +920,9 @@ class ChatViewModel @Inject constructor(
     /** The lapse timer of this chat's held question, cancelled when the hold is answered or replaced (#2682 round 7). */
     private var lapseJob: Job? = null
 
+    /** #2858: the overlay's cancel line is speaking. Its closing lifecycle must not cut it; cleared when speech stops. */
+    private var overlayCancelInFlight = false
+
     /** #2837: the hold already re-asked after silence. One re-ask per hold, as the slot questions do. */
     private var reaskedHoldId = 0
 
@@ -921,6 +932,7 @@ class ChatViewModel @Inject constructor(
             LockedActionGate.unheardAnswers.collect { heldIn ->
                 if (heldIn == conversationId) {
                     pendingVoiceReply = false
+                    overlayCancelInFlight = true
                     endOpenQuestion(LockedActionReplies.CANCELLED)
                 }
             }
@@ -1456,6 +1468,7 @@ class ChatViewModel @Inject constructor(
                         _voicePlaybackState.value = VoicePlaybackState.Speaking(confirmedSpeechText ?: event.text)
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
+                        overlayCancelInFlight = false
                         if (voicePresynthesis.consumeStaleStop()) {
                             // A dropped streamed hold reports its stop late. A reply that is already speaking keeps its state.
                             if (!awaitingVoicePlaybackCompletion) {
@@ -6113,6 +6126,9 @@ class ChatViewModel @Inject constructor(
         _voiceMode.value = null
         speakMessageJob?.cancel()
         speakMessageJob = null
+        val stop = shouldStopSpeechOnBackground(screenOff = screenOff, overlayCancelInFlight = overlayCancelInFlight)
+        Log.d(TAG, "ChatViewModel: lifecycle stop screenOff=$screenOff overlayCancelInFlight=$overlayCancelInFlight stopsSpeech=$stop")
+        if (!stop) return
         stopVoicePlayback(SpeechStopReason.BACKGROUND)
     }
 
@@ -6124,6 +6140,7 @@ class ChatViewModel @Inject constructor(
 
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
     fun stopVoicePlayback(reason: SpeechStopReason? = null, leaveHandoffAck: Boolean = false) {
+        Log.d(TAG, "ChatViewModel: stopVoicePlayback reason=$reason leaveHandoffAck=$leaveHandoffAck")
         if (!leaveHandoffAck) handoffAckMayBePlaying = false
         awaitingVoicePlaybackCompletion = false
         releaseReplySpeechHold()
