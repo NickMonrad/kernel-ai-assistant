@@ -6259,7 +6259,12 @@ class QuickIntentRouter(
 
     // #2850 — "add <item>" with one to four plain words and no list named. See the hook in routeUnguarded.
     private val BARE_LIST_ITEM_ADD_RE = Regex(
-        """^add\s+(?!(?:a|an|the|my|some|another|it|that|this|them|these|those|me|us|you|to|on|in|up|together|note|notes|memory|contact|""" +
+        """^add\s+(?!.*\b(?:as\s+(?:a\s+|an\s+|the\s+)?(?:contacts?|friends?|people|person)|""" +
+            """minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|""" +
+            """spotify|wi-?fi|bluetooth|volume|home\s+screen|shortcuts?|photos?|camera|torch|flashlight|brightness|hotspot|""" +
+            """airplane|dnd|notifications?|settings?|ringtone|wallpaper|keyboard|youtube|netflix|maps|gallery|calculator|""" +
+            """apps?|widgets?|contacts?|location|gps|nfc|vpn|mobile\s+data|data|alarms?|timers?)\b)""" +
+        """(?!(?:a|an|the|my|some|another|it|that|this|them|these|those|me|us|you|to|on|in|up|together|note|notes|memory|contact|""" +
             """event|events|meeting|appointment|calendar|alarm|alarms|timer|timers|reminder|reminders|task|app|apps|number|numbers|""" +
             """item|items|list|lists|time|today|tomorrow|tonight)\b)[a-z][a-z'’-]*(?:\s+(?!(?:to|on|in|for|at|from|with|and|or|then|up|please)\b)[a-z][a-z'’-]*){0,3}\s*[.!?]*$""",
         RegexOption.IGNORE_CASE,
@@ -6273,19 +6278,32 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val FORGET_POSSESSIVE_TAIL_RE = Regex(
-        """\s+(?:is\s+)?called$|['’]s\s+(?:name|nickname)$|\s+name$""",
+        """\s+(?:is\s+)?called$|\s+(?:is|are|was)$|['’]s\s+(?:name|nickname)$|\s+name$""",
         RegexOption.IGNORE_CASE,
     )
     private val FORGET_POSSESSIVE_NAMED_RE = Regex("""^my\s+\S""", RegexOption.IGNORE_CASE)
+    // Objects that are not a saved memory: lists, schedules and tasks, clock items with a modifier ("my 7 am alarm"), and
+    // conversational items ("my last message", "my request").
     private val FORGET_POSSESSIVE_OBJECT_RE = Regex(
-        """\b(?:lists?|calendar|appointments?|events?|meetings?)\b""",
+        """\b(?:lists?|calendars?|appointments?|events?|meetings?|tasks?|todos?|to-dos?|notes?|schedules?|plans?|agendas?|""" +
+            """alarms?|timers?|reminders?|countdowns?|messages?|msgs?|questions?|requests?|answers?|replies|reply|prompts?|chats?|""" +
+            """conversations?|last|previous|latest|earlier)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // A joined request ("my dog and set an alarm", "my dog, then cancel the timer") or a command verb inside the phrase is not a
+    // memory name: the possessive route stands aside and the whole input routes as before (#2838 review).
+    private val FORGET_POSSESSIVE_JOINED_RE = Regex("""(?:[,;]|\b(?:and|then|but|or)\b)""", RegexOption.IGNORE_CASE)
+    private val FORGET_POSSESSIVE_COMMAND_RE by lazy { Regex("""\b(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE) }
 
     /** The memory query of a possessive forget ("my test pet"), or null when [phrase] names no possession (#2838). */
     private fun possessiveForgetQuery(phrase: String): String? {
         val query = phrase.trim().replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
-        return query.takeIf { FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) && !FORGET_POSSESSIVE_OBJECT_RE.containsMatchIn(it) }
+        return query.takeIf {
+            FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) &&
+                !FORGET_POSSESSIVE_OBJECT_RE.containsMatchIn(it) &&
+                !FORGET_POSSESSIVE_JOINED_RE.containsMatchIn(it) &&
+                !FORGET_POSSESSIVE_COMMAND_RE.containsMatchIn(it)
+        }
     }
 
     // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
@@ -7137,6 +7155,18 @@ class QuickIntentRouter(
         FORGET_POSSESSIVE_RE.matchEntire(trimmed)?.let { match ->
             possessiveForgetQuery(match.groupValues[1])?.takeIf { !forgetMemoryQueryVetoed(it, explicitMemory = false) }?.let { query ->
                 return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+            }
+            // A joined request or a command after "my" is never a memory: nothing runs and nothing is saved (#2838 review).
+            val phrase = match.groupValues[1].trim().replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
+            if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase) &&
+                (FORGET_POSSESSIVE_JOINED_RE.containsMatchIn(phrase) || FORGET_POSSESSIVE_COMMAND_RE.containsMatchIn(phrase))
+            ) {
+                return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)
+            }
+            // A list, schedule, clock item or conversational object is not a memory either: a framed statement, as a vetoed
+            // "forget that" is, so the model cannot save or delete a memory for it.
+            if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase) && FORGET_POSSESSIVE_OBJECT_RE.containsMatchIn(phrase)) {
+                return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
             }
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
