@@ -27,7 +27,6 @@ import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.engineAfterInflectCheck
 import com.kernel.ai.core.voice.inflectCheckPasses
 import com.kernel.ai.core.voice.INFLECT_CHECK_TIMED_OUT_MESSAGE
-import com.kernel.ai.core.voice.INFLECT_CHECK_TIMEOUT_MS
 import com.kernel.ai.core.voice.isInflectCheckTimeout
 import com.kernel.ai.core.voice.isInflectMemoryRefusal
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
@@ -85,7 +84,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import com.kernel.ai.core.model.availability.ActionReason
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
@@ -1023,13 +1021,8 @@ class VoiceViewModel @Inject constructor(
             var appliedResult = false
             try {
                 // The result is applied before this caller leaves, so a first-time pass selects Inflect before any unload (#2840).
-                val result = withTimeoutOrNull(INFLECT_CHECK_TIMEOUT_MS) { work.await() }?.also { appliedResult = true } ?: run {
-                    Log.w(
-                        KOKORO_CHECK_LOG_TAG,
-                        "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=${inflectSettingsCheck.stage.value}",
-                    )
-                    KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
-                }
+                // The outcome always completes within INFLECT_CHECK_TIMEOUT_MS: at the bound it is the timed-out result.
+                val result = work.await().also { appliedResult = true }
                 applyInflectCheckResult(result, previous)
             } finally {
                 inflectSettingsCheck.leave(work, previous, applied = appliedResult)
