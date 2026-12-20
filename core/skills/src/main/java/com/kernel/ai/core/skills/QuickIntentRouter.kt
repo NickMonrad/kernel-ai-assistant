@@ -6821,6 +6821,8 @@ class QuickIntentRouter(
     }
 
     private fun remindFrameRoute(clause: String): RouteResult? {
+        // #2900: a recurring "N to M" clock has no recurrence slot: it is not guessed as one time.
+        if (RouterFrames.isNToMRecurring(clause)) return RouteResult.FallThrough(input = clause)
         if (RouterFrames.isBareForgetRemind(clause)) {
             val itemSlot = slotContract("add_reminder")["item"] ?: return null
             return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = emptyMap()), itemSlot)
@@ -6846,6 +6848,8 @@ class QuickIntentRouter(
             return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
         }
         val parts = RouterFrames.remindClause(clause) ?: return remindNoToRoute(clause)
+        // #2900: a reminder task that joins a command ("call mum and set an alarm for 6") would drop the command: it falls through.
+        if (RouterFrames.joinedToCommand(parts.payload)) return RouteResult.FallThrough(input = clause)
         // #2898: an "N to M" clock followed by a day part is not placed here: the clause falls through.
         if (parts.fallThrough) return RouteResult.FallThrough(input = clause)
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.
