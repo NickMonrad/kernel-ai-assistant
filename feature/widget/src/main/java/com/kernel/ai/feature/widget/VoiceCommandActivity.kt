@@ -663,9 +663,11 @@ class VoiceCommandActivity : ComponentActivity() {
                         return@launch
                     }
                     if (retryAttempt != voiceStartAttemptId) return@launch
-                    when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                        bindCapture(it, retryAttempt)
-                    }) {
+                    when (val result = voiceInputController.startListening(
+                        mode = VoiceCaptureMode.AlertCommand,
+                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                        shortAnswer = lockedAnswer,
+                    )) {
                         is VoiceInputStartResult.Started -> Unit
                         is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                             showUnavailableAndFinish(result.message, result.recovery)
@@ -710,9 +712,11 @@ class VoiceCommandActivity : ComponentActivity() {
                                 phase = VoiceCommandPhase.Starting
                                 Log.d(TAG, "VoiceCommandActivity: blank transcript — retrying")
                                 val retryAttempt = attemptId
-                                when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                                    bindCapture(it, retryAttempt)
-                                }) {
+                                when (val result = voiceInputController.startListening(
+                                    mode = VoiceCaptureMode.AlertCommand,
+                                    onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                                    shortAnswer = lockedAnswer,
+                                )) {
                                     is VoiceInputStartResult.Started -> Unit
                                     is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                                         showUnavailableAndFinish(result.message, result.recovery)
@@ -770,9 +774,11 @@ class VoiceCommandActivity : ComponentActivity() {
 
             val initialAttempt = attemptId
             when (
-                val startResult = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) { sessionId ->
-                    bindCapture(sessionId, initialAttempt)
-                }
+                val startResult = voiceInputController.startListening(
+                    mode = VoiceCaptureMode.AlertCommand,
+                    onSessionAdmitted = { sessionId -> bindCapture(sessionId, initialAttempt) },
+                    shortAnswer = lockedAnswer,
+                )
             ) {
                 is VoiceInputStartResult.Started -> Unit
                 is VoiceInputStartResult.Unavailable -> {

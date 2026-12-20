@@ -2723,13 +2723,13 @@ class ChatViewModel @Inject constructor(
         placeDidYouMeanPending = pendingPlaceDidYouMean != null,
     )
 
-    /**
-     * #2865: a spoken yes/no to a pending "did you mean" is a short-answer capture, so a partial may stand in for it.
-     * A pending timer or other slot keeps its own mode and is not flagged.
-     */
-    private fun chatCaptureShortAnswer(): Boolean =
-        pendingPlaceDidYouMean != null &&
-            conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot == null
+    /** #2865: whether this mic press answers a spoken yes/no confirm; see [chatCaptureShortAnswerFor]. */
+    private fun chatCaptureShortAnswer(): Boolean = chatCaptureShortAnswerFor(
+        pendingSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name,
+        placeDidYouMeanPending = pendingPlaceDidYouMean != null,
+        confirmationPending = pendingConfirmationIntent != null,
+        lockedHoldIn = LockedActionGate.isHeldIn(conversationId),
+    )
 
     /**
      * #2079: the "Did you mean" question for a navigation or weather place that is a near miss of an NZ
@@ -7727,6 +7727,18 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
     placeDidYouMeanPending -> VoiceCaptureMode.Command
     else -> VoiceCaptureMode.Dictation
 }
+
+/**
+ * #2865: whether a chat mic press answers a spoken yes/no confirm, so a partial may stand in for it on native STT.
+ * Covers a "did you mean", a pending confirmation intent (forget-memory, recovery, classifier offer) and a held
+ * locked action's answer. A pending slot always wins: a slot answer is free text, never a yes/no confirm.
+ */
+internal fun chatCaptureShortAnswerFor(
+    pendingSlot: String?,
+    placeDidYouMeanPending: Boolean,
+    confirmationPending: Boolean,
+    lockedHoldIn: Boolean,
+): Boolean = pendingSlot == null && (placeDidYouMeanPending || confirmationPending || lockedHoldIn)
 
 /** The gate's own text when [this] is a call the lock screen held or refused (#2673), else null. */
 internal fun SkillResult.lockGateHoldText(): String? =
