@@ -620,6 +620,23 @@ class ChatViewModel @Inject constructor(
         QuickIntentRouter.isAffirmation(text) ||
             (pending.intentName == "confirm_forget_memory" && (ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.choice(text) != null))
 
+    /**
+     * #2865: whether a promoted native partial may be submitted. A slot answer is free text and always may (owner
+     * decision). While a yes/no confirm is open, only a yes, a no or a forget choice may be submitted, so a cut-off
+     * command is never taken as an answer.
+     */
+    private fun acceptsPartialAnswer(text: String): Boolean {
+        if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
+        val confirmPending = pendingPlaceDidYouMean != null || pendingConfirmationIntent != null ||
+            LockedActionGate.isHeldIn(conversationId)
+        if (!confirmPending) return false
+        return QuickIntentRouter.isAffirmation(text) ||
+            LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text) ||
+            ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.isNegation(text) ||
+            ForgetMemoryReplies.choice(text) != null ||
+            PlaceDidYouMeanReply.interpret(text) != PlaceDidYouMeanAnswer.Other
+    }
+
     /** #2584 — the which-one choice ("the first one", "all of them") carried to confirm_forget_memory. */
     private fun forgetChoiceParams(intentName: String, text: String): Map<String, String> =
         if (intentName == "confirm_forget_memory") {
@@ -1386,6 +1403,12 @@ class ChatViewModel @Inject constructor(
                         reaskEchoPrompt = null
                         if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
                             discardEchoedReask()
+                            return@collect
+                        }
+                        if (event.fromPartial && !acceptsPartialAnswer(event.text)) {
+                            // #2865: a cut-off partial that does not answer the open question is a silent miss, never a command.
+                            val handedOff = chatVoiceSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
+                            onSilentChatCapture(PARTIAL_NOT_ANSWER_MESSAGE, handedOff)
                             return@collect
                         }
                         submitVoiceTranscript(event.text)
@@ -7733,6 +7756,9 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
  * Covers a "did you mean", a pending confirmation intent (forget-memory, recovery, classifier offer) and a held
  * locked action's answer. A pending slot always wins: a slot answer is free text, never a yes/no confirm.
  */
+/** #2865: the error a promoted partial reports when it does not answer the open yes/no confirm. */
+internal const val PARTIAL_NOT_ANSWER_MESSAGE = "Android speech recognition stopped before returning a result."
+
 internal fun chatCaptureShortAnswerFor(
     pendingSlot: String?,
     placeDidYouMeanPending: Boolean,

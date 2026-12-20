@@ -922,7 +922,9 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
 
         verify(exactly = 0) { recognitionSupport.createPlatformSpeechRecognizer() }
         assertFalse(events.any { it is VoiceInputEvent.Error })
-        assertEquals("Sarah", events.filterIsInstance<VoiceInputEvent.Transcript>().single().text)
+        val promoted = events.filterIsInstance<VoiceInputEvent.Transcript>().single()
+        assertEquals("Sarah", promoted.text)
+        assertTrue(promoted.fromPartial)
         assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
         collector.cancel()
     }
@@ -1105,7 +1107,9 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         listener.captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
         runCurrent()
 
-        assertEquals(listOf("Sarah Jones"), events.filterIsInstance<VoiceInputEvent.Transcript>().map { it.text })
+        val final = events.filterIsInstance<VoiceInputEvent.Transcript>().single()
+        assertEquals("Sarah Jones", final.text)
+        assertFalse(final.fromPartial)
         assertFalse(events.any { it is VoiceInputEvent.Error })
         collector.cancel()
     }

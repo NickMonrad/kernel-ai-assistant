@@ -108,6 +108,8 @@ sealed interface VoiceInputEvent {
         override val mode: VoiceCaptureMode,
         val text: String,
         override val captureSessionId: Long = 0L,
+        /** #2865: true only when a native partial stood in for a final (a stalled or no-match session). */
+        val fromPartial: Boolean = false,
     ) : VoiceInputEvent
     data class Error(
         override val mode: VoiceCaptureMode,

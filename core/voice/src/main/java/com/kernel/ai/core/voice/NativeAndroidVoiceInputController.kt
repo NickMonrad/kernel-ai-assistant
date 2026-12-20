@@ -906,6 +906,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     mode = mode,
                     text = partial,
                     captureSessionId = sessionId,
+                    fromPartial = true,
                 ),
             )
             _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
