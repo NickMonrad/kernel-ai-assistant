@@ -6291,39 +6291,46 @@ class QuickIntentRouter(
     )
 
     // #2838 — "forget my test pet's name", "forget my dog" and "forget what my test pet is called" name a saved memory by a
-    // possessive noun phrase. The phrase's own name words ("'s name", "is called") are not part of the memory's query. The
-    // same vetoes as "forget that …" apply, and a list, calendar or appointment noun is never a memory.
+    // possessive noun phrase. The phrase's own name words ("'s name", "is called", "is") are not part of the memory's query.
+    // "maiden name" keeps its "name": it is the memory itself.
     private val FORGET_POSSESSIVE_RE = Regex(
         """^(?:kia\s+ora[,]?\s+)?(?:jandal[,]?\s+)?forget\s+(?:what\s+)?(my\s+\S.*?)\s*[.!?]*$""",
         RegexOption.IGNORE_CASE,
     )
     private val FORGET_POSSESSIVE_TAIL_RE = Regex(
-        """\s+(?:is\s+)?called$|\s+(?:is|are|was)$|['’]s\s+(?:name|nickname)$|\s+name$""",
+        """\s+(?:(?:is|are|was|were)\s+)?called$|\s+(?:is|are|was|were)$|['’]s\s+(?:name|nickname)$""",
         RegexOption.IGNORE_CASE,
     )
     private val FORGET_POSSESSIVE_NAMED_RE = Regex("""^my\s+\S""", RegexOption.IGNORE_CASE)
-    // Objects that are not a saved memory: lists, schedules and tasks, clock items with a modifier ("my 7 am alarm"), and
-    // conversational items ("my last message", "my request").
-    private val FORGET_POSSESSIVE_OBJECT_RE = Regex(
-        """\b(?:lists?|calendars?|appointments?|events?|meetings?|tasks?|todos?|to-dos?|notes?|schedules?|plans?|agendas?|""" +
-            """alarms?|timers?|reminders?|countdowns?|messages?|msgs?|questions?|requests?|answers?|replies|reply|prompts?|chats?|""" +
-            """conversations?|last|previous|latest|earlier)\b""",
-        RegexOption.IGNORE_CASE,
+    // A joiner that takes a command verb next ("and set", ", then cancel"): a joined request, never a memory. "mum and dad's
+    // anniversary" has no verb after its "and", so it is a name.
+    private val FORGET_POSSESSIVE_JOINED_COMMAND_RE by lazy {
+        Regex("""(?:[,;]|\b(?:and|then|but|or))\s+(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    }
+    // A command verb that starts the noun phrase and takes its object ("my set an alarm", "my cancel the timer"). A verb with
+    // no object after it is a noun: "my lock code", "my book club day", "my switch password".
+    private val FORGET_POSSESSIVE_COMMAND_START_RE by lazy {
+        Regex("""^my\s+(?:$FORGET_COMMAND_VERBS)\s+(?:a|an|the|my|some|to|me|\d)\b""", RegexOption.IGNORE_CASE)
+    }
+    // Objects that are not a saved memory: a clock item ("my 7 am alarm"), a list or calendar, a schedule, task or plan that is
+    // the whole phrase ("my tasks", "my plans for tomorrow"), and a conversational item ("my last message", "my request").
+    private val FORGET_POSSESSIVE_OBJECT_RES = listOf(
+        Regex("""\b(?:alarms?|timers?|reminders?|countdowns?)$""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:lists?|calendars?|appointments?|events?|meetings?)\b""", RegexOption.IGNORE_CASE),
+        Regex(
+            """^my\s+(?:tasks?|todos?|to-dos?|notes|schedules?|plans?|agendas?)(?:\s+(?:for|today|tomorrow|this|next|on)\b.*)?$""",
+            RegexOption.IGNORE_CASE,
+        ),
+        Regex("""\b(?:messages?|msgs?|questions?|requests?|repl(?:y|ies))\b""", RegexOption.IGNORE_CASE),
     )
-    // A joined request ("my dog and set an alarm", "my dog, then cancel the timer") or a command verb inside the phrase is not a
-    // memory name: the possessive route stands aside and the whole input routes as before (#2838 review).
-    private val FORGET_POSSESSIVE_JOINED_RE = Regex("""(?:[,;]|\b(?:and|then|but|or)\b)""", RegexOption.IGNORE_CASE)
-    private val FORGET_POSSESSIVE_COMMAND_RE by lazy { Regex("""\b(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE) }
+
+    /** True when a possessive phrase is a conversational or schedule object, not a saved memory (#2838 review). */
+    private fun possessiveObjectVetoed(phrase: String): Boolean = FORGET_POSSESSIVE_OBJECT_RES.any { it.containsMatchIn(phrase) }
 
     /** The memory query of a possessive forget ("my test pet"), or null when [phrase] names no possession (#2838). */
     private fun possessiveForgetQuery(phrase: String): String? {
         val query = phrase.trim().replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
-        return query.takeIf {
-            FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) &&
-                !FORGET_POSSESSIVE_OBJECT_RE.containsMatchIn(it) &&
-                !FORGET_POSSESSIVE_JOINED_RE.containsMatchIn(it) &&
-                !FORGET_POSSESSIVE_COMMAND_RE.containsMatchIn(it)
-        }
+        return query.takeIf { FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) }
     }
 
     // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
@@ -7170,23 +7177,22 @@ class QuickIntentRouter(
             // framed Statement fall-through: no tool call is made for the remainder.
             return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
         }
-        // #2838 — a possessive forget routes to forget_memory with the same confirmation. A vetoed one is not intercepted: it
-        // routes as before, so a forget that is also a command never runs a memory delete by accident.
+        // #2838 — a possessive forget routes to forget_memory with the same confirmation. A joined command, a command that starts
+        // the phrase, or a conversational or schedule object never runs or saves: it falls through framed. A date rule ("my mum and
+        // dad's anniversary", "my birthday") keeps its own route, so the possessive route stands aside for it.
         FORGET_POSSESSIVE_RE.matchEntire(trimmed)?.let { match ->
-            possessiveForgetQuery(match.groupValues[1])?.takeIf { !forgetMemoryQueryVetoed(it, explicitMemory = false) }?.let { query ->
-                return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
-            }
-            // A joined request or a command after "my" is never a memory: nothing runs and nothing is saved (#2838 review).
-            val phrase = match.groupValues[1].trim().replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
-            if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase) &&
-                (FORGET_POSSESSIVE_JOINED_RE.containsMatchIn(phrase) || FORGET_POSSESSIVE_COMMAND_RE.containsMatchIn(phrase))
-            ) {
-                return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)
-            }
-            // A list, schedule, clock item or conversational object is not a memory either: a framed statement, as a vetoed
-            // "forget that" is, so the model cannot save or delete a memory for it.
-            if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase) && FORGET_POSSESSIVE_OBJECT_RE.containsMatchIn(phrase)) {
-                return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
+            val phrase = match.groupValues[1].trim()
+            if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase.replace(FORGET_POSSESSIVE_TAIL_RE, "").trim())) {
+                val stripped = phrase.replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
+                if (FORGET_POSSESSIVE_JOINED_COMMAND_RE.containsMatchIn(stripped) || FORGET_POSSESSIVE_COMMAND_START_RE.containsMatchIn(stripped)) {
+                    return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)
+                }
+                if (possessiveObjectVetoed(stripped)) return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
+                possessiveForgetQuery(phrase)
+                    ?.takeIf { !FORGET_RULE_OBJECT_RE.containsMatchIn(it) && !forgetMemoryQueryVetoed(it, explicitMemory = false) }
+                    ?.let { query ->
+                        return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+                    }
             }
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
