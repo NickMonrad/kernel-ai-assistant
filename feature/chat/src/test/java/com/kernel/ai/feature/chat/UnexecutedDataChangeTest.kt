@@ -303,4 +303,57 @@ internal class UnexecutedDataChangeTest {
         assertFalse(asked)
         assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = asked, toolRanThisTurn = false))
     }
+
+    @ParameterizedTest(name = "a bare object after a recall readback opens the gate: \"{0}\" after \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "forget that, Your test pet's name is Rex.",
+        "forget that, Your birthday is 12 March.",
+        "'forget that please, thanks', Your partner's name is Sam.",
+    )
+    fun `a bare forget after a recall readback is swapped when the model claims it`(userTurn: String, previous: String) {
+        assertTrue(userAskedForDataChange(userTurn, previous), "Expected the gate open for '$userTurn'")
+        assertEquals(
+            UnexecutedDataChange.FORGET,
+            unexecutedDataChange("Done, I've forgotten it.", userAskedForDataChange = true),
+        )
+    }
+
+    @Test
+    fun `a birthday with an ordinal day or of-form date opens the gate`() {
+        assertTrue(dataChangeRequested("Sam's birthday is the 14th of May."))
+        assertTrue(dataChangeRequested("my birthday is on the twelfth of march"))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange("I'll make a note of that.", userAskedForDataChange = true))
+        assertEquals(
+            UnexecutedDataChange.SAVE,
+            unexecutedDataChange("Your birthday is on the twelfth of March.", userAskedForDataChange = true),
+        )
+    }
+
+    @Test
+    fun `a readback with now on the list is a claim`() {
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = true))
+    }
+
+    @Test
+    fun `a readback after a yes to an add offer is a claim`() {
+        val asked = userAskedForDataChange("yes please", UnexecutedDataChange.ADD.honestReply)
+        assertTrue(asked)
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = asked))
+    }
+
+    @Test
+    fun `a done readback with a closing anything else question is a claim`() {
+        assertEquals(
+            UnexecutedDataChange.ADD,
+            unexecutedDataChange("Done, milk is on your shopping list. Anything else I can help with?", userAskedForDataChange = true),
+        )
+    }
+
+    @Test
+    fun `made a note is a claim`() {
+        assertEquals(
+            UnexecutedDataChange.SAVE,
+            unexecutedDataChange("Got it \u2014 I've made a note that your birthday is 12 March.", userAskedForDataChange = true),
+        )
+    }
 }
