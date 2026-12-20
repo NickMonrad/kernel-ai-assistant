@@ -370,6 +370,10 @@ fun ChatScreen(
                     val rotating = (context as? android.app.Activity)?.isChangingConfigurations == true
                     if (!rotating) {
                         val screenOff = context.isScreenOffOrLocked()
+                        // #2858: the lifecycle stop caller, with the screen and keyguard state, for device logs.
+                        val keyguardLocked = (context.getSystemService(android.content.Context.KEYGUARD_SERVICE)
+                            as? android.app.KeyguardManager)?.isKeyguardLocked
+                        android.util.Log.d("KernelAI", "ChatScreen ON_STOP screenOff=$screenOff keyguardLocked=$keyguardLocked")
                         viewModel.onScreenStopped(screenOff = screenOff)
                     }
                 }
