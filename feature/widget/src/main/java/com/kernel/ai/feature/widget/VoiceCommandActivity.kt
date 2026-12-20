@@ -104,6 +104,12 @@ import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.HeldTake
 import com.kernel.ai.core.voice.WAKE_OVERLAY_NOTIFICATION_TIMEOUT_MS
 import com.kernel.ai.core.voice.WakeOverlayState
+import com.kernel.ai.core.skills.intent.LockedActionReplies
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.core.voice.VoiceOutputEvent
+import com.kernel.ai.core.voice.VoiceOutputResult
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "KernelAI"
 
@@ -176,6 +182,9 @@ internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (even
  * #2700 (MED-1): the hold must outlast the whole re-ask — the prompt plus a full listening window (the native
  * alert session's silence budget is 10 s) — or the second silence would find a lapsed hold and say nothing.
  */
+/** #2858: longest wait for the cancel line to end before the locked-answer overlay closes. */
+internal const val LOCKED_CANCEL_LINE_MAX_MS = 6_000L
+
 internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = LockedActionGate.REASK_MIN_HOLD_MS
 
 /**
@@ -757,8 +766,8 @@ class VoiceCommandActivity : ComponentActivity() {
                                 reAskWithPrompt(event.message)
                             } else if (lockedAnswer && lockedAnswerIsSilence(event)) {
                                 // #2700 (LOW-2): the second silence cancels at once; the 2 s error card would only
-                                // delay the cancel line. onDestroy cancels the hold.
-                                finish()
+                                // delay the cancel line. #2858: the line is spoken here before the overlay closes.
+                                cancelLockedAnswerWithLine()
                             } else {
                                 showUnavailableAndFinish(event.message)
                             }
@@ -787,6 +796,28 @@ class VoiceCommandActivity : ComponentActivity() {
                     finish()
                 }
             }
+        }
+    }
+
+    /**
+     * #2858: the second silence on the locked-answer mic. The hold is cancelled and the chat shows the cancel line without
+     * speaking it. This activity speaks the line and closes only after it has ended (bounded by
+     * [LOCKED_CANCEL_LINE_MAX_MS]), so nothing in the chat's lifecycle, which follows the overlay closing, can cut it.
+     */
+    private fun cancelLockedAnswerWithLine() {
+        val cancelled = LockedActionGate.answerNotHeard(overlaySpeaksCancel = true)
+        lifecycleScope.launch {
+            if (cancelled && voiceOutputPreferences.spokenResponsesEnabled.first()) {
+                // Subscribed before speak, so the end of the line cannot be missed.
+                val ended = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeoutOrNull(LOCKED_CANCEL_LINE_MAX_MS) {
+                        voiceOutputController.events.first { it is VoiceOutputEvent.SpeakingStopped }
+                    }
+                }
+                val result = voiceOutputController.speak(VoiceSpeakRequest(LockedActionReplies.CANCELLED))
+                if (result is VoiceOutputResult.Spoken) ended.await() else ended.cancel()
+            }
+            finish()
         }
     }
 

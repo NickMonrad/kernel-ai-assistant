@@ -143,13 +143,19 @@ object LockedActionGate {
     @Volatile private var activeHoldId = 0
     /** The id of the hold last put to the user as a question (M-b). A refused call never sets it. */
     @Volatile private var askedHoldId = 0
-    private val unheard = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val unheard = MutableSharedFlow<UnheardAnswer>(extraBufferCapacity = 4)
+
+    /**
+     * An unheard answer. [overlaySpeaksCancel] (#2858): the lock-screen overlay speaks the cancel line itself before it
+     * closes, so the chat only shows it and does not speak it again.
+     */
+    data class UnheardAnswer(val conversationId: String, val overlaySpeaksCancel: Boolean)
 
     /**
      * Conversations whose held action the answer mic heard nothing for (silence, or the overlay closed). The hold is
      * already cancelled; the chat says "Okay, I won't do that." (#2673).
      */
-    val unheardAnswers: SharedFlow<String> = unheard.asSharedFlow()
+    val unheardAnswers: SharedFlow<UnheardAnswer> = unheard.asSharedFlow()
     private val registry by lazy { IntentContractRegistry() }
 
     /** Milliseconds now. Tests replace it to check the lapse rule (and reset it afterwards). */
@@ -305,11 +311,11 @@ object LockedActionGate {
      * The answer mic heard nothing (silence, or the overlay was closed): silence means no. Cancels a live hold and tells
      * its chat, which says "Okay, I won't do that.". True when a live hold was cancelled.
      */
-    fun answerNotHeard(): Boolean {
+    fun answerNotHeard(overlaySpeaksCancel: Boolean = false): Boolean {
         val conversation = liveHoldConversation() ?: return false
         closeHold()
         JandalEvents.record("lock_gate", "answer_unheard")
-        unheard.tryEmit(conversation)
+        unheard.tryEmit(UnheardAnswer(conversation, overlaySpeaksCancel))
         return true
     }
 
