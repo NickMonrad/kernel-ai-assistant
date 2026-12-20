@@ -796,7 +796,7 @@ private const val DATA_NOUN =
  */
 private val DATA_CHANGE_REQUEST = listOf(
     // forget, delete or remove a memory: the verb takes the memory noun directly, not across a prepositional phrase
-    Regex("""^(?!.*\?).*\b(?:forget|delete|remove|erase)\b (?:(?:the|my|your|that|this|it|all|any) )?(?:(?!from |in |of |on |to |at |for |with |about |below )[a-z]+(?:'s)? ){0,2}(?:memory|memories|remember|fact|name|birthday|anniversary|note|notes|record|records|reminder|reminders|detail|details|that|it|this)\b"""),
+    Regex("""^(?!.*\?).*\b(?:forget|delete|remove|erase)\b (?:(?:the|my|your|that|this|it|all|any) )?(?:(?!from |in |of |on |to |at |for |with |about |below )[a-z]+(?:'s)? ){0,2}(?:memory|memories|remember|fact|name|birthday|anniversary|note|notes|record|records|reminder|reminders|detail|details)\b"""),
     // remember, note or save a fact, as an imperative or request to Jandal
     Regex("""^(?!.*\?)(?:please,? |ok,? |okay,? |jandal,? |can you |could you |will you |would you |i need you to |i want you to |i'd like you to )?(?:remember|note|save)\b (?:that|it|this|my|your|i'm|i am|i)\b"""),
     // add to a list
@@ -804,7 +804,7 @@ private val DATA_CHANGE_REQUEST = listOf(
     // set or make a reminder, alarm or timer, or ask to be reminded or woken
     Regex("""^(?!.*\?)(?:please,? |can you |could you |will you |jandal,? )?(?:set|create|add|make)\b.*\b(?:reminder|alarm|timer)s?\b|^(?!.*\?).*\b(?:remind me|wake me)\b"""),
     // a birthday or anniversary date statement ("X's birthday is 5 January"), not a mention of a birthday
-    Regex("""^(?!.*\?).*\b(?:birthday|anniversary)s?\b.*\bis\b"""),
+    Regex("""^(?!.*\?).*\b(?:birthday|anniversary)s?\b.*\bis (?:on )?(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"""),
 )
 
 /**
@@ -823,7 +823,23 @@ private val AFFIRMATIVE_REPLY = Regex(
 
 /** Whether a turn's user message asked for a data change, directly or as a yes to an honest offer (#2864). */
 internal fun userAskedForDataChange(userText: String, previousAssistantReply: String?): Boolean =
-    dataChangeRequested(userText) || isAffirmativeToHonestOffer(userText, previousAssistantReply)
+    dataChangeRequested(userText) ||
+        isAffirmativeToHonestOffer(userText, previousAssistantReply) ||
+        bareObjectDeleteRequested(userText, previousAssistantReply)
+
+/** Words in an earlier assistant reply that show a saved memory, list item, reminder or alarm was in play. */
+private val MEMORY_MENTION = Regex("""\b(?:memory|memories|saved|remembered|noted|list|reminders?|alarms?|timers?)\b""")
+
+/**
+ * "Delete it" or "remove that" with nothing after the object opens the gate only when the previous assistant reply
+ * mentioned something saved (#2864). "Delete this paragraph and tighten the rest" is an editing request.
+ */
+private val BARE_OBJECT_DELETE = Regex("""^(?!.*\?).*\b(?:forget|delete|remove|erase)\b (?:that|it|this)(?: please)?\s*[.!]?\s*$""")
+
+private fun bareObjectDeleteRequested(userText: String, previousAssistantReply: String?): Boolean {
+    if (previousAssistantReply == null || !MEMORY_MENTION.containsMatchIn(previousAssistantReply.lowercase())) return false
+    return BARE_OBJECT_DELETE.containsMatchIn(userText.lowercase().replace('\u2019', '\''))
+}
 
 /** True when the user's own message asked for a data change (forget, remember or save, add to a list, set a reminder). */
 internal fun dataChangeRequested(userText: String): Boolean {
@@ -846,7 +862,8 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     // save / remember / note / update
     UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have| will|'ll) (?:remember|remembered|save|saved|store|stored|note|noted|record|recorded|log|logged) (?:that|it|this|your|my)(?![a-z])"""),
     UnexecutedDataChange.SAVE to Regex("""\bi (?:remembered|saved|stored|noted|recorded|logged) (?:that|it|this|your|my)(?![a-z])"""),
-    UnexecutedDataChange.SAVE to Regex("""^got it\b"""),
+    // "Your birthday is 12 March" after "Got it!": a date statement about the user's own birthday or anniversary
+    UnexecutedDataChange.SAVE to Regex("""^(?:your|my) (?:[a-z]+(?:'s)? )?(?:birthday|anniversary)s? is (?:on )?(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"""),
     UnexecutedDataChange.SAVE to Regex("""\bi(?:'ll| will|'ve| have)? make a note\b"""),
     UnexecutedDataChange.SAVE to Regex("""^noted\b"""),
     UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have)? (?:saved|stored|noted|updated) .*\b$DATA_NOUN\b"""),
@@ -857,7 +874,6 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     UnexecutedDataChange.ADD to Regex("""^added\b.*\bto (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b|\bitem added\b"""),
     UnexecutedDataChange.ADD to Regex("""\bi(?:'ve| have)? added (?:that|it|this)(?![a-z])"""),
     UnexecutedDataChange.ADD to Regex("""\b(?:has been|have been|was) added (?:to|on) (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
-    UnexecutedDataChange.ADD to Regex("""\b(?:is|are) on (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
     // set a reminder, alarm or timer
     UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have| will|'ll)? set (?:up )?(?:a |an |the |your |my )?(?:reminder|alarm|timer)s?\b"""),
     UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\sset\b"""),
@@ -872,6 +888,9 @@ private val UNEXECUTED_CHANGE_EXCLUSIONS = Regex(
         """\b(?:haven't|hasn't|hadn't|didn't|don't|doesn't|isn't|aren't|wasn't|weren't|can't|couldn't|cannot|not|never)\b""",
 )
 
+private val READBACK_DONE = Regex("""\b(?:done|now)\b""")
+private val READBACK_CLAIM = Regex("""\b(?:is|are) on (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b""")
+
 private val SENTENCE_BOUNDARY = Regex("(?<=[.!?\\n])")
 private val QUOTED_TEXT = Regex("[\"“”]")
 
@@ -882,13 +901,18 @@ private val QUOTED_TEXT = Regex("[\"“”]")
 internal fun unexecutedDataChange(response: String, userAskedForDataChange: Boolean): UnexecutedDataChange? {
     if (!userAskedForDataChange) return null
     val text = response.lowercase().replace('’', '\'')
-    for (chunk in text.split(SENTENCE_BOUNDARY)) {
-        val sentence = chunk.trim()
-        if (sentence.isEmpty() || sentence.endsWith("?")) continue
-        if (UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(sentence)) continue
+    val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
+    for (chunk in chunks) {
+        if (chunk.endsWith("?")) continue
+        if (UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(chunk)) continue
         // Quoted text is the user's or another party's words, not the model's own claim.
         if (QUOTED_TEXT.containsMatchIn(chunk)) continue
-        UNEXECUTED_CHANGE_CLAIMS.firstOrNull { (_, pattern) -> pattern.containsMatchIn(sentence) }?.let { return it.first }
+        UNEXECUTED_CHANGE_CLAIMS.firstOrNull { (_, pattern) -> pattern.containsMatchIn(chunk) }?.let { return it.first }
+    }
+    // A readback ("X is on your shopping list") is a claim only when the reply does not ask or offer anything, and says done or now.
+    val asksOrOffers = chunks.any { it.endsWith("?") || UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(it) }
+    if (!asksOrOffers && READBACK_DONE.containsMatchIn(text)) {
+        if (READBACK_CLAIM.containsMatchIn(text)) return UnexecutedDataChange.ADD
     }
     return null
 }

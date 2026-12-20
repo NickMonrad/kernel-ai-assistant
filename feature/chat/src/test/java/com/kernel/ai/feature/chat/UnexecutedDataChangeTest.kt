@@ -249,4 +249,58 @@ internal class UnexecutedDataChangeTest {
         assertFalse(userAskedForDataChange("yes please", "Here is the weather for Wellington."))
         assertFalse(userAskedForDataChange("yes please", null))
     }
+
+    @ParameterizedTest(name = "a clarifying question or a plain offer after got it is unchanged: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Got it. 7am or 7pm?",
+            "Got it. Which list should I add it to?",
+            "Got it. Is that 5am or 5pm?",
+            "Got it. Here's a quick summary in case you want it later.",
+        ],
+    )
+    fun `got it is not a claim on its own`(reply: String) {
+        assertNull(unexecutedDataChange(reply, userAskedForDataChange = true), "Expected no claim for '$reply'")
+    }
+
+    @Test
+    fun `a readback with an offer or question is not a claim`() {
+        val reply = "Bread and eggs are on your shopping list. Want me to add milk?"
+        assertNull(unexecutedDataChange(reply, userAskedForDataChange = true))
+    }
+
+    @Test
+    fun `a done readback without an offer is a claim`() {
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Done! Milk is on your shopping list.", userAskedForDataChange = true))
+    }
+
+    @ParameterizedTest(name = "idiomatic or editing request does not open the gate: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Forget it, never mind",
+            "forget it, let's talk about something else",
+            "Okay, forget that idea, give me another",
+            "Delete this paragraph and tighten the rest",
+            "Remove that last line please",
+            "My son's birthday is coming up, ideas for a gift",
+        ],
+    )
+    fun `the gate stays closed for idioms, editing and a birthday without a date`(userTurn: String) {
+        assertFalse(userAskedForDataChange(userTurn, null), "Expected the gate closed for '$userTurn'")
+        assertFalse(userAskedForDataChange(userTurn, "I've saved that to memory."), "Expected closed with memory context for '$userTurn'")
+    }
+
+    @ParameterizedTest(name = "a bare it or that opens the gate after a saved memory: \"{0}\"")
+    @ValueSource(strings = ["Forget it.", "Delete that.", "Remove it please"])
+    fun `a bare object opens the gate only when the previous reply mentioned something saved`(userTurn: String) {
+        assertTrue(userAskedForDataChange(userTurn, "Saved to your memory: the birthday."))
+    }
+
+    @Test
+    fun `a removal of a line is unchanged when the user asked for no data change`() {
+        val reply = "I've removed it. Here's the poem: The tide comes in and out again."
+        val asked = userAskedForDataChange("Remove that last line please", null)
+        assertFalse(asked)
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = asked, toolRanThisTurn = false))
+    }
 }
