@@ -756,9 +756,9 @@ internal object RouterFrames {
     fun remindAtTask(clause: String): RemindClause? {
         val text = clause.replace('’', '\'').replace('‘', '\'').trim()
         val m = REMIND_AT_TASK_RE.matchEntire(text) ?: return null
+        // #2893: the task is kept verbatim from its first word, so a "to" inside it ("go to the shops") is part of the item. The
+        // "to" that opens a task is already outside this head (REMIND_TASK_STOP_ALT), so the time never takes the inner "to".
         val task = m.groupValues[2].trim()
-        // A task with its own "to" is not read here: the router never guesses where a second clause starts.
-        if (THAT_TASK_TO_RE.containsMatchIn(task)) return null
         return RemindClause(whenText = m.groupValues[1].trim(), payload = task)
     }
 
