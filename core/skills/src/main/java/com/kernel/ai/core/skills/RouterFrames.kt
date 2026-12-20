@@ -725,7 +725,8 @@ internal object RouterFrames {
             """(""" +
             """(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+""" +
             """(?:""" +
-            """(?:quarter|half)\s+(?:to|past)\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
+            """(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT|quarter|fifteen|twenty(?:[\s-]five)?|twenty|ten|five)\s+to\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
+            """|(?:quarter|half)\s+(?:to|past)\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
             """|half\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
             """|\d{1,2}(?:[:.]\d{2}|\s\d{2}\b)?(?:\s*[ap]\.?m\b\.?)?(?:\s+o['’]?clock\b)?""" +
             """|(?:noon|midday|midnight|$CLOCK_HOUR_WORD_ALT)\b""" +
@@ -756,11 +757,37 @@ internal object RouterFrames {
     fun remindAtTask(clause: String): RemindClause? {
         val text = clause.replace('’', '\'').replace('‘', '\'').trim()
         val m = REMIND_AT_TASK_RE.matchEntire(text) ?: return null
-        // #2893: the task is kept verbatim from its first word, so a "to" inside it ("go to the shops") is part of the item. The
-        // "to" that opens a task is already outside this head (REMIND_TASK_STOP_ALT), so the time never takes the inner "to".
+        val whenText = m.groupValues[1].trim()
         val task = m.groupValues[2].trim()
-        return RemindClause(whenText = m.groupValues[1].trim(), payload = task)
+        // #2893: a task with an inner "to" is kept verbatim, except after a bare spoken hour ("at one point to call mum"): that
+        // "to" reads as the old path reads it, so the spoken hour never takes the item.
+        if (THAT_TASK_TO_RE.containsMatchIn(task) && REMIND_BARE_SPOKEN_HOUR_WHEN_RE.matches(whenText)) return null
+        // #2898: "at ten to 5" is an "N to M" clock, read as the to form reads it (toHourClock). An unplaceable one is not read here.
+        REMIND_N_TO_M_WHEN_RE.find(whenText)?.let { n ->
+            if (n.groupValues[1].equals("quarter", ignoreCase = true)) return@let
+            val clock = RouterFrames.toHourClock(n.groupValues[1], n.groupValues[2]) ?: return null
+            val lead = whenText.substring(0, n.range.first).trim().replace(REMIND_LEAD_AT_RE, "").trim()
+            return RemindClause(whenText = lead.ifEmpty { null }, payload = task, clock = clock)
+        }
+        return RemindClause(whenText = whenText, payload = task)
     }
+
+    /** #2898: an "N to M" clock head with no clock the router places (a minute the to form refuses, such as "7 to 8"). */
+    fun isUnplacedNToMHead(clause: String): Boolean {
+        val text = clause.replace('’', '\'').replace('‘', '\'').trim()
+        val whenText = REMIND_AT_TASK_RE.matchEntire(text)?.groupValues?.get(1)?.trim() ?: return false
+        val n = REMIND_N_TO_M_WHEN_RE.find(whenText) ?: return false
+        return !n.groupValues[1].equals("quarter", ignoreCase = true) && toHourClock(n.groupValues[1], n.groupValues[2]) == null
+    }
+
+    /** #2898: the "N to M" pair at the end of a when ("at ten to 5"): group 1 the minute, group 2 the hour. */
+    private val REMIND_N_TO_M_WHEN_RE = Regex("""(\S+)\s+to\s+(\S+)$""", RegexOption.IGNORE_CASE)
+    private val REMIND_LEAD_AT_RE = Regex("""\s*\b(?:at|by)$""", RegexOption.IGNORE_CASE)
+    /** #2893: a bare spoken hour when, with no digit, minute or day part ("at one", "tomorrow at five"). */
+    private val REMIND_BARE_SPOKEN_HOUR_WHEN_RE = Regex(
+        """^(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+(?:$CLOCK_HOUR_WORD_ALT)$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val REMIND_LEAD_RE = Regex(
         """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(.+?)[\s.!?]*$""",
@@ -784,6 +811,14 @@ internal object RouterFrames {
         val text = clause.replace('’', '\'')
         return REMIND_CLOCK_LEAD_RE.containsMatchIn(text) && !THAT_TASK_TO_RE.containsMatchIn(text)
     }
+
+    /** #2898: a "at N" or "tomorrow at N" when whose hour is group 2 (the minute of an "N to M" clock). */
+    private val NTM_HOUR_WHEN_RE = Regex(
+        """^((?:(?:tomorrow|today|tonight)\s+)?(?:at|by)\s+)(\d{1,2}|$CLOCK_HOUR_WORD_ALT)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2898: the task after "N to M": group 1 the hour M, group 2 the task. */
+    private val NTM_PAYLOAD_RE = Regex("""^(\d{1,2}|$CLOCK_HOUR_WORD_ALT)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
 
     /** The spoken hour of a clock idiom: one to twelve. "thirteen" and up are not clock hours (#2856). */
     private const val CLOCK_HOUR_WORD_ALT = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
@@ -881,6 +916,16 @@ internal object RouterFrames {
         }
         val match = REMIND_HEADS.firstNotNullOfOrNull { it.matchEntire(rest) } ?: return null
         val headWhen = match.groupValues[1].takeIf { it.isNotBlank() }
+        // #2898: "remind me at 5 to 6 go to the shops" (no second "to"): the "N to M" clock is the when, and the task starts after M.
+        // An unplaceable minute ("7 to 8") is not read here, so the clause falls through.
+        if (headWhen != null && adjunct == null) {
+            NTM_HOUR_WHEN_RE.matchEntire(headWhen)?.let { w ->
+                NTM_PAYLOAD_RE.matchEntire(match.groupValues[2].trim())?.let { pm ->
+                    val clock = toHourClock(w.groupValues[2], pm.groupValues[1]) ?: return null
+                    return RemindClause(whenText = headWhen, payload = pm.groupValues[2].trim(), clock = clock)
+                }
+            }
+        }
         // "10 to 12 to ring mum" (pinned): the "N to H" time reads like the trailing form, "ring mum at 10 to 12" (#2807 round 4).
         REMIND_HOUR_TO_TASK_RE.matchEntire(match.groupValues[2].trim())?.let { hour ->
             val minute = headWhen?.let { Regex("""(\S+)$""").find(it)?.groupValues?.get(1) }

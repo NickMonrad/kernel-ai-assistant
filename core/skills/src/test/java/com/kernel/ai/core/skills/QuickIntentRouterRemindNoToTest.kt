@@ -152,4 +152,39 @@ class QuickIntentRouterRemindNoToTest {
         askedTime("remind me at five this arvo to call mum", "call mum")
         askedTime("remind me at nine this morning to call mum", "call mum")
     }
+
+    @Test
+    fun `an inner to stays in a digit-clock task (#2893)`() {
+        assertEquals("go to the shops", reminder("remind me at 5 go to the shops").params["item"])
+        assertEquals("call mum to say happy birthday", reminder("remind me at 5 call mum to say happy birthday").params["item"])
+        assertEquals("walk to school", reminder("remind me tomorrow at 5 walk to school").params["item"])
+        assertEquals("tell Sam to ring back", reminder("remind me at 5 tell Sam to ring back").params["item"])
+        assertEquals("go to the bank", reminder("remind me tomorrow at 9 go to the bank").params["item"])
+        assertEquals("17:00", reminder("remind me at 5 go to the shops").params["time"])
+        assertEquals("go to the gym", reminder("remind me at 5 go to the gym").params["item"])
+    }
+
+    @Test
+    fun `a bare spoken hour with an inner to keeps the old read (#2893)`() {
+        askedTime("remind me at one point to call mum", "call mum")
+        askedTime("remind me at one stage to call mum", "call mum")
+    }
+
+    @Test
+    fun `an N to M clock is read as its clock (#2898)`() {
+        val ten = reminder("remind me at ten to 5 go to the shops")
+        assertEquals("go to the shops", ten.params["item"])
+        assertEquals("16:50", ten.params["time"])
+        assertEquals("16:50", reminder("remind me at ten to 5 call mum").params["time"])
+        assertEquals("call mum", reminder("remind me at ten to 5 call mum").params["item"])
+        assertEquals("tomorrow", reminder("remind me tomorrow at ten to 5 call mum").params["day"])
+        assertEquals("16:50", reminder("remind me tomorrow at ten to 5 call mum").params["time"])
+        assertEquals("walk the dog", reminder("remind me at 5 to 6 walk the dog").params["item"])
+        assertEquals("17:55", reminder("remind me at 5 to 6 walk the dog").params["time"])
+    }
+
+    @Test
+    fun `an N to M clock the router cannot place falls through (#2898)`() {
+        fallsThrough("remind me at 7 to 8 walk the dog")
+    }
 }
