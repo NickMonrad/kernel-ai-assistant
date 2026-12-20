@@ -6833,6 +6833,8 @@ class QuickIntentRouter(
             val missing = missingRequiredSlot(slotContract("add_reminder"), params)
             return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
         }
+        // #2863: "remind me at <time> [<day part>] <task>" with no "to" is a reminder, never an alarm. The task is the item.
+        RouterFrames.remindAtTask(clause)?.let { return remindAtTaskRoute(it, clause) }
         val parts = RouterFrames.remindClause(clause) ?: return null
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.
         if (parts.verbatim) return thatRemindRoute(parts, clause)
@@ -6852,7 +6854,7 @@ class QuickIntentRouter(
         // #2856: a spoken-minute clock with a day part ("at quarter to five this arvo to call mum") is read whole, as its time phrase.
         val quarterDayPart = RouterFrames.hasQuarterDayPart(parts.whenText)
         if ((quarterDayPart || (dayPart && !clockTask)) && parts.clock == null && RouterFrames.hasTimeIdiom(parts.whenText)) {
-            return spokenMinuteDayPartRoute(parts, clause, clockTask)
+            return spokenMinuteDayPartRoute(parts, normalizeReminderItem(parts.payload), clause, clockTask)
         }
         if (dayPart && !clockTask) return null
         // A set or add task keeps its own time in the item. A cancel or stop task (#2745) keeps its time too, verbatim, and
@@ -6894,8 +6896,8 @@ class QuickIntentRouter(
      * #2856: "at quarter to five this arvo to call mum". The when is a spoken or digit clock idiom with a day part, read whole
      * as a reminder time. The day is set only when the handler can resolve it. A time the reader cannot place asks.
      */
-    private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, clause: String, clockTask: Boolean): RouteResult? {
-        val whenText = parts.whenText ?: return null
+    private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, item: String, clause: String, clockTask: Boolean): RouteResult? {
+        val whenText = RouterFrames.digitIdiomWhen(parts.whenText ?: return null)
         val clock = calendarClock()
         // Structural rule (#2856 round 4): a leading day cue is either read as the day or the route falls through. The cue is
         // stripped from the span only when it was consumed as the day, so no cue is dropped silently.
@@ -6906,8 +6908,8 @@ class QuickIntentRouter(
         if (cue != null && resolveCalendarDate(cue, clock) == null) return null
         val leadingDay = RouterFrames.thatWhen(whenText).day?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }
         if (leadingDay != null && resolveCalendarDate(leadingDay, clock) == null) return null
-        val item = normalizeReminderItem(parts.payload)
-        val params = linkedMapOf("item" to item)
+        val params = linkedMapOf<String, String>()
+        if (item.isNotEmpty()) params["item"] = item
         // The day is the reader's day when it has one, else the cue (never "tonight": the time reader carries it as day_cue).
         val day = (leadingDay ?: cue?.takeUnless { it == "tonight" })?.takeIf { resolveCalendarDate(it, clock) != null }
         // A readable cue other than "tonight" must become the day, or the route falls through.
@@ -6968,7 +6970,21 @@ class QuickIntentRouter(
     private fun thatRemindRoute(parts: RouterFrames.RemindClause, clause: String): RouteResult {
         val item = RouterLeads.stripTrailingPolite(parts.payload).trim().trimEnd('.', '!', '?')
         RouterFrames.relativeWhen(parts.whenText)?.let { return relativeReminderRoute(item.ifEmpty { null }, it, clause, verbatimItem = true) }
-        val head = RouterFrames.thatWhen(parts.whenText)
+        return whenItemRoute(parts.whenText, item, clause)
+    }
+
+    /**
+     * #2863, #2869: a remind when with a task that is kept verbatim. A spoken or digit clock idiom with a day part is read
+     * whole as the time span (#2856). Otherwise [RouterFrames.thatWhen] reads the day and the time. A day part is never the
+     * day (it sets am or pm), so no route puts "this arvo" in `day`.
+     */
+    private fun whenItemRoute(whenText: String?, item: String, clause: String, clockTask: Boolean = false): RouteResult {
+        val digits = RouterFrames.digitIdiomWhen(whenText.orEmpty())
+        if ((RouterFrames.hasQuarterDayPart(digits) || RouterFrames.hasDayPart(digits)) && RouterFrames.hasTimeIdiom(digits)) {
+            return spokenMinuteDayPartRoute(RouterFrames.RemindClause(whenText, item), item, clause, clockTask)
+                ?: RouteResult.FallThrough(input = clause)
+        }
+        val head = RouterFrames.thatWhen(digits)
         val params = linkedMapOf<String, String>()
         if (item.isNotEmpty()) params["item"] = item
         head.day?.let { params["day"] = normalizeDayName(it) }
@@ -6976,6 +6992,19 @@ class QuickIntentRouter(
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
         val missing = missingRequiredSlot(slotContract("add_reminder"), params)
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+    }
+
+    /**
+     * #2863: "remind me at 4:45pm call mum", "remind me at 5 this arvo call mum". The task is kept verbatim as the item. A task
+     * with its own time or a trailing day is not read here (it falls through), so no alarm and no split item.
+     */
+    private fun remindAtTaskRoute(parts: RouterFrames.RemindClause, clause: String): RouteResult {
+        val tail = RouterFrames.remindTail(parts.payload)
+        if (tail != null && (tail.time != null || tail.day != null)) return RouteResult.FallThrough(input = clause)
+        val item = RouterLeads.stripTrailingPolite(parts.payload).trim().trimEnd('.', '!', '?')
+        // A cancel or stop task never runs, and its reminder is not guessed here: it falls through, as before (#2745).
+        if (RouterFrames.isCancelClockTask(item) || RouterFrames.taskJoinsOrHoldsClock(item)) return RouteResult.FallThrough(input = clause)
+        return whenItemRoute(parts.whenText, item, clause)
     }
 
     /**
