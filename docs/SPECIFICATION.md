@@ -19,7 +19,7 @@ intent routing, a local RAG memory pipeline, and a modular skill framework for e
 - Local-first: inference and core processing stay on-device; app data is local by default, with explicit integrations opt-in
 - Resident model: Gemma-4 stays loaded on GPU between queries, and is released under memory pressure or when the app is backgrounded — no cold-start per query
 - Deterministic fast path: simple device actions handled by regex, then a MiniLM classifier, before any LLM call
-- Context-window managed: a proactive reset at 75% of the window replays the fixed prompt and recent turns (sliding window); older messages stay in Room and come back through RAG. Compaction design: #1594
+- Context-window managed: before the window fills (a projected 75%, among other checks), the native conversation is reset and replays the fixed prompt plus recent turns (sliding window). Older messages stay in Room; RAG recall of them within the same chat is limited today (#2875). Compaction design: #1594
 - Security-first: no silent sending of messages, Wasm sandboxing, no prompt-injection exfiltration
 
 ---
