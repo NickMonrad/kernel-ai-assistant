@@ -26,6 +26,21 @@ import org.junit.jupiter.api.Test
 
 /** The setup-time Inflect check's decision (#2494): pass selects, fail and refusal keep the voice, a change stands. */
 class InflectMicroAutoCheckTest {
+    /** Setup has no retry button, so every timeout or busy result names Settings, not "try again" (#2840). */
+    @Test
+    fun `a busy or timed-out setup check names Settings instead of a retry (#2840)`() {
+        val busy = KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.KokoroExperimental,
+            engineNow = VoiceOutputEngine.KokoroExperimental,
+            measured = busy,
+        )
+
+        assertEquals(INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE, decision.result?.message())
+        assertFalse(decision.selectInflect)
+    }
+
 
     private fun measured(rtf: Double) = KokoroSpeedResult.Measured(
         audioSeconds = 10.0,
@@ -121,7 +136,7 @@ class InflectMicroAutoCheckTest {
         every { preferences.pendingInflectCheck } returns flowOf(true)
         every { preferences.selectedEngine } returns flowOf(VoiceOutputEngine.AndroidTts)
         every { preferences.inflectSpeedPass } returns flowOf(null)
-        coEvery { controller.measureSpeed(any()) } returns outcome
+        coEvery { controller.measureSpeed(any(), any()) } returns outcome
         val context = mockk<Context>(relaxed = true)
         runBlocking {
             InflectMicroAutoCheck(preferences, controller, context).runOnce({ KokoroChatModelState.READY }, flowOf(true))
@@ -194,7 +209,7 @@ class InflectMicroAutoCheckTest {
         // The abandoned load finishes: it must not measure, and the shared lock must come free.
         gate.complete(Unit)
         advanceUntilIdle()
-        coVerify(exactly = 0) { controller.measureSpeed(any()) }
+        coVerify(exactly = 0) { controller.measureSpeed(any(), any()) }
         assertFalse(voiceSpeedCheckLock.isLocked)
     }
 }

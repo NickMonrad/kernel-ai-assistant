@@ -5,6 +5,7 @@ import android.util.Log
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
 import com.kernel.ai.core.voice.INFLECT_CHECK_TIMEOUT_MS
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMED_OUT_MESSAGE
 import com.kernel.ai.core.voice.INFLECT_NO_CHAT_MODEL_MESSAGE
 import com.kernel.ai.core.voice.InflectMicroVoiceOutputController
 import com.kernel.ai.core.voice.PiperVoiceSetup
@@ -21,6 +22,7 @@ import com.kernel.ai.core.voice.voiceSpeedCheckLock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Deferred
@@ -68,7 +70,8 @@ class InflectSettingsCheck @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val lock = Any()
-    private var inflight: Deferred<KokoroSpeedResult>? = null
+    /** The outcome the waiters hold: the check's result, or the timed-out result at the bound, whichever comes first (#2840). */
+    private var inflight: CompletableDeferred<KokoroSpeedResult>? = null
     /** Callers that joined the check and have not yet applied its result (or given up). Guarded by [lock]. */
     private var waiters = 0
 
@@ -86,27 +89,38 @@ class InflectSettingsCheck @Inject constructor(
      */
     fun join(previous: VoiceOutputEngine): Deferred<KokoroSpeedResult> = synchronized(lock) {
         waiters++
-        val running = inflight?.takeIf { it.isActive }
+        val running = inflight?.takeIf { !it.isCompleted }
         if (running != null) {
             running
         } else {
             _status.value = InflectSettingsCheckStatus.Running(0, KOKORO_SPEED_TEST_RUNS)
-            val work = scope.async { runCheck() }
-            inflight = work
-            // The bound is counted from the start, not from any screen's tap, so a stuck check reads as timed out everywhere.
+            val outcome = CompletableDeferred<KokoroSpeedResult>()
+            inflight = outcome
+            val work = scope.async { runCheck(outcome) }
+            // The bound is counted from the start, not from any screen's tap. At the bound the waiters get a timed-out
+            // result whether or not the work can still finish: a native call cannot be cancelled, so the work is abandoned
+            // and its late result is ignored (#2840). Nothing here waits on the work.
             val timer = scope.launch {
                 delay(INFLECT_CHECK_TIMEOUT_MS)
                 synchronized(lock) {
-                    if (!work.isCompleted) _status.value = InflectSettingsCheckStatus.TimedOut
+                    if (!outcome.isCompleted) {
+                        Log.w(TAG, "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=${_stage.value}")
+                        _status.value = InflectSettingsCheckStatus.TimedOut
+                        outcome.complete(KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true))
+                    }
                 }
             }
-            work.invokeOnCompletion {
+            work.invokeOnCompletion { failure ->
                 timer.cancel()
+                if (failure != null) Log.e(TAG, "Inflect check failed at stage=${_stage.value}", failure)
+                outcome.complete(
+                    if (failure == null) work.getCompleted() else KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE),
+                )
                 // Settles and frees the runner here when nobody is still waiting for the result.
                 val unused = synchronized(lock) { waiters == 0 }
-                if (unused) scope.launch { settleAbandoned(work, previous); unloadIfUnused() }
+                if (unused) scope.launch { settleAbandoned(outcome, previous); unloadIfUnused() }
             }
-            work
+            outcome
         }
     }
 
@@ -134,19 +148,26 @@ class InflectSettingsCheck @Inject constructor(
     }
 
     /** The check itself: the shared lock, the chat model, then the timed passes. */
-    private suspend fun runCheck(): KokoroSpeedResult = try {
+    private suspend fun runCheck(outcome: CompletableDeferred<KokoroSpeedResult>): KokoroSpeedResult = try {
         _stage.value = "waiting for check lock"
         voiceSpeedCheckLock.withLock {
+            // Abandoned while queued or loading: the waiters already have the timed-out result, so nothing is measured.
+            if (outcome.isCompleted) return@withLock KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
             _stage.value = "loading chat model"
             Log.i(TAG, "Inflect check: lock acquired")
             when (val loadResult = chatModelLoader.ensureLoaded()) {
                 ChatModelLoadResult.Loaded -> {
+                    if (outcome.isCompleted) return@withLock KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
                     _stage.value = "measuring"
                     Log.i(TAG, "Inflect check: chat model ready; measuring")
-                    inflectController.measureSpeed { run, runs ->
-                        // A timed-out check keeps its TimedOut status; only a running check reports progress.
-                        _status.update { if (it is InflectSettingsCheckStatus.Running) InflectSettingsCheckStatus.Running(run, runs) else it }
-                    }
+                    inflectController.measureSpeed(
+                        onRun = { run, runs ->
+                            // A timed-out check keeps its TimedOut status; only a running check reports progress.
+                            _status.update { if (it is InflectSettingsCheckStatus.Running) InflectSettingsCheckStatus.Running(run, runs) else it }
+                        },
+                        // Past the bound no further chunk is synthesized, so the abandoned pass releases both locks (#2840).
+                        isAbandoned = { outcome.isCompleted },
+                    )
                 }
                 ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                 is ChatModelLoadResult.Failed -> {
@@ -156,8 +177,15 @@ class InflectSettingsCheck @Inject constructor(
             }
         }
     } finally {
-        _stage.value = "done"
-        _status.value = InflectSettingsCheckStatus.Idle
+        // Only the check that is still current resets the card. An abandoned run that finishes after a retry has started
+        // must not clear the retry's Checking or its stage (#2840).
+        synchronized(lock) {
+            if (inflight === outcome) {
+                _stage.value = "done"
+                // A timed-out status stays until the next check starts; the late result does not clear it.
+                if (_status.value !is InflectSettingsCheckStatus.TimedOut) _status.value = InflectSettingsCheckStatus.Idle
+            }
+        }
     }
 
     /**
@@ -166,8 +194,8 @@ class InflectSettingsCheck @Inject constructor(
      * A memory refusal or a timeout is no speed verdict, so the stored pass stays. Skipped when the check was superseded.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun settleAbandoned(work: Deferred<KokoroSpeedResult>, previous: VoiceOutputEngine) {
-        val result = runCatching { work.getCompleted() }.getOrNull() ?: return
+    private suspend fun settleAbandoned(outcome: Deferred<KokoroSpeedResult>, previous: VoiceOutputEngine) {
+        val result = runCatching { outcome.getCompleted() }.getOrNull() ?: return
         if (!isInflectMemoryRefusal(result) && !isInflectCheckTimeout(result)) {
             voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
         }
@@ -180,7 +208,7 @@ class InflectSettingsCheck @Inject constructor(
         val engineAfter = voiceOutputPreferences.selectedEngine.first()
         synchronized(lock) {
             // A newer check may have started since; its status is not this result's to overwrite.
-            if (inflight === work) _status.value = InflectSettingsCheckStatus.Settled(result, engineAfter)
+            if (inflight === outcome) _status.value = InflectSettingsCheckStatus.Settled(result, engineAfter)
         }
         Log.i(TAG, "Inflect check finished with no screen waiting; result settled")
     }
