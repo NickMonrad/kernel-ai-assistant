@@ -1005,7 +1005,8 @@ internal object RouterFrames {
             """\b(?:on|next|this|last|by|until)\s+(?:the\s+)?(?:$NTM_WEEKDAY_WORD|weekend|week|month|fortnight|$NTM_MONTH_WORD)\b|""" +
             """\b(?:for|in|since)\s+(?:the\s+)?(?:$NTM_MONTH_WORD)\b|""" +
             """\bin\s+(?:a\s+|the\s+)?(?:fortnight|\S+\s+(?:days?|weeks?|months?))\b|""" +
-            """\b(?:on|by|until)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b|""" +
+            """\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b|""" +
+            """\b(?:by|until)\s+(?:the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b|""" +
             """\bthe\s+\d{1,2}(?:st|nd|rd|th)\s*$|""" +
             """\b\d{1,2}\s+(?:$NTM_MONTH_WORD)\b|""" +
             """christmas|easter|new\s+year""",
@@ -1025,8 +1026,14 @@ internal object RouterFrames {
         return prev !in WEEKDAY_TOPIC_PREFIX
     }
 
-    /** #2911: a day cue or an end-of-task weekday in the task, which every route falls through on. */
-    fun hasDayCueInTask(task: String): Boolean = NTM_DAY_CUE_TASK_RE.containsMatchIn(task) || endsWithWeekdayCue(task)
+    /** #2911: a trailing sign-off ("Friday please", "Friday thanks"). Stripped for the day-cue check only; the item keeps it. */
+    private val TRAILING_SIGN_OFF_RE = Regex("""\s+(?:please|thanks|thank\s+you|cheers|ta)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+
+    /** #2911: a day cue or an end-of-task weekday in the task, which every route falls through on. A sign-off is not part of the task's end. */
+    fun hasDayCueInTask(task: String): Boolean {
+        val core = task.trim().replace(TRAILING_SIGN_OFF_RE, "")
+        return NTM_DAY_CUE_TASK_RE.containsMatchIn(core) || endsWithWeekdayCue(core)
+    }
 
     fun nToMDayPartClock(clause: String): NToMDayPart? {
         val text = clause.replace('’', '\'').trim()
