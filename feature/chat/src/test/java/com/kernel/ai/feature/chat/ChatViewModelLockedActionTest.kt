@@ -1090,6 +1090,27 @@ class ChatViewModelLockedActionTest {
     }
 
     @Test
+    fun `silence after a closed hold takes the command retry, not a second cancel line (#2837 F1)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        assertEquals(1, Regex(Regex.escape(LockedActionReplies.CANCELLED)).findAll(vm.getConversationAsText()).count())
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm.startVoiceInput()
+        runCurrent()
+
+        silentChatCapture()
+        advanceUntilIdle()
+
+        assertEquals(
+            1,
+            Regex(Regex.escape(LockedActionReplies.CANCELLED)).findAll(vm.getConversationAsText()).count(),
+            "the cancel line is said once",
+        )
+        coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == "Sorry, I didn't catch that. Please try again." }) }
+    }
+
+    @Test
     fun `unlocking keeps the hold in the hand-off chat, so a yes there still runs it (#2682)`() = runTest(dispatcher) {
         val vm = askedInHandoffChat()
         lockedNow = false

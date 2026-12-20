@@ -2865,7 +2865,11 @@ class ChatViewModel @Inject constructor(
         // A hold that lapsed during the capture counts as held here: its second silence cancels too (no re-ask after it).
         val heldId = LockedActionGate.askedHoldId()
         val holdLive = LockedActionGate.isHeldIn(conversationId)
-        if (holdLive || LockedActionGate.closedHoldIdIn(conversationId).let { it != 0 && it == heldId }) {
+        // Only the capture that re-asked this hold can find it closed. Once said, reaskedHoldId is cleared, so the
+        // cancel line is said once and later silent captures take the command retry.
+        val closedAfterReask = heldId != 0 && reaskedHoldId == heldId &&
+            LockedActionGate.closedHoldIdIn(conversationId) == heldId
+        if (holdLive || closedAfterReask) {
             val question = LockedActionGate.heldQuestion()
             if (holdLive && !handedOff && question != null && reaskedHoldId != heldId &&
                 LockedActionGate.remainingHoldMs() >= LockedActionGate.CHAT_REASK_MIN_HOLD_MS
@@ -2876,6 +2880,7 @@ class ChatViewModel @Inject constructor(
             }
             // Cancelling records the hold as closed, so a yes or no it hears next is answered without the model.
             LockedActionGate.cancelPending()
+            reaskedHoldId = 0
             endOpenQuestion(LockedActionReplies.CANCELLED)
             return
         }
@@ -6876,16 +6881,16 @@ class ChatViewModel @Inject constructor(
         // Any other message ends that window, so a later yes reaches the model as an ordinary message.
         val closed = question == null && !held && answer && LockedActionGate.closedHoldIdIn(convId) != 0
         if (question == null && !held && !closed) {
-            LockedActionGate.clearClosedHold()
+            LockedActionGate.clearClosedHold(convId)
             return false
         }
-        if (closed) LockedActionGate.clearClosedHold()
+        if (closed) LockedActionGate.clearClosedHold(convId)
         lapseJob?.cancel()
         lapseJob = null
         if (held && !answer) {
             // Not an answer: the hold is dropped and the turn carries on as a normal message, with no closed window left.
             LockedActionGate.cancelPending()
-            LockedActionGate.clearClosedHold()
+            LockedActionGate.clearClosedHold(convId)
             return false
         }
         val firstMessage = _messages.value.isEmpty()

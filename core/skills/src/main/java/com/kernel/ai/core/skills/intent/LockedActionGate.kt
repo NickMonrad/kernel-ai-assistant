@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.intent
 
+import androidx.annotation.VisibleForTesting
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.skills.SkillCall
@@ -152,6 +153,7 @@ object LockedActionGate {
     private val registry by lazy { IntentContractRegistry() }
 
     /** Milliseconds now. Tests replace it to check the lapse rule (and reset it afterwards). */
+    @VisibleForTesting
     @Volatile var clock: () -> Long = { System.currentTimeMillis() }
 
     /**
@@ -276,11 +278,17 @@ object LockedActionGate {
         return if (closedScope == conversationId) closedId else 0
     }
 
-    /** #2837: a message that is not a yes or no ends the closed window, and so does the answer it is used for. */
-    fun clearClosedHold() {
-        closedScope = null
-        closedId = 0
-        if (pending != null && lapsed()) clearHold()
+    /**
+     * #2837: a message that is not a yes or no ends the closed window of [conversationId] only. Another conversation's
+     * record is left alone, and so is a live hold.
+     */
+    fun clearClosedHold(conversationId: String?) {
+        if (conversationId == null) return
+        if (closedScope == conversationId) {
+            closedScope = null
+            closedId = 0
+        }
+        if (pending != null && pendingScope == conversationId && lapsed()) clearHold()
     }
 
     /**
