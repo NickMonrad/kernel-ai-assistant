@@ -729,4 +729,28 @@ class ChatViewModelPlaceDidYouMeanTest {
             }
         }
     }
+
+    @Test
+    fun `#2865 a promoted one with a place question open re-prompts and runs nothing`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor(any()) } returns null
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "navigate to Porirwa", captureSessionId = 1L))
+        awaitConversation(vm, "Did you mean Porirua?")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Did you mean Porirua?"))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "one", captureSessionId = 1L, fromPartial = true))
+        advanceUntilIdle()
+        assertEquals(emptyList<Any?>(), destinations())
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
 }
