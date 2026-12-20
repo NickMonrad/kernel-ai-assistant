@@ -658,20 +658,40 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** "at half 5 to call mum", "tomorrow at quarter to 6 to call mum": group 1 the when, group 2 the task (#2807 round 4). */
-    /**
-     * The hour of a clock idiom ("half 5", "quarter to 5") as a digit or a spoken hour ("half five", "quarter to five"), with an
-     * optional day part after it ("at quarter to five this arvo to call mum", #2856). Group 1 is the time span, group 2 the task.
-     */
+    /** "at half 5 to call mum", "tomorrow at quarter to 6 to call mum" (#2807 round 4): group 1 the time span, group 2 the task. */
     private val REMIND_IDIOM_HEAD_RE = Regex(
         """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
             """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:(?:at|by|for|around)\s+)?""" +
-            """(?:half\s+(?:\d{1,2}|$NUMBER_WORD_ALT)(?!\d)|quarter\s+to\s+(?:\d{1,2}|$NUMBER_WORD_ALT)(?!\d))""" +
-            """(?:\s+(?:this\s+)?(?:morning|afternoon|evening|night|arvo|tonight))?)\s+to\s+(\S.*)$""",
+            """(?:half\s+\d{1,2}(?!\d)|quarter\s+to\s+\d{1,2}(?!\d)))\s+to\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
+    /**
+     * #2856: the same clock idiom with a spoken or digit hour and a day part BEFORE " to <task>" ("at quarter to five this arvo to
+     * call mum"). The day part is required: without one, [REMIND_IDIOM_HEAD_RE] keeps the reading it always had. "night" stays on
+     * that path too (it asks, as main does), and "half <hour> tonight" keeps main's reading (17:30 today). Group 1 is the time span,
+     * group 2 the task.
+     */
+    private val REMIND_DAYPART_IDIOM_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:(?:at|by|for|around)\s+)?""" +
+            """(?:half\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)\s+(?:this\s+)?(?:morning|afternoon|evening|arvo)""" +
+            """|quarter\s+to\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|tonight))""" +
+            """)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** "quarter to 12 tonight", "quarter to 9 this arvo": the quarter-to clock with a day part (tonight included), #2856. */
+    private val QUARTER_DAY_PART_WHEN_RE = Regex(
+        """\bquarter\s+to\s+\d{1,2}(?!\d)\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|tonight)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a remind when is a quarter-to clock with a day part, tonight included (#2856). */
+    fun hasQuarterDayPart(whenText: String?): Boolean = whenText != null && QUARTER_DAY_PART_WHEN_RE.containsMatchIn(whenText)
+
+    /** The spoken hour of a clock idiom: one to twelve. "thirteen" and up are not clock hours (#2856). */
+    private const val CLOCK_HOUR_WORD_ALT = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
     /** The spoken hour after "half" or "to" in a clock idiom, rewritten as its digit (#2856). Only the time span is rewritten. */
-    private val IDIOM_SPOKEN_HOUR_RE = Regex("""\b(half|to)(\s+)($NUMBER_WORD_ALT)\b""", RegexOption.IGNORE_CASE)
+    private val IDIOM_SPOKEN_HOUR_RE = Regex("""\b(half|to)(\s+)($CLOCK_HOUR_WORD_ALT)\b""", RegexOption.IGNORE_CASE)
     private val REMIND_DAY_PART_RE = Regex("""\b(?:morning|afternoon|evening|night|arvo)\b""", RegexOption.IGNORE_CASE)
     /** A clock with am or pm, or noon or midnight: a time that needs no am or pm question. */
     private val REMIND_EXPLICIT_TIME_RE = Regex("""[ap]\.?m\b|noon|midnight""", RegexOption.IGNORE_CASE)
@@ -749,14 +769,18 @@ internal object RouterFrames {
                 return RemindClause(whenText = to.groupValues[1].trim(), payload = to.groupValues[4].trim(), clock = clock)
             }
         }
-        // "at half 5 to call mum", "at quarter to 6 to call mum" (#2807 round 4): the time is asked, the task stays whole.
-        REMIND_IDIOM_HEAD_RE.matchEntire(rest)?.let { idiom ->
+        // #2856: a day part after the idiom ("at quarter to five this arvo to call mum"): the hour is read as a digit in the time span.
+        REMIND_DAYPART_IDIOM_HEAD_RE.matchEntire(rest)?.let { idiom ->
             if (adjunct == null) {
                 val whenText = IDIOM_SPOKEN_HOUR_RE.replace(idiom.groupValues[1].trim()) { m ->
                     "${m.groupValues[1]}${m.groupValues[2]}${NUMBER_WORDS.indexOf(m.groupValues[3].lowercase())}"
                 }
                 return RemindClause(whenText = whenText, payload = idiom.groupValues[2].trim())
             }
+        }
+        // "at half 5 to call mum", "tomorrow at quarter to 6 to call mum": the time is asked, the task stays whole.
+        REMIND_IDIOM_HEAD_RE.matchEntire(rest)?.let { idiom ->
+            if (adjunct == null) return RemindClause(whenText = idiom.groupValues[1].trim(), payload = idiom.groupValues[2].trim())
         }
         val match = REMIND_HEADS.firstNotNullOfOrNull { it.matchEntire(rest) } ?: return null
         val headWhen = match.groupValues[1].takeIf { it.isNotBlank() }

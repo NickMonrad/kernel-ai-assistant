@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
+import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
@@ -6850,8 +6851,9 @@ class QuickIntentRouter(
         // reminder asks its time (#2745 round 2, ADR 0023 frame 5).
         val dayPart = parts.whenText?.let { RouterFrames.hasDayPart(it) } == true
         // #2856: a spoken-minute clock with a day part ("at quarter to five this arvo to call mum") is read whole, as its time phrase.
-        if (dayPart && !clockTask && parts.clock == null && RouterFrames.hasTimeIdiom(parts.whenText)) {
-            return spokenMinuteDayPartRoute(parts, clause)
+        val quarterDayPart = RouterFrames.hasQuarterDayPart(parts.whenText)
+        if ((quarterDayPart || (dayPart && !clockTask)) && parts.clock == null && RouterFrames.hasTimeIdiom(parts.whenText)) {
+            return spokenMinuteDayPartRoute(parts, clause, clockTask)
         }
         if (dayPart && !clockTask) return null
         // A set or add task keeps its own time in the item. A cancel or stop task (#2745) keeps its time too, verbatim, and
@@ -6889,29 +6891,60 @@ class QuickIntentRouter(
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
     }
 
-    private val QUARTER_TO_HOUR_SPAN_RE = Regex("""\bquarter\s+to\s+(\d{1,2})(?!\d)""", RegexOption.IGNORE_CASE)
-
     /**
-     * #2856: "at quarter to five this arvo to call mum". The when is a spoken-minute clock with a day part, so its time phrase
-     * (already rewritten to digits in the when span, see [RouterFrames.remindClause]) is read as a reminder time, by the same
-     * day-part reader as "at quarter to 5 this arvo". The task stays whole and verbatim. A time the reader cannot place asks.
+     * #2856: "at quarter to five this arvo to call mum". The when is a spoken or digit clock idiom with a day part, read whole
+     * as a reminder time. The day is set only when the handler can resolve it. A time the reader cannot place asks.
      */
-    private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, clause: String): RouteResult? {
+    private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, clause: String, clockTask: Boolean): RouteResult? {
         val whenText = parts.whenText ?: return null
         val item = normalizeReminderItem(parts.payload)
         val params = linkedMapOf("item" to item)
+        // Only a day the handler can resolve is a day. A day part ("this arvo") is not a date: it sets the time, not the day.
         val day = RouterFrames.thatWhen(whenText).day
+            ?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }
+            ?.takeIf { resolveCalendarDate(it, calendarClock()) != null }
         day?.let { params["day"] = normalizeDayName(it) }
-        // "quarter to H" is the clock (H-1):45, and 1 is 12 (quarter to 1 is 12:45). The day part then sets am or pm.
-        val timePhrase = QUARTER_TO_HOUR_SPAN_RE.replace(whenText) { m ->
-            val hour = m.groupValues[1].toInt()
-            if (hour !in 1..12) return@replace m.value
-            "${if (hour == 1) 12 else hour - 1}:45"
-        }
-        params.putAll(reminderTimeParams(timePhrase, day, clause))
+        // A clock the day part cannot place asks for the time: the reminder never reads its span as a calendar time (#2856).
+        // A clock-command task ("to stop the timer") keeps its task and asks its own time (ADR 0023 frame 5).
+        val clockSpan = quarterToClockSpan(whenText)
+        // "tonight" is already in the span (and day_cue), so the day is not passed again: a second "tonight" makes the reader ask.
+        if (clockSpan != null && !clockTask) params.putAll(reminderTimeParams(clockSpan, day?.takeUnless { it == "tonight" }, clause))
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
         val missing = missingRequiredSlot(slotContract("add_reminder"), params)
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
+    }
+
+    private val QUARTER_TO_HOUR_SPAN_RE = Regex("""\bquarter\s+to\s+(\d{1,2})(?!\d)""", RegexOption.IGNORE_CASE)
+    private val SPAN_DAY_PART_RE = Regex("""\b(morning|afternoon|evening|arvo|tonight)\b""", RegexOption.IGNORE_CASE)
+    /** A day part word in a day param: the day-part text is never a date (#2856 review). */
+    private val DAY_PART_DAY_RE = Regex("""\b(morning|afternoon|evening|arvo|night)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2856: "quarter to H" in the time span as an explicit clock with am or pm, so the day part sets the reading. "quarter to H"
+     * is (H-1):45, and 1 is 12. In the morning the hour is am (quarter to 1 is 00:45). In the afternoon the clock must fall in
+     * 12:00 to 17:59 (quarter to 1 to 6), and in the evening and tonight in 18:00 to 23:59 (quarter to 7 to 12). Any other
+     * reading is null, so the reminder asks for the time.
+     */
+    private fun quarterToClockSpan(whenText: String): String? {
+        val part = SPAN_DAY_PART_RE.find(whenText)?.value?.lowercase()
+        var placed = true
+        val span = QUARTER_TO_HOUR_SPAN_RE.replace(whenText) { m ->
+            val hour = m.groupValues[1].toInt()
+            val clock = when {
+                hour !in 1..12 -> null
+                part == "morning" -> if (hour == 1) "12:45am" else "${hour - 1}:45am"
+                part == "arvo" || part == "afternoon" -> when (hour) {
+                    1 -> "12:45pm"
+                    in 2..6 -> "${hour - 1}:45pm"
+                    else -> null
+                }
+                part == "evening" || part == "tonight" -> if (hour in 7..12) "${hour - 1}:45pm" else null
+                else -> null
+            }
+            if (clock == null) placed = false
+            clock ?: m.value
+        }
+        return if (placed) span else null
     }
 
     /**

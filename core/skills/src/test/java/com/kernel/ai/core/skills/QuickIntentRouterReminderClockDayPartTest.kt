@@ -3,8 +3,12 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * #2824: a reminder time reads the alarm's clock idioms, "arvo" and the 12 to 6 afternoon window. A reminder hour the
@@ -103,17 +107,17 @@ class QuickIntentRouterReminderClockDayPartTest {
 
     @Test
     fun `quarter to a spoken hour reads the same with and without at, and with each day part`() {
-        assertEquals("16:45", reminderParams("remind me quarter to five this arvo to call mum")["time"])
-        assertEquals("4:45", reminderParams("remind me at quarter to five this morning to call mum")["time"])
+        assertEquals("16:45", reminderParams("remind me quarter to five this arvo to ring Nan")["time"])
+        assertEquals("4:45", reminderParams("remind me at quarter to five this morning to ring Nan")["time"])
         assertEquals("16:45", reminderParams("remind me at quarter to five this afternoon to call mum")["time"])
-        assertEquals("16:45", reminderParams("remind me at quarter to five this evening to call mum")["time"])
-        assertEquals("call mum", reminderParams("remind me at quarter to five this evening to call mum")["item"])
+        assertEquals("19:45", reminderParams("remind me at quarter to eight this evening to call mum")["time"])
+        assertEquals("call mum", reminderParams("remind me at quarter to eight this evening to call mum")["item"])
     }
 
     @Test
     fun `quarter to one this arvo is 12 45 not midnight`() {
         assertEquals("12:45", reminderParams("remind me at quarter to one this arvo to call mum")["time"])
-        assertEquals("12:45", reminderParams("remind me at quarter to 1 this arvo to call mum")["time"])
+        assertEquals("12:45", reminderParams("remind me at quarter to 1 this arvo to ring Nan")["time"])
     }
 
     @Test
@@ -134,5 +138,90 @@ class QuickIntentRouterReminderClockDayPartTest {
     @Test
     fun `a spoken quarter to an hour the afternoon cannot place asks for the time`() {
         assertAsksForTime("remind me at quarter to nine this arvo to call mum")
+    }
+
+    /** The handler's date reader for a row's day, pinned to the same clock as the router (#2856 review). */
+    private fun assertHandlerReadsDay(p: Map<String, String>) {
+        val day = p["day"] ?: return
+        val now = LocalDateTime.of(2026, 12, 20, 9, 0).atZone(ZoneId.systemDefault()).toInstant()
+        assertNotNull(resolveCalendarDate(day, java.time.Clock.fixed(now, ZoneId.systemDefault())), "the handler cannot read day '$day'")
+    }
+
+    @Test
+    fun `quarter to five this arvo sets no day and the handler has nothing to read`() {
+        val p = reminderParams("remind me at quarter to five this arvo to call mum")
+        assertNull(p["day"], "a day part is not a date: day was '${p["day"]}'")
+        assertEquals("16:45", p["time"])
+        assertEquals("call mum", p["item"])
+        assertHandlerReadsDay(p)
+    }
+
+    @Test
+    fun `a day part in front of the clock sets no day for any day part word`() {
+        for (phrase in listOf(
+            "remind me at quarter to five this morning to ring Nan",
+            "remind me at quarter to five this afternoon to call mum",
+            "remind me at quarter to eight this evening to call mum",
+        )) {
+            val p = reminderParams(phrase)
+            // Only a real date may be the day: "today" (with the evening cue) is one, a day part word is not.
+            assertFalse(p["day"]?.contains(Regex("morning|afternoon|evening|arvo")) == true, "day part leaked for '$phrase': '${p["day"]}'")
+            assertHandlerReadsDay(p)
+        }
+    }
+
+    @Test
+    fun `tomorrow with a quarter to clock and a day part keeps tomorrow as the day`() {
+        val p = reminderParams("remind me tomorrow at quarter to five this arvo to call mum")
+        assertEquals("tomorrow", p["day"])
+        assertEquals("16:45", p["time"])
+        assertEquals("call mum", p["item"])
+        assertHandlerReadsDay(p)
+    }
+
+    @Test
+    fun `quarter to one this morning is 00 45 and quarter to one this arvo is 12 45 with full params`() {
+        val morning = reminderParams("remind me at quarter to one this morning to ring Nan")
+        assertEquals("0:45", morning["time"])
+        assertNull(morning["day"])
+        assertEquals("ring Nan", morning["item"])
+        val arvo = reminderParams("remind me at quarter to one this arvo to call mum")
+        assertEquals("12:45", arvo["time"])
+        assertNull(arvo["day"])
+    }
+
+    @Test
+    fun `quarter to 12 tonight is 23 45 and quarter to 9 tonight is 20 45`() {
+        val midnight = reminderParams("remind me at quarter to 12 tonight to call mum")
+        assertEquals("23:45", midnight["time"])
+        assertEquals("call mum", midnight["item"])
+        assertHandlerReadsDay(midnight)
+        assertEquals("20:45", reminderParams("remind me at quarter to nine tonight to call mum")["time"])
+    }
+
+    @Test
+    fun `a quarter to hour the day part cannot place asks, and the item is the task`() {
+        assertAsksForTime("remind me at quarter to nine this arvo to call mum")
+        assertAsksForTime("remind me at quarter to five this evening to call mum")
+        val asked = result("remind me at quarter to nine this arvo to call mum") as QuickIntentRouter.RouteResult.NeedsSlot
+        assertEquals("call mum", asked.intent.params["item"])
+        assertNull(asked.intent.params["day"])
+    }
+
+    @Test
+    fun `a clock command task asks its own time and keeps its task whole`() {
+        val asked = result("remind me at quarter to five this arvo to cancel the timer") as QuickIntentRouter.RouteResult.NeedsSlot
+        assertEquals("cancel the timer", asked.intent.params["item"])
+        assertNull(asked.intent.params["day"])
+        assertFalse(asked.intent.params.containsKey("time"))
+    }
+
+    @Test
+    fun `half clocks keep their main readings with and without a day part`() {
+        assertEquals("17:30", reminderParams("remind me at half five to call mum")["time"])
+        assertEquals("13:30", reminderParams("remind me at half one to call mum")["time"])
+        assertEquals("17:30", reminderParams("remind me tomorrow at half five to call mum")["time"])
+        assertEquals("17:30", reminderParams("remind me at half five tonight to call mum")["time"])
+        assertEquals("17:30", reminderParams("remind me at half five this arvo to call mum")["time"])
     }
 }
