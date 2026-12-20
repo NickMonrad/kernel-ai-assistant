@@ -6852,6 +6852,8 @@ class QuickIntentRouter(
         val parts = RouterFrames.remindClause(clause) ?: return remindNoToRoute(clause)
         // #2900: a reminder task that joins an alarm or timer command ("call mum and set an alarm for 6") would drop it: it falls through.
         if (parts.whenText != null && RouterFrames.joinedAlarmOrTimer(parts.payload)) return RouteResult.FallThrough(input = clause)
+        // #2900 round 2: a timed reminder whose task still holds a day word ("at 5 to 6 to call mum on Thursday") falls through.
+        if (parts.clock != null && RouterFrames.hasDayWord(parts.payload)) return RouteResult.FallThrough(input = clause)
         // #2898: an "N to M" clock followed by a day part is not placed here: the clause falls through.
         if (parts.fallThrough) return RouteResult.FallThrough(input = clause)
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.

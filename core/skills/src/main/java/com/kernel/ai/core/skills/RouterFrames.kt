@@ -886,13 +886,21 @@ internal object RouterFrames {
     private val NTM_JUNK_CLOCK_RE = Regex(
         """\bat\s+(?:\S+\s+)?to\s+(?:midnight|midday|noon)\s*[.!?]*$""" +
             """|\bat\s+\S+\s+to\s+\d{1,2}\s+(?:midnight|midday|noon)\b""" +
-            """|\bat\s+\S+\s+to\s+\S+\s+in\s+the\s+(?:morning|afternoon|evening|night)\b""",
+            """|\bat\s+(?:$NTM_MINUTE_ALT)\s+to\s+(?:\d{1,2}|$NTM_HOUR_ALT)\s+in\s+the\s+(?:morning|afternoon|evening|night)\b""",
         RegexOption.IGNORE_CASE,
     )
     fun isNToMJunkClock(clause: String): Boolean = NTM_JUNK_CLOCK_RE.containsMatchIn(clause.replace('’', '\''))
 
-    /** #2900 round 6: a task that starts with a day part and a to form ("Friday evening to go to the shops"): main reads it. */
-    private val NTM_DAYPART_TO_RE = Regex("""^(?:morning|afternoon|evening|arvo|night)\s+to\s+\S""", RegexOption.IGNORE_CASE)
+    /** #2900 round 2: a bare day abbreviation at the start of the task (not a full name, so "sat nav" needs no day). */
+    private val NTM_BARE_ABBR_DAY_RE = Regex("""^(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b""", RegexOption.IGNORE_CASE)
+    private val NTM_BARE_DAYPART_TO_RE = Regex(
+        """^(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\s+(?:night|arvo|morning|afternoon|evening)\s+to\s+\S""", RegexOption.IGNORE_CASE)
+
+    /** #2900: a task that starts with "morning to" (main reads it), and a pm day part before "to" that is dropped. */
+    private val NTM_MORNING_TO_RE = Regex("""^morning\s+to\s+\S""", RegexOption.IGNORE_CASE)
+    private val NTM_PARTTO_STRIP_RE = Regex("""^(?:afternoon|evening|arvo|night)\s+to\s+""", RegexOption.IGNORE_CASE)
+    /** #2900 round 6: a day word in a task (see [NTM_DAY_ANYWHERE_RE]). */
+    fun hasDayWord(text: String): Boolean = NTM_DAY_ANYWHERE_RE.containsMatchIn(text)
     private val THIS_DAY_RE = Regex("""^this\s+""", RegexOption.IGNORE_CASE)
     /**
      * #2900: an "at <minute> to <hour>" clock with a recurrence ("every day", "every weekday", "daily"). The reminder has no
@@ -917,13 +925,21 @@ internal object RouterFrames {
         val after = pm.groupValues[2].trim()
         // A day part before a "to" form is main's split (#2897 round 5): this clock is not read here.
         if (NTM_PART_TO_RE.containsMatchIn(after)) return null
+        // #2900 round 2: a bare day abbreviation ("fri night to put the bins out", "Sun call mum") is never today. A day part
+        // then "to" is main's split; anything else falls through.
+        if (NTM_BARE_ABBR_DAY_RE.containsMatchIn(after)) {
+            return if (NTM_BARE_DAYPART_TO_RE.containsMatchIn(after)) null
+            else RemindClause(whenText = headWhen, payload = after, fallThrough = true)
+        }
         // An unplaceable clock ("7 to 8") is not guessed: it falls through (#2898).
         val clock = toHourClock(w.groupValues[2], pm.groupValues[1])
             ?: return RemindClause(whenText = headWhen, payload = after, fallThrough = true)
         NTM_DAY_AFTER_RE.matchEntire(after)?.let { d ->
-            val task = d.groupValues[2].trim().replace(LEADING_TO_RE, "")
-            // #2900 round 6: "ten to 5 Friday evening to go to the shops" is main's split: this clock is not read here.
-            if (NTM_DAYPART_TO_RE.containsMatchIn(task)) return null
+            var task = d.groupValues[2].trim().replace(LEADING_TO_RE, "")
+            // #2900 round 6: "Sunday morning to go for a walk" is main's split: this clock is not read here.
+            if (NTM_MORNING_TO_RE.containsMatchIn(task)) return null
+            // #2900 round 2: "Monday arvo to call the bank" is 14:50 Monday; the afternoon, evening or night part is the pm clock.
+            task = task.replace(NTM_PARTTO_STRIP_RE, "")
             // "this Friday" is read as "on Friday", the day main gives (#2898 round 4).
             val day = d.groupValues[1].replace(THIS_DAY_RE, "on ")
             // "tomorrow this arvo go…": a day part after the day is not placed either.
@@ -948,7 +964,7 @@ internal object RouterFrames {
 
     /** #2900: the task part of a word-hour clock whose day follows the hour ("five to six on Monday call mum"). */
     private val NTM_WORD_DAY_PAYLOAD_RE = Regex(
-        """^(?:(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)\s+(?:(?:(?:on|next|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on|next|this)\s+(?:mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun))\s|(?:midnight|midday|noon)\s+to\s)""",
+        """^(?:(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)\s+(?:(?:(?:on|next|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on|next|this)\s+(?:mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun)|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\s|(?:midnight|midday|noon)\s+to\s)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -957,7 +973,7 @@ internal object RouterFrames {
     /** #2898: a day part right after the "N to M" clock: not placed (the clock is an afternoon reading), so the clause falls through. */
     /** #2897 round 5: a day part straight before a "to" form ("this arvo to call mum", "tomorrow morning to go running"): main's split reads it. */
     private val NTM_PART_TO_RE = Regex(
-        """^(?:(?:tomorrow|today|tonight|this|next|on)\s+(?:\S+\s+)?)?(?:morning|afternoon|evening|arvo|night)\s+to\s+\S""",
+        """^(?:(?:this|next)\s+(?:\S+\s+)?)?(?:morning|afternoon|evening|arvo|night)\s+to\s+\S|^(?:tomorrow|today|tonight)\s+morning\s+to\s+\S""",
         RegexOption.IGNORE_CASE,
     )
     private val NTM_DAYPART_AFTER_RE = Regex(
