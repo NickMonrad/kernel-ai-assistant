@@ -15,7 +15,7 @@ User input → Tier 2: QuickIntentRouter (regex + MiniLM, <5ms)
 |Arctic Embed M v1.5|768-dim RAG embeddings, sqlite-vec cosine indexes|Lazy on first RAG query|
 |all-MiniLM-L6-v2 int8|Zero-shot intent classifier|Lazy, null fallback|
 
-Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache, summarised recursively at 80% capacity.
+Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache: a proactive reset at 75% of the window replays the fixed prompt and recent turns (a sliding window). Older turns stay in Room and come back through RAG.
 
 Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what each holds.
 
@@ -27,7 +27,7 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 - FunctionGemma-270M is deprecated: do not load it at startup or wire new features to it.
 - `tryExecuteToolCall()`: an unknown skill or malformed JSON falls back to plain text, never a crash.
 - `safeTokenCount()` nudges powers-of-2 token counts down ~2.4% (Adreno reshape buffer bug); route token counts through it.
-- Context is managed by recursive summarisation, never truncated.
+- Context: a proactive reset at 75% of the window replays the fixed prompt plus recent turns; older turns stay in Room and come back through RAG. Don't add other truncation paths. Compaction design: #1594.
 - SMS and email go through user-mediated `ACTION_SENDTO` with `smsto:`/`mailto:` URIs, never silent sends or generic share Intents.
 - Wasm is deferred (ADR-0018). When it lands, capabilities come only from Kotlin host bridge functions; no generic `fetch()`.
 - Regex must be Android ICU-compatible: JVM unit tests pass on syntax that crashes on device (#1968). See `.docs/agents/validation.md`.
