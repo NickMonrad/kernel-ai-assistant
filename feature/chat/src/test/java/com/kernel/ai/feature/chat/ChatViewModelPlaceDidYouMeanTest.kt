@@ -61,6 +61,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.slot
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -145,6 +146,21 @@ class ChatViewModelPlaceDidYouMeanTest {
 
     private val offers = PlaceQuestionOffers()
 
+    /** The router under test. A test swaps in a spy to give a classifier offer that needs a yes. */
+    private var router: QuickIntentRouter = QuickIntentRouter()
+
+    private val runIntentCalls = mutableListOf<SkillCall>()
+    private val runIntentSkill = object : Skill {
+        override val name = "run_intent"
+        override val description = "Run intent"
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            runIntentCalls += call
+            return SkillResult.DirectReply("Done.")
+        }
+    }
+
     @BeforeEach
     fun setUp() {
         // Thinking-off sends (#2419) share the scripted generate() queue.
@@ -154,6 +170,8 @@ class ChatViewModelPlaceDidYouMeanTest {
         }
         Dispatchers.setMain(dispatcher)
         navigateRuns.clear()
+        runIntentCalls.clear()
+        router = QuickIntentRouter()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -204,6 +222,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
 
         every { skillRegistry.get("navigate_to") } returns navigateSkill
+        every { skillRegistry.get("run_intent") } returns runIntentSkill
 
         every { nzTruthSeedingService.isSeeding } returns MutableStateFlow(false)
         every { nzTruthSeedingService.seedIfNeeded() } just runs
@@ -254,7 +273,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         modelSettingsRepository = modelSettingsRepository,
         skillRegistry = skillRegistry,
         skillExecutor = skillExecutor,
-        quickIntentRouter = QuickIntentRouter(),
+        quickIntentRouter = router,
         intentRecoveryOrchestrator = intentRecoveryOrchestrator,
         intentContractRegistry = IntentContractRegistry(),
         slotFillerManager = slotFillerManager,
@@ -295,6 +314,51 @@ class ChatViewModelPlaceDidYouMeanTest {
     }
 
     private fun destinations() = navigateRuns.map { it.arguments["destination"] }
+
+    private fun runIntentNames() = runIntentCalls.map { it.arguments["intent_name"] }
+
+    /** #2876: [text] gives a flashlight classifier offer that needs a yes. Everything else routes as the real router does. */
+    private fun classifierOfferFor(text: String) {
+        router = spyk(QuickIntentRouter())
+        every { router.route(text) } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_on", params = emptyMap(), source = "classifier"),
+            confidence = 0.7f,
+            needsConfirmation = true,
+        )
+    }
+
+    @Test
+    fun `#2876 a classifier offer that a place question replaces never runs on a later yes`() = runTest(dispatcher) {
+        classifierOfferFor("turn on the flashlight")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // Turn N: the classifier offers the flashlight and holds it for a yes.
+        send(vm, "turn on the flashlight")
+        advanceUntilIdle()
+        // Turn N+1: a navigation that is a near miss asks "Did you mean Porirua?" instead of answering the offer.
+        send(vm, "navigate to Porirwa")
+        awaitConversation(vm, "Did you mean Porirua?")
+        // Turn N+2: the yes answers the place question only.
+        send(vm, "yes")
+
+        assertEquals(listOf<Any?>("Porirua"), destinations())
+        assertEquals(emptyList<Any?>(), runIntentNames())
+    }
+
+    @Test
+    fun `#2876 a classifier offer then yes still runs the offered intent`() = runTest(dispatcher) {
+        classifierOfferFor("turn on the flashlight")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "turn on the flashlight")
+        advanceUntilIdle()
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertEquals(listOf<Any?>("toggle_flashlight_on"), runIntentNames())
+    }
 
     @Test
     fun `typed near miss asks, yes runs the suggested place`() = runTest(dispatcher) {

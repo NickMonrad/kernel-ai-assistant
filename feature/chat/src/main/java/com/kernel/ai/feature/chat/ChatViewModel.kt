@@ -3775,6 +3775,10 @@ class ChatViewModel @Inject constructor(
                 val question = placeDidYouMeanQuestionFor(mealPlannerRoute, text)
                 if (question != null) {
                     pendingPlaceDidYouMean = question
+                    // #2876: this turn returns before the non-affirmation clear below, so a classifier offer
+                    // left from an earlier turn would survive into the yes that answers this question. Only one question is open.
+                    pendingConfirmationIntent = null
+                    forgetMemoryPending?.clear()
                     appendAssistantMessage(convId, question.prompt, shouldIndex = false)
                     return@launch
                 }
