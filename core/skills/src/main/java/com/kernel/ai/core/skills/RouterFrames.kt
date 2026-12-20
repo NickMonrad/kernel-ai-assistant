@@ -970,17 +970,40 @@ internal object RouterFrames {
 
     private val NTM_DAYPART_TO_FORM_RE = Regex(
         """^((?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+)((?:tomorrow|today)\s+)?(?:at|by)\s+""" +
-            """($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)\s+(?:this\s+)?(evening|arvo|afternoon)\s+to\s+(\S.*)$""",
+            """($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)\s+(?:this\s+)?(evening|arvo|afternoon|morning)\s+to\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Month names (full and short), as a regex alternation. */
+    private const val NTM_MONTH_WORD =
+        "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+
+    /** Weekday names, abbreviations, weekend, week and month words for a day cue (see [NTM_DAY_CUE_TASK_RE]). */
+    private const val NTM_DAY_CUE_WORD =
+        "mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|weekend|week|month|fortnight|$NTM_MONTH_WORD"
+
+    /** The named-day words of [NTM_DATE_TASK_RE]: months, holidays and relative spans (no digits). */
+    private val NTM_DATE_WORD_ALT =
+        """\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b|""" +
+            """christmas|easter|new\s+year|\b(?:month|fortnight|weeks?|days?)\b"""
 
     /**
      * #2907 round 2: a date, month, holiday or relative span in a task ("on the 23rd", "on 23 December", "on Christmas Eve", "next month",
      * "in two days"). Any of these is a day the lead default would overwrite, so the clause falls through.
      */
-    private val NTM_DATE_TASK_RE = Regex(
-        """\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b|""" +
-            """christmas|easter|new\s+year|\b(?:month|fortnight|weeks?|days?)\b""",
+    private val NTM_DATE_TASK_RE = Regex("""\d|""" + NTM_DATE_WORD_ALT, RegexOption.IGNORE_CASE)
+
+    /**
+     * #2911: a day cue in a task, on every route: "on Friday", "next week", "by Friday", "tomorrow", "on the 23rd", "on 23 December",
+     * "in March", "in two days", "next month", a holiday. A bare weekday or month ("about Friday", "the May rent") is a topic, not a
+     * day cue, so main keeps the route it has for it. A bare digit ("take 2 pills") is not a date either.
+     */
+    private val NTM_DAY_CUE_TASK_RE = Regex(
+        """\b(?:tomorrow|tonight|today)\b|""" +
+            """\b(?:on|next|this|last|by|for|in|until|since)\s+(?:the\s+)?(?:$NTM_DAY_CUE_WORD)\b|""" +
+            """\b(?:on|for|by|in|until|since)\s+(?:the\s+)?\d{1,2}\b|""" +
+            """\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}\s+(?:$NTM_MONTH_WORD)\b|""" +
+            """christmas|easter|new\s+year|\b(?:fortnight|weeks?|days?)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -992,14 +1015,15 @@ internal object RouterFrames {
         val part = m.groupValues[5].lowercase()
         val task = m.groupValues[6].trim()
         if (joinedAlarmOrTimer(task)) return NToMDayPart(null)
+        // #2911: a day cue in the task ("to call mum on Friday", "tomorrow", "on the 23rd", "next month") is a second day that main
+        // would drop or replace with today. It falls through on every route, the quarter and no-lead routes included.
+        if (NTM_DAY_CUE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
         // "quarter to 7 this evening" is main's route (with its day cue): it is not rewritten. An arvo clock with no lead is main's too.
-        // These hand-backs come before the day checks below, so the checks only apply to clauses this function rewrites itself.
+        // A morning clock with no lead is rewritten below (today's am clock), so it is not handed back.
         if (m.groupValues[3].equals("quarter", ignoreCase = true)) return null
-        if (leadWord.isEmpty() && part != "evening") return null
-        // A day named in the task ("to call mum on Friday", "to call mum tomorrow") is a second day: the lead default would lose it, so it falls through.
-        if (hasDayWord(task)) return NToMDayPart(null)
-        // A date, a month, a holiday or a relative span in the task ("on the 23rd", "next month", "in two days") is a day too: it falls through.
-        if (NTM_DATE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
+        if (leadWord.isEmpty() && part != "evening" && part != "morning") return null
+        // The rewritten clock also falls through on a day word, a date, a month or a bare digit in the task (#2907 rounds 2 and 3).
+        if (hasDayWord(task) || NTM_DATE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
         val lead = leadWord.ifEmpty { "today" }
         val minute = minuteDigits(m.groupValues[3]) ?: return NToMDayPart(null)
         val hourDigits = m.groupValues[4].toIntOrNull()?.toString()
@@ -1009,9 +1033,11 @@ internal object RouterFrames {
         val clock = toHourClock(minute, hourDigits) ?: return NToMDayPart(null)
         val hour12 = clock.substringBefore(':').toInt()
         val mins = clock.substringAfter(':')
-        val placed = if (part == "evening") hour12 in 5..11 else hour12 in 1..6
+        // #2911: a morning clock is am (5 to 11); evening is pm (5 to 11), afternoon or arvo pm (1 to 6). Any other clock falls through.
+        val placed = if (part == "morning") hour12 in 5..11 else if (part == "evening") hour12 in 5..11 else hour12 in 1..6
         if (!placed) return NToMDayPart(null)
-        return NToMDayPart("${head}$lead at $hour12:$mins pm to $task")
+        val meridiem = if (part == "morning") "am" else "pm"
+        return NToMDayPart("${head}$lead at $hour12:$mins $meridiem to $task")
     }
 
     /**
