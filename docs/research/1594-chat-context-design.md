@@ -1,8 +1,9 @@
 # #1594: chat context on the phone — review and design (design note)
 
-Status: draft design note for owner review. No code changes. Refs #1594, #2419, #2409, #2410, #2417, #2555, #2407.
-When the owner accepts a plan, record it as ADR-0025 and update `docs/SPECIFICATION.md`. Open PR #2872 already
-corrects the "recursive summarisation, never truncated" wording in `.omp/AGENTS.md` and the spec.
+Status: design note; the owner decided the open questions on 20 Dec 2026 ([#1594 comment](https://github.com/NickMonrad/kernel-ai-assistant/issues/1594#issuecomment-7879320643)).
+The decision is recorded in [ADR-0025](../adr/0025-chat-context-sliding-window-then-compaction.md). No code changes.
+Refs #1594, #2419, #2409, #2410, #2417, #2555, #2407, #2875. PR #2872 (merged) corrected the "recursive summarisation,
+never truncated" wording in `.omp/AGENTS.md` and the spec. When phase 2 ships, those lines change again.
 
 Labels used below: **[measured]** comes from device evidence in the repo or an issue. **[counted]** is a token count of
 the prompt text from the repo (method in the appendix). **[estimate]** is arithmetic on those numbers. **[inference]**
@@ -29,10 +30,11 @@ is a reading of the code that has not been run.
 - Episodic distillation is a different tool. It runs at chat close, reads user turns only (#1823), and stores
   standalone user facts. It cannot serve as a continuation summary.
 
-**Recommendation:** fix what we have before adding a summariser. Build 15 phase 1: prompt diet, real-token replay
-costing, retrieval fixes, and a recall measurement. Build 15 phase 2, if phase 1 lands in time: a minimal
-retrieval-aware compaction from #1594, run in idle time, with a plain reset as the fallback. Manual "Compress and
-continue", repeated-cycle drift work and prefix-cache research can wait.
+**Plan (owner decision, 20 Dec):** both phases ship in Build 15. Phase 1: prompt diet, real-token replay costing,
+the same-chat retrieval fix (#2875) and a recall test. Phase 2, committed whether or not phase 1 has landed: a minimal
+retrieval-aware compaction from #1594. It runs only in idle text chat below thermal MODERATE, with a plain reset
+otherwise, and shows a small "Earlier messages summarised" marker. The manual "Compress and continue" button,
+repeated-cycle drift work and prefix-cache research come later.
 
 ## Part 1: how chat context works today
 
@@ -253,8 +255,8 @@ Design points that keep it cheap on phones:
   compaction and do a plain reset. `generateOnce` already handles cancel by rebuilding (#2417).
 - **Compact less often.** With real-token replay costing (phase 1), the replay holds 3–4 times as many turns, so
   compaction runs about every 10–15 turns, not every 4–6.
-- **Skip under load.** Skip at thermal SEVERE (as distillation does) and fall back to (a). Owner decision on MODERATE
-  and on voice mode.
+- **Skip under load.** Run only in text chat (not voice mode) and below thermal MODERATE; otherwise fall back to (a)
+  (owner decision, 20 Dec).
 - **Scope the record to the chat.** Retrieve compact summaries only for their own conversation, so they do not
   compete with episodic memory.
 
@@ -311,19 +313,23 @@ once per reset. Trimming their text gets most of the gain with none of the rebui
 
 ## Recommendation
 
-Do (d) and the cheap fixes to (a) first, measure, then build a minimal (c). Do not build (b) on its own: it has (c)'s
-cost without the provenance that makes it safe to repeat.
+Do (d) and the cheap fixes to (a), and build a minimal (c), all in Build 15 (owner decision, 20 Dec). Do not build
+(b) on its own: it has (c)'s cost without the provenance that makes it safe to repeat.
+
+Phase 2 does not depend on phase 1 to be correct. Without real-token replay costing it compacts more often (every
+4–6 turns, not every 10–15), which costs more GPU time but loses nothing. The two phases can land in either order.
 
 ### Build 15, phase 1: fix the basics (low–medium risk)
 
 1. **Measure the baseline.** Add a recall mode to the long-chat driver (below) and run it on `main` on the S23U and the
    S21.
-2. **Prompt diet** (option (d), items 1–4). Owner approves the rule list.
+2. **Prompt diet** (option (d), items 1–4), as decided: drop rules 1 and 6, cut rules 3, 4 and 5 to one sentence
+   each, one shared rule block for every persona. Measure it on the long-chat driver before merge.
 3. **Real-token replay costing.** Store each message's native token growth when it is sent (the `getTokenCount()`
    delta), and cost replay from that. Fall back to the `tokenUnits` weights from distillation (digits at their own
    rate). The proactive reset stays anchored to the native count, so this makes the replay fuller without making it
    unsafe.
-4. **Retrieval fixes.**
+4. **Retrieval fixes** (#2875).
    - Search this conversation's messages directly: overfetch (for example k = 50) and filter, or search inside the
      conversation's vectors only. A chat has hundreds of vectors at most, so a scan is cheap.
    - Exclude messages that are in the live window (replayed, or sent since the reset).
@@ -335,22 +341,29 @@ cost without the provenance that makes it safe to repeat.
 Exit check for phase 1: on the recall run, recall of facts from 8–15 turns back improves, resets per 30 turns drop, no
 overflow or blank turns, and the tool and router gates show no regression.
 
-### Build 15, phase 2: minimal compaction (high risk; only if phase 1 lands by mid-build)
+### Build 15, phase 2: minimal compaction (high risk; committed to Build 15)
 
 1. A compact-summary record in Room, with conversation ID, first and last source message IDs, generation number,
-   schema version, text and created time. It is embedded through the Arctic path and retrieved for its own chat only.
-2. Idle-time compaction at a pre-trigger, through `generateOnce` (mutex, `LlmDispatcher`, cancel and rebuild as in
-   #2417). The summary is regenerated from the previous summary plus the canonical messages it now covers. The output
-   cap goes through `safeTokenCount`.
-3. The replay installs fixed prompt, then summary, then recent turns. Any failure or cancel falls back to today's
+   schema version, text and created time. It is embedded through the Arctic path in its own typed table and
+   retrieved for its own chat only. It is prompt state: never an episodic memory, never a user fact, never shown on
+   the Memory screens.
+2. The summary may cover everything in the source range: the user's messages, Jandal's answers and tool outcomes
+   (owner decision, 20 Dec).
+3. Idle-time compaction at a pre-trigger, through `generateOnce` (mutex, `LlmDispatcher`, cancel and rebuild as in
+   #2417). It runs only when the chat is idle, in text chat (not voice mode), and below thermal MODERATE. Otherwise
+   the turn takes today's plain reset. The summary is regenerated from the previous summary plus the canonical
+   messages it now covers. The output cap goes through `safeTokenCount`.
+4. The replay installs fixed prompt, then summary, then recent turns. Any failure or cancel falls back to today's
    reset. Nothing is deleted.
-4. Retrieval drops a message hit whose ID the injected summary already covers, and a summary hit that duplicates the
+5. Retrieval drops a message hit whose ID the injected summary already covers, and a summary hit that duplicates the
    injected summary.
-5. Device checks per #1594: S23U first, then S21.
+6. A small, non-interactive "Earlier messages summarised" marker in the transcript at the point the summary covers.
+   The transcript still shows every canonical message.
+7. Device checks per #1594: S23U first, then S21.
 
 ### Later (Build 16 or after)
 
-- Manual "Compress and continue" and the compressed marker, if the owner wants them visible.
+- The manual "Compress and continue" button (owner decision: later).
 - Drift study over three or more compaction cycles.
 - `Conversation.clone()` (present in 0.19.1) as a prefix cache: prefill the fixed prompt once and clone it on reset.
   This could save ~4–6 s per reset, but it may copy the KV buffers, and E-4B has only 1.5 GB free. Research first.
@@ -376,20 +389,22 @@ first, then S21. Report the model and backend.
 Unit tests: budget arithmetic, replay costing, retrieval scoping and exclusion, dedupe, provenance, cancel and failure
 fallbacks. Mock `InferenceEngine`. No network.
 
-## Owner decisions needed
+## Owner decisions (20 Dec 2026)
 
-1. **Context policy wording.** Approve PR #2872's wording (sliding window plus RAG), and later an ADR-0025 for the
-   phased plan. Until phase 2 lands, "recursive summarisation" is not true and should not be stated.
-2. **Prompt diet.** Approve dropping rules 1 and 6, cutting rules 3–5 to one sentence, and one shared rule block for
-   all personas. Persona wording itself stays.
-3. **Phase 2 in Build 15 or Build 16.** Compaction touches the high-risk reset path. Recommended: only if phase 1
-   lands by mid-build.
-4. **Compaction GPU budget.** Is about 18–27 s (S23U) or 19–37 s (S21) of background GPU work per compaction acceptable?
-   Should it run in voice mode, and at thermal MODERATE?
-5. **Summary content.** May the continuation summary include assistant answers and tool outcomes? #1823 excluded them
-   from episodic memory for grounding reasons. Recommended: yes for this chat's prompt state only; never stored as a
-   user fact or shown on the Episodic Memories screen.
-6. **Visible marker.** Should a "compressed" marker and a manual "Compress and continue" ship with phase 2, or later?
+Recorded on [#1594](https://github.com/NickMonrad/kernel-ai-assistant/issues/1594#issuecomment-7879320643) and in
+[ADR-0025](../adr/0025-chat-context-sliding-window-then-compaction.md).
+
+1. **Prompt diet: all of it.** Drop the date/time rule (1) and the delete-a-memory rule (6). Cut the "never claim a
+   save or action without the tool" rules (3, 4, 5) to one sentence each. Use one shared rule block for every persona.
+   Measure it on the long-chat driver before merge.
+2. **Phase 2 compaction is committed to Build 15**, whether or not phase 1 has landed.
+3. **Compaction runs only** when the chat is idle, in text chat (not voice mode), and below thermal MODERATE.
+   Otherwise the turn takes a plain reset.
+4. **The summary may contain everything:** the user's messages, Jandal's answers and tool outcomes. It is prompt state
+   for this chat only, never stored as a user fact.
+5. **A small "Earlier messages summarised" marker** ships with phase 2. The manual "Compress and continue" button comes
+   later.
+6. **ADR-0025** records the phased plan. PR #2872 (the context wording fix) merged as `07faa8c9e`.
 
 ## Appendix: method
 
