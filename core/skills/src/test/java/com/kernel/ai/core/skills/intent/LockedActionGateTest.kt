@@ -455,13 +455,13 @@ class LockedActionGateTest {
     @Test
     fun `an answer mic that hears nothing cancels the live hold and names its conversation`() {
         holdEmailIn("conv-a")
-        val heard = mutableListOf<String>()
+        val heard = mutableListOf<LockedActionGate.UnheardAnswer>()
         val job = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
             LockedActionGate.unheardAnswers.collect { heard += it }
         }
         try {
             assertTrue(LockedActionGate.answerNotHeard())
-            assertEquals(listOf("conv-a"), heard)
+            assertEquals(listOf(LockedActionGate.UnheardAnswer("conv-a", overlaySpeaksCancel = false)), heard)
             assertNull(LockedActionGate.liveHoldConversation())
             assertFalse(LockedActionGate.answerNotHeard(), "nothing left to cancel")
         } finally {

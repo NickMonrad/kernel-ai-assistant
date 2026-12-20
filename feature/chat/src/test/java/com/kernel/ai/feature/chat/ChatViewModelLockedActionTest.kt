@@ -65,6 +65,7 @@ import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -784,15 +785,15 @@ class ChatViewModelLockedActionTest {
         assertEquals(LockedActionGate.HANDOFF_DETAIL, (held as SkillResult.Failure).technicalDetail)
     }
 
-    private fun speakReplies() {
+    private fun speakReplies(spokenResponses: Boolean = true) {
         every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
-        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(spokenResponses)
     }
 
     /** The hand-off chat: asks the held question for [HANDOFF_QUERY], spoken. */
-    private fun TestScope.askedInHandoffChat(conversationId: String = "conv-hold"): ChatViewModel {
+    private fun TestScope.askedInHandoffChat(conversationId: String = "conv-hold", spokenResponses: Boolean = true): ChatViewModel {
         optInNow = true
-        speakReplies()
+        speakReplies(spokenResponses)
         prompts.clear()
         intentCalls.clear()
         scriptModel("Sure, I removed it.")
@@ -1274,5 +1275,43 @@ class ChatViewModelLockedActionTest {
 
         assertTrue(intentCalls.count { it["intent_name"] == "remove_important_date" } == 1, "$intentCalls")
         assertFalse(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
+    private fun TestScope.cancelLineChat(spokenResponses: Boolean, conversationId: String = "conv-hold"): ChatViewModel =
+        askedInHandoffChat(conversationId, spokenResponses)
+
+    // #2858: the lock-screen overlay speaks the cancel line itself before it closes; the chat shows it and does not speak it.
+
+    @Test
+    fun `an overlay-spoken cancel line is shown once and not spoken again by the chat (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        assertTrue(LockedActionGate.answerNotHeard(overlaySpeaksCancel = true))
+        runCurrent()
+
+        assertEquals(1, Regex(Regex.escape(LockedActionReplies.CANCELLED)).findAll(vm.getConversationAsText()).count())
+        coVerify(exactly = 0) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
+    }
+
+    @Test
+    fun `a chat-spoken cancel line is still spoken by the chat when the overlay does not speak it (#2858)`() = runTest(dispatcher) {
+        cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+
+        coVerify(exactly = 1) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
+    }
+
+    @Test
+    fun `a Home press with no cancel line still stops speech (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
     }
 }
