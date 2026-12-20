@@ -157,6 +157,22 @@ fun ConversationListScreen(
     LaunchedEffect(unpinnedConversations) { if (!dragInProgress) localUnpinned = unpinnedConversations }
 
     val lazyListState = rememberLazyListState()
+
+    // #2886: the lazy list keeps its scroll anchor across navigation, so a conversation inserted above the first
+    // visible row lands out of view. When a conversation is added to the active list, show the top of the list.
+    // Leaving search or the archived view changes the visible set and can scroll to the top on return; accepted.
+    // Relies on the flows staying subscribed for WhileSubscribed(5_000) across short visits (see ConversationListViewModel).
+    val activeConversationIds: Set<String>? = remember(pinnedConversations, unpinnedConversations, showArchived, searchQuery) {
+        if (showArchived || searchQuery.isNotBlank()) null
+        else (pinnedConversations + unpinnedConversations).mapTo(mutableSetOf()) { it.id }
+    }
+    var knownActiveIds by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(activeConversationIds) {
+        val current = activeConversationIds ?: return@LaunchedEffect
+        val added = newConversationIds(knownActiveIds, current)
+        knownActiveIds = current
+        if (added.isNotEmpty() && !dragInProgress) lazyListState.animateScrollToItem(0)
+    }
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromKey = from.key as? String ?: return@rememberReorderableLazyListState
         val toKey = to.key as? String ?: return@rememberReorderableLazyListState
@@ -999,3 +1015,11 @@ private fun formatTimestamp(millis: Long): String = JandalDateTimeFormat.formatW
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
     DateTimeDisplaySettings.current(),
 )
+
+/**
+ * Ids in [current] that were not in [previous]. A null or empty [previous] adds nothing: it is the list's first
+ * emission (the flows start empty), so opening the list, or returning after process death with its scroll position
+ * restored, never scrolls. Removals add nothing (#2886).
+ */
+internal fun newConversationIds(previous: Set<String>?, current: Set<String>): Set<String> =
+    if (previous.isNullOrEmpty()) emptySet() else current - previous

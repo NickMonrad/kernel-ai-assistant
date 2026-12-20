@@ -45,6 +45,9 @@ internal class VoicePresynthesis(
     private var attempted = false
     private var disabled = false
 
+    /** Set per turn: the user asked for a data change, so a claim of one in the streamed text ends holding (#2864). */
+    private var userAskedForDataChange = false
+
     /** Length of the streamed text at the last chunk scan. */
     private var scannedLength = 0
 
@@ -58,11 +61,12 @@ internal class VoicePresynthesis(
     val isReleased: Boolean get() = hold?.released == true
 
     /** Starts a new turn. A hold from an earlier turn is discarded, and this turn may hold once. */
-    fun startTurn() {
+    fun startTurn(userAskedForDataChange: Boolean = false) {
         discard()
         attempted = false
         disabled = BuildConfig.DEBUG && !StreamedSpeechDebugSwitch.enabled
         scannedLength = 0
+        this.userAskedForDataChange = userAskedForDataChange
     }
 
     /**
@@ -81,9 +85,12 @@ internal class VoicePresynthesis(
         scannedLength = text.length
         val chunks = streamedSpeechChunks(text)
         if (chunks.isEmpty()) return
-        // The final reply runs the same checks before it is spoken. They match on substrings, so a match in this
-        // prefix also matches the whole reply: a chunk is never spoken early and then rejected.
-        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text)) {
+        // The final reply runs the same checks before it is spoken. The raw-call and confirmation checks match substrings,
+        // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
+        // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
+        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text) ||
+            unexecutedDataChange(text, userAskedForDataChange) != null
+        ) {
             disableForTurn()
             return
         }

@@ -3744,6 +3744,10 @@ class ChatViewModel @Inject constructor(
                 !framedRoute &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
+                // #2876: the planner turn returns before the non-affirmation clear below, so an offer left from an
+                // earlier turn would survive the session and run on a later yes. Clear it here, with the forget hold.
+                pendingConfirmationIntent = null
+                forgetMemoryPending?.clear()
                 // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
                 if (refuseModelTurnForHeat(convId)) return@launch
                 if (!inferenceEngine.isReady.value) {
@@ -3776,6 +3780,11 @@ class ChatViewModel @Inject constructor(
                 val question = placeDidYouMeanQuestionFor(mealPlannerRoute, text)
                 if (question != null) {
                     pendingPlaceDidYouMean = question
+                    // #2876: this turn returns before the non-affirmation clear below, so a classifier
+                    // offer left from an earlier turn would survive into the yes that answers this question.
+                    // Only one question is open.
+                    pendingConfirmationIntent = null
+                    forgetMemoryPending?.clear()
                     appendAssistantMessage(convId, question.prompt, shouldIndex = false)
                     return@launch
                 }
@@ -5121,7 +5130,12 @@ class ChatViewModel @Inject constructor(
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
                 kernelAIToolSet.resetTurnState(userMessage = text)
-                voicePresynthesis.startTurn()
+                // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
+                val dataChangeTurn = userAskedForDataChange(
+                    text,
+                    _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
+                )
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5631,10 +5645,18 @@ class ChatViewModel @Inject constructor(
                                     nativeToolCall != null && looksLikeToolCallShape(postToolRaw) ->
                                         toolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
                                             ?: HONEST_ACTION_FAILURE
-                                    nativeToolCall != null -> fullContent
+                                    // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
+                                    nativeToolCall != null -> replyWithoutUnexecutedChange(
+                                        fullContent,
+                                        userAskedForDataChange = dataChangeTurn,
+                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                    )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
                                 }
+                                // A swapped result is not indexed, and the history is rebuilt so the model sees the honest reply (#2864).
+                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply == resultContent }
+                                if (resultClaimReplaced) afterTurnReplayReason = "unexecutedClaimReplaced"
 
                                 // E2E marker: assistant reply text (collapse newlines to avoid logcat splits)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${resultContent.length}")
@@ -5694,7 +5716,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // Only index knowledge results (e.g. Wikipedia) — not device
                                 // actions, weather, or system info which are ephemeral (#614).
-                                if (savedId != null && shouldIndexToolCallResult(toolCall.skillName)) {
+                                if (savedId != null && !resultClaimReplaced && shouldIndexToolCallResult(toolCall.skillName)) {
                                     ragRepository.indexMessage(savedId, convId, resultContent)
                                 } else {
                                     // Device actions and safe probes are ephemeral/non-indexable.
@@ -5811,7 +5833,12 @@ class ChatViewModel @Inject constructor(
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
-                                    fullContent
+                                    // #2864: a reply that claims a data change, with no action run this turn, is replaced by the honest reply.
+                                    replyWithoutUnexecutedChange(
+                                        fullContent,
+                                        userAskedForDataChange = dataChangeTurn,
+                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                    )
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
@@ -5821,6 +5848,12 @@ class ChatViewModel @Inject constructor(
                                     withModelCalendarReply(displayContent, shapeOnly = true),
                                     shapeOnly = true,
                                 )
+                                // #2864: a replaced reply is not indexed, and the model's history is rebuilt so it sees the honest reply.
+                                val claimReplaced = !isHallucination && !isRawToolCall && displayContent != fullContent
+                                if (claimReplaced) {
+                                    Log.w("KernelAI", "unexecuted_data_change_claim_replaced")
+                                    afterTurnReplayReason = "unexecutedClaimReplaced"
+                                }
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
@@ -5832,6 +5865,7 @@ class ChatViewModel @Inject constructor(
                                 // Also index the user message here (deferred from sendMessage entry)
                                 // so we can skip it too if a device tool was called during inference.
                                 if (savedAssistantMsgId != null &&
+                                    !claimReplaced &&
                                     !isHallucination &&
                                     !isRawToolCall &&
                                     !isDeviceActionExchange &&
@@ -5965,6 +5999,7 @@ class ChatViewModel @Inject constructor(
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
                                 val unsafe = looksLikeToolConfirmation(fullContent) ||
+                                    (unexecutedDataChange(fullContent, dataChangeTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {
