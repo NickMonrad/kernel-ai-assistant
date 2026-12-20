@@ -316,6 +316,7 @@ class VoiceViewModelTest {
         kokoroSpeedCheckCache,
         kokoroAutoCheck,
         inflectMicroAutoCheck,
+        InflectSettingsCheck(),
     )
 
     @BeforeEach
@@ -483,6 +484,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -524,6 +526,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -565,6 +568,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -679,6 +683,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -721,6 +726,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -731,6 +737,13 @@ class VoiceViewModelTest {
     }
 
     private fun kokoroDownloaded() = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
+
+    private fun slowKokoroAsInflect() = KokoroSpeedResult.Measured(
+        audioSeconds = 10.0,
+        synthesisSeconds = 10.0,
+        firstChunkSeconds = 0.1,
+        peakMemoryMb = 900L,
+    )
 
     private fun fastKokoro() = KokoroSpeedResult.Measured(audioSeconds = 4.0, synthesisSeconds = 2.0, firstChunkSeconds = 0.8, peakMemoryMb = 1_300L)
 
@@ -1078,6 +1091,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1444,6 +1458,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1502,6 +1517,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
+            InflectSettingsCheck(),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1923,6 +1939,29 @@ class VoiceViewModelTest {
         coEvery { chatModelLoader.ensureLoaded() } coAnswers {
             withContext(NonCancellable) { gate.await() }
         }
+    }
+
+    @Test
+    fun `a first-time Inflect pass selects Inflect and leaves its runner loaded (#2840)`() = runTest {
+        inflectReadyForCheck()
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputEngine.InflectMicroExperimental, viewModel.uiState.value.selectedOutputEngine)
+        coVerify(exactly = 0) { inflectMicroVoiceOutputController.unloadEngine() }
+    }
+
+    @Test
+    fun `a failed Inflect check frees its runner once the result is applied (#2840)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns slowKokoroAsInflect()
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputEngine.AndroidTts, viewModel.uiState.value.selectedOutputEngine)
+        coVerify(exactly = 1) { inflectMicroVoiceOutputController.unloadEngine() }
     }
 
     @Test

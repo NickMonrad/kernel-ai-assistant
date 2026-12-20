@@ -84,8 +84,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
@@ -387,6 +385,7 @@ class VoiceViewModel @Inject constructor(
     private val kokoroSpeedCheckCache: KokoroSpeedCheckCache,
     private val kokoroAutoCheck: KokoroAutoCheck,
     private val inflectMicroAutoCheck: InflectMicroAutoCheck,
+    private val inflectSettingsCheck: InflectSettingsCheck,
 ) : ViewModel() {
     /** Set once a Kokoro download is seen in progress, so only a finished download (not opening the screen) runs the check. */
     private var kokoroDownloadSeen = false
@@ -395,8 +394,6 @@ class VoiceViewModel @Inject constructor(
     /** Same for the Inflect setup check (#2494). */
     private var autoInflectCheckShown = false
     private var inflectDownloadSeen = false
-    /** The Inflect check that is running or stuck (#2840). A new tap attaches to it instead of starting a second. */
-    private var inflightInflectCheck: Deferred<KokoroSpeedResult>? = null
     /** Where the Inflect check is, for the timeout log (#2840). */
     @Volatile private var inflectCheckStage = "idle"
     private var sampleJob: Job? = null
@@ -995,29 +992,31 @@ class VoiceViewModel @Inject constructor(
                 return@launch
             }
             _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking()) }
-            val result = awaitInflectCheck()
-            applyInflectCheckResult(result, previous)
+            val work = inflectSettingsCheck.join(check = { runInflectCheck() }, unloadIfUnused = ::unloadInflectIfUnused)
+            try {
+                // The result is applied before this caller leaves, so a first-time pass selects Inflect before any unload (#2840).
+                val result = withTimeoutOrNull(INFLECT_CHECK_TIMEOUT_MS) { work.await() } ?: run {
+                    Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=$inflectCheckStage")
+                    KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+                }
+                applyInflectCheckResult(result, previous)
+            } finally {
+                inflectSettingsCheck.leave(work, unloadIfUnused = ::unloadInflectIfUnused)
+            }
         }
     }
 
-    /**
-     * The in-flight Inflect check, or a new one when none is running (#2840). A tap during a stall waits on the same
-     * check, so two checks never overlap. The wait is bounded by [INFLECT_CHECK_TIMEOUT_MS]; a timed-out check is not
-     * cancelled, so a chat model load that is already running finishes and the next check finds it warm.
-     */
-    private suspend fun awaitInflectCheck(): KokoroSpeedResult {
-        val work = inflightInflectCheck?.takeIf { it.isActive }
-            ?: viewModelScope.async { runInflectCheck() }.also { inflightInflectCheck = it }
-        return withTimeoutOrNull(INFLECT_CHECK_TIMEOUT_MS) { work.await() } ?: run {
-            Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=$inflectCheckStage")
-            KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+    /** Frees the Inflect runner a check loaded, when Inflect is not selected (#2840). Called only once nothing waits. */
+    private suspend fun unloadInflectIfUnused() {
+        if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.InflectMicroExperimental) {
+            inflectMicroVoiceOutputController.unloadEngine()
         }
     }
 
     /** The check itself: the shared lock, the chat model, then the timed passes. Stages are logged for a stall (#2840). */
-    private suspend fun runInflectCheck(): KokoroSpeedResult = try {
+    private suspend fun runInflectCheck(): KokoroSpeedResult {
         inflectCheckStage = "waiting for check lock"
-        voiceSpeedCheckLock.withLock {
+        return voiceSpeedCheckLock.withLock {
             inflectCheckStage = "loading chat model"
             Log.i(KOKORO_CHECK_LOG_TAG, "Inflect check: lock acquired")
             when (val loadResult = chatModelLoader.ensureLoaded()) {
@@ -1025,7 +1024,7 @@ class VoiceViewModel @Inject constructor(
                     inflectCheckStage = "measuring"
                     Log.i(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model ready; measuring")
                     inflectMicroVoiceOutputController.measureSpeed { run, runs ->
-                        // Progress only while the card shows a check, so an abandoned run cannot put "Checking" back.
+                        // Progress only while the card shows a check, so a check nobody waits on cannot put "Checking" back.
                         if (_uiState.value.inflectSpeed is KokoroSpeedUiState.Checking) {
                             _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
                         }
@@ -1037,15 +1036,7 @@ class VoiceViewModel @Inject constructor(
                     KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
                 }
             }
-        }
-    } finally {
-        inflectCheckStage = "done"
-        // Frees a runner loaded only for the check. Runs when the check ends, not when its tap gave up waiting.
-        withContext(NonCancellable) {
-            if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.InflectMicroExperimental) {
-                inflectMicroVoiceOutputController.unloadEngine()
-            }
-        }
+        }.also { inflectCheckStage = "done" }
     }
 
     /** "Check again" on the Inflect card: measures even when a pass is stored (#2494), as Kokoro's does (#2174). */

@@ -169,7 +169,7 @@ class InflectMicroAutoCheck @Inject constructor(
             abandoned.set(true)
             Log.w(TAG, "Inflect auto check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=$stage")
             _progress.value = null
-            KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+            KokoroSpeedResult.Unavailable(INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
         }
     }
 
@@ -189,6 +189,8 @@ class InflectMicroAutoCheck @Inject constructor(
                 KokoroChatModelState.READY -> {
                     stage = "chat model ready; waiting for inference idle"
                     inferenceIdle.first { it }
+                    // An abandoned run never measures: its result has no caller, and a load would only hold the runner.
+                    if (abandoned.get()) return KokoroSpeedResult.Unavailable(INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
                     stage = "chat model ready; measuring"
                     Log.i(TAG, "Inflect auto check: chat model ready; measuring")
                     inflectController.measureSpeed { run, runs ->
@@ -200,6 +202,10 @@ class InflectMicroAutoCheck @Inject constructor(
             }
         } finally {
             if (!abandoned.get()) _progress.value = null
+            // A run abandoned after its Inflect load started still holds the runner: free it here, unless Inflect is now selected.
+            if (abandoned.get() && voiceOutputPreferences.selectedEngine.first() != VoiceOutputEngine.InflectMicroExperimental) {
+                inflectController.unloadEngine()
+            }
         }
     }
 

@@ -186,11 +186,15 @@ class InflectMicroAutoCheckTest {
 
         assertTrue(result is InflectAutoCheckResult.CannotRun)
         assertTrue((result as InflectAutoCheckResult.CannotRun).unavailable.timedOut)
-        assertEquals(INFLECT_CHECK_TIMED_OUT_MESSAGE, result.message())
+        assertEquals(INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE, result.message())
         assertNull(auto.progress.value)
         coVerify(exactly = 0) { prefs.setInflectSpeedPass(any()) }
         coVerify(exactly = 0) { prefs.setSelectedEngine(any()) }
         coVerify(exactly = 1) { prefs.setPendingInflectCheck(false) }
+        // The abandoned load finishes: it must not measure, and the shared lock must come free.
         gate.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { controller.measureSpeed(any()) }
+        assertFalse(voiceSpeedCheckLock.isLocked)
     }
 }
