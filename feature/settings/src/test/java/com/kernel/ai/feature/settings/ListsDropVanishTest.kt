@@ -101,7 +101,7 @@ class ListsDropVanishTest {
     }
 
     @Test
-    fun `dragging a parent group with its sub-item keeps every active row rendered`() {
+    fun `dragging a parent group with its sub-item keeps every active row projected`() {
         // Persisted order: pegs (completed), string (+ bow, knot ticked), tape roll.
         rows.value = listOf(
             row(1L, "stable-pegs", "0", text = "pegs", checked = true),
