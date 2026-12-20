@@ -978,9 +978,9 @@ internal object RouterFrames {
     private const val NTM_MONTH_WORD =
         "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
 
-    /** Weekday names, abbreviations, weekend, week and month words for a day cue (see [NTM_DAY_CUE_TASK_RE]). */
-    private const val NTM_DAY_CUE_WORD =
-        "mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|weekend|week|month|fortnight|$NTM_MONTH_WORD"
+    /** Weekday names and their abbreviations, as a regex alternation (see [NTM_DAY_CUE_TASK_RE]). */
+    private const val NTM_WEEKDAY_WORD =
+        "mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?"
 
     /** The named-day words of [NTM_DATE_TASK_RE]: months, holidays and relative spans (no digits). */
     private val NTM_DATE_WORD_ALT =
@@ -994,18 +994,39 @@ internal object RouterFrames {
     private val NTM_DATE_TASK_RE = Regex("""\d|""" + NTM_DATE_WORD_ALT, RegexOption.IGNORE_CASE)
 
     /**
-     * #2911: a day cue in a task, on every route: "on Friday", "next week", "by Friday", "tomorrow", "on the 23rd", "on 23 December",
-     * "in March", "in two days", "next month", a holiday. A bare weekday or month ("about Friday", "the May rent") is a topic, not a
-     * day cue, so main keeps the route it has for it. A bare digit ("take 2 pills") is not a date either.
+     * #2911: a day cue in a task, on every route. Accepted: "tomorrow", "on Friday", "next week", "by Friday", "until Friday", "this
+     * month", "in March", "for March", "in two days", "in a fortnight", "on the 23rd", "by 23", "on 23 December", "the 23rd" at the end,
+     * and a holiday. A bare weekday or month ("about Friday", "the May rent") is a topic, not a day, so it keeps main's route. A weekday
+     * in "in", "for" or "since" is not a cue ("in the sun"), and a bare week is not one ("pack for the week"). An ordinal in the middle of
+     * a task is not one ("the 3rd floor"). A bare digit ("take 2 pills") is not a date either.
      */
     private val NTM_DAY_CUE_TASK_RE = Regex(
         """\b(?:tomorrow|tonight|today)\b|""" +
-            """\b(?:on|next|this|last|by|for|in|until|since)\s+(?:the\s+)?(?:$NTM_DAY_CUE_WORD)\b|""" +
-            """\b(?:on|for|by|in|until|since)\s+(?:the\s+)?\d{1,2}\b|""" +
-            """\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}\s+(?:$NTM_MONTH_WORD)\b|""" +
-            """christmas|easter|new\s+year|\b(?:fortnight|weeks?|days?)\b""",
+            """\b(?:on|next|this|last|by|until)\s+(?:the\s+)?(?:$NTM_WEEKDAY_WORD|weekend|week|month|fortnight|$NTM_MONTH_WORD)\b|""" +
+            """\b(?:for|in|since)\s+(?:the\s+)?(?:$NTM_MONTH_WORD)\b|""" +
+            """\bin\s+(?:a\s+|the\s+)?(?:fortnight|\S+\s+(?:days?|weeks?|months?))\b|""" +
+            """\b(?:on|by|until)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b|""" +
+            """\bthe\s+\d{1,2}(?:st|nd|rd|th)\s*$|""" +
+            """\b\d{1,2}\s+(?:$NTM_MONTH_WORD)\b|""" +
+            """christmas|easter|new\s+year""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** #2911: a weekday that ends the task ("to call mum Friday"). "about Friday" is a topic, so it does not count ([endsWithWeekdayCue]). */
+    private val NTM_END_WEEKDAY_RE = Regex("""\b(?:$NTM_WEEKDAY_WORD)\s*$""", RegexOption.IGNORE_CASE)
+
+    /** #2911: the word before a task-end weekday that makes it a topic, not a day ("about Friday", "in the sun", "the Sun"). */
+    private val WEEKDAY_TOPIC_PREFIX = setOf("about", "regarding", "in", "for", "since", "the", "a", "an", "re", "of", "is")
+
+    /** #2911: true when the task ends with a bare weekday, unless the word before it makes it a topic ([WEEKDAY_TOPIC_PREFIX]). */
+    fun endsWithWeekdayCue(task: String): Boolean {
+        val m = NTM_END_WEEKDAY_RE.find(task) ?: return false
+        val prev = task.substring(0, m.range.first).trim().lowercase().split(Regex("\\s+")).lastOrNull().orEmpty()
+        return prev !in WEEKDAY_TOPIC_PREFIX
+    }
+
+    /** #2911: a day cue or an end-of-task weekday in the task, which every route falls through on. */
+    fun hasDayCueInTask(task: String): Boolean = NTM_DAY_CUE_TASK_RE.containsMatchIn(task) || endsWithWeekdayCue(task)
 
     fun nToMDayPartClock(clause: String): NToMDayPart? {
         val text = clause.replace('’', '\'').trim()
@@ -1017,7 +1038,7 @@ internal object RouterFrames {
         if (joinedAlarmOrTimer(task)) return NToMDayPart(null)
         // #2911: a day cue in the task ("to call mum on Friday", "tomorrow", "on the 23rd", "next month") is a second day that main
         // would drop or replace with today. It falls through on every route, the quarter and no-lead routes included.
-        if (NTM_DAY_CUE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
+        if (hasDayCueInTask(task)) return NToMDayPart(null)
         // "quarter to 7 this evening" is main's route (with its day cue): it is not rewritten. An arvo clock with no lead is main's too.
         // A morning clock with no lead is rewritten below (today's am clock), so it is not handed back.
         if (m.groupValues[3].equals("quarter", ignoreCase = true)) return null
