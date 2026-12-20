@@ -28,8 +28,9 @@ class VoiceReplyLookaheadTest {
         override fun open(sampleRate: Int, pitch: Float): VoicePcmTrack = object : VoicePcmTrack {
             override fun write(samples: FloatArray, gain: Float, isCurrent: () -> Boolean) {
                 if (written.isEmpty()) {
-                    if (failFirstWrite) throw IllegalStateException("device lost")
+                    // The gate holds the first write in both modes, so a failure lands only after the producer is parked.
                     firstWriteGate.await(5, TimeUnit.SECONDS)
+                    if (failFirstWrite) throw IllegalStateException("device lost")
                 }
                 written += samples.max()
             }
@@ -144,7 +145,8 @@ class VoiceReplyLookaheadTest {
         try {
             val job = rig.startReply()
             withTimeout(5_000L) { while (rig.synthesized.size < 4) delay(5L) }
-            // The first write throws; playback closes the audio, which wakes the producer, so the append returns.
+            // Release the held first write: it throws, playback closes the audio, which wakes the parked producer.
+            rig.gate.countDown()
             withTimeout(5_000L) { job.join() }
             rig.stream.awaitPlayback()
             assertEquals(4, rig.synthesized.size)
