@@ -874,7 +874,31 @@ class NativeAndroidVoiceInputController @Inject constructor(
         private var sessionCompleted = false
         private var heardSpeech = false
         private var sawPartialTranscript = false
+        /** #2865: the latest non-blank partial, kept so a stalled or no-match session can still deliver it. */
+        private var lastPartialTranscript: String? = null
         private var sessionWatchdogJob: Job? = null
+
+        /**
+         * #2865: ends a session that stalled or hit no-match after a partial by delivering that partial as the
+         * final transcript, the same way [onResults] does. The caller cancels its own timers first.
+         */
+        private fun emitLastPartialAsTranscript(reason: String, partial: String) {
+            sessionCompleted = true
+            Log.w(
+                TAG,
+                "Android native STT $reason; using last partial as the transcript: " +
+                    "sessionId=$sessionId mode=$mode backend=$backend",
+            )
+            _events.tryEmit(
+                VoiceInputEvent.Transcript(
+                    mode = mode,
+                    text = partial,
+                    captureSessionId = sessionId,
+                ),
+            )
+            _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
+            stopListeningInternal(emitStopped = false, expectedSessionId = sessionId)
+        }
 
         /** #2029: a session superseded by a newer start stops its timers and callbacks without emitting. */
         private fun suppressSupersededWork(): Boolean {
@@ -928,6 +952,13 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     }
                 }
                 if (suppressSupersededWork()) return@launch
+
+                // #2865: a stall after a partial keeps the partial instead of discarding it.
+                val stalledPartial = lastPartialTranscript
+                if (!stalledPartial.isNullOrBlank()) {
+                    emitLastPartialAsTranscript(reason = "stopped responding after a partial", partial = stalledPartial)
+                    return@launch
+                }
 
                 sessionCompleted = true
                 Log.w(
@@ -1082,6 +1113,14 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 )
                 return
             }
+            // #2865: no-match after a partial keeps the partial instead of discarding it.
+            val noMatchPartial = lastPartialTranscript
+            if (error == SpeechRecognizer.ERROR_NO_MATCH && !noMatchPartial.isNullOrBlank()) {
+                cancelStartupFallback()
+                cancelSessionWatchdog()
+                emitLastPartialAsTranscript(reason = "error=$error after a partial", partial = noMatchPartial)
+                return
+            }
             sessionCompleted = true
             cancelStartupFallback()
             cancelSessionWatchdog()
@@ -1151,6 +1190,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
             val transcript = extractBestTranscript(partialResults, mode)
             if (transcript.isNotBlank()) {
                 sawPartialTranscript = true
+                lastPartialTranscript = transcript
                 cancelStartupFallback()
                 resetSessionWatchdog()
                 Log.d(

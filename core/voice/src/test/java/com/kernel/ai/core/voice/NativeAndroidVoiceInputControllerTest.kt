@@ -906,6 +906,115 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
     }
 
     @Test
+    fun `#2865 a partial then error 7 delivers the partial as the transcript`() = runTest {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.Dictation, allowPlatformFallback = true)
+        listener.captured.onPartialResults(partialBundle("Add flower"))
+        listener.captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        runCurrent()
+
+        verify(exactly = 0) { recognitionSupport.createPlatformSpeechRecognizer() }
+        assertFalse(events.any { it is VoiceInputEvent.Error })
+        assertEquals("Add flower", events.filterIsInstance<VoiceInputEvent.Transcript>().single().text)
+        assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        collector.cancel()
+    }
+
+    @Test
+    fun `#2865 a partial then a watchdog stall delivers the partial as the transcript`() = runTest {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.Command, allowPlatformFallback = true)
+        listener.captured.onPartialResults(partialBundle("Yes please"))
+        advanceTimeBy(60_000)
+        runCurrent()
+
+        verify(exactly = 0) { recognitionSupport.createPlatformSpeechRecognizer() }
+        assertFalse(events.any { it is VoiceInputEvent.Error })
+        assertEquals("Yes please", events.filterIsInstance<VoiceInputEvent.Transcript>().single().text)
+        assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        collector.cancel()
+    }
+
+    @Test
+    fun `#2865 no partial then error 7 still reports no-match`() = runTest {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.Command, allowPlatformFallback = false)
+        listener.captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        runCurrent()
+
+        assertEquals(1, events.count { it is VoiceInputEvent.Error })
+        assertFalse(events.any { it is VoiceInputEvent.Transcript })
+        collector.cancel()
+    }
+
+    @Test
+    fun `#2865 a blank partial then error 7 still reports no-match`() = runTest {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.Dictation, allowPlatformFallback = false)
+        listener.captured.onPartialResults(partialBundle("   "))
+        listener.captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        runCurrent()
+
+        assertEquals(1, events.count { it is VoiceInputEvent.Error })
+        assertFalse(events.any { it is VoiceInputEvent.Transcript })
+        collector.cancel()
+    }
+
+    @Test
+    fun `#2865 a final result still wins over an earlier partial`() = runTest {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.Dictation, allowPlatformFallback = false)
+        listener.captured.onPartialResults(partialBundle("Add flower"))
+        listener.captured.onResults(partialBundle("Add flowers"))
+        listener.captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        runCurrent()
+
+        val transcripts = events.filterIsInstance<VoiceInputEvent.Transcript>()
+        assertEquals(listOf("Add flowers"), transcripts.map { it.text })
+        assertFalse(events.any { it is VoiceInputEvent.Error })
+        collector.cancel()
+    }
+
+    private fun partialBundle(text: String): Bundle = mockk<Bundle>(relaxed = true) {
+        every { getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) } returns arrayListOf(text)
+    }
+
+    @Test
     fun `superseded offline startup timeout retires its current session as cancelled`() = runTest {
         val recognizer = mockk<SpeechRecognizer>(relaxed = true)
         var wanted = true
