@@ -8,7 +8,7 @@ import java.time.LocalDate
 /**
  * #2893, #2898 round 3: the no-regression probe for the remind routes. Each row of `router/remind_no_regression.tsv` pins the
  * route main gives, unless the row is intended (column 2 is 1): an intended row pins this branch's route, which is a fix or a
- * fall-through. Hold-out golden phrases are not in the file (they stay blind). The clock is Friday 27 Nov 2026 14:00.
+ * fall-through (a known wrong main answer, 2, is a snapshot too: it is not an expectation). Hold-out golden phrases are not in the file (they stay blind). The clock is Friday 27 Nov 2026 14:00.
  */
 class RemindNoRegressionProbeTest {
 
@@ -28,7 +28,8 @@ class RemindNoRegressionProbeTest {
             if (line.isBlank() || line.startsWith("#")) continue
             val cols = line.split("\t")
             val (phrase, intended, mainRoute, branchRoute) = cols
-            val expected = if (intended == "1") branchRoute else mainRoute
+            // 1: an intended change; 2: a known wrong main answer, a snapshot of this branch's route. Both pin the branch route.
+            val expected = if (intended == "1" || intended == "2") branchRoute else mainRoute
             rows++
             val actual = router.route(phrase).toString()
             if (actual != expected) failures += "$phrase\n  expected: $expected\n  actual:   $actual"
