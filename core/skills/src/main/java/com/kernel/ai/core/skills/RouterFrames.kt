@@ -982,6 +982,8 @@ internal object RouterFrames {
         val part = m.groupValues[5].lowercase()
         val task = m.groupValues[6].trim()
         if (joinedAlarmOrTimer(task)) return NToMDayPart(null)
+        // A day named in the task ("to call mum on Friday", "to call mum tomorrow") is a second day: the lead default would lose it, so it falls through.
+        if (hasDayWord(task)) return NToMDayPart(null)
         // "quarter to 7 this evening" is main's route (with its day cue): it is not rewritten. An arvo clock with no lead is main's too.
         if (m.groupValues[3].equals("quarter", ignoreCase = true)) return null
         if (leadWord.isEmpty() && part != "evening") return null
