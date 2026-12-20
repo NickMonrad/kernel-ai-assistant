@@ -5811,7 +5811,10 @@ class ChatViewModel @Inject constructor(
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
-                                    fullContent
+                                    // #2864: no tool ran in this branch, so a reply that claims a data change must not reach the user as done.
+                                    replyWithoutUnexecutedChange(fullContent, toolRanThisTurn = false).also { shown ->
+                                        if (shown != fullContent) Log.w("KernelAI", "unexecuted_data_change_claim_replaced")
+                                    }
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
@@ -5964,7 +5967,7 @@ class ChatViewModel @Inject constructor(
                             if (viewModelScope.isActive) {
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
-                                val unsafe = looksLikeToolConfirmation(fullContent) ||
+                                val unsafe = looksLikeToolConfirmation(fullContent) || unexecutedDataChange(fullContent) != null ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {

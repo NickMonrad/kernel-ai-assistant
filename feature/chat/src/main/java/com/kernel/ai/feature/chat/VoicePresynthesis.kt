@@ -83,7 +83,7 @@ internal class VoicePresynthesis(
         if (chunks.isEmpty()) return
         // The final reply runs the same checks before it is spoken. They match on substrings, so a match in this
         // prefix also matches the whole reply: a chunk is never spoken early and then rejected.
-        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text)) {
+        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text) || unexecutedDataChange(text) != null) {
             disableForTurn()
             return
         }
