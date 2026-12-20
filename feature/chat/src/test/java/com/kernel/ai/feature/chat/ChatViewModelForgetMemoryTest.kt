@@ -358,6 +358,24 @@ class ChatViewModelForgetMemoryTest {
     private fun confirmCalls() = intentCalls.filter { it["intent_name"] == "confirm_forget_memory" }
 
     @Test
+    fun `#2876 a place question that replaces a forget hold deletes nothing on a later yes`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "navigate to Porirwa")
+        awaitConversation(vm, "Did you mean Porirua?")
+        assertFalse(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "yes")
+
+        assertEquals(emptyList<String>(), deletedIds)
+        assertTrue(confirmCalls().isEmpty())
+    }
+
+    @Test
     fun `yes deletes the memory the question named and nothing else (#2581)`() = runTest(dispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()
