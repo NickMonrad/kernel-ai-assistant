@@ -176,7 +176,7 @@ internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (even
  * #2700 (MED-1): the hold must outlast the whole re-ask — the prompt plus a full listening window (the native
  * alert session's silence budget is 10 s) — or the second silence would find a lapsed hold and say nothing.
  */
-internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = 15_000L
+internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = LockedActionGate.REASK_MIN_HOLD_MS
 
 /**
  * #2700: whether a locked-answer capture failure re-asks once instead of cancelling the hold. True only for the
