@@ -8,8 +8,11 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import org.junit.jupiter.api.Assertions.assertTrue
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -104,6 +107,39 @@ class InflectMicroSpeedTest {
         verify(exactly = 1) { runner.synthesize(PRIME_PHONEMES, 1.0f, any(), any()) }
         // A reply chunk at 1.0 would be caught here: the reply phonemes never reach the runner at the default speed.
         verify(exactly = 0) { runner.synthesize(REPLY_PHONEMES, 1.0f, any(), any()) }
+    }
+
+    @Test
+    fun `a reply stop does not cancel an Inflect check that is measuring (#2840)`() = runBlocking {
+        val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        every { runner.synthesize(any(), any(), any(), any()) } answers {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            InflectOnnxSynthesis(
+                phonemeText = "həloʊ",
+                tokenCount = 5,
+                durationMeanShape = longArrayOf(1),
+                durationMaskShape = longArrayOf(1),
+                waveform = FloatArray(4_800),
+                waveformShape = longArrayOf(1, 4_800),
+                synthesisMs = 1L,
+            )
+        }
+        every { InflectPhonemizer.phonemize(any(), any()) } returns REPLY_PHONEMES
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
+            runnerFactory = { runner }
+        }
+
+        val check = async(Dispatchers.IO) { controller.measureSpeed() }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // A reply that stops (or a chat screen that leaves) calls stop(); it must not cancel the check's synthesis.
+        controller.stop()
+        release.countDown()
+        check.await()
+
+        verify(exactly = 0) { runner.cancel() }
     }
 
     private companion object {

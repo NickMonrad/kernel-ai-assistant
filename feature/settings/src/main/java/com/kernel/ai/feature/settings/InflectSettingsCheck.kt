@@ -112,6 +112,7 @@ class InflectSettingsCheck @Inject constructor(
             }
             work.invokeOnCompletion { failure ->
                 timer.cancel()
+                if (failure != null) Log.e(TAG, "Inflect check failed at stage=${_stage.value}", failure)
                 outcome.complete(
                     if (failure == null) work.getCompleted() else KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE),
                 )

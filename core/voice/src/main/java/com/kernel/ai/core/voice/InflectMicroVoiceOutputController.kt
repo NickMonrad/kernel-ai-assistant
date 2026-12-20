@@ -196,7 +196,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
     override fun stop() {
         stopped = true
         playbackGeneration.incrementAndGet()
-        runner?.cancel()
+        // A speed check plays no audio, and a reply cannot synthesise while it holds synthesisLock. A stop from a reply or
+        // a chat screen must not cancel the check's synthesis on the shared runner (#2840).
+        if (!measuring) runner?.cancel()
         activeReply.getAndSet(null)?.abort()
         sink.silenceActive()
         releaseAudioFocus()
@@ -208,6 +210,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
      * Speed and memory check for Settings (#2494), the Inflect counterpart of Kokoro's measureSpeed. It shares the
      * measurement loop and memory gate with Kokoro and never plays audio. Runs under the synthesis lock.
      */
+    /** True while [measureSpeed] holds the synthesis lock. Read by [stop] (#2840). */
+    @Volatile private var measuring = false
+
     suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
         val cancellation = currentCoroutineContext()
         // A reply holding the synthesis lock is not waited for past INFLECT_LOCK_WAIT_MS: the check reports busy (#2840).
@@ -216,11 +221,13 @@ class InflectMicroVoiceOutputController @Inject constructor(
             Log.w(TAG, "Inflect check: voice busy with a reply; gave up after ${INFLECT_LOCK_WAIT_MS}ms")
             return@withContext KokoroSpeedResult.Unavailable(INFLECT_CHECK_BUSY_OR_TIMED_OUT_MESSAGE, timedOut = true)
         }
+        measuring = true
         try {
             measureSpeedLocked(cancellation, onRun).also { result ->
                 Log.i(TAG, kokoroSpeedCheckLogLine(result, INFLECT_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context), label = "Inflect check:"))
             }
         } finally {
+            measuring = false
             synthesisLock.unlock()
         }
     }
