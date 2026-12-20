@@ -9,7 +9,12 @@ import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +27,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Outcome of the background Inflect check from setup (#2494), the counterpart of KokoroAutoCheckResult (#2173). */
 sealed interface InflectAutoCheckResult {
@@ -82,6 +88,12 @@ class InflectMicroAutoCheck @Inject constructor(
     private val inflectController: InflectMicroVoiceOutputController,
     @ApplicationContext private val context: Context,
 ) {
+    /**
+     * Runs the measurement, so the wait below is bounded even when the work cannot be cancelled (#2840). App-lifetime,
+     * so a stuck native call does not hold the caller. Internal so a test can drive it on a test dispatcher.
+     */
+    internal var workScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _progress = MutableStateFlow<KokoroCheckProgress?>(null)
     /** Progress of a running check, for the Settings card. */
     val progress: StateFlow<KokoroCheckProgress?> = _progress.asStateFlow()
@@ -119,13 +131,11 @@ class InflectMicroAutoCheck @Inject constructor(
         val passKey = inflectSpeedCheckKey(context)
         // A pass stored on this build stands: no measurement, straight to Inflect (as Kokoro's cache does, #2174).
         val alreadyPassed = voiceOutputPreferences.inflectSpeedPass.first() == passKey
-        val measured: KokoroSpeedResult? = if (alreadyPassed) null else voiceSpeedCheckLock.withLock {
-            measureWithProgress(loadChatModel, inferenceIdle)
-        }
+        val measured: KokoroSpeedResult? = if (alreadyPassed) null else boundedMeasurement(loadChatModel, inferenceIdle)
         when {
             measured == null -> Unit
-            // A memory refusal is no speed verdict (#2594): the stored pass is left as it is.
-            isInflectMemoryRefusal(measured) -> Unit
+            // A memory refusal (#2594) or a timeout (#2840) is no speed verdict: the stored pass is left as it is.
+            isInflectMemoryRefusal(measured) || isInflectCheckTimeout(measured) -> Unit
             inflectCheckPasses(measured) -> voiceOutputPreferences.setInflectSpeedPass(passKey)
             else -> voiceOutputPreferences.setInflectSpeedPass(null)
         }
@@ -134,29 +144,66 @@ class InflectMicroAutoCheck @Inject constructor(
         if (decision.selectInflect) {
             voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental)
         } else if (engineNow != VoiceOutputEngine.InflectMicroExperimental) {
-            // Frees the runner the check loaded. An engine the user chose during the check keeps it loaded.
-            inflectController.unloadEngine()
+            // Frees the runner the check loaded. An engine the user chose during the check keeps it loaded. Launched, so
+            // a timed-out measurement that still holds the synthesis lock does not hold this run's result (#2840).
+            workScope.launch { inflectController.unloadEngine() }
         }
         voiceOutputPreferences.setPendingInflectCheck(false)
         decision.result?.let { _result.value = it }
         return decision.result
     }
 
+    /**
+     * The lock, the chat model, the idle wait and the timed passes, bounded by [INFLECT_CHECK_TIMEOUT_MS] (#2840). A
+     * timed-out run is abandoned, not cancelled: its load finishes in the background and a later check finds it warm.
+     */
+    private suspend fun boundedMeasurement(
+        loadChatModel: suspend () -> KokoroChatModelState,
+        inferenceIdle: Flow<Boolean>,
+    ): KokoroSpeedResult {
+        val abandoned = AtomicBoolean(false)
+        val work = workScope.async {
+            voiceSpeedCheckLock.withLock { measureWithProgress(loadChatModel, inferenceIdle, abandoned) }
+        }
+        return withTimeoutOrNull(INFLECT_CHECK_TIMEOUT_MS) { work.await() } ?: run {
+            abandoned.set(true)
+            Log.w(TAG, "Inflect auto check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=$stage")
+            _progress.value = null
+            KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+        }
+    }
+
+    /** Where the run is now, for the timeout log (#2840). Written by the one run at a time. */
+    @Volatile private var stage = "idle"
+
     private suspend fun measureWithProgress(
         loadChatModel: suspend () -> KokoroChatModelState,
         inferenceIdle: Flow<Boolean>,
-    ): KokoroSpeedResult =
-        try {
+        abandoned: AtomicBoolean,
+    ): KokoroSpeedResult {
+        stage = "lock acquired; loading chat model"
+        Log.i(TAG, "Inflect auto check: lock acquired")
+        return try {
             _progress.value = KokoroCheckProgress(0, KOKORO_SPEED_TEST_RUNS)
             when (loadChatModel()) {
                 KokoroChatModelState.READY -> {
+                    stage = "chat model ready; waiting for inference idle"
                     inferenceIdle.first { it }
-                    inflectController.measureSpeed { run, runs -> _progress.value = KokoroCheckProgress(run, runs) }
+                    stage = "chat model ready; measuring"
+                    Log.i(TAG, "Inflect auto check: chat model ready; measuring")
+                    inflectController.measureSpeed { run, runs ->
+                        if (!abandoned.get()) _progress.value = KokoroCheckProgress(run, runs)
+                    }
                 }
                 KokoroChatModelState.NO_MODEL -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                 KokoroChatModelState.FAILED -> KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
             }
         } finally {
-            _progress.value = null
+            if (!abandoned.get()) _progress.value = null
         }
+    }
+
+    private companion object {
+        const val TAG = "KernelAI"
+    }
 }

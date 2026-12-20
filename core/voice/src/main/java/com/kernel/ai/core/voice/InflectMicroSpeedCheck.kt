@@ -28,7 +28,7 @@ const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.70
 const val INFLECT_CHECK_TIMEOUT_MS = 2 * NATIVE_LOAD_BUDGET_MS + 30_000L
 
 /** Shown when the check does not finish within [INFLECT_CHECK_TIMEOUT_MS]. "Check again" is the existing retry. */
-const val INFLECT_CHECK_TIMED_OUT_MESSAGE = "Inflect Micro didn't finish its check on this phone. Tap Check again."
+const val INFLECT_CHECK_TIMED_OUT_MESSAGE = "Inflect Micro's check took too long. Your voice hasn't changed. Tap Check again."
 
 /** Shown when the Inflect check is refused for want of a chat model. Names Inflect, not Kokoro. */
 const val INFLECT_NO_CHAT_MODEL_MESSAGE = "Inflect Micro can't be checked until a chat model is downloaded."
@@ -69,7 +69,7 @@ fun isInflectMemoryRefusal(result: KokoroSpeedResult): Boolean =
 
 /** True when the check hit [INFLECT_CHECK_TIMEOUT_MS] (#2840). That is no speed verdict, so a stored Inflect pass is kept. */
 fun isInflectCheckTimeout(result: KokoroSpeedResult): Boolean =
-    result is KokoroSpeedResult.Unavailable && result.message == INFLECT_CHECK_TIMED_OUT_MESSAGE
+    result is KokoroSpeedResult.Unavailable && result.timedOut
 
 /**
  * The engine the user ends up on after an Inflect check. A pass selects Inflect; a failed or refused check keeps the
