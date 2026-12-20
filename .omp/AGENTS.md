@@ -82,7 +82,7 @@ Usage is limited. Follow these on every Jandal session and worker.
 - When the issue or risk tier needs real-model device validation, run it and report the model and backend tested.
 - CI runs lint, unit tests, debug build and an androidTest compile only: no devices, no real models.
 - Instrumented runs on a phone: follow `.docs/agents/validation.md`, not a bare `connectedDebugAndroidTest`.
-- Devices (serials, house rules, lock protocol): `.docs/agents/risk-based-evidence-policy.md`. S23U is primary, S21 second; never the Honor. All Jandal data and settings on the S21 and S23U are test data and may be changed freely; never touch remote accounts without authorisation.
+- Devices (serials, house rules, lock protocol): `.docs/agents/risk-based-evidence-policy.md`. S23U is primary, S21 second; never the Honor. All Jandal data on the S21 and S23U is test data, and agents may change any setting there; restore settings and app permissions that affect later runs. Never uninstall or clear the Play build, never alter other apps' content, and never touch remote accounts without authorisation.
 - Evidence: CI generates it. Publish to `test-results` only when asked, under the **PR** number (`gh pr view --json number --jq .number`), never the issue number. See `.docs/agents/test-evidence-workflow.md`.
 - Output and search tools (`rtk`, `lsp`): `.docs/agents/validation.md`.
 
