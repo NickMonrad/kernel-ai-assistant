@@ -6896,24 +6896,28 @@ class QuickIntentRouter(
      */
     private fun spokenMinuteDayPartRoute(parts: RouterFrames.RemindClause, clause: String, clockTask: Boolean): RouteResult? {
         val whenText = parts.whenText ?: return null
-        // A leading day the handler cannot read ("next week", "in a fortnight", "on the 25th") is never dropped:
-        // dropping it would book today. The route falls through instead, as main does (#2856).
+        val clock = calendarClock()
+        // Structural rule (#2856 round 4): a leading day cue is either read as the day or the route falls through. The cue is
+        // stripped from the span only when it was consumed as the day, so no cue is dropped silently.
+        // "on " is not part of the day ("on christmas" is "christmas"); a day part ("this arvo") is not a cue.
+        val cue = LEADING_DAY_WORDS_RE.find(whenText)?.value?.trim()
+            ?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }
+            ?.removePrefix("on ")?.trim()
+        if (cue != null && resolveCalendarDate(cue, clock) == null) return null
         val leadingDay = RouterFrames.thatWhen(whenText).day?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }
-        // The day cue is also read from the span: LEADING_DAY_WORDS_RE strips it before the day reader sees it.
-        val leadingCue = LEADING_DAY_WORDS_RE.find(whenText)?.value?.trim()
-            ?.takeUnless { DAY_PART_DAY_RE.containsMatchIn(it) }?.removePrefix("on ")?.trim()
-        val unreadable = listOfNotNull(leadingDay, leadingCue).any { resolveCalendarDate(it, calendarClock()) == null }
-        if (unreadable) return null
+        if (leadingDay != null && resolveCalendarDate(leadingDay, clock) == null) return null
         val item = normalizeReminderItem(parts.payload)
         val params = linkedMapOf("item" to item)
-        // Only a day the handler can resolve is a day. A day part ("this arvo") is not a date: it sets the time, not the day.
-        val day = leadingDay?.takeIf { resolveCalendarDate(it, calendarClock()) != null }
+        // The day is the reader's day when it has one, else the cue (never "tonight": the time reader carries it as day_cue).
+        val day = (leadingDay ?: cue?.takeUnless { it == "tonight" })?.takeIf { resolveCalendarDate(it, clock) != null }
+        // A readable cue other than "tonight" must become the day, or the route falls through.
+        if (cue != null && cue != "tonight" && day == null) return null
         day?.let { params["day"] = normalizeDayName(it) }
         // A clock the day part cannot place asks for the time: the reminder never reads its span as a calendar time (#2856).
         // A clock-command task ("to stop the timer") keeps its task and asks its own time (ADR 0023 frame 5).
         val clockSpan = quarterToClockSpan(whenText)
         // "tonight" is already in the span (and day_cue), so the day is not passed again: a second "tonight" makes the reader ask.
-        // The day words ("next tuesday") are passed as the day, not left in the span: a word in the span reads as a label (#2856).
+        // The consumed day words are passed as the day, not left in the span: a word in the span reads as a label (#2856).
         if (clockSpan != null && !clockTask) {
             params.putAll(reminderTimeParams(clockSpan.replace(LEADING_DAY_WORDS_RE, ""), day?.takeUnless { it == "tonight" }, clause))
         }

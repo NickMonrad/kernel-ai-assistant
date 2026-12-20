@@ -288,5 +288,34 @@ class QuickIntentRouterReminderClockDayPartTest {
         assertEquals("call mum", p["item"])
         assertHandlerReadsDay(p)
     }
-}
 
+    /**
+     * #2856 review round 4: a leading day cue the handler reads is the day, with full params. Main falls through on these
+     * ("this weekend" and "on Christmas"), or asks with the day words in the item.
+     */
+    @Test
+    fun `a leading day the handler reads becomes the day with full params`() {
+        val cases = listOf(
+            "remind me this weekend at quarter to five this arvo to call dad" to "this weekend",
+            "remind me on Christmas at quarter to five this arvo to call dad" to "Christmas",
+            "remind me next Weds at quarter to five this arvo to call dad" to "next Weds",
+            "remind me next Thurs at quarter to five this arvo to call dad" to "next thurs",
+            "remind me this Saturday at quarter to five this arvo to call dad" to "this saturday",
+        )
+        for ((phrase, day) in cases) {
+            val p = reminderParams(phrase)
+            assertEquals(day, p["day"], phrase)
+            assertEquals("16:45", p["time"], phrase)
+            assertEquals("call dad", p["item"], phrase)
+            assertNull(p["label"], phrase)
+            assertHandlerReadsDay(p)
+        }
+    }
+
+    /** #2856 review round 4: a cue the handler cannot read ("on Boxing Day") falls through and is never dropped. */
+    @Test
+    fun `on Boxing Day falls through and never books today at the clock`() {
+        val r = result("remind me on Boxing Day at quarter to five this arvo to call dad")
+        assertTrue(r is QuickIntentRouter.RouteResult.FallThrough, "$r")
+    }
+}
