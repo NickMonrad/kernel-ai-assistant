@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -141,19 +142,29 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a missing time in a real regex route opens the time slot`() = runTest(dispatcher) {
-        // Real router, not a fixed mock: "remind me at nineteen ninety" has no valid time, so the regex route
+        // Real router, not a fixed mock: "set an alarm for nineteen ninety" has no valid time, so the regex route
         // comes back as set_alarm with no time, and the gate asks for it.
         val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
-        val route = router.route("remind me at nineteen ninety")
-        assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, route, "expected a regex route: $route")
-        assertNull((route as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"], "time should be missing")
+        val route = router.route("set an alarm for nineteen ninety")
+        val alarm = when (route) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> route.intent
+            is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent
+            else -> throw AssertionError("expected an alarm route with no time: $route")
+        }
+        assertEquals("set_alarm", alarm.intentName, "expected set_alarm: $route")
+        assertNull(alarm.params["time"], "time should be missing")
+        // #2863: a "remind me" turn with the same bad time is never an alarm, so it must not reach this gate as set_alarm.
+        val remind = router.route("remind me at nineteen ninety")
+        if (remind is QuickIntentRouter.RouteResult.RegexMatch) {
+            assertNotEquals("set_alarm", remind.intent.intentName, "remind me must never route to set_alarm")
+        }
 
         val calls = mutableListOf<SkillCall>()
         every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
         val vm = createViewModel(router)
         advanceUntilIdle()
 
-        vm.onInputChanged("remind me at nineteen ninety")
+        vm.onInputChanged("set an alarm for nineteen ninety")
         vm.sendMessage()
         advanceUntilIdle()
 
