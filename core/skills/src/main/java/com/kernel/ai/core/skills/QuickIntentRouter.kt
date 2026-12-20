@@ -6814,6 +6814,8 @@ class QuickIntentRouter(
      */
     private fun remindNoToRoute(clause: String): RouteResult? {
         RouterFrames.remindAtTask(clause)?.let { return remindAtTaskRoute(it, clause) }
+        // #2898: an "N to M" clock the router cannot place (a minute the to form refuses) asks the model, never a guessed hour.
+        if (RouterFrames.isUnplacedNToMHead(clause)) return RouteResult.FallThrough(input = clause)
         RouterFrames.remindTimeOnly(clause)?.let { return whenItemRoute(it, "", clause) }
         return if (RouterFrames.isRemindClockLead(clause)) RouteResult.FallThrough(input = clause) else null
     }
@@ -6844,6 +6846,8 @@ class QuickIntentRouter(
             return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
         }
         val parts = RouterFrames.remindClause(clause) ?: return remindNoToRoute(clause)
+        // #2898: an "N to M" clock followed by a day part is not placed here: the clause falls through.
+        if (parts.fallThrough) return RouteResult.FallThrough(input = clause)
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.
         if (parts.verbatim) return thatRemindRoute(parts, clause)
         if (parts.payload.isEmpty()) return null
@@ -6992,7 +6996,11 @@ class QuickIntentRouter(
             return spokenMinuteDayPartRoute(RouterFrames.RemindClause(whenText, item), item, clause, clockTask)
                 ?: RouteResult.FallThrough(input = clause)
         }
-        val head = RouterFrames.thatWhen(digits)
+        return timedItemRoute(RouterFrames.thatWhen(digits), item, clause)
+    }
+
+    /** The add_reminder result of a read when [head] (day and time) and the verbatim [item]: asks the time when none is placed. */
+    private fun timedItemRoute(head: RouterFrames.RemindWhen, item: String, clause: String): RouteResult {
         val params = linkedMapOf<String, String>()
         if (item.isNotEmpty()) params["item"] = item
         head.day?.let { params["day"] = normalizeDayName(it) }
@@ -7012,6 +7020,8 @@ class QuickIntentRouter(
         val item = RouterLeads.stripTrailingPolite(parts.payload).trim().trimEnd('.', '!', '?')
         // A cancel or stop task never runs, and its reminder is not guessed here: it falls through, as before (#2745).
         if (RouterFrames.isCancelClockTask(item) || RouterFrames.taskJoinsOrHoldsClock(item)) return RouteResult.FallThrough(input = clause)
+        // #2898: an "N to M" clock was read by remindAtTask: its day (if any) comes from the when, its time is the clock.
+        parts.clock?.let { return timedItemRoute(RouterFrames.withClock(parts.whenText, it), item, clause) }
         return whenItemRoute(parts.whenText, item, clause)
     }
 
