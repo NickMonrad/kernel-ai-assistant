@@ -316,7 +316,7 @@ class VoiceViewModelTest {
         kokoroSpeedCheckCache,
         kokoroAutoCheck,
         inflectMicroAutoCheck,
-        InflectSettingsCheck(),
+        InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
     )
 
     @BeforeEach
@@ -351,7 +351,7 @@ class VoiceViewModelTest {
         every { voiceOutputPreferences.activeSpeakerId } returns activeSpeakerId
         every { voiceOutputPreferences.selectedKokoroVoice } returns selectedKokoroVoice
         coEvery { voiceOutputPreferences.setSpokenResponsesEnabled(any()) } just Runs
-        coEvery { voiceOutputPreferences.setSelectedEngine(any()) } just Runs
+        coEvery { voiceOutputPreferences.setSelectedEngine(any()) } coAnswers { selectedOutputEngine.value = firstArg() }
         coEvery { voiceOutputPreferences.setPendingKokoroCheck(any()) } just Runs
         // Inflect (#2494): no stored pass, so choosing Inflect runs the check, which passes in these tests.
         every { voiceOutputPreferences.inflectSpeedPass } returns MutableStateFlow(null)
@@ -484,7 +484,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -526,7 +526,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -568,7 +568,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -683,7 +683,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -726,7 +726,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1091,7 +1091,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1458,7 +1458,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1517,7 +1517,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(),
+            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1949,6 +1949,22 @@ class VoiceViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(VoiceOutputEngine.InflectMicroExperimental, viewModel.uiState.value.selectedOutputEngine)
+        coVerify(exactly = 0) { inflectMicroVoiceOutputController.unloadEngine() }
+    }
+
+    @Test
+    fun `a check whose screen was left does not unload a runner selected meanwhile (#2840)`() = runTest {
+        inflectReadyForCheck()
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.viewModelScope.cancel()
+        selectedOutputEngine.value = VoiceOutputEngine.InflectMicroExperimental
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+
         coVerify(exactly = 0) { inflectMicroVoiceOutputController.unloadEngine() }
     }
 

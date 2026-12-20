@@ -394,8 +394,6 @@ class VoiceViewModel @Inject constructor(
     /** Same for the Inflect setup check (#2494). */
     private var autoInflectCheckShown = false
     private var inflectDownloadSeen = false
-    /** Where the Inflect check is, for the timeout log (#2840). */
-    @Volatile private var inflectCheckStage = "idle"
     private var sampleJob: Job? = null
     /** Bumped per Kokoro sample only: a cancelled Kokoro sample must not unload the engine a newer Kokoro sample is using (#2522). */
     private var kokoroSampleGeneration = 0L
@@ -455,6 +453,20 @@ class VoiceViewModel @Inject constructor(
                     it.copy(
                         inflectSpeed = progress?.let { p -> KokoroSpeedUiState.Checking(p.run, p.runs) } ?: KokoroSpeedUiState.Idle,
                     )
+                }
+            }
+        }
+        viewModelScope.launch {
+            // The Settings Inflect check, possibly started by an earlier screen (#2840): a reopened card shows it running.
+            inflectSettingsCheck.progress.collect { progress ->
+                _uiState.update { state ->
+                    when {
+                        progress != null && state.inflectSpeed !is KokoroSpeedUiState.CannotRun ->
+                            state.copy(inflectSpeed = KokoroSpeedUiState.Checking(progress.run, progress.runs))
+                        progress == null && state.inflectSpeed is KokoroSpeedUiState.Checking && !autoInflectCheckShown ->
+                            state.copy(inflectSpeed = KokoroSpeedUiState.Idle)
+                        else -> state
+                    }
                 }
             }
         }
@@ -992,51 +1004,21 @@ class VoiceViewModel @Inject constructor(
                 return@launch
             }
             _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking()) }
-            val work = inflectSettingsCheck.join(check = { runInflectCheck() }, unloadIfUnused = ::unloadInflectIfUnused)
+            val work = inflectSettingsCheck.join()
             try {
                 // The result is applied before this caller leaves, so a first-time pass selects Inflect before any unload (#2840).
                 val result = withTimeoutOrNull(INFLECT_CHECK_TIMEOUT_MS) { work.await() } ?: run {
-                    Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=$inflectCheckStage")
+                    Log.w(
+                        KOKORO_CHECK_LOG_TAG,
+                        "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms; stage=${inflectSettingsCheck.stage.value}",
+                    )
                     KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
                 }
                 applyInflectCheckResult(result, previous)
             } finally {
-                inflectSettingsCheck.leave(work, unloadIfUnused = ::unloadInflectIfUnused)
+                inflectSettingsCheck.leave(work)
             }
         }
-    }
-
-    /** Frees the Inflect runner a check loaded, when Inflect is not selected (#2840). Called only once nothing waits. */
-    private suspend fun unloadInflectIfUnused() {
-        if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.InflectMicroExperimental) {
-            inflectMicroVoiceOutputController.unloadEngine()
-        }
-    }
-
-    /** The check itself: the shared lock, the chat model, then the timed passes. Stages are logged for a stall (#2840). */
-    private suspend fun runInflectCheck(): KokoroSpeedResult {
-        inflectCheckStage = "waiting for check lock"
-        return voiceSpeedCheckLock.withLock {
-            inflectCheckStage = "loading chat model"
-            Log.i(KOKORO_CHECK_LOG_TAG, "Inflect check: lock acquired")
-            when (val loadResult = chatModelLoader.ensureLoaded()) {
-                ChatModelLoadResult.Loaded -> {
-                    inflectCheckStage = "measuring"
-                    Log.i(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model ready; measuring")
-                    inflectMicroVoiceOutputController.measureSpeed { run, runs ->
-                        // Progress only while the card shows a check, so a check nobody waits on cannot put "Checking" back.
-                        if (_uiState.value.inflectSpeed is KokoroSpeedUiState.Checking) {
-                            _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
-                        }
-                    }
-                }
-                ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
-                is ChatModelLoadResult.Failed -> {
-                    Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model failed to load", loadResult.cause)
-                    KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
-                }
-            }
-        }.also { inflectCheckStage = "done" }
     }
 
     /** "Check again" on the Inflect card: measures even when a pass is stored (#2494), as Kokoro's does (#2174). */
