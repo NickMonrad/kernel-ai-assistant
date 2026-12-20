@@ -6846,6 +6846,8 @@ class QuickIntentRouter(
             return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
         }
         val parts = RouterFrames.remindClause(clause) ?: return remindNoToRoute(clause)
+        // #2898: an "N to M" clock followed by a day part is not placed here: the clause falls through.
+        if (parts.fallThrough) return RouteResult.FallThrough(input = clause)
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.
         if (parts.verbatim) return thatRemindRoute(parts, clause)
         if (parts.payload.isEmpty()) return null

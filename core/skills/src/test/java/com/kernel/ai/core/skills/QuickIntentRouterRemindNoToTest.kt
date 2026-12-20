@@ -187,4 +187,28 @@ class QuickIntentRouterRemindNoToTest {
     fun `an N to M clock the router cannot place falls through (#2898)`() {
         fallsThrough("remind me at 7 to 8 walk the dog")
     }
+
+    @Test
+    fun `a spoken minute of an N to M clock is read whole (#2898 round 2)`() {
+        assertEquals("15:35", reminder("remind me at twenty five to four call mum").params["time"])
+        assertEquals("call mum", reminder("remind me at twenty five to four call mum").params["item"])
+        assertEquals("15:35", reminder("remind me at twenty-five to four call mum").params["time"])
+        assertEquals("16:45", reminder("remind me at quarter to 5 walk the dog").params["time"])
+        assertEquals("walk the dog", reminder("remind me at quarter to 5 walk the dog").params["item"])
+        assertEquals("16:45", reminder("remind me at quarter to five walk the dog").params["time"])
+        fallsThrough("remind me at twenty to one walk the dog")
+    }
+
+    @Test
+    fun `a day after the N to M clock is the day (#2898 round 2)`() {
+        val friday = reminder("remind me on Friday at 5 to 6 walk the dog")
+        assertEquals("17:55", friday.params["time"])
+        assertEquals("friday", friday.params["day"])
+        assertEquals("walk the dog", friday.params["item"])
+        val tomorrow = reminder("remind me at 5 to 6 tomorrow walk the dog")
+        assertEquals("tomorrow", tomorrow.params["day"])
+        assertEquals("17:55", tomorrow.params["time"])
+        assertEquals("walk the dog", tomorrow.params["item"])
+        fallsThrough("remind me at 5 to 6 this arvo walk the dog")
+    }
 }
