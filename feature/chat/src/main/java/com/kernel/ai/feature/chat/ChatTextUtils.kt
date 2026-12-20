@@ -795,17 +795,35 @@ private const val DATA_NOUN =
  * that mention saving, removing or adding are never rewritten.
  */
 private val DATA_CHANGE_REQUEST = listOf(
-    // forget, delete or remove a memory
-    Regex("""\b(?:forget|delete|remove|erase)\b.*\b(?:memory|memories|remember|fact|name|birthday|anniversary|note|notes|record|records|reminder|reminders|detail|details|that|it|this)\b"""),
-    // remember, save or note a fact
-    Regex("""\b(?:remember|note|save)\b.*\b(?:that|it|this|my|your|i|i'm|i am|i'll)\b"""),
+    // forget, delete or remove a memory: the verb takes the memory noun directly, not across a prepositional phrase
+    Regex("""^(?!.*\?).*\b(?:forget|delete|remove|erase)\b (?:(?:the|my|your|that|this|it|all|any) )?(?:(?!from |in |of |on |to |at |for |with |about |below )[a-z]+(?:'s)? ){0,2}(?:memory|memories|remember|fact|name|birthday|anniversary|note|notes|record|records|reminder|reminders|detail|details|that|it|this)\b"""),
+    // remember, note or save a fact, as an imperative or request to Jandal
+    Regex("""^(?!.*\?)(?:please,? |ok,? |okay,? |jandal,? |can you |could you |will you |would you |i need you to |i want you to |i'd like you to )?(?:remember|note|save)\b (?:that|it|this|my|your|i'm|i am|i)\b"""),
     // add to a list
-    Regex("""\badd\b.*\b(?:to|on|onto)\b.*\b(?:list|lists|shopping|grocery|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
-    // set a reminder, alarm or timer
-    Regex("""\b(?:set|create|add|make)\b.*\b(?:reminder|alarm|timer)s?\b|\bremind me\b|\bwake me\b"""),
-    // a birthday or anniversary fact
-    Regex("""^(?!.*\?).*\b(?:birthday|anniversary)s?\b"""),
+    Regex("""^(?!.*\?).*\badd\b.*\b(?:to|on|onto)\b.*\b(?:list|lists|shopping|grocery|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
+    // set or make a reminder, alarm or timer, or ask to be reminded or woken
+    Regex("""^(?!.*\?)(?:please,? |can you |could you |will you |jandal,? )?(?:set|create|add|make)\b.*\b(?:reminder|alarm|timer)s?\b|^(?!.*\?).*\b(?:remind me|wake me)\b"""),
+    // a birthday or anniversary date statement ("X's birthday is 5 January"), not a mention of a birthday
+    Regex("""^(?!.*\?).*\b(?:birthday|anniversary)s?\b.*\bis\b"""),
 )
+
+/**
+ * True when the user's message is a yes to an honest offer: the previous assistant reply was one of the honest replies
+ * (#2864), and this message is only an affirmative such as "yes please" or "yeah do it".
+ */
+internal fun isAffirmativeToHonestOffer(userText: String, previousAssistantReply: String?): Boolean {
+    if (previousAssistantReply == null) return false
+    if (UnexecutedDataChange.values().none { it.honestReply == previousAssistantReply }) return false
+    return AFFIRMATIVE_REPLY.containsMatchIn(userText.lowercase().replace('\u2019', '\'').trim())
+}
+
+private val AFFIRMATIVE_REPLY = Regex(
+    """^(?:yes|yeah|yep|yup|sure|ok|okay|please|go on|go ahead|do it)(?:[ ,.!]+(?:please|do it|go on|go ahead|thanks|thank you|now))*[ ,.!]*$""",
+)
+
+/** Whether a turn's user message asked for a data change, directly or as a yes to an honest offer (#2864). */
+internal fun userAskedForDataChange(userText: String, previousAssistantReply: String?): Boolean =
+    dataChangeRequested(userText) || isAffirmativeToHonestOffer(userText, previousAssistantReply)
 
 /** True when the user's own message asked for a data change (forget, remember or save, add to a list, set a reminder). */
 internal fun dataChangeRequested(userText: String): Boolean {
@@ -819,25 +837,32 @@ internal fun dataChangeRequested(userText: String): Boolean {
  */
 private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = listOf(
     // forget / delete
-    UnexecutedDataChange.FORGET to Regex("""\bi(?:'ve| have| will|'ll)? (?:forgotten|forget|deleted|removed|erased) (?:(?:the|your|my|this|that|all|any|those|these) )?(?:[a-z]+(?:'s)? ){0,2}(?:$DATA_NOUN\b|that\b|it\b|this\b)"""),
+    UnexecutedDataChange.FORGET to Regex("""\bi(?:'ve| have| will|'ll)? (?:forgotten|forget|deleted|removed|erased|wiped|cleared) (?:(?:the|your|my|this|that|all|any|those|these) )?(?:(?!from |in |of |on |to |at |for |with |about |below )[a-z]+(?:'s)? ){0,2}(?:$DATA_NOUN\b|that\b(?! up)|it\b(?! up)|this\b(?! up))"""),
+    UnexecutedDataChange.FORGET to Regex("""\b(?:done[, ]+)?(?:it|that|this)(?:'s| is| has been) (?:gone|deleted|removed|forgotten)\b"""),
     UnexecutedDataChange.FORGET to Regex("""\b(?:your|my)\b.*\b$DATA_NOUN\b.*\b(?:is|are|was|were|has been|have been|'s)\s(?:gone|forgotten|deleted|removed|erased)\b"""),
     UnexecutedDataChange.FORGET to Regex("""\bno longer (?:in|on|part of) (?:my|your)\b.*\b(?:records?|memory|memories|notes?|lists?|calendar|diary|saved)\b"""),
     UnexecutedDataChange.FORGET to Regex("""\bconsider (?:it|that|this) (?:forgotten|saved|done|deleted|removed|noted|set|gone)\b"""),
     UnexecutedDataChange.FORGET to Regex("""\bi (?:won't|will not) (?:remember|forget|store|save|record)\b|\bi (?:won't|will not) keep (?:that|it|this)\b"""),
     // save / remember / note / update
-    UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have| will|'ll)? (?:remember|remembered|save|saved|store|stored|note|noted|record|recorded|log|logged) (?:that|it|this|your|my)(?![a-z])"""),
+    UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have| will|'ll) (?:remember|remembered|save|saved|store|stored|note|noted|record|recorded|log|logged) (?:that|it|this|your|my)(?![a-z])"""),
+    UnexecutedDataChange.SAVE to Regex("""\bi (?:remembered|saved|stored|noted|recorded|logged) (?:that|it|this|your|my)(?![a-z])"""),
+    UnexecutedDataChange.SAVE to Regex("""^got it\b"""),
     UnexecutedDataChange.SAVE to Regex("""\bi(?:'ll| will|'ve| have)? make a note\b"""),
     UnexecutedDataChange.SAVE to Regex("""^noted\b"""),
     UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have)? (?:saved|stored|noted|updated) .*\b$DATA_NOUN\b"""),
     UnexecutedDataChange.SAVE to Regex("""\bmemory saved\b|\bsaved to (?:your |my )?(?:memory|memories|records?|notes?)\b"""),
-    UnexecutedDataChange.SAVE to Regex("""\b(?:your|my)\b.*\b$DATA_NOUN\b.*\b(?:is|are|was|were|has been|have been|'s)\s(?:saved|stored|noted|recorded|remembered|updated)\b"""),
+    UnexecutedDataChange.SAVE to Regex("""^(?=.*\b(?:now|done|i've|i have)\b).*\b(?:your|my)\b.*\b$DATA_NOUN\b.*\b(?:is|are|was|were|has been|have been|'s)\s(?:saved|stored|noted|recorded|remembered|updated)\b"""),
     // add to a list
     UnexecutedDataChange.ADD to Regex("""\bi(?:'ve| have| will|'ll)? (?:added|add|put|placed) .*\b(?:to|on|onto) (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
     UnexecutedDataChange.ADD to Regex("""^added\b.*\bto (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b|\bitem added\b"""),
     UnexecutedDataChange.ADD to Regex("""\bi(?:'ve| have)? added (?:that|it|this)(?![a-z])"""),
+    UnexecutedDataChange.ADD to Regex("""\b(?:has been|have been|was) added (?:to|on) (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
+    UnexecutedDataChange.ADD to Regex("""\b(?:is|are) on (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
     // set a reminder, alarm or timer
     UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have| will|'ll)? set (?:up )?(?:a |an |the |your |my )?(?:reminder|alarm|timer)s?\b"""),
     UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\sset\b"""),
+    UnexecutedDataChange.SET to Regex("""^(?:reminder|alarm|timer)s? (?:is |was |has been )?set\b"""),
+    UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) remind you\b"""),
 )
 
 /** Sentences that are offers, conditional or negated: never a claim, even with the gate open. */

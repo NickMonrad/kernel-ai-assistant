@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
-    private fun routerThatFallsThrough(userTurn: String): QuickIntentRouter = mockk(relaxed = true) {
-        every { route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = userTurn)
+    private fun routerThatFallsThrough(): QuickIntentRouter = mockk(relaxed = true) {
+        every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
     }
 
     private fun modelReplies(reply: String) {
@@ -34,7 +34,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     fun `a model-only claim of a forget is stored as the honest offer`() = runTest(dispatcher) {
         val userTurn = "Please forget my test pet's name."
         modelReplies("I've forgotten your test pet's name.")
-        val viewModel = createViewModel(routerThatFallsThrough(userTurn))
+        val viewModel = createViewModel(routerThatFallsThrough())
         advanceUntilIdle()
 
         viewModel.onInputChanged(userTurn)
@@ -55,7 +55,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         val userTurn = "Can you help me tidy this up?"
         val reply = "I've removed the extra spaces and cleaned it up."
         modelReplies(reply)
-        val viewModel = createViewModel(routerThatFallsThrough(userTurn))
+        val viewModel = createViewModel(routerThatFallsThrough())
         advanceUntilIdle()
 
         viewModel.onInputChanged(userTurn)
@@ -64,6 +64,31 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
         coVerify {
             conversationRepository.addMessage(any(), eq("assistant"), eq(reply), any(), any())
+        }
+    }
+
+    @Test
+    fun `a yes to an honest offer that is answered with a claim is stored as the honest offer`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("I've forgotten your test pet's name."), GenerationResult.Complete(durationMs = 0)),
+            flowOf(GenerationResult.Token("Done, I've forgotten it."), GenerationResult.Complete(durationMs = 0)),
+        )
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Please forget my test pet's name.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("yes please")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val honest = UnexecutedDataChange.FORGET.honestReply
+        coVerify(exactly = 2) {
+            conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any())
+        }
+        coVerify(exactly = 0) {
+            conversationRepository.addMessage(any(), eq("assistant"), eq("Done, I've forgotten it."), any(), any())
         }
     }
 }

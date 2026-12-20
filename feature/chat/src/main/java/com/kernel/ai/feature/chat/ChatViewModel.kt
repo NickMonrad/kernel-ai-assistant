@@ -5121,7 +5121,12 @@ class ChatViewModel @Inject constructor(
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
                 kernelAIToolSet.resetTurnState(userMessage = text)
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeRequested(text))
+                // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
+                val dataChangeTurn = userAskedForDataChange(
+                    text,
+                    _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
+                )
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5614,7 +5619,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     fullContent
                                 }
-                                val rawResultContent = when {
+                                val resultContent = when {
                                     leakedSystemToolContent ->
                                         fallbackSystemOnlyToolReply(text)
                                     nativeToolWasDirectReply ->
@@ -5631,16 +5636,18 @@ class ChatViewModel @Inject constructor(
                                     nativeToolCall != null && looksLikeToolCallShape(postToolRaw) ->
                                         toolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
                                             ?: HONEST_ACTION_FAILURE
-                                    nativeToolCall != null -> fullContent
+                                    // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
+                                    nativeToolCall != null -> replyWithoutUnexecutedChange(
+                                        fullContent,
+                                        userAskedForDataChange = dataChangeTurn,
+                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                    )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
                                 }
-                                // #2864: a result that ran no action may not claim a data change; a turn with an action is unchanged.
-                                val resultContent = replyWithoutUnexecutedChange(
-                                    rawResultContent,
-                                    userAskedForDataChange = dataChangeRequested(text),
-                                    toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                )
+                                // A swapped result is not indexed, and the history is rebuilt so the model sees the honest reply (#2864).
+                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply == resultContent }
+                                if (resultClaimReplaced) afterTurnReplayReason = "unexecutedClaimReplaced"
 
                                 // E2E marker: assistant reply text (collapse newlines to avoid logcat splits)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${resultContent.length}")
@@ -5700,7 +5707,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // Only index knowledge results (e.g. Wikipedia) — not device
                                 // actions, weather, or system info which are ephemeral (#614).
-                                if (savedId != null && shouldIndexToolCallResult(toolCall.skillName)) {
+                                if (savedId != null && !resultClaimReplaced && shouldIndexToolCallResult(toolCall.skillName)) {
                                     ragRepository.indexMessage(savedId, convId, resultContent)
                                 } else {
                                     // Device actions and safe probes are ephemeral/non-indexable.
@@ -5820,7 +5827,7 @@ class ChatViewModel @Inject constructor(
                                     // #2864: a reply that claims a data change, with no action run this turn, is replaced by the honest reply.
                                     replyWithoutUnexecutedChange(
                                         fullContent,
-                                        userAskedForDataChange = dataChangeRequested(text),
+                                        userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
                                     )
                                 }
@@ -5983,7 +5990,7 @@ class ChatViewModel @Inject constructor(
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
                                 val unsafe = looksLikeToolConfirmation(fullContent) ||
-                                    (unexecutedDataChange(fullContent, dataChangeRequested(text)) != null && !kernelAIToolSet.actionRanInTurn()) ||
+                                    (unexecutedDataChange(fullContent, dataChangeTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {

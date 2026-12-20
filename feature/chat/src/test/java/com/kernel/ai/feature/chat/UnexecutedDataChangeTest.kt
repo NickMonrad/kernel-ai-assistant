@@ -46,6 +46,15 @@ internal class UnexecutedDataChangeTest {
             "Added to your shopping list.",
             "Item added to your list.",
             "I've put milk on your shopping list.",
+            "Okay, I've wiped that from my memory.",
+            "Okay, I've cleared that.",
+            "Done, it's gone.",
+            "Reminder set for 5pm: call mum.",
+            "Okay, I'll remind you to call mum at 5.",
+            "Got it! Your birthday is 12 March.",
+            "Milk has been added to your shopping list.",
+            "Alarm set for 7am.",
+            "Done! Milk is on your shopping list.",
             // set a reminder, alarm or timer
             "Your reminder is set for 7am.",
             "I've set a timer for 10 minutes.",
@@ -91,6 +100,9 @@ internal class UnexecutedDataChangeTest {
             "In Android, alarms are set with AlarmManager.",
             "The timer set by the referee was 90 minutes.",
             "Tip: keep your reminders set for the morning.",
+            "I remember that trip!",
+            "I remember your dog Rex!",
+            "I've cleared that up below.",
             "That item added last week is still on your list.",
             "I've cleared up the confusion: the event is on Saturday.",
         ],
@@ -113,6 +125,10 @@ internal class UnexecutedDataChangeTest {
             "You asked me to say \"I've saved that\".",
             "Kiwis saved the forest birds from extinction.",
             "Your birthday is saved as 12 March, from what you told me earlier.",
+            "Yes, your dog's name is saved as Rex.",
+            "I remember that trip!",
+            "I remember your dog Rex!",
+            "I've cleared that up below.",
         ],
     )
     fun `offers, questions, negations, quotes and recall are not claims`(reply: String) {
@@ -143,6 +159,17 @@ internal class UnexecutedDataChangeTest {
     @ValueSource(
         strings = [
             "Tidy up this paragraph.",
+            "how do I set an alarm on my phone?",
+            "do you remember my dog's name?",
+            "Remember when we went to Rotorua? It was so fun",
+            "Can you rewrite this email and remove the jargon from it?",
+            "How do timers work in Kotlin coroutines? Show me how to create a timer",
+            "It's my birthday today!",
+            "My birthday party was great",
+            "Edit this note so it sounds more formal",
+            "Remove the duplicates from this list",
+            "I always forget my keys, any tips",
+            "Save me some time and summarise this article",
             "Summarise the history of the ballot.",
             "Add the flour to the bowl.",
             "What's the capital of New Zealand?",
@@ -203,5 +230,23 @@ internal class UnexecutedDataChangeTest {
         val reply = "Kiwis are flightless birds native to New Zealand."
         assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false))
         assertEquals(ordinaryTurn, ordinaryTurn)
+    }
+
+    @ParameterizedTest(name = "affirmative to an honest offer: \"{0}\"")
+    @ValueSource(strings = ["yes", "yes please", "Yeah, do it", "yep go ahead", "Sure."])
+    fun `a yes to an honest offer opens the check`(userTurn: String) {
+        assertTrue(userAskedForDataChange(userTurn, UnexecutedDataChange.FORGET.honestReply))
+    }
+
+    @ParameterizedTest(name = "not an affirmative: \"{0}\"")
+    @ValueSource(strings = ["no thanks", "yes, and also tell me the weather", "what is the capital of NZ?"])
+    fun `other replies to an honest offer do not open the check`(userTurn: String) {
+        assertFalse(userAskedForDataChange(userTurn, UnexecutedDataChange.SAVE.honestReply))
+    }
+
+    @Test
+    fun `a yes after an ordinary assistant reply does not open the check`() {
+        assertFalse(userAskedForDataChange("yes please", "Here is the weather for Wellington."))
+        assertFalse(userAskedForDataChange("yes please", null))
     }
 }
