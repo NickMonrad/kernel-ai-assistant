@@ -186,9 +186,10 @@ class InflectMicroVoiceOutputController @Inject constructor(
     override fun stop() {
         stopped = true
         playbackGeneration.incrementAndGet()
+        // Silence first: the audible cut must not wait on the reply's teardown or on the synthesis producer (#2894).
+        sink.silenceActive()
         runner?.cancel()
         activeReply.getAndSet(null)?.abort()
-        sink.silenceActive()
         releaseAudioFocus()
     }
 

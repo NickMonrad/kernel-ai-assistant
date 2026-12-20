@@ -79,22 +79,33 @@ internal fun startVoicePcmTrack(track: AudioTrack, pitch: Float) {
     }
 }
 
-/** Writes [samples] in blocks and stops early once [shouldContinue] is false. [gain] is applied with clamping. */
+/**
+ * Writes [samples] in blocks and stops once [shouldContinue] is false. [gain] is applied with clamping.
+ *
+ * Writes are non-blocking (#2894). A blocking write on a track that a stop has paused waits for room that never comes,
+ * so the playback thread stayed parked in the write for seconds after Stop and the reply never reached its end. Here a
+ * full track returns 0 and the loop re-checks [shouldContinue] before it retries, so a stop ends the writer within
+ * [WRITE_RETRY_MS].
+ */
 internal fun writeVoicePcm(track: AudioTrack, samples: FloatArray, gain: Float, shouldContinue: () -> Boolean) {
     val scratch = if (gain != 1.0f) FloatArray(AUDIO_CHUNK_FLOATS) else null
     var offset = 0
     while (offset < samples.size && shouldContinue()) {
-        val end = minOf(offset + AUDIO_CHUNK_FLOATS, samples.size)
-        val length = end - offset
-        if (scratch != null) {
+        val length = minOf(AUDIO_CHUNK_FLOATS, samples.size - offset)
+        val written = if (scratch != null) {
             for (index in 0 until length) {
                 scratch[index] = (samples[offset + index] * gain).coerceIn(-1.0f, 1.0f)
             }
-            track.write(scratch, 0, length, AudioTrack.WRITE_BLOCKING)
+            track.write(scratch, 0, length, AudioTrack.WRITE_NON_BLOCKING)
         } else {
-            track.write(samples, offset, length, AudioTrack.WRITE_BLOCKING)
+            track.write(samples, offset, length, AudioTrack.WRITE_NON_BLOCKING)
         }
-        offset = end
+        when {
+            // A negative count is an AudioTrack error code (for example a dead track): nothing more can be written.
+            written < 0 -> return
+            written == 0 -> Thread.sleep(WRITE_RETRY_MS)
+            else -> offset += written
+        }
     }
 }
 
@@ -108,7 +119,8 @@ internal fun drainVoicePcmTrack(track: AudioTrack, shouldContinue: () -> Boolean
     val latencyFrames =
         (track.sampleRate.toLong() * audioTrackLatencyMs(track).coerceIn(0, 400) / 1000L).toInt()
     if (latencyFrames > 0 && shouldContinue()) {
-        track.write(FloatArray(latencyFrames), 0, latencyFrames, AudioTrack.WRITE_BLOCKING)
+        // Non-blocking, like the speech writes: a stop during the padding must not park the playback thread (#2894).
+        writeVoicePcm(track, FloatArray(latencyFrames), gain = 1.0f, shouldContinue = shouldContinue)
     }
     track.stop()
     while (shouldContinue() && track.playState != AudioTrack.PLAYSTATE_STOPPED) {
@@ -134,6 +146,8 @@ internal fun fadeOutAndDiscard(track: AudioTrack) {
 
 private const val FADE_OUT_MS = 30L
 private const val AUDIO_CHUNK_FLOATS = 2048
+/** Pause between retries when the track has no room (#2894); a stop is seen within this time. */
+private const val WRITE_RETRY_MS = 5L
 
 private fun audioTrackLatencyMs(track: AudioTrack): Int = try {
     AudioTrack::class.java.getMethod("getLatency").invoke(track) as? Int ?: 0

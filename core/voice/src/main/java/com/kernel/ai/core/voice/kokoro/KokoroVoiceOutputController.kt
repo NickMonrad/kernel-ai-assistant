@@ -355,8 +355,9 @@ class KokoroVoiceOutputController internal constructor(
     override fun stop() {
         stopped = true
         playbackGeneration.incrementAndGet()
-        activeReply.getAndSet(null)?.abort()
+        // Silence first: the audible cut must not wait on the reply's teardown or on the synthesis producer (#2894).
         sink.silenceActive()
+        activeReply.getAndSet(null)?.abort()
         releaseAudioFocus()
     }
 
