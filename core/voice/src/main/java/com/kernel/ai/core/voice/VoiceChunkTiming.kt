@@ -16,16 +16,20 @@ internal enum class GapCause {
 
 /**
  * Attributes a playback gap before a chunk (#2839). Inputs:
- * - [readyBeforeGapStart]: the chunk was ready before playback ran out of audio, so the producer was not late;
- * - [textWaitMs] + [synthMs] below [gapMs]: the producer's own work does not cover the gap, so the rest is playback;
+ * - [readyBeforeGapStart]: the chunk was ready before playback ran out of audio, so the producer was not late: PLAYBACK;
+ * - [unexplained] = gap - (text wait + synthesis). PLAYBACK only when it is the largest of the three terms, so the
+ *   gap is charged to the consumer only when the producer's own work explains less than the other terms;
  * - otherwise the larger producer step is the cause; a tie goes to synthesis, the step the producer controls.
  * On Inflect, speech starts after the reply is complete, so [textWaitMs] is ~0 there (#2839).
  */
-internal fun attributeGap(gapMs: Long, textWaitMs: Long, synthMs: Long, readyBeforeGapStart: Boolean): GapCause = when {
-    readyBeforeGapStart -> GapCause.PLAYBACK
-    textWaitMs + synthMs < gapMs -> GapCause.PLAYBACK
-    textWaitMs > synthMs -> GapCause.TEXT
-    else -> GapCause.SYNTHESIS
+internal fun attributeGap(gapMs: Long, textWaitMs: Long, synthMs: Long, readyBeforeGapStart: Boolean): GapCause {
+    if (readyBeforeGapStart) return GapCause.PLAYBACK
+    val unexplained = gapMs - (textWaitMs + synthMs)
+    return when {
+        unexplained > textWaitMs && unexplained > synthMs -> GapCause.PLAYBACK
+        textWaitMs > synthMs -> GapCause.TEXT
+        else -> GapCause.SYNTHESIS
+    }
 }
 
 /** Producer-side timings of one chunk, plus what the consumer saw when it arrived (#2839). */

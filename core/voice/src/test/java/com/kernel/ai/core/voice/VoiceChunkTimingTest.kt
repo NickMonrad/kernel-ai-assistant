@@ -169,6 +169,20 @@ class VoiceChunkTimingTest {
             GapCause.PLAYBACK,
             attributeGap(gapMs = 1_789L, textWaitMs = 0L, synthMs = 100L, readyBeforeGapStart = false),
         )
+        // Unexplained 1800 - 300 = 1500 is the largest term: the remainder is playback.
+        assertEquals(
+            GapCause.PLAYBACK,
+            attributeGap(gapMs = 1_800L, textWaitMs = 0L, synthMs = 300L, readyBeforeGapStart = false),
+        )
+    }
+
+    @Test
+    fun `a text wait that explains most of the gap is text, not playback`() {
+        // Unexplained 1789 - 1600 = 189 is smaller than the 1500 ms text wait.
+        assertEquals(
+            GapCause.TEXT,
+            attributeGap(gapMs = 1_789L, textWaitMs = 1_500L, synthMs = 100L, readyBeforeGapStart = false),
+        )
     }
 
     @Test
