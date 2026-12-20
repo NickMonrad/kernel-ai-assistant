@@ -11,6 +11,11 @@ class NewConversationIdsTest {
     }
 
     @Test
+    fun `an empty first emission adds nothing, so a restored scroll position is kept`() {
+        assertEquals(emptySet<String>(), newConversationIds(previous = emptySet(), current = setOf("a", "b")))
+    }
+
+    @Test
     fun `a conversation created while the list was away is reported as new`() {
         assertEquals(setOf("new"), newConversationIds(previous = setOf("a", "b"), current = setOf("new", "a", "b")))
     }
