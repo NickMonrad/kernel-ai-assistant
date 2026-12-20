@@ -6825,6 +6825,14 @@ class QuickIntentRouter(
         if (RouterFrames.isNToMRecurring(clause)) return RouteResult.FallThrough(input = clause)
         // #2900 round 6: a midnight, midday or "in the morning" clock with no task is not read as one (it falls through).
         if (RouterFrames.isNToMJunkClock(clause)) return RouteResult.FallThrough(input = clause)
+        // #2907: an "N to M to <task>" to-form whose task joins an alarm or timer command falls through. The guard runs before the
+        // spoken-minute head reader, which otherwise takes the clock and drops the command.
+        if (RouterFrames.nToMToFormJoinsAlarm(clause)) return RouteResult.FallThrough(input = clause)
+        // #2907: "ten to 7 this evening to call mum" is read as its pm clock ("today at 6:50 pm"), the same reminder the digit form gives.
+        // A clock the day part does not place, or a task that joins a command, falls through.
+        RouterFrames.nToMDayPartClock(clause)?.let { dayPart ->
+            return dayPart.canonical?.let { remindFrameRoute(it) } ?: RouteResult.FallThrough(input = clause)
+        }
         if (RouterFrames.isBareForgetRemind(clause)) {
             val itemSlot = slotContract("add_reminder")["item"] ?: return null
             return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = emptyMap()), itemSlot)
