@@ -6209,7 +6209,9 @@ class ChatViewModel @Inject constructor(
         suppressVoiceOutputForCurrentResponse = true
         assistantSpeechJob?.cancel()
         assistantSpeechJob = null
-        voicePresynthesis.discard()
+        cancelThermalNotice()
+        // As stopChatSpeech: at CRITICAL heat a playing chunk keeps its session (#2579, H1).
+        if (thermalSpeechDrain) voicePresynthesis.discardKeepingPlayback() else voicePresynthesis.discard()
     }
 
     /** Releases the hold kept for a reply's speech. Called when that speech ends, fails, or stops. */

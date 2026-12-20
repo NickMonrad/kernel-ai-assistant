@@ -1386,4 +1386,26 @@ class ChatViewModelLockedActionTest {
 
         verify(exactly = 1) { voiceOutputController.stop() }
     }
+
+    @Test
+    fun `after a guarded stop the cancel line's end does not reopen the mic or speak a stale reply (#2858)`() = runTest(dispatcher) {
+        var micOpens = 0
+        LockedActionGate.install(locked = { lockedNow }, optIn = { optInNow }, openAnswerMic = { micOpens++; true })
+        val vm = cancelLineChat(spokenResponses = true)
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(LockedActionReplies.CANCELLED))
+        runCurrent()
+        val opensBefore = micOpens
+        clearMocks(voiceOutputController, voiceInputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+
+        assertEquals(opensBefore, micOpens, "the mic does not reopen after the cancel line")
+        verify(exactly = 0) { voiceOutputController.stop() }
+        coVerify(exactly = 0) { voiceInputController.startListening(any()) }
+        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+    }
 }
