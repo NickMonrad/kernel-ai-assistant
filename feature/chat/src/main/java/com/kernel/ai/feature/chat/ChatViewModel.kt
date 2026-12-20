@@ -939,10 +939,11 @@ class ChatViewModel @Inject constructor(
     init {
         // #2673: the lock-screen answer mic heard nothing for this chat's held action, so it is cancelled: say so.
         viewModelScope.launch {
-            LockedActionGate.unheardAnswers.collect { heldIn ->
-                if (heldIn == conversationId) {
+            LockedActionGate.unheardAnswers.collect { unheard ->
+                if (unheard.conversationId == conversationId) {
                     pendingVoiceReply = false
-                    endOpenQuestion(LockedActionReplies.CANCELLED)
+                    // #2858: the overlay speaks the cancel line itself when it closes; the chat only shows it.
+                    endOpenQuestion(LockedActionReplies.CANCELLED, speak = !unheard.overlaySpeaksCancel)
                 }
             }
         }
@@ -2981,11 +2982,11 @@ class ChatViewModel @Inject constructor(
     }
 
     /** #2079/#2413: the question ends with nothing acted on. Says [reply] and adds it to the chat. */
-    private fun endOpenQuestion(reply: String) {
+    private fun endOpenQuestion(reply: String, speak: Boolean = true) {
         pendingPlaceDidYouMean = null
         _voiceMode.value = null
         _voiceCaptureState.value = VoiceCaptureState.Idle
-        if (spokenResponsesEnabled) {
+        if (speak && spokenResponsesEnabled) {
             viewModelScope.launch { voiceOutputController.speak(VoiceSpeakRequest(reply)) }
         }
         conversationId?.let { id ->
@@ -6163,6 +6164,7 @@ class ChatViewModel @Inject constructor(
         _voiceMode.value = null
         speakMessageJob?.cancel()
         speakMessageJob = null
+        Log.d(TAG, "ChatViewModel: lifecycle stop screenOff=$screenOff")
         stopVoicePlayback(SpeechStopReason.BACKGROUND)
     }
 
@@ -6174,6 +6176,7 @@ class ChatViewModel @Inject constructor(
 
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
     fun stopVoicePlayback(reason: SpeechStopReason? = null, leaveHandoffAck: Boolean = false) {
+        Log.d(TAG, "ChatViewModel: stopVoicePlayback reason=$reason leaveHandoffAck=$leaveHandoffAck")
         if (!leaveHandoffAck) handoffAckMayBePlaying = false
         awaitingVoicePlaybackCompletion = false
         releaseReplySpeechHold()
@@ -6492,6 +6495,7 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        Log.d(TAG, "ChatViewModel: onCleared speaking=${_isSpeakingResponse.value}")
         EpisodicSweepActivity.chatClosed(this)
         greetingMatchGate.unregister(this)
         voicePresynthesis.discard()
