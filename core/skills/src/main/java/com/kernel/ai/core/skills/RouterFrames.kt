@@ -614,6 +614,8 @@ internal object RouterFrames {
             return RemindWhen(day, if (minute.isEmpty()) "$hour" else "$hour:$minute")
         }
         if (hour !in 1..11) return RemindWhen(day, null)
+        // "9 this arvo" is 9 pm or 9 am to a person: the afternoon band is not placeable past 8, so it asks (as the to-form does).
+        if ((part == "arvo" || part == "afternoon") && hour >= 9) return RemindWhen(day, null)
         val meridiem = if (part == "morning") "am" else "pm"
         return RemindWhen(day, "$hour${if (minute.isEmpty()) "" else ":$minute"}$meridiem")
     }
@@ -720,16 +722,28 @@ internal object RouterFrames {
      */
     private val REMIND_AT_TASK_RE = Regex(
         """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
-            """((?:at|by)\s+(?:(?:quarter|half)\s+(?:to|past)\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
-            """|\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD_ALT)""" +
-            """(?:\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|night)|\s+tonight)?)""" +
-            """\s+(?!(?:to|that|on|past|actually|i\s+mean|sorry|scratch\s+that|make\s+that|no\s+(?:actually|sorry|i\s+mean)|""" +
-            """in\s+(?:the\s+)?(?:morning|afternoon|evening|arvo|night)|minutes?|mins?|hours?|hrs?|seconds?|secs?|o['’]?clock|today|tomorrow|tonight|""" +
-            """(?:this\s+)?(?:morning|afternoon|evening|arvo|night)|""" +
-            """(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\b)""" +
-            """(\S.*)$""",
+            """(""" +
+            """(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+""" +
+            """(?:""" +
+            """(?:quarter|half)\s+(?:to|past)\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
+            """|half\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
+            """|\d{1,2}(?:[:.]\d{2}|\s\d{2}\b)?(?:\s*[ap]\.?m\b\.?)?(?:\s+o['’]?clock\b)?""" +
+            """|(?:noon|midday|midnight|$CLOCK_HOUR_WORD_ALT)\b""" +
+            """)""" +
+            """(?:\s+(?:at\s+)?(?:this\s+)?(?:morning|afternoon|evening|arvo|night)\b|\s+tonight\b)?""" +
+            """)""" +
+            """\s+(?!(?:""" + REMIND_TASK_STOP_ALT + """)\b|\d)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Words that cannot open a no-"to" reminder task: a day, a date, a duration, a recurrence, a correction or a second clock (#2863 round 2). */
+    private const val REMIND_TASK_STOP_ALT =
+        "to|that|on|past|at|by|in|for|from|every|each|daily|weekly|monthly|actually|i\\s+mean|sorry|scratch|make|no|or|and|ish|" +
+            "o['’]?clock|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|months?|years?|today|tomorrow|tonight|christmas|weekend|" +
+            "the|this|next|last|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|morning|afternoon|evening|arvo|night|midday|noon|midnight|" +
+            "monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|" +
+            "am|pm|a\\.m|p\\.m|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|" +
+            "january|february|march|april|june|july|august|september|october|november|december"
 
     /**
      * #2863: a task that joins a command ("and turn on the torch", "and set a timer") or holds a second clock ("at 6") is not read
@@ -742,7 +756,33 @@ internal object RouterFrames {
     fun remindAtTask(clause: String): RemindClause? {
         val text = clause.replace('’', '\'').replace('‘', '\'').trim()
         val m = REMIND_AT_TASK_RE.matchEntire(text) ?: return null
-        return RemindClause(whenText = m.groupValues[1].trim(), payload = m.groupValues[2].trim())
+        val task = m.groupValues[2].trim()
+        // A task with its own "to" is not read here: the router never guesses where a second clause starts.
+        if (THAT_TASK_TO_RE.containsMatchIn(task)) return null
+        return RemindClause(whenText = m.groupValues[1].trim(), payload = task)
+    }
+
+    private val REMIND_LEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(.+?)[\s.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A "remind me <when>" with no task ("remind me at 9am"): the when, or null. The reminder asks for its item. */
+    fun remindTimeOnly(clause: String): String? {
+        val when_ = REMIND_LEAD_RE.matchEntire(clause.replace('’', '\'').trim())?.groupValues?.get(1)?.trim() ?: return null
+        return when_.takeIf { REMIND_WHEN_WHOLE_RE.matches(it) }
+    }
+
+    /** A "remind me" turn that names a clock or a day ("at", "by", "on", a day, a number): never an alarm, so it falls through when unread. */
+    private val REMIND_CLOCK_LEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\b.*\b(?:at|by|on|tomorrow|today|tonight|noon|midday|midnight|lunch|\d+)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A clock lead with no "to" head: a to-form is left to the router's existing reads, so only a bare task falls through. */
+    fun isRemindClockLead(clause: String): Boolean {
+        val text = clause.replace('’', '\'')
+        return REMIND_CLOCK_LEAD_RE.containsMatchIn(text) && !THAT_TASK_TO_RE.containsMatchIn(text)
     }
 
     /** The spoken hour of a clock idiom: one to twelve. "thirteen" and up are not clock hours (#2856). */

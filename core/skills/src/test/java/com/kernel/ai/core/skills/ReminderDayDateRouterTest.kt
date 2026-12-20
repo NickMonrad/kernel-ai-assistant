@@ -106,10 +106,10 @@ class ReminderDayDateRouterTest {
     }
 
     @Test
-    fun `tomorrow at 2 is still 14 00 and still the alarm route`() {
+    fun `tomorrow at 2 is still 14 00 and still a reminder, never an alarm`() {
         val result = QuickIntentRouter(clock = { monday10 }).route("remind me tomorrow at 2")
-        val intent = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result).intent
-        assertEquals("set_alarm", intent.intentName)
+        val intent = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result).intent
+        assertEquals("add_reminder", intent.intentName)
         assertEquals("14:00", intent.params["time"])
         assertEquals("tomorrow", intent.params["day"])
     }
@@ -134,9 +134,11 @@ class ReminderDayDateRouterTest {
     }
 
     @Test
-    fun `this monday at 9 with no task falls through to the model, not to a silent day`() {
+    fun `this monday at 9 with no task asks what to remind, not a silent day`() {
         val result = QuickIntentRouter(clock = { monday10 }).route("remind me this Monday at 9")
-        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result)
+        val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
+        assertEquals("add_reminder", slot.intent.intentName)
+        assertEquals("item", slot.missingSlot.name)
     }
 
     @Test

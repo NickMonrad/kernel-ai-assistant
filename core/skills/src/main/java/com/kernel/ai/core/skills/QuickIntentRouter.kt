@@ -6808,6 +6808,16 @@ class QuickIntentRouter(
      * X"). X is never run. A time inside X stays in X when X is a clock command, and the reminder then asks its own time.
      * Null when no remind head starts the clause, or when the task is empty (the older forget rewrites handle that).
      */
+    /**
+     * #2863: a "remind me" turn with no "to" head (remindClause read nothing). A time and a task are a reminder with the task kept
+     * verbatim; a time alone asks the task; a clock or day the router cannot place falls through. Never an alarm.
+     */
+    private fun remindNoToRoute(clause: String): RouteResult? {
+        RouterFrames.remindAtTask(clause)?.let { return remindAtTaskRoute(it, clause) }
+        RouterFrames.remindTimeOnly(clause)?.let { return whenItemRoute(it, "", clause) }
+        return if (RouterFrames.isRemindClockLead(clause)) RouteResult.FallThrough(input = clause) else null
+    }
+
     private fun remindFrameRoute(clause: String): RouteResult? {
         if (RouterFrames.isBareForgetRemind(clause)) {
             val itemSlot = slotContract("add_reminder")["item"] ?: return null
@@ -6833,9 +6843,7 @@ class QuickIntentRouter(
             val missing = missingRequiredSlot(slotContract("add_reminder"), params)
             return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
         }
-        // #2863: "remind me at <time> [<day part>] <task>" with no "to" is a reminder, never an alarm. The task is the item.
-        RouterFrames.remindAtTask(clause)?.let { return remindAtTaskRoute(it, clause) }
-        val parts = RouterFrames.remindClause(clause) ?: return null
+        val parts = RouterFrames.remindClause(clause) ?: return remindNoToRoute(clause)
         // #2803: "remind me <when> that S" is always a reminder, never a command: S is the item, and the when gives the time.
         if (parts.verbatim) return thatRemindRoute(parts, clause)
         if (parts.payload.isEmpty()) return null
