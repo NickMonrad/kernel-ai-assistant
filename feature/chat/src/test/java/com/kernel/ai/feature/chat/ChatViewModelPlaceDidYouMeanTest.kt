@@ -347,6 +347,28 @@ class ChatViewModelPlaceDidYouMeanTest {
     }
 
     @Test
+    fun `#2876 a classifier offer that a meal planner turn leaves open never runs on a later yes`() = runTest(dispatcher) {
+        classifierOfferFor("turn on the flashlight")
+        every { router.route("plan my meals for the week") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // Turn N: the classifier offers the flashlight and holds it for a yes.
+        send(vm, "turn on the flashlight")
+        advanceUntilIdle()
+        // Turn N+1: the meal planner starts and answers the turn. The planner session is not active afterwards.
+        send(vm, "plan my meals for the week")
+        advanceUntilIdle()
+        // Turn N+2: a yes with no planner session open must not run the offer from turn N.
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Any?>(), runIntentNames())
+    }
+
+    @Test
     fun `#2876 a classifier offer then yes still runs the offered intent`() = runTest(dispatcher) {
         classifierOfferFor("turn on the flashlight")
         val vm = createViewModel()

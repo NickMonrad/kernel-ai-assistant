@@ -3743,6 +3743,10 @@ class ChatViewModel @Inject constructor(
                 !framedRoute &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
+                // #2876: the planner turn returns before the non-affirmation clear below, so an offer left from an
+                // earlier turn would survive the session and run on a later yes. Clear it here, with the forget hold.
+                pendingConfirmationIntent = null
+                forgetMemoryPending?.clear()
                 // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
                 if (refuseModelTurnForHeat(convId)) return@launch
                 if (!inferenceEngine.isReady.value) {
@@ -3775,8 +3779,9 @@ class ChatViewModel @Inject constructor(
                 val question = placeDidYouMeanQuestionFor(mealPlannerRoute, text)
                 if (question != null) {
                     pendingPlaceDidYouMean = question
-                    // #2876: this turn returns before the non-affirmation clear below, so a classifier offer
-                    // left from an earlier turn would survive into the yes that answers this question. Only one question is open.
+                    // #2876: this turn returns before the non-affirmation clear below, so a classifier
+                    // offer left from an earlier turn would survive into the yes that answers this question.
+                    // Only one question is open.
                     pendingConfirmationIntent = null
                     forgetMemoryPending?.clear()
                     appendAssistantMessage(convId, question.prompt, shouldIndex = false)
