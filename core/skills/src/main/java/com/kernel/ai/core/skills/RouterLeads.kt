@@ -150,6 +150,44 @@ object RouterLeads {
      */
     fun stripTrailingPolite(text: String): String = stripTrailing(text, TRAILING_POLITE_RE)
 
+    /**
+     * #2831: whitespace directly before the final sentence punctuation is not part of the words. "add milk to my shopping list ."
+     * is "add milk to my shopping list.". Applied once, at the router's entry, so no pattern needs its own space rule. Only the
+     * space goes: the words and any inner punctuation stay ("7 p.m. ." becomes "7 p.m.").
+     */
+    fun stripSpaceBeforeFinalPunctuation(text: String): String {
+        // A linear scan, not a regex: a run of spaces before a non-punctuation end must not backtrack (#1968 style input).
+        var words = text.length
+        while (words > 0 && text[words - 1].isWhitespace()) words--
+        var stops = words
+        while (stops > 0 && text[stops - 1] in SENTENCE_PUNCTUATION) stops--
+        if (stops == words) return text
+        var gap = stops
+        while (gap > 0 && text[gap - 1].isWhitespace()) gap--
+        return text.substring(0, gap) + text.substring(stops)
+    }
+
+    private const val SENTENCE_PUNCTUATION = ".!?"
+
+    /** An "a.m." or "p.m." keeps its full stop: that stop is part of the time. */
+    private val TIME_ABBREVIATION_END_RE = Regex("""\b[ap]\.m\.$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2831: a slot value is not a sentence, so trailing sentence punctuation is not part of it ("Christmas?" is "Christmas").
+     * A value that is only punctuation is kept. A dictated payload ([PAYLOAD_SLOTS]) keeps its own punctuation.
+     */
+    fun stripSlotPunctuation(value: String): String {
+        if (TIME_ABBREVIATION_END_RE.containsMatchIn(value.trim())) return value
+        val words = value.trimEnd()
+        var stops = words.length
+        while (stops > 0 && words[stops - 1] in SENTENCE_PUNCTUATION) stops--
+        if (stops == words.length) return value
+        return words.substring(0, stops).trimEnd().ifEmpty { value }
+    }
+
+    /** Slots that hold dictated text (a message body, note or memory). Their punctuation is the user's words. */
+    val PAYLOAD_SLOTS: Set<String> = setOf("content", "message", "body", "note", "subject")
+
     private fun stripTrailing(text: String, signOffRe: Regex): String {
         var current = text
         while (true) {
