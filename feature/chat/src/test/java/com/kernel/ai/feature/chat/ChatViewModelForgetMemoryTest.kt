@@ -529,4 +529,67 @@ class ChatViewModelForgetMemoryTest {
 
         assertEquals(listOf("core-4"), deletedIds)
     }
+
+    /** #2865: a stalled partial heard while the forget question is open; it answers only as a yes, a no or a choice. */
+    private suspend fun TestScope.sayPromotedPartial(vm: ChatViewModel, text: String) {
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L, fromPartial = true))
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `#2865 a promoted yes to the forget question deletes the memory it named`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        sayPromotedPartial(vm, "yes")
+
+        assertEquals(listOf("core-1"), deletedIds)
+    }
+
+    @Test
+    fun `#2865 a promoted no to the forget question clears the hold and deletes nothing`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+
+        sayPromotedPartial(vm, "no")
+
+        assertFalse(forgetPending.isAwaitingConfirmation())
+        assertEquals(emptyList<String>(), deletedIds)
+    }
+
+    @Test
+    fun `#2865 a promoted the first to a which-one forget question deletes only that memory`() = runTest(dispatcher) {
+        memories = listOf(
+            ForgetMemoryCandidate("core-3", "Nick likes tea", isCore = true),
+            ForgetMemoryCandidate("core-4", "Nick likes coffee", isCore = true),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that Nick likes")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        sayPromotedPartial(vm, "the first")
+
+        assertEquals(listOf("core-3"), deletedIds)
+    }
+
+    @Test
+    fun `#2865 a promoted cut-off command while the forget question is open deletes nothing and re-prompts`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        sayPromotedPartial(vm, "Add flower")
+
+        assertEquals(emptyList<String>(), deletedIds)
+        assertEquals(emptyList<Map<String, String>>(), confirmCalls())
+        assertTrue(forgetPending.isAwaitingConfirmation())
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
 }

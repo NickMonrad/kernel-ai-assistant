@@ -234,6 +234,24 @@ class SelectableVoiceInputControllerTest {
     }
 
     @Test
+    fun `#2865 a short-answer start reaches native with the flag set and a plain start without it`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.AndroidNative)
+        every { recognitionSupport.getCaptureAvailability() } returns nativeAvailability(onDevice = true)
+        coEvery { nativeAndroidVoiceInputController.startListening(any(), any(), any(), any(), any()) } returns
+            VoiceInputStartResult.Started(1L)
+
+        controller().startListening(VoiceCaptureMode.Command, onSessionAdmitted = {}, shortAnswer = true)
+        controller().startListening(VoiceCaptureMode.Command, onSessionAdmitted = {}, shortAnswer = false)
+
+        coVerify(exactly = 1) {
+            nativeAndroidVoiceInputController.startListening(VoiceCaptureMode.Command, any(), any(), any(), true)
+        }
+        coVerify(exactly = 1) {
+            nativeAndroidVoiceInputController.startListening(VoiceCaptureMode.Command, any(), any(), any(), false)
+        }
+    }
+
+    @Test
     fun `release Android native does not fall back when native cannot start`() = runTest(dispatcher) {
         selectEngine(VoiceInputEngine.AndroidNative)
         every { voiceInputPreferences.allowsSherpaRuntime() } returns false
