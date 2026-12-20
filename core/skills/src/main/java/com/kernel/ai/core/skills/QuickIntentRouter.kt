@@ -6823,6 +6823,8 @@ class QuickIntentRouter(
     private fun remindFrameRoute(clause: String): RouteResult? {
         // #2900: a recurring "N to M" clock has no recurrence slot: it is not guessed as one time.
         if (RouterFrames.isNToMRecurring(clause)) return RouteResult.FallThrough(input = clause)
+        // #2900 round 6: a midnight, midday or "in the morning" clock with no task is not read as one (it falls through).
+        if (RouterFrames.isNToMJunkClock(clause)) return RouteResult.FallThrough(input = clause)
         if (RouterFrames.isBareForgetRemind(clause)) {
             val itemSlot = slotContract("add_reminder")["item"] ?: return null
             return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = emptyMap()), itemSlot)

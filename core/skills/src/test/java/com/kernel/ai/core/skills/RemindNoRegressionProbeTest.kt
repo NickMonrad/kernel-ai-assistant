@@ -27,7 +27,8 @@ class RemindNoRegressionProbeTest {
         for (line in text.lines()) {
             if (line.isBlank() || line.startsWith("#")) continue
             val cols = line.split("\t")
-            val (phrase, intended, mainRoute, branchRoute) = cols
+            check(cols.size == 5) { "row has ${cols.size} columns, expected 5: ${cols[0]}" }
+            val (phrase, intended, mainRoute, _, branchRoute) = cols
             // 1: an intended change; 2: a known wrong main answer, a snapshot of this branch's route. Both pin the branch route.
             val expected = if (intended == "1" || intended == "2") branchRoute else mainRoute
             rows++
