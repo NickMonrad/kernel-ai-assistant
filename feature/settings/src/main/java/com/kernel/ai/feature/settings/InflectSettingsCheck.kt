@@ -8,12 +8,14 @@ import com.kernel.ai.core.voice.InflectMicroVoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
-import com.kernel.ai.core.voice.kokoro.KokoroCheckProgress
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMEOUT_MS
 import com.kernel.ai.core.voice.voiceSpeedCheckLock
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,8 +24,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+
+/** What every Voice screen shows for the Settings check (#2840). */
+sealed interface InflectSettingsCheckStatus {
+    data object Idle : InflectSettingsCheckStatus
+    data class Running(val run: Int, val runs: Int) : InflectSettingsCheckStatus
+    /** [INFLECT_CHECK_TIMEOUT_MS] has passed since the check started, whoever is watching. The check may still be stuck. */
+    data object TimedOut : InflectSettingsCheckStatus
+}
 
 /**
  * The Settings Inflect check (#2840), owned by the app rather than a screen. It runs on an app-lifetime scope, so leaving
@@ -44,9 +55,9 @@ class InflectSettingsCheck @Inject constructor(
     /** Callers that joined the check and have not yet applied its result (or given up). Guarded by [lock]. */
     private var waiters = 0
 
-    private val _progress = MutableStateFlow<KokoroCheckProgress?>(null)
-    /** Progress of the running check: null when none runs. */
-    val progress: StateFlow<KokoroCheckProgress?> = _progress.asStateFlow()
+    private val _status = MutableStateFlow<InflectSettingsCheckStatus>(InflectSettingsCheckStatus.Idle)
+    /** Shared by every screen: the time limit is kept here, so a screen opened during a stall sees the timeout too. */
+    val status: StateFlow<InflectSettingsCheckStatus> = _status.asStateFlow()
 
     private val _stage = MutableStateFlow("idle")
     /** Where the running check is, for the timeout log. */
@@ -59,10 +70,18 @@ class InflectSettingsCheck @Inject constructor(
         if (running != null) {
             running
         } else {
-            _progress.value = KokoroCheckProgress(0, KOKORO_SPEED_TEST_RUNS)
+            _status.value = InflectSettingsCheckStatus.Running(0, KOKORO_SPEED_TEST_RUNS)
             val work = scope.async { runCheck() }
             inflight = work
+            // The bound is counted from the start, not from any screen's tap, so a stuck check reads as timed out everywhere.
+            val timer = scope.launch {
+                delay(INFLECT_CHECK_TIMEOUT_MS)
+                synchronized(lock) {
+                    if (!work.isCompleted) _status.value = InflectSettingsCheckStatus.TimedOut
+                }
+            }
             work.invokeOnCompletion {
+                timer.cancel()
                 // Frees the runner here when nobody is still waiting for the result.
                 val unused = synchronized(lock) { waiters == 0 }
                 if (unused) scope.launch { unloadIfUnused() }
@@ -90,7 +109,10 @@ class InflectSettingsCheck @Inject constructor(
                 ChatModelLoadResult.Loaded -> {
                     _stage.value = "measuring"
                     Log.i(TAG, "Inflect check: chat model ready; measuring")
-                    inflectController.measureSpeed { run, runs -> _progress.value = KokoroCheckProgress(run, runs) }
+                    inflectController.measureSpeed { run, runs ->
+                        // A timed-out check keeps its TimedOut status; only a running check reports progress.
+                        _status.update { if (it is InflectSettingsCheckStatus.Running) InflectSettingsCheckStatus.Running(run, runs) else it }
+                    }
                 }
                 ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                 is ChatModelLoadResult.Failed -> {
@@ -101,7 +123,7 @@ class InflectSettingsCheck @Inject constructor(
         }
     } finally {
         _stage.value = "done"
-        _progress.value = null
+        _status.value = InflectSettingsCheckStatus.Idle
     }
 
     private suspend fun unloadIfUnused() {

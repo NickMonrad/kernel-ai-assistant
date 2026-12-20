@@ -457,15 +457,19 @@ class VoiceViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            // The Settings Inflect check, possibly started by an earlier screen (#2840): a reopened card shows it running.
-            inflectSettingsCheck.progress.collect { progress ->
+            // The Settings Inflect check, possibly started by an earlier screen (#2840): a reopened card shows it running,
+            // and a check past its bound shows the retry, whichever screen started it.
+            inflectSettingsCheck.status.collect { status ->
                 _uiState.update { state ->
-                    when {
-                        progress != null && state.inflectSpeed !is KokoroSpeedUiState.CannotRun ->
-                            state.copy(inflectSpeed = KokoroSpeedUiState.Checking(progress.run, progress.runs))
-                        progress == null && state.inflectSpeed is KokoroSpeedUiState.Checking && !autoInflectCheckShown ->
-                            state.copy(inflectSpeed = KokoroSpeedUiState.Idle)
-                        else -> state
+                    when (status) {
+                        is InflectSettingsCheckStatus.Running ->
+                            if (state.inflectSpeed is KokoroSpeedUiState.CannotRun) state
+                            else state.copy(inflectSpeed = KokoroSpeedUiState.Checking(status.run, status.runs))
+                        InflectSettingsCheckStatus.TimedOut ->
+                            state.copy(inflectSpeed = KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE))
+                        InflectSettingsCheckStatus.Idle ->
+                            if (state.inflectSpeed is KokoroSpeedUiState.Checking && !autoInflectCheckShown) state.copy(inflectSpeed = KokoroSpeedUiState.Idle)
+                            else state
                     }
                 }
             }

@@ -295,6 +295,11 @@ class VoiceViewModelTest {
         coVerify(exactly = 1) { androidTextToSpeechController.stop() }
     }
 
+    /** One app-wide check per test: a reopened screen shares it, as the app's singleton does (#2840). */
+    private val inflectSettingsCheck: InflectSettingsCheck by lazy {
+        InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController)
+    }
+
     private fun newViewModel() = VoiceViewModel(
         androidNativeRecognitionSupport,
         voiceInputPreferences,
@@ -316,7 +321,7 @@ class VoiceViewModelTest {
         kokoroSpeedCheckCache,
         kokoroAutoCheck,
         inflectMicroAutoCheck,
-        InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+        inflectSettingsCheck,
     )
 
     @BeforeEach
@@ -484,7 +489,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -526,7 +531,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -568,7 +573,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -683,7 +688,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -726,7 +731,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1091,7 +1096,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1458,7 +1463,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1517,7 +1522,7 @@ class VoiceViewModelTest {
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
             inflectMicroAutoCheck,
-            InflectSettingsCheck(voiceOutputPreferences, chatModelLoader, inflectMicroVoiceOutputController),
+            inflectSettingsCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1939,6 +1944,39 @@ class VoiceViewModelTest {
         coEvery { chatModelLoader.ensureLoaded() } coAnswers {
             withContext(NonCancellable) { gate.await() }
         }
+    }
+
+    @Test
+    fun `a screen reopened during a stuck check shows the retry at the bound, and a tap does not start a second load (#2840)`() = runTest {
+        inflectReadyForCheck()
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS + 1)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.viewModelScope.cancel()
+
+        // The user comes back while the native load is still stuck: the new screen must not say "Getting ready".
+        viewModel = newViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE, null),
+            viewModel.uiState.value.inflectSpeed,
+        )
+
+        // Check again on the reopened screen joins the stuck check: no second load, and it ends at its own bound.
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS + 1)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE, null),
+            viewModel.uiState.value.inflectSpeed,
+        )
+        coVerify(exactly = 1) { chatModelLoader.ensureLoaded() }
+
+        // Release the stuck load so the shared lock is free for later tests.
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
     }
 
     @Test
