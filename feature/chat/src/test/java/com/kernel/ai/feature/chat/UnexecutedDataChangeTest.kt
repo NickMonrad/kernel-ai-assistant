@@ -356,4 +356,64 @@ internal class UnexecutedDataChangeTest {
             unexecutedDataChange("Got it \u2014 I've made a note that your birthday is 12 March.", userAskedForDataChange = true),
         )
     }
+
+    @ParameterizedTest(name = "a general data noun does not open a bare object: \"{0}\" after \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "'delete that', 'Here are some fun facts about kiwi birds: they cannot fly.'",
+        "'forget it', 'Here are some baby names: Aroha, Ihaia and Kahu.'",
+        "'remove that', 'Recipe for pancakes. Notes: use fresh eggs.'",
+        "'forget it', 'The All Blacks hold several world records.'",
+    )
+    fun `a data noun with no possessive does not open the bare-object gate`(userTurn: String, previous: String) {
+        assertFalse(userAskedForDataChange(userTurn, previous), "Expected the gate closed for '$userTurn'")
+        assertEquals(
+            "Sure, I've removed that. Here's a shorter version.",
+            replyWithoutUnexecutedChange(
+                "Sure, I've removed that. Here's a shorter version.",
+                userAskedForDataChange = userAskedForDataChange(userTurn, previous),
+                toolRanThisTurn = false,
+            ),
+        )
+    }
+
+    @ParameterizedTest(name = "a possessive recall still opens the bare-object gate: \"{0}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "'forget that', 'Your test pet''s name is Rex.'",
+        "'forget that', 'Your birthday is 12 March.'",
+    )
+    fun `a possessive recall still opens the bare-object gate`(userTurn: String, previous: String) {
+        assertTrue(userAskedForDataChange(userTurn, previous))
+        assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange("Done, I've forgotten it.", userAskedForDataChange = true))
+    }
+
+    @Test
+    fun `an offer question about anything else is not a closing readback`() {
+        assertNull(
+            unexecutedDataChange(
+                "Bread and eggs are on your shopping list right now. Should I add milk, or anything else?",
+                userAskedForDataChange = true,
+            ),
+        )
+        assertNull(
+            unexecutedDataChange("Eggs are on your list. Do you need anything else for now?", userAskedForDataChange = true),
+        )
+        assertNull(
+            unexecutedDataChange(
+                "Right now, bread and eggs are on your shopping list. Anything else to add?",
+                userAskedForDataChange = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `a done or now readback with a closing anything else question is swapped`() {
+        assertEquals(
+            UnexecutedDataChange.ADD,
+            unexecutedDataChange("Done, milk is on your shopping list. Anything else I can help with?", userAskedForDataChange = true),
+        )
+        assertEquals(
+            UnexecutedDataChange.ADD,
+            unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = true),
+        )
+    }
 }

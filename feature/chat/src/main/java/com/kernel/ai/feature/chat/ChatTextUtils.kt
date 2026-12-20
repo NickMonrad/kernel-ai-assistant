@@ -835,8 +835,9 @@ internal fun userAskedForDataChange(userText: String, previousAssistantReply: St
 
 /** Words in an earlier assistant reply that show a saved memory, list item, reminder or alarm was in play. */
 private val MEMORY_MENTION = Regex(
-    """\b(?:memory|memories|saved|remembered|noted|list|reminders?|alarms?|timers?|names?|birthdays?|anniversar(?:y|ies)|""" +
-        """pets?|partners?|preferences?|contacts?|tasks?|facts?|records?|notes?)\b""",
+    """\b(?:memory|memories|saved|remembered|noted|list|reminders?|alarms?|timers?)\b|""" +
+        """\b(?:your|my)\b(?:\s+[a-z']+){0,2}\s+(?:names?|birthdays?|anniversar(?:y|ies)|pets?|partners?|preferences?|""" +
+        """contacts?|tasks?|facts?|records?|notes?)\b""",
 )
 
 /**
@@ -897,9 +898,11 @@ private val UNEXECUTED_CHANGE_EXCLUSIONS = Regex(
         """\b(?:haven't|hasn't|hadn't|didn't|don't|doesn't|isn't|aren't|wasn't|weren't|can't|couldn't|cannot|not|never)\b""",
 )
 
-private val READBACK_DONE = Regex("""\b(?:done|now)\b""")
+// "now" counts as a readback word unless it is "right now" or "for now".
+private val READBACK_DONE = Regex("""\bdone\b|(?<!right )(?<!for )\bnow\b""")
 private val READBACK_CLAIM = Regex("""\b(?:is|are) (?:now )?on (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b""")
-private val CLOSING_ANYTHING_ELSE = Regex("""\banything (?:else|more)\b""")
+// A bare closing question ("Anything else I can help with?"), not an offer ("Should I add milk, or anything else?").
+private val CLOSING_ANYTHING_ELSE = Regex("""^(?!.*\b(?:should i|want me|do you want)\b)(?:is there )?anything (?:else|more)\b[^?]*\?$""")
 
 private val SENTENCE_BOUNDARY = Regex("(?<=[.!?\\n])")
 private val QUOTED_TEXT = Regex("[\"“”]")
