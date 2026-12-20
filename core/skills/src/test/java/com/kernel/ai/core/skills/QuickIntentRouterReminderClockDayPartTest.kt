@@ -224,4 +224,30 @@ class QuickIntentRouterReminderClockDayPartTest {
         assertEquals("17:30", reminderParams("remind me at half five tonight to call mum")["time"])
         assertEquals("17:30", reminderParams("remind me at half five this arvo to call mum")["time"])
     }
+
+    /** #2856 review round 2: the arvo band runs to quarter to 7 (18:45), digits and words alike. */
+    @Test
+    fun `quarter to seven this arvo is 18 45 by digit and by word, with full params`() {
+        for (phrase in listOf(
+            "remind me at quarter to seven this arvo to call mum",
+            "remind me at quarter to 7 this arvo to call mum",
+        )) {
+            val p = reminderParams(phrase)
+            assertEquals("18:45", p["time"], phrase)
+            assertEquals("call mum", p["item"], phrase)
+            assertNull(p["day"], phrase)
+            assertNull(p["label"], phrase)
+        }
+    }
+
+    /** #2856 review round 2: "next tuesday" is the day; it is not a label, and the handler reads it. */
+    @Test
+    fun `next tuesday at quarter to five this arvo keeps the day and sets no label`() {
+        val p = reminderParams("remind me next Tuesday at quarter to five this arvo to call mum")
+        assertEquals("next tuesday", p["day"])
+        assertEquals("16:45", p["time"])
+        assertEquals("call mum", p["item"])
+        assertNull(p["label"], "a label leaked: ${p["label"]}")
+        assertHandlerReadsDay(p)
+    }
 }
