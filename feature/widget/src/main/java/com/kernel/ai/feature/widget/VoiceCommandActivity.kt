@@ -801,14 +801,14 @@ class VoiceCommandActivity : ComponentActivity() {
         }
     }
 
+    /** #2858: the locked-answer cancel line's speech and the close decision it controls. */
+    private val cancelLine = LockedCancelLine()
+
     /**
      * #2858: the second silence on the locked-answer mic. The hold is cancelled and the chat shows the cancel line without
      * speaking it. This activity speaks the line and closes only after it has ended (bounded by
      * [LOCKED_CANCEL_LINE_MAX_MS]), so nothing in the chat's lifecycle, which follows the overlay closing, can cut it.
      */
-    /** #2858: the locked-answer cancel line's speech and the close decision it controls. */
-    private val cancelLine = LockedCancelLine()
-
     private fun cancelLockedAnswerWithLine() {
         val cancelled = LockedActionGate.answerNotHeard(overlaySpeaksCancel = true)
         // Stop taking this capture: nothing else may close the overlay while the line speaks.
