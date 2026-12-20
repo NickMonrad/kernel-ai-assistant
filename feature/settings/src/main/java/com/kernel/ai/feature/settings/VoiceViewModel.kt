@@ -460,6 +460,15 @@ class VoiceViewModel @Inject constructor(
             // The Settings Inflect check, possibly started by an earlier screen (#2840): a reopened card shows it running,
             // and a check past its bound shows the retry, whichever screen started it.
             inflectSettingsCheck.status.collect { status ->
+                if (status is InflectSettingsCheckStatus.Settled) {
+                    // Compared with the saved engine, not this screen's default: the preference may not have loaded yet (#2868).
+                    // Shown and acknowledged only when it matches; otherwise it stays for a visit where it does.
+                    val savedEngine = voiceOutputPreferences.selectedEngine.first()
+                    if (status.engineAfter != savedEngine) return@collect
+                    _uiState.update { it.copy(inflectSpeed = settledInflectSpeed(status.result, savedEngine)) }
+                    inflectSettingsCheck.acknowledgeSettled(status)
+                    return@collect
+                }
                 _uiState.update { state ->
                     when (status) {
                         is InflectSettingsCheckStatus.Running ->
@@ -467,16 +476,13 @@ class VoiceViewModel @Inject constructor(
                             else state.copy(inflectSpeed = KokoroSpeedUiState.Checking(status.run, status.runs))
                         InflectSettingsCheckStatus.TimedOut ->
                             state.copy(inflectSpeed = KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE))
-                        is InflectSettingsCheckStatus.Settled ->
-                            // Shown only while the engine is still the one it settled under (#2868); either way it is shown once.
-                            if (status.engineAfter == state.selectedOutputEngine) state.copy(inflectSpeed = settledInflectSpeed(status.result, state.selectedOutputEngine))
-                            else state
+                        // Handled above, against the saved engine.
+                        is InflectSettingsCheckStatus.Settled -> state
                         InflectSettingsCheckStatus.Idle ->
                             if (state.inflectSpeed is KokoroSpeedUiState.Checking && !autoInflectCheckShown) state.copy(inflectSpeed = KokoroSpeedUiState.Idle)
                             else state
                     }
                 }
-                if (status is InflectSettingsCheckStatus.Settled) inflectSettingsCheck.acknowledgeSettled()
             }
         }
         viewModelScope.launch {

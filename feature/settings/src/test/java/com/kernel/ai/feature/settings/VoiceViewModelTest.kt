@@ -2077,6 +2077,55 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `an abandoned fail shows on a reopened card for a Piper user (#2868)`() = runTest {
+        selectedOutputEngine.value = VoiceOutputEngine.SherpaExperimental
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns slowKokoroAsInflect()
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.viewModelScope.cancel()
+
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel = newViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.Failed)
+        assertEquals(VoiceOutputEngine.SherpaExperimental, viewModel.uiState.value.selectedOutputEngine)
+    }
+
+    @Test
+    fun `a newer settled result survives acknowledging an older one (#2868)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns slowKokoroAsInflect()
+        val gate1 = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate1)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.viewModelScope.cancel()
+        gate1.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+        val first = inflectSettingsCheck.status.value as InflectSettingsCheckStatus.Settled
+
+        // A second abandoned check settles before the first is acknowledged.
+        val gate2 = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate2)
+        val work = inflectSettingsCheck.join(VoiceOutputEngine.AndroidTts)
+        testDispatcher.scheduler.advanceUntilIdle()
+        gate2.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+        inflectSettingsCheck.leave(work, VoiceOutputEngine.AndroidTts, applied = false)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val second = inflectSettingsCheck.status.value as InflectSettingsCheckStatus.Settled
+        assertTrue(first !== second)
+        inflectSettingsCheck.acknowledgeSettled(first)
+        assertTrue(inflectSettingsCheck.status.value === second)
+    }
+
+    @Test
     fun `a reopened card during a stall shows Inflect selected once a late pass lands (#2868)`() = runTest {
         inflectReadyForCheck()
         val gate = CompletableDeferred<ChatModelLoadResult>()

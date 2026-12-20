@@ -125,9 +125,12 @@ class InflectSettingsCheck @Inject constructor(
         }
     }
 
-    /** A reopened card has shown the settled result; it is not shown again on the next visit. */
-    fun acknowledgeSettled() = synchronized(lock) {
-        if (_status.value is InflectSettingsCheckStatus.Settled) _status.value = InflectSettingsCheckStatus.Idle
+    /**
+     * A reopened card has shown [seen]; it is not shown again on the next visit. Compare-and-set: a newer [InflectSettingsCheckStatus.Settled]
+     * that arrived before this acknowledgement is left in place.
+     */
+    fun acknowledgeSettled(seen: InflectSettingsCheckStatus.Settled) = synchronized(lock) {
+        if (_status.value === seen) _status.value = InflectSettingsCheckStatus.Idle
     }
 
     /** The check itself: the shared lock, the chat model, then the timed passes. */
