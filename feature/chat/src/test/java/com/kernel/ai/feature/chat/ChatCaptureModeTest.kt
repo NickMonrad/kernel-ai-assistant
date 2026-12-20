@@ -45,4 +45,22 @@ class ChatCaptureModeTest {
         assertEquals(VoiceCaptureMode.Dictation, mode)
         assertTrue(mode.allowsTimerMishearRules)
     }
+
+    @Test
+    fun `#2865 each spoken yes or no confirm kind is a short answer`() {
+        assertTrue(chatCaptureShortAnswerFor(null, placeDidYouMeanPending = true, confirmationPending = false, lockedHoldIn = false), "place")
+        assertTrue(chatCaptureShortAnswerFor(null, placeDidYouMeanPending = false, confirmationPending = true, lockedHoldIn = false), "forget, recovery or classifier")
+        assertTrue(chatCaptureShortAnswerFor(null, placeDidYouMeanPending = false, confirmationPending = false, lockedHoldIn = true), "locked hold")
+    }
+
+    @Test
+    fun `#2865 a pending slot is never a short answer, even with a confirm pending`() {
+        assertFalse(chatCaptureShortAnswerFor("body", placeDidYouMeanPending = true, confirmationPending = true, lockedHoldIn = true))
+        assertFalse(chatCaptureShortAnswerFor("time", placeDidYouMeanPending = true, confirmationPending = false, lockedHoldIn = false))
+    }
+
+    @Test
+    fun `#2865 an ordinary command or dictation is not a short answer`() {
+        assertFalse(chatCaptureShortAnswerFor(null, placeDidYouMeanPending = false, confirmationPending = false, lockedHoldIn = false))
+    }
 }

@@ -108,6 +108,8 @@ sealed interface VoiceInputEvent {
         override val mode: VoiceCaptureMode,
         val text: String,
         override val captureSessionId: Long = 0L,
+        /** #2865: true only when a native partial stood in for a final (a stalled or no-match session). */
+        val fromPartial: Boolean = false,
     ) : VoiceInputEvent
     data class Error(
         override val mode: VoiceCaptureMode,
@@ -193,10 +195,20 @@ interface VoiceInputController {
 
 /** Controllers that can bind an owner before emitting events expose this admission handshake. */
 interface VoiceCaptureAdmissionController {
+    /**
+     * [shortAnswer] marks a spoken yes/no confirm (#2865): on native STT only, a partial may then stand in for the
+     * final when the session stalls or hits no-match. Other engines ignore it.
+     */
     suspend fun startListening(
         mode: VoiceCaptureMode,
         onSessionAdmitted: (Long) -> Unit,
     ): VoiceInputStartResult
+
+    suspend fun startListening(
+        mode: VoiceCaptureMode,
+        onSessionAdmitted: (Long) -> Unit,
+        shortAnswer: Boolean,
+    ): VoiceInputStartResult = startListening(mode, onSessionAdmitted)
 
     /**
      * Finalizes only [captureSessionId]: its final result still arrives before its terminal, on every
@@ -233,9 +245,15 @@ fun VoiceInputController.hasCaptureOrStart(): Boolean =
 suspend fun VoiceInputController.startListening(
     mode: VoiceCaptureMode,
     onSessionAdmitted: (Long) -> Unit,
+): VoiceInputStartResult = startListening(mode, onSessionAdmitted, shortAnswer = false)
+
+suspend fun VoiceInputController.startListening(
+    mode: VoiceCaptureMode,
+    onSessionAdmitted: (Long) -> Unit,
+    shortAnswer: Boolean,
 ): VoiceInputStartResult {
     if (this is VoiceCaptureAdmissionController) {
-        return startListening(mode, onSessionAdmitted)
+        return startListening(mode, onSessionAdmitted, shortAnswer)
     }
     val result = startListening(mode)
     when (result) {
