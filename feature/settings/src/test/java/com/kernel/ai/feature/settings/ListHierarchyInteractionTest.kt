@@ -1110,6 +1110,64 @@ class ListHierarchyInteractionTest {
             get() = (preview?.resultGroups ?: baseline.visibleGroups).map { it.parent.id }
     }
 
+    @Test
+    fun `a row dropped under a collapsed parent stays visible once the drag preview clears`() {
+        // #2842: after the commit the preview is gone, so the saved collapse hides the dropped row
+        // unless its destination parent is expanded.
+        val parent = item(1)
+        val dragged = item(2)
+        val complete = listOf(
+            EffectiveHierarchyGroup(parent, emptyList()),
+            EffectiveHierarchyGroup(dragged, emptyList()),
+        )
+        val collapsed = setOf(parent.itemId)
+        val visible = visibleHierarchyGroups(complete, collapsed, "")
+
+        val placement = (hierarchyPlacementResult(
+            completeGroups = complete,
+            visibleGroups = visible,
+            collapsedParentItemIds = collapsed,
+            draggedRowId = dragged.id,
+            target = HierarchyDropTarget.ParentRow(parent.id),
+        ) as? HierarchyPlacementResult.Placed)?.placement ?: error("drop should be placed")
+
+        val revealed = parentToExpandAfterDrop(placement, collapsed)
+        val collapsedAfterDrop = collapsed - listOfNotNull(revealed).toSet()
+        val rendered = visibleHierarchyGroups(placement.resultGroups, collapsedAfterDrop, "")
+            .flatMap { group -> listOf(group.parent.id) + group.children.map { it.id } }
+
+        assertEquals(parent.itemId, revealed)
+        assertTrue(dragged.id in rendered)
+        assertEquals(setOf(parent.id, dragged.id), rendered.toSet())
+    }
+
+    @Test
+    fun `a committed drop leaves an expanded or top-level destination untouched`() {
+        val parent = item(1)
+        val dragged = item(2)
+        val groups = listOf(
+            EffectiveHierarchyGroup(parent, emptyList()),
+            EffectiveHierarchyGroup(dragged, emptyList()),
+        )
+        val topLevel = (hierarchyPlacementResult(
+            completeGroups = groups,
+            visibleGroups = groups,
+            collapsedParentItemIds = emptySet(),
+            draggedRowId = dragged.id,
+            target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = parent.id),
+        ) as? HierarchyPlacementResult.Placed)?.placement ?: error("drop should be placed")
+        assertNull(parentToExpandAfterDrop(topLevel, setOf(parent.itemId)))
+
+        val child = (hierarchyPlacementResult(
+            completeGroups = groups,
+            visibleGroups = groups,
+            collapsedParentItemIds = emptySet(),
+            draggedRowId = dragged.id,
+            target = HierarchyDropTarget.ParentRow(parent.id),
+        ) as? HierarchyPlacementResult.Placed)?.placement ?: error("drop should be placed")
+        assertNull(parentToExpandAfterDrop(child, emptySet()))
+    }
+
     private fun item(id: Long, parentItemId: String? = null, checked: Boolean = false) =
         ListItemEntity(
             id = id,
