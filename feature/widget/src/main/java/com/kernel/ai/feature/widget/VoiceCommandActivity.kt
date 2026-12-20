@@ -97,6 +97,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import com.kernel.ai.core.voice.WakeOverlayChannel
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
 import com.kernel.ai.core.voice.WAKE_OVERLAY_NOTIFICATION_ID
 import com.kernel.ai.core.voice.WakeOverlayPhase
 import com.kernel.ai.core.voice.AcousticEventType
@@ -168,7 +169,9 @@ fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested &
 internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (event) {
     is VoiceInputEvent.Error ->
         event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in SILENCE_MESSAGES
-    is VoiceInputEvent.Transcript -> event.text.isBlank()
+    // #2865: a promoted partial that is not a yes or no is a cut-off command, so it is silence here too.
+    is VoiceInputEvent.Transcript -> event.text.isBlank() ||
+        (event.fromPartial && !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text))
     else -> false
 }
 
@@ -663,9 +666,11 @@ class VoiceCommandActivity : ComponentActivity() {
                         return@launch
                     }
                     if (retryAttempt != voiceStartAttemptId) return@launch
-                    when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                        bindCapture(it, retryAttempt)
-                    }) {
+                    when (val result = voiceInputController.startListening(
+                        mode = VoiceCaptureMode.AlertCommand,
+                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                        shortAnswer = lockedAnswer,
+                    )) {
                         is VoiceInputStartResult.Started -> Unit
                         is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                             showUnavailableAndFinish(result.message, result.recovery)
@@ -688,7 +693,7 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.Transcript -> {
                             val transcript = event.text
                             Log.d(TAG, "VoiceCommandActivity: final transcript=\"$transcript\"")
-                            if (transcript.isNotBlank() && !isFinishing) {
+                            if (transcript.isNotBlank() && !isFinishing && !(event.fromPartial && lockedAnswerIsSilence(event))) {
                                 lockedAnswerRouted = true
                                 navigator.navigateToActions(this@VoiceCommandActivity, transcript, isVoice = true)
                                 finish()
@@ -710,9 +715,11 @@ class VoiceCommandActivity : ComponentActivity() {
                                 phase = VoiceCommandPhase.Starting
                                 Log.d(TAG, "VoiceCommandActivity: blank transcript — retrying")
                                 val retryAttempt = attemptId
-                                when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                                    bindCapture(it, retryAttempt)
-                                }) {
+                                when (val result = voiceInputController.startListening(
+                                    mode = VoiceCaptureMode.AlertCommand,
+                                    onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                                    shortAnswer = lockedAnswer,
+                                )) {
                                     is VoiceInputStartResult.Started -> Unit
                                     is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                                         showUnavailableAndFinish(result.message, result.recovery)
@@ -770,9 +777,11 @@ class VoiceCommandActivity : ComponentActivity() {
 
             val initialAttempt = attemptId
             when (
-                val startResult = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) { sessionId ->
-                    bindCapture(sessionId, initialAttempt)
-                }
+                val startResult = voiceInputController.startListening(
+                    mode = VoiceCaptureMode.AlertCommand,
+                    onSessionAdmitted = { sessionId -> bindCapture(sessionId, initialAttempt) },
+                    shortAnswer = lockedAnswer,
+                )
             ) {
                 is VoiceInputStartResult.Started -> Unit
                 is VoiceInputStartResult.Unavailable -> {
