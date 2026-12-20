@@ -1,5 +1,6 @@
 package com.kernel.ai.core.inference
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -62,5 +63,44 @@ class ThinkingBudgetTest {
     @Test
     fun `wall clock backstop is 100 seconds`() {
         assertTrue(THINKING_WALL_CLOCK_MS == 100_000L)
+    }
+
+    @Test
+    fun `a silent pass with no visible text is cut at 30 s with pass_timeout_no_callback`() {
+        // #2833 fake clock: silence is measured from the later of the last callback and the send start.
+        val sendStart = 1_000_000L
+        assertFalse(isNoCallbackPassTimedOut(visibleChunks = 0, silentSinceMs = sendStart, nowMs = sendStart + 29_999L))
+        assertTrue(isNoCallbackPassTimedOut(visibleChunks = 0, silentSinceMs = sendStart, nowMs = sendStart + 30_000L))
+        assertEquals("pass_timeout_no_callback", "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_callback")
+    }
+
+    @Test
+    fun `callbacks keep a pass alive and visible text is never cut by the no-callback bound`() {
+        val sendStart = 1_000_000L
+        val lastCallback = sendStart + 100_000L
+        // A thinking pass that keeps sending callbacks is measured from its last callback, not from the send start.
+        assertFalse(isNoCallbackPassTimedOut(visibleChunks = 0, silentSinceMs = lastCallback, nowMs = lastCallback + 29_000L))
+        // Visible text has started, so the silent-pass bound never applies.
+        assertFalse(isNoCallbackPassTimedOut(visibleChunks = 3, silentSinceMs = sendStart, nowMs = sendStart + 120_000L))
+    }
+
+    @Test
+    fun `a prompt with tool declarations and no callback yet is not cut at 85 s`() {
+        // #2833 review: prefill before the first callback keeps the old send timeout, so ~1k tokens of tool declarations fit.
+        val sendStart = 1_000_000L
+        val sendAllowance = prefillAllowanceMs(promptChars = 3_000)
+        val oldSendTimeout = THINKING_WALL_CLOCK_MS + sendAllowance
+        val limit = noCallbackLimitMs(callbackSinceSend = false, sendTimeoutMs = oldSendTimeout)
+        assertEquals(oldSendTimeout, limit, "the pre-callback limit must be the existing send timeout")
+        assertFalse(isNoCallbackPassTimedOut(0, sendStart, sendStart + 85_000L, limitMs = limit))
+        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + oldSendTimeout, limitMs = limit))
+    }
+
+    @Test
+    fun `after a callback the plain 30 s bound applies`() {
+        val sendStart = 1_000_000L
+        val limit = noCallbackLimitMs(callbackSinceSend = true, sendTimeoutMs = THINKING_WALL_CLOCK_MS + 60_000L)
+        assertEquals(PASS_NO_CALLBACK_TIMEOUT_MS, limit)
+        assertTrue(isNoCallbackPassTimedOut(0, sendStart, sendStart + 31_000L, limitMs = limit))
     }
 }

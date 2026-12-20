@@ -609,6 +609,33 @@ class LiteRtInferenceEngineCancellationTest {
     }
 
     /** A conversation that hands each sent callback to [callbacks] and whose cancel reports onError. */
+    @Test
+    fun `a one-shot cancel that lands after a chat stream started never cancels the stream or clears isGenerating`() =
+        runBlocking {
+            // #2833: the one-shot branch of cancelGeneration reads the one-shot id before it takes the lock. A chat stream that
+            // starts after that read must be seen under the lock, so the cancel leaves it alone.
+            setPrivateField(inferenceEngine, "oneShotConversation", conversation)
+            (fieldValue("activeOneShotId") as java.util.concurrent.atomic.AtomicLong).set(42L)
+            (fieldValue("_isGenerating") as MutableStateFlow<Boolean>).value = true
+            var chatCallback: MessageCallback? = null
+            var chat: Deferred<List<GenerationResult>>? = null
+            inferenceEngine.cancelGenerationRaceTestHook = {
+                chat = stopScope.async { inferenceEngine.generate("chat turn").toList() }
+                chatCallback = runBlocking { nextCallback() }
+            }
+
+            inferenceEngine.cancelGeneration()
+            inferenceEngine.cancelGenerationRaceTestHook = null
+
+            assertNotNull(chatCallback)
+            verify(exactly = 0) { conversation.cancelProcess() }
+            assertTrue(inferenceEngine.isGenerating.value, "a one-shot Stop cleared isGenerating under a live chat stream")
+
+            chatCallback!!.onDone()
+            val results = withTimeout(3_000) { chat!!.await() }
+            assertEquals(1, results.count { it is GenerationResult.Complete })
+        }
+
     private fun callbackConversation(): Conversation {
         var inFlight: MessageCallback? = null
         val conv = mockk<Conversation>(relaxed = true)
@@ -744,6 +771,9 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
         return runtime
     }
+
+    private fun fieldValue(fieldName: String): Any? =
+        inferenceEngine.javaClass.getDeclaredField(fieldName).apply { isAccessible = true }.get(inferenceEngine)
 
     private fun setPrivateField(target: Any, fieldName: String, value: Any?) {
         target.javaClass.getDeclaredField(fieldName).apply {
