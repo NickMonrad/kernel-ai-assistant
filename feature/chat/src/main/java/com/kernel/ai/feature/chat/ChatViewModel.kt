@@ -209,12 +209,10 @@ import javax.inject.Inject
 private const val TAG = "KernelAI"
 
 /**
- * #2858: whether a background (Home or app switch) stops chat speech. Screen off or locked keeps speech running (#1918).
- * While the lock-screen overlay's own cancel line ("Okay, I won't do that.") is playing, the overlay closing is not Home:
- * the line must reach the end, so the stop is skipped.
+ * #2858: how long the lock-screen overlay's cancel line keeps a lifecycle stop off. Bounds a line that never starts
+ * (synthesis failure, engine unavailable), so a later Home press still stops speech.
  */
-internal fun shouldStopSpeechOnBackground(screenOff: Boolean, overlayCancelInFlight: Boolean): Boolean =
-    !screenOff && !overlayCancelInFlight
+internal const val OVERLAY_CANCEL_GUARD_MS = 5_000L
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 
@@ -920,8 +918,17 @@ class ChatViewModel @Inject constructor(
     /** The lapse timer of this chat's held question, cancelled when the hold is answered or replaced (#2682 round 7). */
     private var lapseJob: Job? = null
 
-    /** #2858: the overlay's cancel line is speaking. Its closing lifecycle must not cut it; cleared when speech stops. */
-    private var overlayCancelInFlight = false
+    /**
+     * #2858: the overlay's cancel line was queued for speech. The overlay closing must not cut it, so the next lifecycle
+     * stop skips the audio stop (one-shot). Cleared by that stop, by a SpeakingStopped that follows the line's own start,
+     * or after [OVERLAY_CANCEL_GUARD_MS].
+     */
+    private var overlayCancelGuardArmed = false
+
+    /** #2858: a SpeakingStarted arrived while the guard was armed. Only a stop after this clears the guard early. */
+    private var overlayCancelGuardSpeechStarted = false
+
+    private var overlayCancelGuardJob: Job? = null
 
     /** #2837: the hold already re-asked after silence. One re-ask per hold, as the slot questions do. */
     private var reaskedHoldId = 0
@@ -932,7 +939,7 @@ class ChatViewModel @Inject constructor(
             LockedActionGate.unheardAnswers.collect { heldIn ->
                 if (heldIn == conversationId) {
                     pendingVoiceReply = false
-                    overlayCancelInFlight = true
+                    if (spokenResponsesEnabled) armOverlayCancelGuard()
                     endOpenQuestion(LockedActionReplies.CANCELLED)
                 }
             }
@@ -1455,6 +1462,7 @@ class ChatViewModel @Inject constructor(
                         _events.emit(UiEvent.KokoroMemoryFallbackNotice)
                     }
                     is VoiceOutputEvent.SpeakingStarted -> {
+                        if (overlayCancelGuardArmed) overlayCancelGuardSpeechStarted = true
                         // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
                         // flag is spent here; a later stop belongs to this reply.
                         voicePresynthesis.consumeStaleStop()
@@ -1468,7 +1476,8 @@ class ChatViewModel @Inject constructor(
                         _voicePlaybackState.value = VoicePlaybackState.Speaking(confirmedSpeechText ?: event.text)
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
-                        overlayCancelInFlight = false
+                        // #2858: only a stop that follows the cancel line's own start ends its guard. A stale stop does not.
+                        if (overlayCancelGuardArmed && overlayCancelGuardSpeechStarted) resetOverlayCancelGuard()
                         if (voicePresynthesis.consumeStaleStop()) {
                             // A dropped streamed hold reports its stop late. A reply that is already speaking keeps its state.
                             if (!awaitingVoicePlaybackCompletion) {
@@ -6126,9 +6135,14 @@ class ChatViewModel @Inject constructor(
         _voiceMode.value = null
         speakMessageJob?.cancel()
         speakMessageJob = null
-        val stop = shouldStopSpeechOnBackground(screenOff = screenOff, overlayCancelInFlight = overlayCancelInFlight)
-        Log.d(TAG, "ChatViewModel: lifecycle stop screenOff=$screenOff overlayCancelInFlight=$overlayCancelInFlight stopsSpeech=$stop")
-        if (!stop) return
+        // #2858: one-shot. The overlay's cancel line is not cut by the stop that follows the overlay closing.
+        val overlayCancelGuarded = overlayCancelGuardArmed
+        resetOverlayCancelGuard()
+        Log.d(TAG, "ChatViewModel: lifecycle stop screenOff=$screenOff overlayCancelGuarded=$overlayCancelGuarded stopsSpeech=${!overlayCancelGuarded}")
+        if (overlayCancelGuarded) {
+            endSpeechStateWithoutAudioStop()
+            return
+        }
         stopVoicePlayback(SpeechStopReason.BACKGROUND)
     }
 
@@ -6160,6 +6174,42 @@ class ChatViewModel @Inject constructor(
     private fun holdReplySpeech(seq: Int) {
         releaseReplySpeechHold()
         replySpeechHoldSeq = seq
+    }
+
+    /** #2858: arms the guard for the overlay's cancel line and bounds it by [OVERLAY_CANCEL_GUARD_MS]. */
+    private fun armOverlayCancelGuard() {
+        overlayCancelGuardArmed = true
+        overlayCancelGuardSpeechStarted = false
+        overlayCancelGuardJob?.cancel()
+        overlayCancelGuardJob = viewModelScope.launch {
+            delay(OVERLAY_CANCEL_GUARD_MS)
+            overlayCancelGuardArmed = false
+            overlayCancelGuardSpeechStarted = false
+            overlayCancelGuardJob = null
+        }
+    }
+
+    private fun resetOverlayCancelGuard() {
+        overlayCancelGuardArmed = false
+        overlayCancelGuardSpeechStarted = false
+        overlayCancelGuardJob?.cancel()
+        overlayCancelGuardJob = null
+    }
+
+    /**
+     * #2858: the chat state a Home stop clears, minus the audio stop. Used while the overlay's cancel line plays on.
+     * [stopChatSpeech] is not called: it would reach [VoiceOutputController.stop].
+     */
+    private fun endSpeechStateWithoutAudioStop() {
+        handoffAckMayBePlaying = false
+        awaitingVoicePlaybackCompletion = false
+        releaseReplySpeechHold()
+        reopenMicAfterSpeech = false
+        pendingVoiceReply = false
+        suppressVoiceOutputForCurrentResponse = true
+        assistantSpeechJob?.cancel()
+        assistantSpeechJob = null
+        voicePresynthesis.discard()
     }
 
     /** Releases the hold kept for a reply's speech. Called when that speech ends, fails, or stops. */

@@ -65,6 +65,7 @@ import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -784,15 +785,15 @@ class ChatViewModelLockedActionTest {
         assertEquals(LockedActionGate.HANDOFF_DETAIL, (held as SkillResult.Failure).technicalDetail)
     }
 
-    private fun speakReplies() {
+    private fun speakReplies(spokenResponses: Boolean = true) {
         every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
-        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(spokenResponses)
     }
 
     /** The hand-off chat: asks the held question for [HANDOFF_QUERY], spoken. */
-    private fun TestScope.askedInHandoffChat(conversationId: String = "conv-hold"): ChatViewModel {
+    private fun TestScope.askedInHandoffChat(conversationId: String = "conv-hold", spokenResponses: Boolean = true): ChatViewModel {
         optInNow = true
-        speakReplies()
+        speakReplies(spokenResponses)
         prompts.clear()
         intentCalls.clear()
         scriptModel("Sure, I removed it.")
@@ -1274,5 +1275,115 @@ class ChatViewModelLockedActionTest {
 
         assertTrue(intentCalls.count { it["intent_name"] == "remove_important_date" } == 1, "$intentCalls")
         assertFalse(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
+    // #2858: the lock-screen overlay's cancel line must not be cut by the chat's lifecycle stop when the overlay closes.
+
+    private fun TestScope.cancelLineChat(spokenResponses: Boolean, conversationId: String = "conv-hold"): ChatViewModel =
+        askedInHandoffChat(conversationId, spokenResponses)
+
+    @Test
+    fun `the overlay cancel line survives the lifecycle stop that follows the overlay closing (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a Home press after the cancel line has played stops speech again (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(LockedActionReplies.CANCELLED))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `the guard is one-shot, so a second Home press during the line stops speech (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        vm.onScreenStopped(screenOff = false)
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a normal background with no cancel line still stops speech (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `with spoken responses off no guard is armed (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = false)
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `speech that never starts is bounded, so a Home press after the bound stops speech (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        advanceTimeBy(OVERLAY_CANCEL_GUARD_MS + 1)
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a stale stop before the cancel line starts does not clear the guard (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `another conversation's chat is not guarded by this cancel line (#2858)`() = runTest(dispatcher) {
+        cancelLineChat(spokenResponses = true, conversationId = "conv-hold")
+        val other = createViewModel(conversationId = "conv-other")
+        runCurrent()
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        other.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
     }
 }
