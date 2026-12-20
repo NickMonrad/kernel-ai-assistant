@@ -22,6 +22,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,8 +42,11 @@ sealed interface InflectSettingsCheckStatus {
     data class Running(val run: Int, val runs: Int) : InflectSettingsCheckStatus
     /** [INFLECT_CHECK_TIMEOUT_MS] has passed since the check started, whoever is watching. The check may still be stuck. */
     data object TimedOut : InflectSettingsCheckStatus
-    /** A check that finished with no screen waiting (#2868): its result was stored and applied, and a reopened card shows it. */
-    data class Settled(val result: KokoroSpeedResult) : InflectSettingsCheckStatus
+    /**
+     * A check that finished with no screen waiting (#2868). A reopened card shows it once, then [InflectSettingsCheck.acknowledgeSettled]
+     * clears it. [engineAfter] is the selected engine once it was settled; a card shows the result only while that still holds.
+     */
+    data class Settled(val result: KokoroSpeedResult, val engineAfter: VoiceOutputEngine) : InflectSettingsCheckStatus
 }
 
 /**
@@ -65,8 +69,6 @@ class InflectSettingsCheck @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val lock = Any()
     private var inflight: Deferred<KokoroSpeedResult>? = null
-    /** The engine the user had selected when the running check was started. Guarded by [lock]. */
-    private var inflightPrevious: VoiceOutputEngine = VoiceOutputEngine.AndroidTts
     /** Callers that joined the check and have not yet applied its result (or given up). Guarded by [lock]. */
     private var waiters = 0
 
@@ -91,7 +93,6 @@ class InflectSettingsCheck @Inject constructor(
             _status.value = InflectSettingsCheckStatus.Running(0, KOKORO_SPEED_TEST_RUNS)
             val work = scope.async { runCheck() }
             inflight = work
-            inflightPrevious = previous
             // The bound is counted from the start, not from any screen's tap, so a stuck check reads as timed out everywhere.
             val timer = scope.launch {
                 delay(INFLECT_CHECK_TIMEOUT_MS)
@@ -122,6 +123,11 @@ class InflectSettingsCheck @Inject constructor(
             if (!applied) settleAbandoned(work, previous)
             unloadIfUnused()
         }
+    }
+
+    /** A reopened card has shown the settled result; it is not shown again on the next visit. */
+    fun acknowledgeSettled() = synchronized(lock) {
+        if (_status.value is InflectSettingsCheckStatus.Settled) _status.value = InflectSettingsCheckStatus.Idle
     }
 
     /** The check itself: the shared lock, the chat model, then the timed passes. */
@@ -156,6 +162,7 @@ class InflectSettingsCheck @Inject constructor(
      * cleared), Inflect is selected when the engine is still [previous], and the result is published for a reopened card.
      * A memory refusal or a timeout is no speed verdict, so the stored pass stays. Skipped when the check was superseded.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun settleAbandoned(work: Deferred<KokoroSpeedResult>, previous: VoiceOutputEngine) {
         val result = runCatching { work.getCompleted() }.getOrNull() ?: return
         if (!isInflectMemoryRefusal(result) && !isInflectCheckTimeout(result)) {
@@ -167,9 +174,10 @@ class InflectSettingsCheck @Inject constructor(
             voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental)
             piperVoiceSetup.onEngineChosen(VoiceOutputEngine.InflectMicroExperimental)
         }
+        val engineAfter = voiceOutputPreferences.selectedEngine.first()
         synchronized(lock) {
             // A newer check may have started since; its status is not this result's to overwrite.
-            if (inflight === work) _status.value = InflectSettingsCheckStatus.Settled(result)
+            if (inflight === work) _status.value = InflectSettingsCheckStatus.Settled(result, engineAfter)
         }
         Log.i(TAG, "Inflect check finished with no screen waiting; result settled")
     }

@@ -2017,6 +2017,66 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `an abandoned pass does not select Inflect over a voice picked after leaving (#2868)`() = runTest {
+        inflectReadyForCheck()
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.viewModelScope.cancel()
+
+        // The user picks another voice while the check is still running.
+        selectedOutputEngine.value = VoiceOutputEngine.KokoroExperimental
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputEngine.KokoroExperimental, selectedOutputEngine.value)
+        coVerify(exactly = 0) { voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental) }
+    }
+
+    @Test
+    fun `a memory refusal from an abandoned check shows on a reopened card (#2868)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns
+            KokoroSpeedResult.Unavailable("Not enough memory to check Inflect Micro.", memoryShort = true)
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.viewModelScope.cancel()
+
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel = newViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val speed = viewModel.uiState.value.inflectSpeed
+        assertTrue(speed is KokoroSpeedUiState.Failed && speed.memoryShort)
+        coVerify(exactly = 0) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
+    }
+
+    @Test
+    fun `a settled abandoned result is shown once and gone on the next visit (#2868)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns slowKokoroAsInflect()
+        val gate = CompletableDeferred<ChatModelLoadResult>()
+        uncancellableLoad(gate)
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.viewModelScope.cancel()
+
+        gate.complete(ChatModelLoadResult.Loaded)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel = newViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.Failed)
+
+        viewModel = newViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.Failed)
+    }
+
+    @Test
     fun `a reopened card during a stall shows Inflect selected once a late pass lands (#2868)`() = runTest {
         inflectReadyForCheck()
         val gate = CompletableDeferred<ChatModelLoadResult>()
@@ -2103,12 +2163,12 @@ class VoiceViewModelTest {
         // The load frees: the next Check again finds the model ready and selects Inflect.
         gate.complete(ChatModelLoadResult.Loaded)
         testDispatcher.scheduler.advanceUntilIdle()
+        // The stuck check settled its own pass once nobody waited (#2868): exactly one store before the final tap.
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
         viewModel.checkInflectSpeedAgain()
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(VoiceOutputEngine.InflectMicroExperimental, viewModel.uiState.value.selectedOutputEngine)
-        // The stuck check settles its own pass once nobody waits (#2868), so the pass is stored by then; a tap after it may store again.
-        coVerify(atLeast = 1) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
     }
 
     @Test

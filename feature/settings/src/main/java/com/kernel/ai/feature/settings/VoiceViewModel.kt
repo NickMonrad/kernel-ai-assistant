@@ -468,12 +468,15 @@ class VoiceViewModel @Inject constructor(
                         InflectSettingsCheckStatus.TimedOut ->
                             state.copy(inflectSpeed = KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE))
                         is InflectSettingsCheckStatus.Settled ->
-                            state.copy(inflectSpeed = settledInflectSpeed(status.result, state.selectedOutputEngine))
+                            // Shown only while the engine is still the one it settled under (#2868); either way it is shown once.
+                            if (status.engineAfter == state.selectedOutputEngine) state.copy(inflectSpeed = settledInflectSpeed(status.result, state.selectedOutputEngine))
+                            else state
                         InflectSettingsCheckStatus.Idle ->
                             if (state.inflectSpeed is KokoroSpeedUiState.Checking && !autoInflectCheckShown) state.copy(inflectSpeed = KokoroSpeedUiState.Idle)
                             else state
                     }
                 }
+                if (status is InflectSettingsCheckStatus.Settled) inflectSettingsCheck.acknowledgeSettled()
             }
         }
         viewModelScope.launch {
