@@ -15,7 +15,7 @@ User input → Tier 2: QuickIntentRouter (regex + MiniLM, <5ms)
 |Arctic Embed M v1.5|768-dim RAG embeddings, sqlite-vec cosine indexes|Lazy on first RAG query|
 |all-MiniLM-L6-v2 int8|Zero-shot intent classifier|Lazy, null fallback|
 
-Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache, summarised recursively at 80% capacity.
+Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache. When it nears the window, the chat resets it and replays the fixed prompt plus the most recent turns that fit (a sliding window). The main trigger is a projected 75% of the window. Older turns stay in Room. RAG can surface them, but same-chat recall is weak today (#2875).
 
 Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what each holds.
 
@@ -27,7 +27,7 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 - FunctionGemma-270M is deprecated: do not load it at startup or wire new features to it.
 - `tryExecuteToolCall()`: an unknown skill or malformed JSON falls back to plain text, never a crash.
 - `safeTokenCount()` nudges powers-of-2 token counts down ~2.4% (Adreno reshape buffer bug); route token counts through it.
-- Context is managed by recursive summarisation, never truncated.
+- Context: history is trimmed only by the chat's reset paths: the projected-75% proactive reset, the turn-count cap, the tool-turn and pre-send fit checks, and overflow recovery. Each replays the fixed prompt plus the most recent turns that fit the `ContextWindowManager` budget. Dropped turns stay in Room and are not reliably recalled (#2875). Don't add other trimming paths. Compaction design: #1594.
 - SMS and email go through user-mediated `ACTION_SENDTO` with `smsto:`/`mailto:` URIs, never silent sends or generic share Intents.
 - Wasm is deferred (ADR-0018). When it lands, capabilities come only from Kotlin host bridge functions; no generic `fetch()`.
 - Regex must be Android ICU-compatible: JVM unit tests pass on syntax that crashes on device (#1968). See `.docs/agents/validation.md`.
