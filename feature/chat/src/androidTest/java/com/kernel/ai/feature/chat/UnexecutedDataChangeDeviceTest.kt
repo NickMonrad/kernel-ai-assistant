@@ -19,7 +19,7 @@ class UnexecutedDataChangeDeviceTest {
         assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange(userAskedForDataChange = true, response = "I've forgotten your test pet's name."))
         assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange(userAskedForDataChange = true, response = "Your reminder has been removed."))
         assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "I've saved that to memory."))
-        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "Your date of birth has been saved."))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "Done, your birthday has been saved."))
         assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange(userAskedForDataChange = true, response = "Added to your shopping list."))
         assertEquals(UnexecutedDataChange.SET, unexecutedDataChange(userAskedForDataChange = true, response = "I've set a timer for 10 minutes."))
         assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "I'll make a note of that."))
