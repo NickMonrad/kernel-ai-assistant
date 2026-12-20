@@ -74,9 +74,11 @@ class VoiceReplyStream<T>(
     private val scope: CoroutineScope,
     /** Monotonic clock for chunk timings and gap metering; tests substitute a fake (#2839). */
     private val clock: () -> Long = System::nanoTime,
+    /** Receives each per-chunk and per-reply timing line (#2839). Production logs to KernelAI; tests capture. */
+    timingLog: (String) -> Unit = { Log.i(TAG, it) },
 ) : VoiceOutputStreamingSession {
     private val audio = Channel<QueuedChunk>(capacity = 1)
-    private val timing = ChunkTimingSummary(engine)
+    private val timing = ChunkTimingSummary(engine, timingLog)
     /** End of the last append on the producer; the next append's wait starts here (#2839). 0 before the first. */
     private var lastAppendEndNanos = 0L
     private var chunkIndex = 0
@@ -201,6 +203,8 @@ class VoiceReplyStream<T>(
                 synthMs = synthMs,
                 audioMs = waveform.size * 1_000L / sampleRate,
                 queueDepth = enqueuedCount.get() - playedCount.get(),
+                // Stamped just before the send: from here the chunk is ready and only waits for playback (#2839).
+                readyAtNanos = clock(),
             )
             if (!enqueue(chunk)) return
             queuedChunks++
@@ -253,17 +257,20 @@ class VoiceReplyStream<T>(
                 if (!isCurrent() || finishing.get()) break
                 val waveform = chunk.samples
                 val active = track ?: openTrack().also { track = it }
-                val gap = gaps.onWaveform(clock(), waveform.size)
+                val arrival = clock()
+                // Ready before the audio already queued ran out: the producer was not late, so a gap here is playback.
+                val readyBeforeGapStart = chunk.readyAtNanos <= gaps.playedUntilNanos
+                val gap = gaps.onWaveform(arrival, waveform.size)
                 if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
-                timing.record(
-                    ChunkTiming(
-                        index = chunk.index,
-                        textWaitMs = chunk.textWaitMs,
-                        synthMs = chunk.synthMs,
-                        audioMs = chunk.audioMs,
-                        queueDepth = chunk.queueDepth,
-                        gapMs = gap / 1_000_000L,
-                    ),
+                val chunkTiming = ChunkTiming(
+                    index = chunk.index,
+                    textWaitMs = chunk.textWaitMs,
+                    synthMs = chunk.synthMs,
+                    audioMs = chunk.audioMs,
+                    queueDepth = chunk.queueDepth,
+                    queuedMs = (arrival - chunk.readyAtNanos) / 1_000_000L,
+                    gapMs = gap / 1_000_000L,
+                    readyBeforeGapStart = readyBeforeGapStart,
                 )
                 // Logged before the write: AudioTrack.write blocks until the whole chunk is queued, so a time taken after
                 // it counts the chunk's own playback length as delay.
@@ -278,6 +285,8 @@ class VoiceReplyStream<T>(
                 }
                 active.write(waveform, gain, isCurrent)
                 audioWritten = true
+                // Logged after the write, off the playback path: the line itself must not delay the next chunk (#2839).
+                timing.record(chunkTiming)
             }
             track?.let { active ->
                 if (isCurrent()) active.drain(isCurrent) else active.discard()
@@ -319,6 +328,7 @@ private class QueuedChunk(
     val synthMs: Long,
     val audioMs: Long,
     val queueDepth: Int,
+    val readyAtNanos: Long,
 )
 
 private const val CHUNK_EDGE_FADE_MS = 5
