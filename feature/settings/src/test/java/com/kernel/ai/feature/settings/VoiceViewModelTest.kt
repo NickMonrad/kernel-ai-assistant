@@ -17,6 +17,8 @@ import com.kernel.ai.core.voice.AndroidNativeRecognitionSupport
 import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMED_OUT_MESSAGE
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMEOUT_MS
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
@@ -1910,5 +1912,50 @@ class VoiceViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(null) }
+    }
+
+    @Test
+    fun `an Inflect check whose engine never reports ready ends in a retryable error (#2840)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { chatModelLoader.ensureLoaded() } coAnswers { awaitCancellation() }
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceTimeBy(INFLECT_CHECK_TIMEOUT_MS - 1)
+        assertTrue(viewModel.uiState.value.inflectSpeed is KokoroSpeedUiState.Checking)
+
+        testDispatcher.scheduler.advanceTimeBy(2)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE),
+            viewModel.uiState.value.inflectSpeed,
+        )
+        coVerify(exactly = 0) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+        coVerify(exactly = 0) { voiceOutputPreferences.setInflectSpeedPass(any()) }
+        assertEquals(VoiceOutputEngine.AndroidTts, viewModel.uiState.value.selectedOutputEngine)
+
+        // Check again is the retry: once the engine is ready, the same tap measures and selects Inflect.
+        coEvery { chatModelLoader.ensureLoaded() } returns ChatModelLoadResult.Loaded
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+        assertEquals(VoiceOutputEngine.InflectMicroExperimental, viewModel.uiState.value.selectedOutputEngine)
+    }
+
+    @Test
+    fun `an Inflect check that finishes inside the bound still measures and selects Inflect (#2840)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { chatModelLoader.ensureLoaded() } coAnswers {
+            delay(INFLECT_CHECK_TIMEOUT_MS / 2)
+            ChatModelLoadResult.Loaded
+        }
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
+        assertEquals(VoiceOutputEngine.InflectMicroExperimental, viewModel.uiState.value.selectedOutputEngine)
     }
 }

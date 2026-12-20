@@ -26,6 +26,9 @@ import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.engineAfterInflectCheck
 import com.kernel.ai.core.voice.inflectCheckPasses
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMED_OUT_MESSAGE
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMEOUT_MS
+import com.kernel.ai.core.voice.isInflectCheckTimeout
 import com.kernel.ai.core.voice.isInflectMemoryRefusal
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.inflectSpeedCheckKey
@@ -81,7 +84,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import com.kernel.ai.core.model.availability.ActionReason
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
@@ -986,17 +991,26 @@ class VoiceViewModel @Inject constructor(
             }
             _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking()) }
             try {
-                val result = voiceSpeedCheckLock.withLock {
-                    when (val loadResult = chatModelLoader.ensureLoaded()) {
-                        ChatModelLoadResult.Loaded -> inflectMicroVoiceOutputController.measureSpeed { run, runs ->
-                            _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
-                        }
-                        ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
-                        is ChatModelLoadResult.Failed -> {
-                            Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model failed to load", loadResult.cause)
-                            KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
+                // Runs in its own deferred so the wait below is bounded even when the work cannot be cancelled: a native
+                // engine init or a lock held by a stuck check never returns (#2840). The wait counts the lock as well.
+                val work = async {
+                    voiceSpeedCheckLock.withLock {
+                        when (val loadResult = chatModelLoader.ensureLoaded()) {
+                            ChatModelLoadResult.Loaded -> inflectMicroVoiceOutputController.measureSpeed { run, runs ->
+                                _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
+                            }
+                            ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
+                            is ChatModelLoadResult.Failed -> {
+                                Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model failed to load", loadResult.cause)
+                                KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
+                            }
                         }
                     }
+                }
+                val result = withTimeoutOrNull(INFLECT_CHECK_TIMEOUT_MS) { work.await() } ?: run {
+                    Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check did not finish within ${INFLECT_CHECK_TIMEOUT_MS}ms")
+                    work.cancel()
+                    KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE)
                 }
                 applyInflectCheckResult(result, previous)
             } finally {
@@ -1015,8 +1029,8 @@ class VoiceViewModel @Inject constructor(
 
     private suspend fun applyInflectCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so the pass is stored either way.
-        // A memory refusal is no speed verdict (#2594): the stored pass is left as it is.
-        if (!isInflectMemoryRefusal(result)) {
+        // A memory refusal (#2594) or a timeout (#2840) is no speed verdict: the stored pass is left as it is.
+        if (!isInflectMemoryRefusal(result) && !isInflectCheckTimeout(result)) {
             voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
         }
         val current = _uiState.value.selectedOutputEngine

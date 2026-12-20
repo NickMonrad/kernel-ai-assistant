@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice
 
+import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -79,5 +80,19 @@ class InflectMicroSpeedCheckTest {
             "This phone doesn't have enough free memory for Inflect Micro right now.",
             inflectLowMemoryMessage(),
         )
+    }
+
+    @Test
+    fun `the check bound covers two cold loads plus margin (#2840)`() {
+        assertTrue(INFLECT_CHECK_TIMEOUT_MS > 2 * NATIVE_LOAD_BUDGET_MS)
+    }
+
+    @Test
+    fun `a timed-out check is recognised and is not a speed verdict (#2840)`() {
+        val timedOut = KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE)
+
+        assertTrue(isInflectCheckTimeout(timedOut))
+        assertFalse(isInflectMemoryRefusal(timedOut))
+        assertFalse(isInflectCheckTimeout(KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)))
     }
 }
