@@ -166,6 +166,16 @@ internal fun hierarchyDropTargetHighlightParentRowId(
     }
 }
 
+/**
+ * Parent to expand after a committed drop, or null. A row dropped under a collapsed parent is only
+ * shown while its drag preview lasts; once the preview clears, [visibleHierarchyGroups] hides it.
+ * Expanding that parent keeps the dropped row on screen.
+ */
+internal fun parentToExpandAfterDrop(
+    placement: PendingHierarchyPlacement,
+    collapsedParentItemIds: Set<String>,
+): String? = placement.parentItemId?.takeIf { it in collapsedParentItemIds }
+
 /** Index after the last visible (unticked) child; ticked sub-items trail it and stay hidden. */
 private fun List<ListItemEntity>.visibleEndIndex(): Int = indexOfLast { !it.checked } + 1
 
