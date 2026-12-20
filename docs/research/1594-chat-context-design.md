@@ -30,8 +30,9 @@ is a reading of the code that has not been run.
 - Episodic distillation is a different tool. It runs at chat close, reads user turns only (#1823), and stores
   standalone user facts. It cannot serve as a continuation summary.
 
-**Plan (owner decision, 20 Dec):** both phases ship in Build 15. Phase 1: prompt diet, real-token replay costing,
-the same-chat retrieval fix (#2875) and a recall test. Phase 2, committed whether or not phase 1 has landed: a minimal
+**Plan:** both phases are planned for Build 15. The owner moved #1594 to Build 15 and committed phase 2 to it (20
+Dec). Phase 1: prompt diet, real-token replay costing, the same-chat retrieval fix (#2875), a recall test, and the
+thinking budget (#2884, required for Build 15). Phase 2, committed whether or not phase 1 has landed: a minimal
 retrieval-aware compaction from #1594. It runs only in idle text chat below thermal MODERATE, with a plain reset
 otherwise, and shows a small "Earlier messages summarised" marker. The manual "Compress and continue" button,
 repeated-cycle drift work and prefix-cache research come later.
@@ -313,7 +314,8 @@ once per reset. Trimming their text gets most of the gain with none of the rebui
 
 ## Recommendation
 
-Do (d) and the cheap fixes to (a), and build a minimal (c), all in Build 15 (owner decision, 20 Dec). Do not build
+Do (d) and the cheap fixes to (a), and build a minimal (c). The plan puts all of it in Build 15; the owner committed
+phase 2 to Build 15 on 20 Dec. Do not build
 (b) on its own: it has (c)'s cost without the provenance that makes it safe to repeat.
 
 Phase 2 does not depend on phase 1 to be correct. Without real-token replay costing it compacts more often (every
@@ -321,11 +323,11 @@ Phase 2 does not depend on phase 1 to be correct. Without real-token replay cost
 
 ### Build 15, phase 1: fix the basics (low–medium risk)
 
-1. **Measure the baseline.** Add a recall mode to the long-chat driver (below) and run it on `main` on the S23U and the
+1. **Measure the baseline** (#2878). Add a recall mode to the long-chat driver (below) and run it on `main` on the S23U and the
    S21.
-2. **Prompt diet** (option (d), items 1–4), as decided: drop rules 1 and 6, cut rules 3, 4 and 5 to one sentence
+2. **Prompt diet** (#2879; option (d), items 1–4), as decided: drop rules 1 and 6, cut rules 3, 4 and 5 to one sentence
    each, one shared rule block for every persona. Measure it on the long-chat driver before merge.
-3. **Real-token replay costing.** Store each message's native token growth when it is sent (the `getTokenCount()`
+3. **Real-token replay costing** (#2880). Store each message's native token growth when it is sent (the `getTokenCount()`
    delta), and cost replay from that. Fall back to the `tokenUnits` weights from distillation (digits at their own
    rate). The proactive reset stays anchored to the native count, so this makes the replay fuller without making it
    unsafe.
@@ -335,13 +337,16 @@ Phase 2 does not depend on phase 1 to be correct. Without real-token replay cost
    - Exclude messages that are in the live window (replayed, or sent since the reset).
    - Prefer the turns that the last reset dropped.
    - Give this-chat history a guaranteed share of the budget, so core lines cannot take all of it.
-5. **#2419 follow-up (separate issue).** Test `ThinkingConfig.thinkingTokenBudget` on device as a cap, instead of
-   turning thinking off below 2,048 headroom.
+5. **Thinking budget** (#2884, required for Build 15, owner decision). Near the window limit, cap thinking with
+   `ThinkingConfig.thinkingTokenBudget` instead of turning it off below 2,048 headroom. Verify on device first that
+   Gemma 4 on LiteRT-LM 0.19.1 honours the budget.
 
 Exit check for phase 1: on the recall run, recall of facts from 8–15 turns back improves, resets per 30 turns drop, no
 overflow or blank turns, and the tool and router gates show no regression.
 
 ### Build 15, phase 2: minimal compaction (high risk; committed to Build 15)
+
+Issues: #2881 (record and dedupe), #2882 (compaction), #2883 (marker).
 
 1. A compact-summary record in Room, with conversation ID, first and last source message IDs, generation number,
    schema version, text and created time. It is embedded through the Arctic path in its own typed table and
@@ -359,7 +364,9 @@ overflow or blank turns, and the tool and router gates show no regression.
    injected summary.
 6. A small, non-interactive "Earlier messages summarised" marker in the transcript at the point the summary covers.
    The transcript still shows every canonical message.
-7. Device checks per #1594: S23U first, then S21.
+7. The same PR (#2882) updates `.omp/AGENTS.md:30` and `docs/SPECIFICATION.md:22`. Compaction is a new
+   history-trimming path, and `.omp/AGENTS.md` forbids trimming paths it does not list.
+8. Device checks per #1594: S23U first, then S21.
 
 ### Later (Build 16 or after)
 
@@ -404,7 +411,9 @@ Recorded on [#1594](https://github.com/NickMonrad/kernel-ai-assistant/issues/159
    for this chat only, never stored as a user fact.
 5. **A small "Earlier messages summarised" marker** ships with phase 2. The manual "Compress and continue" button comes
    later.
-6. **ADR-0025** records the phased plan. PR #2872 (the context wording fix) merged as `07faa8c9e`.
+6. **Thinking budget is required for Build 15** (#2884): near the limit, cap thinking with
+   `ThinkingConfig.thinkingTokenBudget` instead of turning it off.
+7. **ADR-0025** records the phased plan. PR #2872 (the context wording fix) merged as `07faa8c9e`.
 
 ## Appendix: method
 
