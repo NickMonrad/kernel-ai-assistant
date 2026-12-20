@@ -941,6 +941,80 @@ internal object RouterFrames {
     fun isNToMRecurring(clause: String): Boolean = NTM_RECURRING_CLAUSE_RE.matches(clause.replace('’', '\'').trim())
 
     /**
+     * #2907: a spoken or digit "N to M to <task>" to-form, with an optional lead ("at ten to 5 to call mum and set an alarm for 6").
+     * Group 1 is the minute, 2 the hour, 3 the task. Its task joins an alarm or timer command, so the clause falls through.
+     */
+    private val NTM_TO_FORM_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?""" +
+            """(?:at|by)\s+($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2907: a "remind me at <N> to <M> to <task>" whose task joins an alarm or timer command ("and set an alarm for 6", "and wake me
+     * up at 6"). The joined-alarm guard (#2900) sat after the spoken-minute head reader, so this to-form dropped the command. Now it
+     * falls through, so the command is never dropped.
+     */
+    fun nToMToFormJoinsAlarm(clause: String): Boolean {
+        val m = NTM_TO_FORM_RE.matchEntire(clause.replace('’', '\'').trim()) ?: return false
+        return joinedAlarmOrTimer(m.groupValues[3])
+    }
+
+    /**
+     * #2907: "<lead> at <N> to <M> <this> evening|arvo|afternoon to <task>", with a lead of none, today or tomorrow. The
+     * [canonical] text is the same reminder written with its pm clock ("remind me today at 6:50 pm to call mum"), which the router
+     * already reads as a digit clock. Only a clock the day part places as pm is rewritten: evening 5 to 11 (pm), afternoon or arvo
+     * 1 to 6 (pm). Any other clock, or a task that joins an alarm or timer command, falls through ([canonical] null).
+     */
+    class NToMDayPart(val canonical: String?)
+
+    private val NTM_DAYPART_TO_FORM_RE = Regex(
+        """^((?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+)((?:tomorrow|today)\s+)?(?:at|by)\s+""" +
+            """($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)\s+(?:this\s+)?(evening|arvo|afternoon)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2907 round 2: a date, month, holiday or relative span in a task ("on the 23rd", "on 23 December", "on Christmas Eve", "next month",
+     * "in two days"). Any of these is a day the lead default would overwrite, so the clause falls through.
+     */
+    private val NTM_DATE_TASK_RE = Regex(
+        """\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b|""" +
+            """christmas|easter|new\s+year|\b(?:month|fortnight|weeks?|days?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun nToMDayPartClock(clause: String): NToMDayPart? {
+        val text = clause.replace('’', '\'').trim()
+        val m = NTM_DAYPART_TO_FORM_RE.matchEntire(text) ?: return null
+        val head = m.groupValues[1]
+        val leadWord = m.groupValues[2].trim()
+        val part = m.groupValues[5].lowercase()
+        val task = m.groupValues[6].trim()
+        if (joinedAlarmOrTimer(task)) return NToMDayPart(null)
+        // "quarter to 7 this evening" is main's route (with its day cue): it is not rewritten. An arvo clock with no lead is main's too.
+        // These hand-backs come before the day checks below, so the checks only apply to clauses this function rewrites itself.
+        if (m.groupValues[3].equals("quarter", ignoreCase = true)) return null
+        if (leadWord.isEmpty() && part != "evening") return null
+        // A day named in the task ("to call mum on Friday", "to call mum tomorrow") is a second day: the lead default would lose it, so it falls through.
+        if (hasDayWord(task)) return NToMDayPart(null)
+        // A date, a month, a holiday or a relative span in the task ("on the 23rd", "next month", "in two days") is a day too: it falls through.
+        if (NTM_DATE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
+        val lead = leadWord.ifEmpty { "today" }
+        val minute = minuteDigits(m.groupValues[3]) ?: return NToMDayPart(null)
+        val hourDigits = m.groupValues[4].toIntOrNull()?.toString()
+            ?: NUMBER_WORDS.indexOf(m.groupValues[4].lowercase()).takeIf { it > 0 }?.toString()
+            ?: return NToMDayPart(null)
+        // toHourClock reads "N to M" as the clock before M ("ten to 7" is 6:50), and has no clock for an hour it cannot place.
+        val clock = toHourClock(minute, hourDigits) ?: return NToMDayPart(null)
+        val hour12 = clock.substringBefore(':').toInt()
+        val mins = clock.substringAfter(':')
+        val placed = if (part == "evening") hour12 in 5..11 else hour12 in 1..6
+        if (!placed) return NToMDayPart(null)
+        return NToMDayPart("${head}$lead at $hour12:$mins pm to $task")
+    }
+
+    /**
      * #2898 / #2900: "<when> at <N> to <M> <task>" with no second "to". [headWhen] is the when (with its "at <N>"), [payloadRaw] the
      * text after "to": "<M> <task>". Null when the shape is not this clock; a clock that cannot be placed falls through.
      */
