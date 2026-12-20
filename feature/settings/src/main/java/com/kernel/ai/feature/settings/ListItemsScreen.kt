@@ -649,8 +649,9 @@ fun ListItemsScreen(
         val placement = if (cancelled) null else session?.releasePlacement()
         pendingPlacement = placement
         // A drop at the top of the list lands above the viewport (M14): the settle effect scrolls to it.
-        revealTopAfterDrop = placement != null && placement.changed &&
-            placement.target == currentTopOfList.value && !lazyListState.canScrollBackward
+        // A reorder above the first visible row would leave the list anchored on the moved row and the
+        // rows above it scrolled out of view (#2842), so a list at the top stays at the top.
+        revealTopAfterDrop = placement != null && placement.changed && !lazyListState.canScrollBackward
         if (placement != null) {
             viewModel.moveItemFromDrag(listId, placement) {
                 if (pendingPlacement === placement) pendingPlacement = null
