@@ -5121,7 +5121,7 @@ class ChatViewModel @Inject constructor(
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
                 kernelAIToolSet.resetTurnState(userMessage = text)
-                voicePresynthesis.startTurn()
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeRequested(text))
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5614,7 +5614,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     fullContent
                                 }
-                                val resultContent = when {
+                                val rawResultContent = when {
                                     leakedSystemToolContent ->
                                         fallbackSystemOnlyToolReply(text)
                                     nativeToolWasDirectReply ->
@@ -5635,6 +5635,12 @@ class ChatViewModel @Inject constructor(
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
                                 }
+                                // #2864: a result that ran no action may not claim a data change; a turn with an action is unchanged.
+                                val resultContent = replyWithoutUnexecutedChange(
+                                    rawResultContent,
+                                    userAskedForDataChange = dataChangeRequested(text),
+                                    toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                )
 
                                 // E2E marker: assistant reply text (collapse newlines to avoid logcat splits)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${resultContent.length}")
@@ -5811,10 +5817,12 @@ class ChatViewModel @Inject constructor(
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
-                                    // #2864: no tool ran in this branch, so a reply that claims a data change must not reach the user as done.
-                                    replyWithoutUnexecutedChange(fullContent, toolRanThisTurn = false).also { shown ->
-                                        if (shown != fullContent) Log.w("KernelAI", "unexecuted_data_change_claim_replaced")
-                                    }
+                                    // #2864: a reply that claims a data change, with no action run this turn, is replaced by the honest reply.
+                                    replyWithoutUnexecutedChange(
+                                        fullContent,
+                                        userAskedForDataChange = dataChangeRequested(text),
+                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                    )
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
@@ -5824,6 +5832,12 @@ class ChatViewModel @Inject constructor(
                                     withModelCalendarReply(displayContent, shapeOnly = true),
                                     shapeOnly = true,
                                 )
+                                // #2864: a replaced reply is not indexed, and the model's history is rebuilt so it sees the honest reply.
+                                val claimReplaced = !isHallucination && !isRawToolCall && displayContent != fullContent
+                                if (claimReplaced) {
+                                    Log.w("KernelAI", "unexecuted_data_change_claim_replaced")
+                                    afterTurnReplayReason = "unexecutedClaimReplaced"
+                                }
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
@@ -5835,6 +5849,7 @@ class ChatViewModel @Inject constructor(
                                 // Also index the user message here (deferred from sendMessage entry)
                                 // so we can skip it too if a device tool was called during inference.
                                 if (savedAssistantMsgId != null &&
+                                    !claimReplaced &&
                                     !isHallucination &&
                                     !isRawToolCall &&
                                     !isDeviceActionExchange &&
@@ -5967,7 +5982,8 @@ class ChatViewModel @Inject constructor(
                             if (viewModelScope.isActive) {
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
-                                val unsafe = looksLikeToolConfirmation(fullContent) || unexecutedDataChange(fullContent) != null ||
+                                val unsafe = looksLikeToolConfirmation(fullContent) ||
+                                    (unexecutedDataChange(fullContent, dataChangeRequested(text)) != null && !kernelAIToolSet.actionRanInTurn()) ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {

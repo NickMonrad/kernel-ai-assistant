@@ -785,47 +785,77 @@ internal enum class UnexecutedDataChange(val honestReply: String) {
     SET("I haven't set that yet. Want me to set it?"),
 }
 
-/** Words for the user's own data. A passive claim needs one of these; an active claim also accepts that/it/this. ICU-safe. */
-private const val DATA_OBJECT_WORDS =
+/** Nouns for the user's own data. Callers add their own word boundary. */
+private const val DATA_NOUN =
     "(?:records?|notes?|reminders?|alarms?|timers?|lists?|calendar|diary|facts?|names?|birthdays?|anniversar(?:y|ies)|" +
-        "dates?|details?|information|info|events?|items?|entr(?:y|ies)|contacts?|tasks?|preferences?|profile|pets?)"
-
-private const val CHANGE_OBJECT = "(?:$DATA_OBJECT_WORDS\\b|(?:that|it|this)(?![a-z']))"
-private const val PAST_CHANGE_VERB = "(?:forgotten|deleted|removed|erased|cleared|wiped)"
+        "memory|memories|preferences?|contacts?|tasks?)"
 
 /**
- * First-person or passive claims that a change to the user's data was completed (#2864). Matched per sentence, after
- * questions, offers, future tense, negations and quoted text are dropped (see [UNEXECUTED_CHANGE_EXCLUSIONS]).
+ * Gate (#2864): only a turn whose user message asked for a data change is checked. Without this, ordinary answers
+ * that mention saving, removing or adding are never rewritten.
  */
-private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = listOf(
-    UnexecutedDataChange.FORGET to Regex("\\bi(?:'ve| have)? $PAST_CHANGE_VERB\\b.*$CHANGE_OBJECT"),
-    UnexecutedDataChange.FORGET to Regex("^(?=.*\\b$DATA_OBJECT_WORDS\\b).*\\b(?:has been|have been|is|are|was|were) $PAST_CHANGE_VERB\\b"),
-    UnexecutedDataChange.FORGET to Regex("\\bno longer (?:in|on|part of)\\b.*\\b(?:records?|memory|memories|notes?|lists?|calendar|diary|saved)\\b"),
-    UnexecutedDataChange.SAVE to Regex("\\bi(?:'ve| have)? (?:saved|stored|noted|remembered|recorded|logged) (?:that|it|this)(?![a-z'])"),
-    UnexecutedDataChange.SAVE to Regex("\\bi(?:'ve| have)? (?:saved|stored|recorded|logged) .*\\b$DATA_OBJECT_WORDS\\b"),
-    UnexecutedDataChange.SAVE to Regex("^(?=.*\\b$DATA_OBJECT_WORDS\\b).*\\b(?:has been|have been|is|was|been) (?:saved|stored|noted|remembered|recorded)\\b"),
-    UnexecutedDataChange.SAVE to Regex("\\bmemory saved\\b|\\bsaved to (?:your |my )?(?:memory|memories|records?|notes?)\\b"),
-    UnexecutedDataChange.ADD to Regex("\\badded\\b.*\\bto (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo|records?)\\b"),
-    UnexecutedDataChange.ADD to Regex("\\bitem added\\b"),
-    UnexecutedDataChange.ADD to Regex("\\bi(?:'ve| have)? added (?:that|it|this|them)(?![a-z'])"),
-    UnexecutedDataChange.SET to Regex("\\b(?:reminder|alarm|timer)s? (?:is |are |has been |have been |was |were )?set\\b"),
-    UnexecutedDataChange.SET to Regex("\\bi(?:'ve| have)? set (?:a |an |the |your |up |my )?(?:reminder|alarm|timer)s?\\b"),
+private val DATA_CHANGE_REQUEST = listOf(
+    // forget, delete or remove a memory
+    Regex("""\b(?:forget|delete|remove|erase)\b.*\b(?:memory|memories|remember|fact|name|birthday|anniversary|note|notes|record|records|reminder|reminders|detail|details|that|it|this)\b"""),
+    // remember, save or note a fact
+    Regex("""\b(?:remember|note|save)\b.*\b(?:that|it|this|my|your|i|i'm|i am|i'll)\b"""),
+    // add to a list
+    Regex("""\badd\b.*\b(?:to|on|onto)\b.*\b(?:list|lists|shopping|grocery|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
+    // set a reminder, alarm or timer
+    Regex("""\b(?:set|create|add|make)\b.*\b(?:reminder|alarm|timer)s?\b|\bremind me\b|\bwake me\b"""),
+    // a birthday or anniversary fact
+    Regex("""^(?!.*\?).*\b(?:birthday|anniversary)s?\b"""),
 )
 
-/** Sentences that are offers, questions, future tense or negated: never a completed change. */
+/** True when the user's own message asked for a data change (forget, remember or save, add to a list, set a reminder). */
+internal fun dataChangeRequested(userText: String): Boolean {
+    val text = userText.lowercase().replace('’', '\'')
+    return DATA_CHANGE_REQUEST.any { it.containsMatchIn(text) }
+}
+
+/**
+ * Claims that a change was completed, matched per sentence. Only checked when the user asked for a change (see
+ * [dataChangeRequested]). Future-tense forms ("I'll remember that") count here, because the user asked and nothing ran.
+ */
+private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = listOf(
+    // forget / delete
+    UnexecutedDataChange.FORGET to Regex("""\bi(?:'ve| have| will|'ll)? (?:forgotten|forget|deleted|removed|erased) (?:(?:the|your|my|this|that|all|any|those|these) )?(?:[a-z]+(?:'s)? ){0,2}(?:$DATA_NOUN\b|that\b|it\b|this\b)"""),
+    UnexecutedDataChange.FORGET to Regex("""\b(?:your|my)\b.*\b$DATA_NOUN\b.*\b(?:is|are|was|were|has been|have been|'s)\s(?:gone|forgotten|deleted|removed|erased)\b"""),
+    UnexecutedDataChange.FORGET to Regex("""\bno longer (?:in|on|part of) (?:my|your)\b.*\b(?:records?|memory|memories|notes?|lists?|calendar|diary|saved)\b"""),
+    UnexecutedDataChange.FORGET to Regex("""\bconsider (?:it|that|this) (?:forgotten|saved|done|deleted|removed|noted|set|gone)\b"""),
+    UnexecutedDataChange.FORGET to Regex("""\bi (?:won't|will not) (?:remember|forget|store|save|record)\b|\bi (?:won't|will not) keep (?:that|it|this)\b"""),
+    // save / remember / note / update
+    UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have| will|'ll)? (?:remember|remembered|save|saved|store|stored|note|noted|record|recorded|log|logged) (?:that|it|this|your|my)(?![a-z])"""),
+    UnexecutedDataChange.SAVE to Regex("""\bi(?:'ll| will|'ve| have)? make a note\b"""),
+    UnexecutedDataChange.SAVE to Regex("""^noted\b"""),
+    UnexecutedDataChange.SAVE to Regex("""\bi(?:'ve| have)? (?:saved|stored|noted|updated) .*\b$DATA_NOUN\b"""),
+    UnexecutedDataChange.SAVE to Regex("""\bmemory saved\b|\bsaved to (?:your |my )?(?:memory|memories|records?|notes?)\b"""),
+    UnexecutedDataChange.SAVE to Regex("""\b(?:your|my)\b.*\b$DATA_NOUN\b.*\b(?:is|are|was|were|has been|have been|'s)\s(?:saved|stored|noted|recorded|remembered|updated)\b"""),
+    // add to a list
+    UnexecutedDataChange.ADD to Regex("""\bi(?:'ve| have| will|'ll)? (?:added|add|put|placed) .*\b(?:to|on|onto) (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
+    UnexecutedDataChange.ADD to Regex("""^added\b.*\bto (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b|\bitem added\b"""),
+    UnexecutedDataChange.ADD to Regex("""\bi(?:'ve| have)? added (?:that|it|this)(?![a-z])"""),
+    // set a reminder, alarm or timer
+    UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have| will|'ll)? set (?:up )?(?:a |an |the |your |my )?(?:reminder|alarm|timer)s?\b"""),
+    UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\sset\b"""),
+)
+
+/** Sentences that are offers, conditional or negated: never a claim, even with the gate open. */
 private val UNEXECUTED_CHANGE_EXCLUSIONS = Regex(
-    "\\b(?:shall|should|want me to|do you want|would you|can i|could i|i can|i could|i'll|i will|i'd|i would|" +
-        "i'm going to|i am going to|let me|happy to|if you want|if you'd like|not|never)\\b|n't\\b",
+    """\b(?:shall|should|want me to|do you want|would you|can i|could i|i can|i could|i would|i'd|let me|happy to|""" +
+        """if you want|if you'd like|want to|you mentioned|you told me|you said|according to|earlier|previously)\b|""" +
+        """\b(?:haven't|hasn't|hadn't|didn't|don't|doesn't|isn't|aren't|wasn't|weren't|can't|couldn't|cannot|not|never)\b""",
 )
 
 private val SENTENCE_BOUNDARY = Regex("(?<=[.!?\\n])")
 private val QUOTED_TEXT = Regex("[\"“”]")
 
 /**
- * Returns the kind of data change [response] claims as done, or null (#2864). Only a claim in a sentence that is a
- * statement is counted: questions, offers, future tense, negations and quoted text are skipped.
+ * The kind of data change [response] claims as done, or null (#2864). Returns null unless [userAskedForDataChange].
+ * Questions, offers, negations and quoted text are skipped.
  */
-internal fun unexecutedDataChange(response: String): UnexecutedDataChange? {
+internal fun unexecutedDataChange(response: String, userAskedForDataChange: Boolean): UnexecutedDataChange? {
+    if (!userAskedForDataChange) return null
     val text = response.lowercase().replace('’', '\'')
     for (chunk in text.split(SENTENCE_BOUNDARY)) {
         val sentence = chunk.trim()
@@ -839,12 +869,16 @@ internal fun unexecutedDataChange(response: String): UnexecutedDataChange? {
 }
 
 /**
- * The reply to show. A turn in which a tool ran is never changed here; a turn with no tool that claims a data change
- * gets the honest reply for that change instead, so the user is not told something happened that did not (#2864).
+ * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
+ * user asked for one, gets the honest reply for that change (#2864).
  */
-internal fun replyWithoutUnexecutedChange(response: String, toolRanThisTurn: Boolean): String {
+internal fun replyWithoutUnexecutedChange(
+    response: String,
+    userAskedForDataChange: Boolean,
+    toolRanThisTurn: Boolean,
+): String {
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response)?.honestReply ?: response
+    return unexecutedDataChange(response, userAskedForDataChange)?.honestReply ?: response
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */

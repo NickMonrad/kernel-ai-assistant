@@ -16,27 +16,29 @@ class UnexecutedDataChangeDeviceTest {
 
     @Test
     fun forget_save_add_and_set_claims_are_detected_on_android_regex() {
-        assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange("I've forgotten your test pet's name."))
-        assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange("Your reminder has been removed."))
-        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange("I've saved that to memory."))
-        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange("Your date of birth has been saved."))
-        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange("Added to your shopping list."))
-        assertEquals(UnexecutedDataChange.SET, unexecutedDataChange("I've set a timer for 10 minutes."))
+        assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange(userAskedForDataChange = true, response = "I've forgotten your test pet's name."))
+        assertEquals(UnexecutedDataChange.FORGET, unexecutedDataChange(userAskedForDataChange = true, response = "Your reminder has been removed."))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "I've saved that to memory."))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "Your date of birth has been saved."))
+        assertEquals(UnexecutedDataChange.ADD, unexecutedDataChange(userAskedForDataChange = true, response = "Added to your shopping list."))
+        assertEquals(UnexecutedDataChange.SET, unexecutedDataChange(userAskedForDataChange = true, response = "I've set a timer for 10 minutes."))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "I'll make a note of that."))
+        assertEquals(UnexecutedDataChange.SAVE, unexecutedDataChange(userAskedForDataChange = true, response = "Noted! Your birthday is 12 March."))
     }
 
     @Test
     fun offers_future_negations_and_quotes_are_not_detected_on_android_regex() {
-        assertNull(unexecutedDataChange("Shall I save that?"))
-        assertNull(unexecutedDataChange("I'll remember that for next time."))
-        assertNull(unexecutedDataChange("I haven't saved that yet."))
-        assertNull(unexecutedDataChange("You asked me to say \"I've saved that\"."))
-        assertNull(unexecutedDataChange("Kiwis saved the forest birds from extinction."))
+        assertNull(unexecutedDataChange("Shall I save that?", userAskedForDataChange = true))
+        assertNull(unexecutedDataChange("I'll remember that for next time.", userAskedForDataChange = false))
+        assertNull(unexecutedDataChange(userAskedForDataChange = true, response = "I haven't saved that yet."))
+        assertNull(unexecutedDataChange(userAskedForDataChange = true, response = "You asked me to say \"I've saved that\"."))
+        assertNull(unexecutedDataChange(userAskedForDataChange = true, response = "Kiwis saved the forest birds from extinction."))
     }
 
     @Test
     fun honest_replies_are_not_detected_on_android_regex() {
         UnexecutedDataChange.values().forEach { kind ->
-            assertNull(unexecutedDataChange(kind.honestReply))
+            assertNull(unexecutedDataChange(kind.honestReply, userAskedForDataChange = true))
         }
     }
 }
