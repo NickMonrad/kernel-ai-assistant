@@ -2724,6 +2724,14 @@ class ChatViewModel @Inject constructor(
     )
 
     /**
+     * #2865: a spoken yes/no to a pending "did you mean" is a short-answer capture, so a partial may stand in for it.
+     * A pending timer or other slot keeps its own mode and is not flagged.
+     */
+    private fun chatCaptureShortAnswer(): Boolean =
+        pendingPlaceDidYouMean != null &&
+            conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot == null
+
+    /**
      * #2079: the "Did you mean" question for a navigation or weather place that is a near miss of an NZ
      * place name, or null. Nothing is rewritten here; the suggested utterance is used only after a yes.
      */
@@ -2795,9 +2803,11 @@ class ChatViewModel @Inject constructor(
             }
             if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceCapture start reason=$reason attempt=$attemptId")
             when (
-                val result = voiceInputController.startListening(chatCaptureMode()) { sessionId ->
-                    bindChatVoiceSession(sessionId, attemptId)
-                }
+                val result = voiceInputController.startListening(
+                    mode = chatCaptureMode(),
+                    onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
+                    shortAnswer = chatCaptureShortAnswer(),
+                )
             ) {
                 is VoiceInputStartResult.Started -> {
                     if (attemptId == chatVoiceAttemptId &&

@@ -289,6 +289,10 @@ class NativeAndroidVoiceInputController @Inject constructor(
     @Volatile
     private var currentMode: VoiceCaptureMode? = null
 
+    /** #2865: the active capture is a short-answer capture (a spoken yes/no confirm), so a partial may stand in for the final. */
+    @Volatile
+    private var activeShortAnswer = false
+
     @Volatile
     private var activeSessionId: Long = 0L
 
@@ -355,6 +359,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
         allowPlatformFallback: Boolean,
         onSessionAdmitted: (Long) -> Unit = {},
         isWanted: () -> Boolean = { true },
+        shortAnswer: Boolean = false,
     ): VoiceInputStartResult {
         return withContext(Dispatchers.Main.immediate) {
             val startRequestedAtMs = SystemClock.elapsedRealtime()
@@ -431,6 +436,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 val sessionId = VoiceCaptureSessionIds.allocate()
                 admittedSessionId = sessionId
                 currentMode = mode
+                activeShortAnswer = shortAnswer
                 activeSessionId = sessionId
                 activeSessionWanted = isWanted
                 noSpeechRefreshCount = 0
@@ -557,6 +563,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
         inPlaceRefreshJob = null
         speechRecognizer = null
         currentMode = null
+        activeShortAnswer = false
         activeSessionWanted = null
         _inputLevel.value = 0f
         activeSessionId = 0L
@@ -876,6 +883,10 @@ class NativeAndroidVoiceInputController @Inject constructor(
         private var sawPartialTranscript = false
         /** #2865: the latest non-blank partial, kept so a stalled or no-match session can still deliver it. */
         private var lastPartialTranscript: String? = null
+
+        /** #2865: only short-answer captures (a slot reply or a yes/no confirm) promote a partial. */
+        private val promotesPartial: Boolean
+            get() = mode == VoiceCaptureMode.SlotReply || this@NativeAndroidVoiceInputController.activeShortAnswer
         private var sessionWatchdogJob: Job? = null
 
         /**
@@ -884,6 +895,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
          */
         private fun emitLastPartialAsTranscript(reason: String, partial: String) {
             sessionCompleted = true
+            JandalEvents.record("voice", "stt_result", "chars" to partial.length, "blank" to false, "from_partial" to true)
             Log.w(
                 TAG,
                 "Android native STT $reason; using last partial as the transcript: " +
@@ -955,7 +967,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
                 // #2865: a stall after a partial keeps the partial instead of discarding it.
                 val stalledPartial = lastPartialTranscript
-                if (!stalledPartial.isNullOrBlank()) {
+                if (promotesPartial && !stalledPartial.isNullOrBlank()) {
                     emitLastPartialAsTranscript(reason = "stopped responding after a partial", partial = stalledPartial)
                     return@launch
                 }
@@ -1115,7 +1127,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
             }
             // #2865: no-match after a partial keeps the partial instead of discarding it.
             val noMatchPartial = lastPartialTranscript
-            if (error == SpeechRecognizer.ERROR_NO_MATCH && !noMatchPartial.isNullOrBlank()) {
+            if (error == SpeechRecognizer.ERROR_NO_MATCH && promotesPartial && !noMatchPartial.isNullOrBlank()) {
                 cancelStartupFallback()
                 cancelSessionWatchdog()
                 emitLastPartialAsTranscript(reason = "error=$error after a partial", partial = noMatchPartial)
