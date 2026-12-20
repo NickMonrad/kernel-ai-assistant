@@ -70,9 +70,13 @@ internal fun decideInflectAutoCheck(
         is KokoroSpeedResult.Measured ->
             if (inflectCheckPasses(measured)) InflectAutoCheckResult.Passed
             else InflectAutoCheckResult.TooSlow(measured, stayingOn)
-        is KokoroSpeedResult.Unavailable ->
-            if (measured.memoryShort) InflectAutoCheckResult.MemoryShort(measured, stayingOn)
-            else InflectAutoCheckResult.CannotRun(measured)
+        is KokoroSpeedResult.Unavailable -> when {
+            measured.memoryShort -> InflectAutoCheckResult.MemoryShort(measured, stayingOn)
+            // Setup has no retry button, so a timeout or a busy voice names Settings instead (#2840).
+            isInflectCheckTimeout(measured) ->
+                InflectAutoCheckResult.CannotRun(measured.copy(message = INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE))
+            else -> InflectAutoCheckResult.CannotRun(measured)
+        }
     }
     return InflectAutoCheckDecision(selectInflect = result is InflectAutoCheckResult.Passed, result = result)
 }
@@ -193,9 +197,10 @@ class InflectMicroAutoCheck @Inject constructor(
                     if (abandoned.get()) return KokoroSpeedResult.Unavailable(INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
                     stage = "chat model ready; measuring"
                     Log.i(TAG, "Inflect auto check: chat model ready; measuring")
-                    inflectController.measureSpeed { run, runs ->
-                        if (!abandoned.get()) _progress.value = KokoroCheckProgress(run, runs)
-                    }
+                    inflectController.measureSpeed(
+                        onRun = { run, runs -> if (!abandoned.get()) _progress.value = KokoroCheckProgress(run, runs) },
+                        isAbandoned = { abandoned.get() },
+                    )
                 }
                 KokoroChatModelState.NO_MODEL -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                 KokoroChatModelState.FAILED -> KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)

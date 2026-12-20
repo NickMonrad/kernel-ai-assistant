@@ -2,12 +2,15 @@ package com.kernel.ai.core.voice
 
 import android.content.Context
 import com.kernel.ai.core.voice.kokoro.KokoroMemorySnapshot
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -141,6 +144,72 @@ class InflectMicroSpeedTest {
 
         verify(exactly = 0) { runner.cancel() }
     }
+
+    @Test
+    fun `a check that waits past the lock wait reports busy and does not leave the lock held (#2840)`() = runBlocking {
+        val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        every { runner.synthesize(any(), any(), any(), any()) } answers {
+            entered.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            silentSynthesis()
+        }
+        every { InflectPhonemizer.phonemize(any(), any()) } returns REPLY_PHONEMES
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
+            runnerFactory = { runner }
+        }
+        // The first check holds the synthesis lock, as a reply would.
+        val holder = async(Dispatchers.IO) { controller.measureSpeed() }
+        assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+        controller.lockWaitMs = 50L
+        val busy = controller.measureSpeed()
+
+        assertTrue(busy is KokoroSpeedResult.Unavailable && busy.timedOut)
+        assertEquals(INFLECT_CHECK_TIMED_OUT_MESSAGE, (busy as KokoroSpeedResult.Unavailable).message)
+        release.countDown()
+        holder.await()
+        // The lock is free again: a later check acquires it without waiting out the lock wait.
+        val again = withTimeout(5_000) { controller.measureSpeed() }
+        assertFalse(again is KokoroSpeedResult.Unavailable && again.timedOut)
+    }
+
+    @Test
+    fun `an abandoned check stops between chunks and releases its locks (#2840)`() = runBlocking {
+        val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
+        val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        every { runner.synthesize(any(), any(), any(), any()) } answers {
+            calls.incrementAndGet()
+            // The caller gives up at its bound during the first chunk.
+            abandoned.set(true)
+            silentSynthesis()
+        }
+        every { InflectPhonemizer.phonemize(any(), any()) } returns REPLY_PHONEMES
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
+            runnerFactory = { runner }
+        }
+
+        val result = controller.measureSpeed(isAbandoned = { abandoned.get() })
+
+        assertTrue(result is KokoroSpeedResult.Unavailable && result.timedOut)
+        // No further synthesis pass runs once the check is abandoned.
+        assertEquals(1, calls.get())
+        // Both locks are released: a fresh check runs to completion.
+        val again = withTimeout(5_000) { controller.measureSpeed() }
+        assertFalse(again is KokoroSpeedResult.Unavailable && again.timedOut)
+    }
+
+    private fun silentSynthesis() = InflectOnnxSynthesis(
+        phonemeText = "həloʊ",
+        tokenCount = 5,
+        durationMeanShape = longArrayOf(1),
+        durationMaskShape = longArrayOf(1),
+        waveform = FloatArray(4_800),
+        waveformShape = longArrayOf(1, 4_800),
+        synthesisMs = 1L,
+    )
 
     private companion object {
         const val PRIME_TEXT = "Hello."

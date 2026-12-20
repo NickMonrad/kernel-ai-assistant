@@ -160,10 +160,14 @@ class InflectSettingsCheck @Inject constructor(
                     if (outcome.isCompleted) return@withLock KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
                     _stage.value = "measuring"
                     Log.i(TAG, "Inflect check: chat model ready; measuring")
-                    inflectController.measureSpeed { run, runs ->
-                        // A timed-out check keeps its TimedOut status; only a running check reports progress.
-                        _status.update { if (it is InflectSettingsCheckStatus.Running) InflectSettingsCheckStatus.Running(run, runs) else it }
-                    }
+                    inflectController.measureSpeed(
+                        onRun = { run, runs ->
+                            // A timed-out check keeps its TimedOut status; only a running check reports progress.
+                            _status.update { if (it is InflectSettingsCheckStatus.Running) InflectSettingsCheckStatus.Running(run, runs) else it }
+                        },
+                        // Past the bound no further chunk is synthesized, so the abandoned pass releases both locks (#2840).
+                        isAbandoned = { outcome.isCompleted },
+                    )
                 }
                 ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                 is ChatModelLoadResult.Failed -> {
@@ -173,9 +177,15 @@ class InflectSettingsCheck @Inject constructor(
             }
         }
     } finally {
-        _stage.value = "done"
-        // A timed-out status stays until the next check starts; the late result does not clear it.
-        if (_status.value !is InflectSettingsCheckStatus.TimedOut) _status.value = InflectSettingsCheckStatus.Idle
+        // Only the check that is still current resets the card. An abandoned run that finishes after a retry has started
+        // must not clear the retry's Checking or its stage (#2840).
+        synchronized(lock) {
+            if (inflight === outcome) {
+                _stage.value = "done"
+                // A timed-out status stays until the next check starts; the late result does not clear it.
+                if (_status.value !is InflectSettingsCheckStatus.TimedOut) _status.value = InflectSettingsCheckStatus.Idle
+            }
+        }
     }
 
     /**
