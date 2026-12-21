@@ -1180,10 +1180,19 @@ def play_mix(voice: Path, music: Path | None, seconds: float, out: Path) -> Path
     return out
 
 
+def require_spoken_input(shot: dict, take: dict, sounds: list[Sound]) -> None:
+    """A Play shot whose steps speak (host or voice) must carry its spoken input into the cut.
+    An empty manifest ``audio`` list would otherwise render the shot silently."""
+    speaks = any(st.get("do") in ("host", "voice") for st in shot["steps"])
+    if speaks and not any(s.kind == "input" for s in sounds):
+        raise EditError(f"{shot['id']}: take {take.get('take')} speaks but its manifest has no spoken input "
+                        "in its audio list; re-take it, or pass --silent")
+
+
 def render_play(shots_data: dict, clips: Path, manifest: dict, picks: dict[str, int], out: Path, work: Path,
                 art_dir: Path | None, font: Path, icon: Path | None, max_wait: float, music: Path | None,
-                sounds_for, poster: Path | None) -> dict:
-    """The whole landscape Play preview; returns its edit list."""
+                sounds_for, poster: Path | None, voiced: bool = True) -> dict:
+    """The whole landscape Play preview; returns its edit list. ``voiced`` False is --silent."""
     if not pillow_available():
         raise EditError("the Play layout needs Pillow")
     if art_dir is None:
@@ -1201,8 +1210,11 @@ def render_play(shots_data: dict, clips: Path, manifest: dict, picks: dict[str, 
     audio = [silence(play["title_card"]["seconds"], work / "title.wav")]
     for sid in play["order"]:
         take = pick_take(manifest, sid, picks)
+        sounds = sounds_for(take)
+        if voiced:
+            require_spoken_input(by_id[sid], take, sounds)
         part, entry = render_play_shot(clips / take["clip"], by_id[sid], take, art_dir, work, font, max_wait,
-                                       [trim_input(s, work) for s in sounds_for(take)])
+                                       [trim_input(s, work) for s in sounds])
         raw.append((part, by_id[sid]["slot_s"]))
         audio.append(Path(entry.pop("audio")))
         edl["shots"].append(entry)
@@ -1270,6 +1282,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.layout == "intro" and not args.end_card:
         ap.error("the following arguments are required: --end-card")
+    if args.layout == "play" and args.voiceover:
+        # The Play render mixes its own spoken lines; a whole-track voiceover would be dropped silently.
+        ap.error("--voiceover is not used with --layout play; the spoken lines come from the takes")
 
     if not shutil.which("ffmpeg"):
         print("error: ffmpeg not found", file=sys.stderr)
@@ -1301,7 +1316,7 @@ def main(argv: list[str] | None = None) -> int:
                     shots_data, clips, manifest, picks, out, Path(tmp), art.expanduser() if art else None, font,
                     args.icon, args.max_wait, args.music,
                     lambda take: shot_sounds(take, voice_dir, cori_cmd, clips / "speech_cache") if mix else [],
-                    poster)
+                    poster, voiced=mix)
             out.with_suffix(".edl.json").write_text(json.dumps(edl, indent=2, ensure_ascii=False) + "\n")
             print(f"wrote {out} ({edl['seconds']} s); cut list in {out.with_suffix('.edl.json').name}")
             return 0

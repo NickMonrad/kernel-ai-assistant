@@ -81,7 +81,7 @@ Voiceover: **none in the first cut** (captions only; the cut must work muted any
 
 How it differs from the intro:
 
-- **Radios.** The `P` shots carry `"network": "untouched"`. The runner sends no airplane-mode or Wi-Fi command for them and refuses any that is tried, so they can be recorded over wireless adb. They must be recorded in their own run. It also leaves the phone's stay-on setting alone, and checks that Jandal is in front before every tap and all typing.
+- **Radios.** The `P` shots carry `"network": "untouched"`. The runner sends no airplane-mode or Wi-Fi command for them and refuses any that is tried, so they can be recorded over wireless adb. They must be recorded in their own run. It also leaves the phone's stay-on setting alone, and checks that Jandal is in front before every tap, every key press except Home and Wake, all typing, and again after the last step of each take.
 - **Fixed slots.** Each shot has a `slot_s`. The edit speeds up only the spans marked for compression, always with the sped-up marker, until the take fits. If it still does not fit, the render fails. A short take holds its last frame.
 - **Layout.** Green listing artwork, caption on the left, phone on the right. The phone is larger than the frame is tall and runs off the bottom edge, so its text can be read at a small size. The marker sits beside the phone, never inside it.
 - **Hand-made cut.** A shot can carry a `play_cut` for one take: clip times, speeds, and `raised_until`. The render fails if it leaves a gap, speeds up speech, drops a spoken line or overruns the slot.
@@ -94,6 +94,16 @@ python3 scripts/demo_edit.py --layout play --clips <dir> --out <dir>/play.mp4 --
 ```
 
 ### Recording record (22 Dec 2026)
+
+**Final video (approved):**
+
+- **File:** `jandal-play-0.1.28.mp4`
+- **SHA-256:** `86f6154d8d89bfe1089dc37010978a496a7bdf0cbfb5955c545bddbacba8c056`
+- **Approved:** by the owner on 22 Dec 2026.
+- **Drive:** `jandal-play-0.1.28.mp4` in the owner's Showcase video folder (no link or ID here: the repo is public).
+- **YouTube:** pending.
+- **Play declaration:** Play's AI-generated content declaration must be turned on when this video replaces the current one, because it uses a cloned voice (#2805).
+- **Known cosmetic flaws:** a sped-up marker can appear up to one frame late, and there is a slight green shift between the cards and the shots. Neither was fixed, so the approved video is unchanged.
 
 - **Build:** debug app on the S23U, E-4B on GPU. Commit `a250030f3`, versionCode 100077, APK SHA-256 `1e51db96b00b4c313dfa9ffc58d467d567a46b79ab08a562dbfb015dfc051d06`. Its app code differs from v0.1.28 in one change: it lacks #2927 (Data & Privacy Summary screen), which no shot opens.
 - **Takes:** P02: 8 (take 8 used). P03: 1 (used). P04: 2 (take 2 used). P05: 1 (used).

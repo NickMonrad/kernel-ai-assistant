@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import subprocess
@@ -255,7 +256,8 @@ class UiHelpersTest(unittest.TestCase):
     def test_unlock_failure_does_not_leak_the_pin(self):
         dev = cap.Device("SERIAL", "pkg", adb="adb")
 
-        def fake_run(*args, timeout=30):
+        def fake_run(*args, timeout=30, guard=True):
+            self.assertFalse(guard)  # unlock is exempt from the focus guard
             if args[:3] == ("shell", "input", "text"):
                 raise cap.CaptureError(f"adb failed ({' '.join(args)}): boom")
             return ""
@@ -643,6 +645,13 @@ class RadioRestoreTest(unittest.TestCase):
         self.assertTrue(cap.wifi_enabled("Wifi is enabled\nWifi is connected to x"))
         self.assertFalse(cap.wifi_enabled("Wifi is disabled"))
 
+    def test_mobile_data_commands_count_as_radio_changes(self):
+        for cmd in ("cmd phone data enable", "cmd phone data disable", "settings put global mobile_data 0",
+                    "cmd connectivity airplane-mode enable", "svc data disable", "cmd wifi set-wifi-enabled disabled"):
+            self.assertTrue(cap.changes_radios(cmd), cmd)
+        for cmd in ("settings get global mobile_data", "cmd phone data status", "dumpsys telephony"):
+            self.assertFalse(cap.changes_radios(cmd), cmd)
+
 
 class WakeScriptTest(unittest.TestCase):
     def test_broadcast_uses_the_debug_receiver_and_approved_volume(self):
@@ -737,9 +746,163 @@ class DeviceGuardTest(unittest.TestCase):
             with unittest.mock.patch("subprocess.run", side_effect=fake(bad)), self.assertRaises(cap.CaptureError):
                 dev.tap_xy(5, 6)
 
+    def test_every_key_but_home_and_wake_needs_the_app_in_front(self):
+        self.assertFalse(cap.needs_app_focus(("shell", "input", "keyevent", "KEYCODE_HOME")))
+        self.assertFalse(cap.needs_app_focus(("shell", "input", "keyevent", "KEYCODE_WAKEUP")))
+        self.assertFalse(cap.needs_app_focus(("shell", "dumpsys", "window")))
+        for args in (("shell", "input", "keyevent", "KEYCODE_BACK"), ("shell", "input", "keyevent", "KEYCODE_ENTER"),
+                     ("shell", "input", "keyevent", "KEYCODE_MOVE_END"),
+                     ("shell", "input", "keyevent", "KEYCODE_DEL", "KEYCODE_DEL"),
+                     ("shell", "input", "keyevent", "KEYCODE_HOME", "KEYCODE_BACK"),
+                     ("shell", "input", "keyevent"), ("shell", "input", "tap", "1", "2")):
+            self.assertTrue(cap.needs_app_focus(args), args)
+        dev = cap.Device("s", "ai.jandal.assistant.debug", adb="adb", app_only=True)
+        other = "mCurrentFocus=Window{1 u0 com.android.launcher/x}"
+        with unittest.mock.patch("subprocess.run", side_effect=lambda cmd, **kw: unittest.mock.Mock(
+                returncode=0, stdout=other if "mCurrentFocus" in cmd[-1] else "")) as run:
+            with self.assertRaises(cap.CaptureError):
+                dev.run("shell", "input", "keyevent", "KEYCODE_BACK")
+            with self.assertRaises(cap.CaptureError):
+                dev.run("shell", "input", "keyevent", "KEYCODE_DEL")  # the keys type_and_send sends
+            sent = [c for c in run.call_args_list if "keyevent" in c.args[0]]
+            self.assertFalse(sent)
+            dev.run("shell", "input", "keyevent", "KEYCODE_HOME")
+            dev.run("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+            self.assertEqual(sum("keyevent" in c.args[0] for c in run.call_args_list), 2)
+
+    def test_unlock_skips_the_focus_guard(self):
+        dev = cap.Device("s", "ai.jandal.assistant.debug", adb="adb", app_only=True)
+        lock = "mCurrentFocus=Window{1 u0 com.android.systemui/x}"
+        sent = []
+
+        def fake(cmd, **kw):
+            sent.append(cmd)
+            return unittest.mock.Mock(returncode=0, stdout=lock if "mCurrentFocus" in cmd[-1] else "")
+        with unittest.mock.patch("subprocess.run", side_effect=fake), unittest.mock.patch("time.sleep"):
+            dev.unlock("1234")  # the lock screen is in front, not the app
+        self.assertTrue(any(c[-1] == "1234" for c in sent))  # the PIN was typed
+        self.assertFalse(any("mCurrentFocus" in c[-1] for c in sent))  # and no focus check ran
+
+    def test_play_take_is_not_ok_if_another_app_came_up(self):
+        dev = cap.Device("s", "ai.jandal.assistant.debug", adb="adb", app_only=True, radio_locked=True)
+        shot = {"id": "PX", "network": "untouched", "steps": []}
+        other = "mCurrentFocus=Window{1 u0 com.android.vending/x}"
+        app = "mCurrentFocus=Window{1 u0 ai.jandal.assistant.debug/com.kernel.ai.MainActivity}"
+        for focus, in_front in ((other, False), (app, True)):
+            def fake(cmd, focus=focus, **kw):
+                return unittest.mock.Mock(returncode=0, stdout=focus if "mCurrentFocus" in cmd[-1] else "")
+            with tempfile.TemporaryDirectory() as tmp, \
+                    unittest.mock.patch("subprocess.run", side_effect=fake), \
+                    unittest.mock.patch("subprocess.Popen") as popen, unittest.mock.patch("time.sleep"):
+                popen.return_value.poll.return_value = None
+                result = cap.record_shot(dev, shot, Path(tmp), 1, "scrcpy", {})
+            # With no steps there is no launch frame to sync to, so only the focus result is checked.
+            refused = "not in front" in (result["error"] or "")
+            self.assertEqual(refused, not in_front, focus)
+            if not in_front:
+                self.assertEqual(result["status"], "failed")
+
     def test_scrcpy_can_leave_stay_awake_alone(self):
         self.assertIn("--stay-awake", cap.scrcpy_cmd("s", Path("x.mp4")))
         self.assertNotIn("--stay-awake", cap.scrcpy_cmd("s", Path("x.mp4"), stay_awake=False))
+
+
+class FakeRestoreDevice:
+    """Records shell commands; the commands in ``fail`` raise CaptureError the first ``times`` tries."""
+
+    def __init__(self, serial, fail=None, radio_locked=False):
+        self.serial, self.radio_locked = serial, radio_locked
+        self.calls, self.fail = [], dict(fail or {})
+
+    def zen_mode(self):
+        return "0"
+
+    def set_dnd(self, mode):
+        self.shell(f"cmd notification set_dnd {mode}")
+
+    def shell(self, cmd, **kw):
+        self.calls.append(cmd)
+        if self.fail.get(cmd, 0) > 0:
+            self.fail[cmd] -= 1
+            raise cap.CaptureError(f"adb failed ({cmd})")
+        return "0" if "airplane_mode_on" in cmd else ("Wifi is enabled" if "wifi status" in cmd else "")
+
+
+class RestoreTest(unittest.TestCase):
+    def setUp(self):
+        self.err = io.StringIO()
+
+    def test_a_failed_restore_does_not_stop_the_others(self):
+        dev = FakeRestoreDevice("S1", fail={"cmd notification set_dnd off": 99})
+        restores = [cap.Restore(dev, "cmd notification set_dnd off"), cap.Restore(dev, "setprop log.tag.X ''"),
+                    cap.Restore(dev, "cmd wifi set-wifi-enabled enabled")]
+        failed = cap.run_restores(restores, attempts=3, pause=0, err=self.err)
+        self.assertEqual([r.command for r in failed], ["cmd notification set_dnd off"])
+        self.assertEqual(dev.calls.count("cmd notification set_dnd off"), 3)  # retried, then given up
+        self.assertIn("setprop log.tag.X ''", dev.calls)
+        self.assertIn("cmd wifi set-wifi-enabled enabled", dev.calls)
+        self.assertIn("run by hand: adb -s S1 shell ", self.err.getvalue())
+        self.assertIn("set_dnd off", self.err.getvalue())
+
+    def test_a_restore_that_fails_once_is_retried_and_succeeds(self):
+        dev = FakeRestoreDevice("S1", fail={"setprop log.tag.X ''": 1})
+        failed = cap.run_restores([cap.Restore(dev, "setprop log.tag.X ''")], attempts=3, pause=0, err=self.err)
+        self.assertEqual(failed, [])
+        self.assertEqual(dev.calls.count("setprop log.tag.X ''"), 2)
+        self.assertEqual(self.err.getvalue(), "")
+
+    def test_a_setup_failure_still_restores(self):
+        dev = FakeRestoreDevice("S1")
+
+        def refused(mode):
+            raise cap.CaptureError("set_dnd refused")  # the setup fails after its undo is registered
+        dev.set_dnd = refused
+        restores = []
+        try:  # the same shape as main(): setup and record inside one try, restores in finally
+            cap.prepare_devices([dev], restores)
+        except cap.CaptureError:
+            pass
+        finally:
+            cap.run_restores(restores, pause=0, err=self.err)
+        self.assertIn("cmd notification set_dnd off", dev.calls)  # the previous setting comes back
+        self.assertIn(f"setprop log.tag.{cap.TTS_TAG} ''", dev.calls)
+        self.assertIn("cmd connectivity airplane-mode disable", dev.calls)  # radios were read and registered
+
+    def test_radio_locked_device_gets_no_radio_restore(self):
+        dev = FakeRestoreDevice("S1", radio_locked=True)
+        restores = []
+        cap.prepare_devices([dev], restores)
+        self.assertFalse([r for r in restores if "airplane" in r.command or "wifi" in r.command])
+
+
+class PlaySpokenInputTest(unittest.TestCase):
+    def setUp(self):
+        data = cap.load_shots()
+        self.shots = {s["id"]: s for s in cap.select_shots(data, "play")}
+
+    def test_a_speaking_play_shot_with_an_empty_audio_list_is_refused(self):
+        take = {"take": 8, "id": "P02", "audio": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = edit.shot_sounds(take, None, None, Path(tmp))
+        self.assertEqual(sounds, [])
+        with self.assertRaisesRegex(edit.EditError, "P02: take 8 speaks but its manifest has no spoken input"):
+            edit.require_spoken_input(self.shots["P02"], take, sounds)
+
+    def test_speaking_shot_with_spoken_input_passes(self):
+        sound = edit.Sound(Path("demo_s02.wav"), 1.0, 2.0, "input")
+        edit.require_spoken_input(self.shots["P02"], {"take": 8}, [sound])
+        jandal = edit.Sound(Path("cori.wav"), 3.0, 2.0, "jandal")  # Jandal's reply is not the input
+        with self.assertRaises(edit.EditError):
+            edit.require_spoken_input(self.shots["P02"], {"take": 8}, [jandal])
+
+    def test_silent_shot_without_speech_passes(self):
+        edit.require_spoken_input(self.shots["P03"], {"take": 1}, [])  # typed input only
+
+    def test_voiceover_is_refused_for_the_play_layout(self):
+        with unittest.mock.patch("sys.stderr"), self.assertRaises(SystemExit) as caught:
+            edit.main(["--layout", "play", "--clips", "/nonexistent", "--out", "/nonexistent/x.mp4",
+                       "--voiceover", "/nonexistent/vo.wav"])
+        self.assertEqual(caught.exception.code, 2)
 
 
 class PlayPlanTest(unittest.TestCase):
