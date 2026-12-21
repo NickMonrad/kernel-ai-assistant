@@ -12,13 +12,13 @@ Do not paste that section into Play Console.
 
 Limits are from Play Console (app name 30, short description 80, full description 4,000). Counts are `wc -m` on
 the text in each code block, without a trailing newline. Re-check after any edit: the full description has only
-36 characters to spare.
+11 characters to spare.
 
 | Field | Chars | Limit |
 |---|---:|---:|
 | App name | 9 | 30 |
 | Short description | 42 | 80 |
-| Full description | 3964 | 4000 |
+| Full description | 3989 | 4000 |
 
 ## App name
 
@@ -55,7 +55,7 @@ What it can do
 - Meal planning. Plan the week's dinners and turn the plan into a shopping list.
 - Alarms, timers, reminders and a built-in clock.
 - Important dates. Birthdays and other dates that matter, including birthdays in your calendar if you allow it.
-- Calendar. Say what's on and Jandal adds it to your calendar.
+- Calendar. Ask what's on, or say what's coming up and Jandal adds it to your calendar.
 - Maps and places. Start navigation or find a coffee nearby.
 - Messages and email. Jandal drafts them and opens them in your app. You check and send them yourself.
 - Contact nicknames. Save what you call someone, like "Mum", then say "text Mum" or "call Mum". Calls dial straight away.
