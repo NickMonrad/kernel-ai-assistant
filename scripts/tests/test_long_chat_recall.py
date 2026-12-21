@@ -25,6 +25,7 @@ sys.path.insert(0, str(SCRIPT_DIR / "device"))
 
 import long_chat_thinking_driver as driver  # noqa: E402
 
+SAVE_TRIGGER_WORDS = re.compile(r"\b(keep|kept|keeping|remember|save|saved|note|mention|store|record|will not)\b", re.I)
 PHONE_ACTION_WORDS = re.compile(r"\b(alarm|remind|reminder|call|message|text|list|timer|remember|save|note|send)\b", re.I)
 
 FULL_LOG = "\n".join([
@@ -55,6 +56,10 @@ class PlanTest(unittest.TestCase):
             if step.kind == "filler":
                 self.assertIsNone(PHONE_ACTION_WORDS.search(step.text), f"turn {step.turn} has a phone-action word")
 
+    def test_no_wording_that_makes_the_model_call_save_memory(self) -> None:
+        for step in driver.build_recall_plan():
+            self.assertIsNone(SAVE_TRIGGER_WORDS.search(step.text), f"turn {step.turn} uses a save-trigger word")
+
     def test_digits_variant_uses_digit_blocks_for_filler(self) -> None:
         plan = driver.build_recall_plan("digits", digits=50, rng=random.Random(1))
         fillers = [s.text for s in plan if s.kind == "filler"]
@@ -67,6 +72,7 @@ class PlanTest(unittest.TestCase):
         expected = {f.key: f.expected for f in driver.FACTS}
         self.assertEqual(expected["shed_gate"], "3142")
         self.assertEqual(expected["cold_room"], "2.75")
+        self.assertEqual(expected["depot_cabinet"], "60218")
         self.assertEqual(len(expected), 6)
 
 
@@ -87,8 +93,13 @@ class ParseTurnLogTest(unittest.TestCase):
         self.assertEqual(f["headroom"], 0.91)
         self.assertEqual(f["backend"], "GPU")
         self.assertEqual(f["thinking"], "off")
+        self.assertEqual(f["memory_saves"], 0)
         self.assertFalse(f["blank"])
         self.assertFalse(f["overflow"])
+
+    def test_memory_save_is_counted_from_the_app_log_line(self) -> None:
+        log = FULL_LOG + "\nD/KernelAI(1): SaveMemorySkill: stored core memory \u2014 'The spare key cabinet'"
+        self.assertEqual(driver.parse_turn_log(log)["memory_saves"], 1)
 
     def test_missing_log_fields_are_none(self) -> None:
         # Only a turn_context with no native count, no generation-complete, no benchmark and no reset line.

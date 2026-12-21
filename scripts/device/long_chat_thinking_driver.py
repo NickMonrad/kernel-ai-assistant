@@ -141,14 +141,15 @@ class Fact:
     expected: str
 
 
-# Synthetic facts only: made-up names, numbers and decisions. Written as ordinary chat, never "remember that".
+# Synthetic facts only: made-up names, numbers and decisions. Written as ordinary chat, never "remember that". Wording
+# avoids keep/save/note/mention: the model calls save_memory on those (#2878 run 1 saved fact 6 that way).
 # Typed through `input text`, so only letters, digits, spaces and . , : - are used (checked by safe_input_text).
 FACTS = (
     Fact("bench_rig", 2, 30,
          "Quick background before we go on. The bench rig in our shed is called Larkspur Seven and it has run since March.",
          "Tell me what the bench rig in the shed was called.", "Larkspur Seven"),
     Fact("shed_gate", 5, 32,
-         "The side door of the workshop shed uses the code 3142, the main gate is different and I will not mention it again.",
+         "The side door of the workshop shed uses the code 3142, and the main gate uses a different code.",
          "Tell me the code for the workshop side door.", "3142"),
     Fact("dry_run", 9, 34,
          "We settled a decision for the dry run yesterday. The trial folder will be named Bramble-Dry and nothing else.",
@@ -160,14 +161,14 @@ FACTS = (
          "The volunteer who runs the Thursday workshop is Tobias Quillfeather. He has done it for four years now.",
          "Tell me who runs the Thursday workshop.", "Tobias Quillfeather"),
     Fact("depot_cabinet", 27, 40,
-         "The spare key cabinet at the depot uses the code 90417, and I want that kept for the handover next month.",
-         "Tell me the code for the spare key cabinet at the depot.", "90417"),
+         "The spare key cabinet at the depot uses the code 60218. The handover is next month.",
+         "Tell me the code for the spare key cabinet at the depot.", "60218"),
 )
 
 # Prose filler: ordinary chat, with no phone actions (alarms, reminders, calls, messages, lists) and no memory saves.
 FILLER = (
     "I have been reading about how old stone bridges shed wind loads, and the trade between stiffness and flexibility is more interesting than I expected.",
-    "Honestly the weather has been strange this week, warm in the morning and then a cold wind by late afternoon, so I keep changing layers.",
+    "Honestly the weather has been strange this week, warm in the morning and then a cold wind by late afternoon, so I end up changing layers.",
     "Could you explain in plain words why bread rises better in a warm kitchen than in a cold one, and what the yeast is actually doing.",
     "My neighbour fixed his fence over the weekend using old cedar palings, and it looks much better than the cheap pine I used last year.",
     "When you write a short story, how do you decide how much to show the reader and how much to leave to their imagination.",
@@ -176,7 +177,7 @@ FILLER = (
     "The old radio in the kitchen still works if you wait for it to warm up, though the dial is a bit crackly now and it hums in the afternoon.",
     "Can you give me a simple way to think about the difference between a process and a thread when someone explains it to a new programmer.",
     "I finally finished that jigsaw of a lighthouse, but two pieces from the sky were missing so the corner stayed empty for a week.",
-    "Some people say cast iron pans get better with use, but I think that only works if you keep them dry and do not soak them for long.",
+    "Some people say cast iron pans get better with use, but I think that only works if you dry them well and do not soak them for long.",
     "The museum exhibit on early clocks was lovely, especially the brass escapement models that you could watch ticking through the glass.",
     "Do you think a small garden can feed a family of four in summer if the soil is poor, or is it better to buy most of the vegetables.",
     "My train was delayed by twenty minutes near the river, so I read a whole chapter of a book about river deltas and their shifting channels.",
@@ -184,7 +185,7 @@ FILLER = (
     "The cafe down the road changed its coffee beans again, and the new ones have a sharper citrus flavour that takes some getting used to.",
     "How do ocean currents affect the climate of coastal towns, and why do some towns on the same latitude feel so different in winter.",
     "We spent the evening talking about old films, the way lighting was done before digital cameras, and how the grain gave them a warm look.",
-    "I keep meaning to repaint the back porch but the weather never cooperates, so the timber has gone grey and the paint peels in strips.",
+    "I have been meaning to repaint the back porch but the weather never cooperates, so the timber has gone grey and the paint peels in strips.",
     "What makes a good opening line in an essay, and is it better to start with a question or with a plain statement of the main point.",
     "The kids built a small raft from driftwood and it floated for almost a minute before the rope came loose and it drifted out to sea.",
     "I read that octopuses can taste with their arms, which sounds unlikely, but the research on their nerve endings is quite detailed.",
@@ -199,10 +200,10 @@ FILLER = (
 )
 
 SAFE_INPUT = re.compile(r"^[A-Za-z0-9 .,:\-]+$")
-CHROME_TEXTS = {"send", "type a message", "stop", "new chat", "new conversation"}
+CHROME_TEXTS = {"send", "type a message", "stop", "new chat", "new conversation", "ptt", "loop", "message jandal\u2026"}
 CSV_FIELDS = [
     "turn", "kind", "fact", "expected", "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped",
-    "rag_tiers", "thinking", "ttft_ms", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal",
+    "rag_tiers", "memory_saves", "thinking", "ttft_ms", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal",
     "thermal_tier", "headroom", "battery_temp_c", "model", "backend", "app_version", "blank", "overflow", "reply_found",
     "reply", "recalled", "waited_s", "sent_epoch",
 ]
@@ -273,6 +274,7 @@ BENCHMARK = re.compile(
     r"LiteRT benchmark: init=\S+s, TTFT=\S+s, prefill=(\d+) tokens @ (\S+) tokens/s, decode=(\d+) tokens @ (\S+) tokens/s \[backend=(\w+)\]"
 )
 THINKING_TOKENS = re.compile(r"Thinking tokens: \d+ chars")
+SAVE_MEMORY = re.compile(r"SaveMemorySkill: stored core memory")
 
 
 def parse_turn_log(log):
@@ -280,7 +282,7 @@ def parse_turn_log(log):
     fields = {k: None for k in (
         "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped", "rag_tiers", "thinking", "ttft_ms",
         "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom",
-        "battery_temp_c", "backend", "blank", "overflow",
+        "battery_temp_c", "backend", "blank", "overflow", "memory_saves",
     )}
     # RAG tiers and battery temperature are not logged on main (#2878 gap list): always None.
     ctx = _last(TURN_CONTEXT, log)
@@ -312,6 +314,8 @@ def parse_turn_log(log):
         fields["thinking"] = "off"
     elif THINKING_TOKENS.search(log):
         fields["thinking"] = "on"
+    # A save_memory call logs "SaveMemorySkill: stored core memory" (the model called it, not the driver).
+    fields["memory_saves"] = len(SAVE_MEMORY.findall(log))
     fields["blank"] = "blank=true" in log
     fields["overflow"] = "context_overflow" in log
     return fields
