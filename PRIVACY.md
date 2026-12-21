@@ -24,7 +24,7 @@ Spoken responses use the output engine selected in Settings. Android TTS delegat
 
 For a user-invoked current-location weather request, Jandal obtains coarse location through Google Play services' Fused Location Provider and rounds latitude and longitude to 2 decimal places before sending them to OpenStreetMap Nominatim for reverse geocoding and Open-Meteo for weather and air-quality data. This is approximate location (about 1 km), not precise GPS coordinates. For a typed place, the native weather skill sends the place name to Nominatim search; the `get-weather-city` skill uses Open-Meteo geocoding. When Open-Meteo is unavailable, the native weather skill sends the same coordinates, truncated to 4 decimal places, to MET Norway (api.met.no) for the forecast and does not send air-quality requests there. MET Norway receives your IP address and a Jandal identifying User-Agent. A country-capital lookup sends the typed country name to REST Countries. Weather responses are cached locally. These requests use HTTPS. Jandal does not control or verify provider retention or deletion practices.
 
-When you request a currency conversion, Frankfurter receives currency codes for its catalog and rate requests; the amount is calculated locally and is not sent in the request. When you request a Wikipedia lookup, Jandal sends the search text to Wikipedia over HTTPS. These requests are feature-specific and are not used to run the on-device language model. Jandal does not control provider retention or deletion.
+When you request a currency conversion, Frankfurter receives currency codes for its catalog and rate requests; the amount is calculated locally and is not sent in the request. When you request a Wikipedia lookup, Jandal sends the search text to Wikipedia over HTTPS. If the first search is ambiguous, Jandal may search again with your home country added (for example "Christchurch, New Zealand"). These requests are feature-specific and are not used to run the on-device language model. Jandal does not control provider retention or deletion. All of these requests use HTTPS.
 
 ### Model and voice downloads
 
@@ -80,8 +80,18 @@ Jandal does not control third-party services' or user-selected apps' collection,
 
 This policy may be updated when Jandal's features or the services it connects to change. The current version is published at this page with its effective date. Significant changes will be noted in the app's release notes.
 
+## Your rights and how we use support emails
+
+Jandal-AI, the developer named on our Google Play listing, is responsible for the support emails described above. We process a support email and its attachment to answer your request and fix the problem you report. This relies on our legitimate interest in supporting the app, or on your request where that applies. Support email is hosted by Google (Gmail), so it may be stored and processed outside your country, including in the United States, under Google's safeguards.
+
+Jandal itself does not collect your chats, memories, location or other app data on any server we operate, so we hold no other personal data about you. If you are in the EU, UK or another region with similar laws, you can ask us to access, correct or delete a support email, or object to how we use it, by emailing jandal.ai.support@gmail.com. You can also complain to your local data-protection authority. In New Zealand that is the Office of the Privacy Commissioner.
+
+## Children
+
+Jandal AI is not directed at children. Its Google Play target audience is 18 and over. It does not knowingly collect personal information from children. The app has no accounts and sends no data to a server we operate, except a support email someone chooses to send. If we find that we hold personal information about a child under 18, we will delete it as soon as we become aware of it. If you believe a child has sent us personal information, email jandal.ai.support@gmail.com and we will delete it.
+
 ## Contact
 
 Jandal AI is open-source software developed at [github.com/NickMonrad/kernel-ai-assistant](https://github.com/NickMonrad/kernel-ai-assistant). For privacy questions or requests, email **[jandal.ai.support@gmail.com](mailto:jandal.ai.support@gmail.com)**.
 
-_Effective date: 19 December 2026._
+_Effective date: 21 December 2026._
