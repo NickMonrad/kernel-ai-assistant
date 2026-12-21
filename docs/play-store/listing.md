@@ -12,13 +12,13 @@ Do not paste that section into Play Console.
 
 Limits are from Play Console (app name 30, short description 80, full description 4,000). Counts are `wc -m` on
 the text in each code block, without a trailing newline. Re-check after any edit: the full description has only
-11 characters to spare.
+6 characters to spare.
 
 | Field | Chars | Limit |
 |---|---:|---:|
 | App name | 9 | 30 |
 | Short description | 42 | 80 |
-| Full description | 3989 | 4000 |
+| Full description | 3994 | 4000 |
 
 ## App name
 
@@ -65,7 +65,7 @@ What it can do
 - Make it yours. Use your phone's colours or the Jandal theme, set the text size, and add a chat wallpaper.
 
 Voice and Hey Jandal
-- Talk to Jandal and hear replies read aloud, in a choice of voices. Speech recognition runs on your phone by default.
+- Talk to Jandal and hear replies read aloud, with a selection of voices. Speech recognition runs on your phone by default.
 - "Hey Jandal" is optional and off by default. Turn it on to start talking hands-free. Listening for it happens on your phone.
 - Make Jandal your default assistant and Hey Jandal also works with the screen off or locked.
 
