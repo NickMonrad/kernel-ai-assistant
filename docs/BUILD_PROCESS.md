@@ -22,12 +22,12 @@ A build is a GitHub milestone named `Build N — <theme>`, for example `Build 14
 |---|---|---|
 | Plan | Set the theme, the goal and the first issue list. Create the milestone. | Owner sets the theme and goal. Agents draft the issue list; the owner approves it. |
 | Work in waves | Agents take issues in waves. Each issue gets its own branch, PR, independent review and CI. See section 5. | Coordinating agent assigns and verifies. Worker agents build and fix. Opus reviews. |
-| Feature freeze | The freeze is the first release candidate. See section 4. | Agents finish the planned work first. |
-| Release candidate | `main` at a known commit becomes the candidate. Agents test it and file what they find. Cut a new candidate only when no open current-build bug meets the triage bar, so each candidate is a real candidate for the owner's smoke test. | Agents. |
+| Feature freeze | The freeze is the first release candidate. From its upload until it is promoted to `main`, `dev` takes only current-build fixes. See section 4 and the [branch rules](play-store/production-runbook.md#branches-dev-main-and-hotfixes). | Agents finish the planned work first. |
+| Release candidate | A known commit on `dev` becomes the candidate, built and uploaded to internal from `dev`. Agents test it and file what they find. Cut a new candidate only when no open current-build bug meets the triage bar, so each candidate is a real candidate for the owner's smoke test. | Agents. |
 | Golden journeys | Run the golden-journey validation (#1329) on the S21 and the S23U. Each phone needs its own passing record. See section 4 for partial journeys. Evidence format: [test-evidence-workflow.md](../.docs/agents/test-evidence-workflow.md). | Agents, on the test phones. |
 | Play internal | Upload the candidate to the internal track. See [PLAY_RELEASE_BUILD.md, Release steps](PLAY_RELEASE_BUILD.md#release-steps). | Agents prepare the release notes PR. The upload needs the owner's explicit approval. |
 | Owner smoke test | The owner installs the internal build on their own phone and checks it. | Owner. |
-| Promotion | The same build moves from internal straight to production, after the owner's smoke test. Each step needs the owner's approval. Closed testing (alpha) and open testing (beta) are not on the path (owner decision, 21 Dec 2026; see [#2677](https://github.com/NickMonrad/kernel-ai-assistant/issues/2677) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678)). See [production-runbook.md](play-store/production-runbook.md). | Owner approves each step. Agents dispatch the workflow and watch vitals. |
+| Promotion | The same build moves from internal straight to production, after the owner's smoke test. Each step needs the owner's approval. The candidate's exact commit then moves to `main` by a merge-commit PR, before the production step (see the branch rules). Closed testing (alpha) and open testing (beta) are not on the path (owner decision, 21 Dec 2026; see [#2677](https://github.com/NickMonrad/kernel-ai-assistant/issues/2677) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678)). See [production-runbook.md](play-store/production-runbook.md). | Owner approves each step. Agents dispatch the workflow and watch vitals. |
 | Close out | Move the build's open issues to the next build or `Tech Debt & Research`. Finish the release notes. Close the milestone. | Agents do it; the owner checks the release notes. |
 
 ## 3. Bug triage
@@ -64,7 +64,7 @@ When the owner pulls an issue that does not meet the bar into a frozen build, th
 A build is ready to release when all of these hold:
 
 - no open bug in the build milestone meets the triage bar;
-- CI is green on `main`;
+- CI is green on `dev` at the candidate commit;
 - the golden journeys pass on the S21 and the S23U, with a passing record for each phone.
 
 A `partial` or `manual_remaining` journey does not block the release if both hold:

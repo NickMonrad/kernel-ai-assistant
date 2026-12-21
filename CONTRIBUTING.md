@@ -97,7 +97,7 @@ Common paths:
 
 ## Branch Strategy
 
-**`main` is protected.** Direct pushes are blocked. All changes go through a PR with a passing CI check.
+**`dev` and `main` are protected.** Direct pushes are blocked. All changes go through a PR with a passing CI check. `dev` takes the next build; `main` takes production and hotfixes. See [production-runbook.md](docs/play-store/production-runbook.md#branches-dev-main-and-hotfixes).
 
 ### Naming convention
 
@@ -118,7 +118,7 @@ docs/triage-phase-labels
 
 ### Rules
 
-- Branch off `main` — never off another feature branch
+- Branch off `dev` (hotfixes: off `main`) — never off another feature branch
 - One issue per branch where practical; complex epics may span one branch but should still be scoped
 - Delete the branch after merge (`--delete-branch` flag on `gh pr merge`)
 
@@ -155,7 +155,7 @@ Always include the `Co-authored-by` trailer for Copilot-assisted commits.
 
 ### Steps
 
-1. **Create branch** — from `main`, using the naming convention above
+1. **Create branch** — from `dev` (hotfixes: `main`), using the naming convention above. Open the PR into that same base (`dev`, or `main` for a hotfix).
 2. **Implement** — write code, tests, and update docs in the same PR where possible
 3. **Build locally** before opening PR:
    ```bash
@@ -201,7 +201,7 @@ Closes #NNN
 
 ## CI / Build Checks
 
-The **"Build & Test"** GitHub Actions workflow runs on every PR and push to `main`:
+The **"Build & Test"** GitHub Actions workflow runs on every PR into and push to `dev` or `main`:
 
 | Job | What it does |
 |-----|-------------|

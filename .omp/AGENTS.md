@@ -67,12 +67,12 @@ Usage is limited. Follow these on every Jandal session and worker.
 ## Branches, commits, PRs
 
 - Work in a task worktree, never a shared `main` checkout. Check `git branch --show-current` and `git worktree list` first; add one with `git worktree add ~/.omp/wt/<task-name> <branch>` only if needed.
-- Branch from `origin/main` as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
+- Branch from `origin/dev` (hotfixes: `origin/main`) as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
 - Commit: `type(#issue): short description`; types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`.
-- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`), and "Unrequested changes" (each change the issue, or with no issue the stated goal, did not ask for, or "None"). After opening, merge `main` if behind and check each CI job.
+- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`), and "Unrequested changes" (each change the issue, or with no issue the stated goal, did not ask for, or "None"). PRs target `dev` (hotfixes: `main`). After opening, merge the base if behind and check each CI job.
 - No GitHub auto-merge. Merge per the Usage rules section above. End implementation handoffs with **Do not merge — wait for review.**
 - Review path: an independent Opus review (see Usage rules) plus repo evidence. Do not request GitHub Copilot Review; treat Copilot-generated reviews as non-authoritative.
-- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `main`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
+- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `dev`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
 
 ## Build and test
 

@@ -146,6 +146,8 @@ Rules:
 - Once the fix is in production with a higher code, Play offers it to users on the halted build as its
   rollout reaches them.
 
+Branch steps for a hotfix, including the merge back to `dev`, are in [Branches: dev, main and hotfixes](#branches-dev-main-and-hotfixes).
+
 For what makes a hotfix urgent, see section 10.
 
 ## 7. Release notes
@@ -153,7 +155,7 @@ For what makes a hotfix urgent, see section 10.
 - Notes come from the **build milestone**: the milestone on the closing issues is the source. Write them in plain words.
 - Keep them short. Say what changed for the user.
 - Do not overclaim. Do not promise results the app has not measured. Do not list internal work the user cannot see.
-- Use **English only**, in `app/src/main/play/release-notes/en-AU/default.txt`, merged to `main` before the
+- Use **English only**, in `app/src/main/play/release-notes/en-AU/default.txt`, merged to the branch the upload runs from (`dev` for a candidate, `main` for a hotfix) before the
   upload run (see [PLAY_RELEASE_BUILD.md](../PLAY_RELEASE_BUILD.md#release-steps)).
 - Promotion keeps the notes already on the release. The promote job removes this checkout's next-build notes
   first.
@@ -195,6 +197,94 @@ A **hotfix** is urgent when any of these holds:
 - Play sends a policy or technical-quality notice that needs a fix.
 
 For urgent hotfixes, halt first, then ship the fix (section 6). For anything else, wait for the next batch.
+
+## Branches: dev, main and hotfixes
+
+Owner decision (22 Dec 2026, Option A). Commands use `gh` and `git`; run them from a clean checkout.
+
+- `dev` holds the next build. Agents branch from `origin/dev` and PR into `dev`.
+- Candidates are built from `dev` and uploaded to internal. Nothing else is uploaded from `dev`.
+- `main` holds production. It gets the exact commit of each promoted candidate, and any hotfix.
+- Freeze: from a candidate's upload until its promotion, `dev` takes only fixes for the current build.
+- Both branches are protected. Direct pushes are blocked, so every change goes through a PR with green CI.
+  Use **merge commits** on these PRs. **Never squash or rebase** a candidate into `main`: the candidate
+  commit must stay in `main`'s history unchanged, so the released code is exactly what was tested.
+
+### Build and upload a candidate
+
+```bash
+git fetch origin
+git rev-parse origin/dev            # the candidate commit C; note it
+gh workflow run play-release.yml --ref dev -f track=internal -f github_release=true
+```
+
+Record the commit the run used: `gh run list --workflow play-release.yml --limit 1` then
+`gh run view <run-id> --json headSha --jq .headSha`. This must equal C.
+
+### Promote the candidate commit to main (no hotfix since C)
+
+Run this after the owner's smoke test passes. `C` is the candidate commit recorded above.
+
+```bash
+git fetch origin
+git merge-base --is-ancestor origin/main C && echo "main is behind C: continue" \
+  || echo "main has a commit C lacks: go to the hotfix section, do not promote C"
+git push origin C:refs/heads/release/v0.1.<versionCode>
+gh pr create --base main --head release/v0.1.<versionCode> \
+  --title "release: 0.1.<versionCode> to production" \
+  --body "Promotes candidate commit C (versionCode <versionCode>) to main. Merge commit only."
+gh pr merge <PR-number> --merge          # merge commit, not --squash or --rebase
+git fetch origin
+git merge-base --is-ancestor C origin/main && echo "C is on main"
+```
+
+Because the release branch points at C, GitHub's merge commit has C as its second parent and leaves C
+unchanged. A fast-forward (`git push origin C:main`) would also keep C exact, but branch protection
+blocks direct pushes to `main`, so use the PR. If the PR shows a merge with more than C's changes,
+stop: `main` moved after C was cut.
+
+Then run **Play promote** as usual (it runs from `main`, see [Promote a release](#promote-a-release-play-promoteyml) in the guide).
+
+### Merge main back into dev
+
+After promotion, `main` contains `dev` at C plus a merge commit, so the merge back is usually a fast-forward:
+
+```bash
+git fetch origin
+git switch -c chore/2934-merge-main-into-dev origin/dev
+git merge --no-ff origin/main -m "chore: merge main into dev after release 0.1.<versionCode>"
+gh pr create --base dev --head chore/2934-merge-main-into-dev --title "chore: merge main into dev" \
+  --body "Merges main (release 0.1.<versionCode>) back into dev. Merge commit only."
+```
+
+Release notes: `app/src/main/play/release-notes/en-AU/default.txt` on `dev` is the next build's notes, and
+`main` holds the notes of the release it shipped. Keep dev's copy: if git reports a conflict there, run
+`git checkout --ours app/src/main/play/release-notes/en-AU/default.txt && git add` on that file during the
+merge (during a merge, `--ours` is dev). Do not edit the notes on `main` to match dev, or the next
+merge-back conflicts again. The version name is set on `dev` only, and the versionCode comes from Play,
+so a hotfix does not change a version file.
+
+### Hotfix (a fix for production, from main)
+
+1. Branch from `main`: `git fetch origin && git switch -c fix/<issue>-<short-name> origin/main`.
+   Commit, then `gh pr create --base main`. Review and CI as usual. Merge with a merge commit or squash.
+2. Release from `main`: `gh workflow run play-release.yml --ref main -f track=internal -f github_release=true`.
+   Smoke test, then promote with **Play promote**, staged as usual (section 6).
+3. Merge main back into dev before the next candidate is cut. Use the merge-back commands above, on a
+   branch named for the hotfix issue (`chore/<issue>-merge-main-into-dev`), then PR into `dev`.
+
+### A hotfix lands while a candidate is in internal
+
+If `main` gets a hotfix H after C was cut, C cannot move to `main` by the steps above: `main` has a
+commit C lacks, and promoting C would put H into production without testing it together with C.
+Do this instead:
+
+1. Ship H on its own (hotfix steps above, through internal, the owner's smoke test, then production).
+2. Merge main into dev (merge-back above), so dev contains H.
+3. Cut a new candidate C2 from `dev` with a new versionCode, smoke test it, and promote C2 with the
+   "Promote the candidate commit" steps, using C2 in place of C.
+
+C is then discarded. Its internal build is never promoted.
 
 ## Open items to check in Play Console
 
