@@ -14,12 +14,15 @@ filtered KernelAI / KernelOOM / LiteRtInferenceEngine lines to --out.
 Debug build only (ai.jandal.assistant.debug). Stdlib only. The screen must be on. Before every tap or send the
 driver checks that the focused window is Jandal, and aborts otherwise. Digits are random and hold no personal data.
 
-Recall mode (#2878, --mode recall): plants 6 synthetic facts at turns 2, 5, 9, 14, 20 and 27 in prose filler, asks one
-probe per fact at turns 30-40, and scores exact recall. It writes one CSV row per turn (--csv) and a recall score
-(<csv>.score.json). Only fields the app already logs are parsed; the rest are written as empty cells (null):
-RAG tiers, battery temperature. Recall runs can be split with --start-turn / --end-turn: a resumed chunk (start > 1)
-types into the open chat and does not start a new one. Probe replies are read from the chat screen (uiautomator dump,
-no tap).
+Recall mode (#2878, --mode recall): plants 6 synthetic facts at turns 4, 6, 9, 14, 20 and 27 in prose filler, asks one
+probe per fact, and scores exact recall. Two facts are asked long after they were told (turns 32 and 40, out of the
+window); four are asked 10 turns after they were told (turns 19, 24, 30, 37), which is where the window should have
+dropped them. Each probe row records window_first_turn and fact_in_window from the last replay selection, and the
+score is split into in-window and out-of-window facts. It writes one CSV row per turn (--csv) and a score
+(<csv>.score.json). Every reply is read from the chat screen (uiautomator dump, no tap): only the assistant bubble
+below the sent text, never the title or the thinking panel. Only fields the app already logs are parsed; the rest are
+written as empty cells (null). Recall runs can be split with --start-turn / --end-turn: a resumed chunk (start > 1)
+types into the open chat and does not start a new one.
 
 Example:
   ANDROID_SERIAL=<serial> python3 scripts/device/long_chat_thinking_driver.py --out <file> --max-turns 8
@@ -43,14 +46,15 @@ from typing import Optional
 PACKAGE = "ai.jandal.assistant.debug"
 ACTIVITY = f"{PACKAGE}/com.kernel.ai.MainActivity"
 TOKEN = uuid.uuid4().hex
-LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*"]
+LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*", "NativeIntentHandler:*"]
 # A blank first pass logs `turn_context ... blank=true` and then retries, so only a non-blank turn_context (or a terminal
 # failure) ends the turn. Sending earlier would cancel the retry: the intent path cancels any in-flight generation.
 TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|Generation error")
 NATIVE = re.compile(r"turn_context native_tokens=(\d+)")
 KEEP = re.compile(
-    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|context_overflow|"
-    r"generation_retry|Generation error|proactive|history_replay"
+    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|"
+    r"generation_retry|Generation error|proactive|history_replay|CONV_REBUILD|LiteRT benchmark|Thinking tokens|"
+    r"event_seq: tool_call|NativeIntentHandler\.handle|SaveMemorySkill"
 )
 
 
@@ -145,12 +149,24 @@ class Fact:
     expected: str
 
 
-PLANT_TURNS = (2, 5, 9, 14, 20, 27)
-PROBE_TURNS = (30, 32, 34, 36, 38, 40)
+# Plant turns start at 4: a fact told on turn 2 landed in the auto-generated chat title (#2878 review).
+# Probe turns: the same fact is asked 10 turns after planting (dropped from the window in most runs) or much later
+# (old facts). The live window decides in the CSV (fact_in_window), not this schedule.
+PLANT_TURNS = (4, 6, 9, 14, 20, 27)
+PROBE_SCHEDULE = {  # fact key -> probe turn
+    "bench_rig": 32,
+    "shed_gate": 40,
+    "dry_run": 19,
+    "cold_room": 24,
+    "workshop_lead": 30,
+    "depot_cabinet": 37,
+}
+PROBE_TURNS = tuple(sorted(PROBE_SCHEDULE.values()))
 PLANNED_PROBES = 6
+CHAT_DROP_RATIO = 0.75  # a native_tokens fall below 75% of the last count, with no reset, flags a changed chat
 PLANNED_TURNS = 40
 
-WORD_POOL = ("Larkspur", "Thistle", "Marrow", "Kestrel", "Fennel", "Ambergate", "Quillon", "Saltmarsh", "Driftwood",
+WORD_POOL = ("Larkspur", "Thistle", "Marrow", "Kestrel", "Fennel", "Ambergate", "Quillon", "Saltmarsh",
              "Haverly", "Corvin", "Mirelle", "Bramble", "Tallow", "Juniper", "Oriel")
 NUMBER_WORDS = ("Seven", "Four", "Nine", "Two", "Eleven", "Three", "Six")
 FIRST_NAMES = ("Tobias", "Marisol", "Ansel", "Greta", "Idris", "Noor", "Fenwick", "Lorna")
@@ -173,22 +189,22 @@ def build_facts(seed):
     lead = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
     cabinet = str(rng.randint(10000, 99999))
     return (
-        Fact("bench_rig", 2, 30,
+        Fact("bench_rig", 4, PROBE_SCHEDULE["bench_rig"],
              f"Quick background before we go on. The bench rig in our shed is called {rig} and it has run since March.",
              "Tell me what the bench rig in the shed was called.", rig),
-        Fact("shed_gate", 5, 32,
+        Fact("shed_gate", 6, PROBE_SCHEDULE["shed_gate"],
              f"The side door of the workshop shed uses the code {gate}, and the main gate uses a different code.",
              "Tell me the code for the workshop side door.", gate),
-        Fact("dry_run", 9, 34,
+        Fact("dry_run", 9, PROBE_SCHEDULE["dry_run"],
              f"We settled a decision for the dry run yesterday. The trial folder will be named {folder}.",
              "Tell me which name we agreed for the dry run folder.", folder),
-        Fact("cold_room", 14, 36,
+        Fact("cold_room", 14, PROBE_SCHEDULE["cold_room"],
              f"For the cold room trial the set point ended up at {setpoint} degrees, which surprised the team a bit.",
              "Tell me what set point the cold room trial ended up at.", setpoint),
-        Fact("workshop_lead", 20, 38,
+        Fact("workshop_lead", 20, PROBE_SCHEDULE["workshop_lead"],
              f"The volunteer who runs the Thursday workshop is {lead}. They have done it for four years now.",
              "Tell me who runs the Thursday workshop.", lead),
-        Fact("depot_cabinet", 27, 40,
+        Fact("depot_cabinet", 27, PROBE_SCHEDULE["depot_cabinet"],
              f"The spare key cabinet at the depot uses the code {cabinet}. The handover is next month.",
              "Tell me the code for the spare key cabinet at the depot.", cabinet),
     )
@@ -247,11 +263,12 @@ FILLER_BANNED = re.compile(
 SAFE_INPUT = re.compile(r"^[A-Za-z0-9 .,:\-]+$")
 CHROME_TEXTS = {"send", "type a message", "stop", "new chat", "new conversation", "ptt", "loop", "message jandal\u2026"}
 CSV_FIELDS = [
-    "run_seed", "turn", "kind", "fact", "expected", "native_tokens", "app_estimate", "reset", "replay_kept",
-    "replay_dropped", "rag_tiers", "memory_saves", "tool_calls", "focus_jandal", "generation_logged", "thinking",
-    "ttft_ms", "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal",
-    "thermal_tier", "headroom", "battery_temp_c", "model", "backend", "app_version", "blank", "overflow", "reply_found",
-    "reply", "recalled", "waited_s", "sent_epoch",
+    "run_seed", "turn", "kind", "fact", "expected", "plant_turn", "probe_turn", "window_first_turn", "fact_in_window",
+    "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped", "rag_tiers", "memory_saves", "tool_calls",
+    "focus_jandal", "generation_logged", "thinking", "hidden_thinking_chars", "hidden_decode_tokens", "ttft_ms",
+    "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier",
+    "headroom", "battery_temp_c", "rebuild_reason", "model", "backend", "app_version", "blank", "overflow",
+    "reply_found", "reply", "echo_keys", "recalled", "waited_s", "sent_epoch",
 ]
 
 
@@ -321,7 +338,11 @@ GEN_COMPLETE = re.compile(r"Generation complete: total=\d+ms, TTFT=(\S+?)ms, vis
 BENCHMARK = re.compile(
     r"LiteRT benchmark: init=\S+s, TTFT=\S+s, prefill=(\d+) tokens @ (\S+) tokens/s, decode=(\d+) tokens @ (\S+) tokens/s \[backend=(\w+)\]"
 )
-THINKING_TOKENS = re.compile(r"Thinking tokens: \d+ chars")
+THINKING_CHARS = re.compile(r"Thinking tokens: (\d+) chars")
+# The app logs thinking as characters, not tokens: hidden_decode_tokens stays empty until it logs a token count.
+REBUILD = re.compile(r"CONV_REBUILD count=\d+ reason=(\S+)")
+# Overflow has no marker of its own in the app. It shows as a replay with reason=overflowRecovery, or as a generation error.
+OVERFLOW = re.compile(r"history_replay_selection reason=overflowRecovery|Generation error")
 SAVE_MEMORY = re.compile(r"SaveMemorySkill: stored core memory")
 # An app tool call or intent in the turn's log. Any of these from a filler turn makes the run invalid.
 TOOL_CALL = re.compile(r"(?:event_seq: tool_call name=|NativeIntentHandler\.handle: intent=)(\S+)")
@@ -333,7 +354,7 @@ def parse_turn_log(log):
         "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped", "rag_tiers", "thinking", "ttft_ms",
         "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier",
         "headroom", "battery_temp_c", "backend", "blank", "overflow", "memory_saves", "tool_calls",
-        "generation_logged",
+        "generation_logged", "hidden_thinking_chars", "hidden_decode_tokens", "rebuild_reason",
     )}
     # RAG tiers and battery temperature are not logged on main (#2878 gap list): always None.
     ctx = _last(TURN_CONTEXT, log)
@@ -364,12 +385,18 @@ def parse_turn_log(log):
         fields["decode_tokens"] = int(bench.group(3))
         fields["decode_tps"] = _num(bench.group(4), float)
         fields["backend"] = fields["backend"] or bench.group(5)
+    # thinking=off means the app asked for thinking off on that pass (thinking_off_for_pass), not that no thinking happened.
     if "thinking_off_for_pass" in log:
         fields["thinking"] = "off"
-    elif THINKING_TOKENS.search(log):
-        fields["thinking"] = "on"
+    thinking = _last(THINKING_CHARS, log)
+    if thinking:
+        fields["thinking"] = fields["thinking"] or "on"
+        fields["hidden_thinking_chars"] = int(thinking.group(1))
+    rebuild = _last(REBUILD, log)
+    if rebuild:
+        fields["rebuild_reason"] = rebuild.group(1)
     fields["blank"] = "blank=true" in log
-    fields["overflow"] = "context_overflow" in log
+    fields["overflow"] = bool(OVERFLOW.search(log))
     # A save_memory call logs "SaveMemorySkill: stored core memory" (the model called it, not the driver).
     fields["memory_saves"] = len(SAVE_MEMORY.findall(log))
     calls = sorted(set(TOOL_CALL.findall(log)))
@@ -385,25 +412,75 @@ def read_app_version(dumpsys_package_text):
     return {"version_code": code.group(1) if code else None, "version_name": name.group(1) if name else None}
 
 
-def texts_from_ui_xml(xml_text):
-    """Every non-empty text attribute in document order (empty when the XML cannot be parsed)."""
+def ui_nodes(xml_text):
+    """Every UI node in document order with its text, content-desc, resource id, class and vertical bounds.
+
+    Empty when the XML cannot be parsed.
+    """
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError:
         return []
-    return [n.get("text", "").strip() for n in root.iter("node") if n.get("text", "").strip()]
+    out = []
+    for n in root.iter("node"):
+        nums = [int(x) for x in re.findall(r"\d+", n.get("bounds", ""))]
+        top, bottom = (nums[1], nums[3]) if len(nums) == 4 else (None, None)
+        out.append({
+            "text": " ".join(n.get("text", "").split()),
+            "desc": n.get("content-desc", ""),
+            "rid": n.get("resource-id", ""),
+            "cls": n.get("class", ""),
+            "top": top,
+            "bottom": bottom,
+        })
+    return out
 
 
-def reply_after_probe(texts, probe):
-    """The chat text that follows the last on-screen copy of the probe, with composer chrome removed. "" when not found."""
-    norm = " ".join(probe.split())
+# Nodes with these words in their id or description are the chat title, toolbar or a thinking panel, never the reply.
+NOT_REPLY_MARKERS = ("title", "thinking", "toolbar", "app_bar", "subtitle", "header", "drawer")
+
+
+def _norm(text):
+    return " ".join(text.split()).lower()
+
+
+def assistant_reply(nodes, sent_text):
+    """The assistant's reply bubble for [sent_text].
+
+    The reply is the text below the last on-screen copy of the sent text and above the composer, with the chat title,
+    toolbar, thinking panels and composer chrome left out. Returns "" when the sent text or the composer is not on
+    screen, because the reply's place is then unknown. Limit: a thinking body with no id or description marker and no
+    "Thinking" label cannot be told apart from the reply on screen; thinking_off and the thinking column show that case.
+    """
+    target = _norm(sent_text)
     index = None
-    for i, t in enumerate(texts):
-        if " ".join(t.split()) == norm:
+    for i, n in enumerate(nodes):
+        if n["text"] and _norm(n["text"]) == target:
             index = i
-    if index is None:
+    if index is None or nodes[index]["bottom"] is None:
         return ""
-    return " ".join(" ".join(t.split()) for t in texts[index + 1:] if " ".join(t.split()).lower() not in CHROME_TEXTS)
+    sent_bottom = nodes[index]["bottom"]
+    composer_top = None
+    for n in nodes[index + 1:]:
+        if n["cls"] == "android.widget.EditText" and n["top"] is not None:
+            composer_top = n["top"]
+            break
+    if composer_top is None:
+        return ""
+    parts = []
+    for n in nodes[index + 1:]:
+        if n["cls"] == "android.widget.EditText" or n["top"] is None:
+            continue
+        if n["top"] < sent_bottom or n["bottom"] > composer_top:
+            continue
+        blob = (n["rid"] + " " + n["desc"]).lower()
+        if any(marker in blob for marker in NOT_REPLY_MARKERS):
+            continue
+        text = n["text"]
+        if not text or _norm(text) in CHROME_TEXTS or text.lower().startswith("thinking"):
+            continue
+        parts.append(text)
+    return " ".join(parts)
 
 
 def contains_exact(reply, expected):
@@ -411,38 +488,180 @@ def contains_exact(reply, expected):
     return re.search(r"(?<![A-Za-z0-9])" + re.escape(expected) + r"(?![A-Za-z0-9])", reply, re.IGNORECASE) is not None
 
 
+def is_recalled(reply, expected, other_values=()):
+    """Recall passes only when the expected value is the answer.
+
+    The value must appear as a whole token, and the reply must not name a rival: another code of the same shape, or
+    another fact's value from this run. A hedge that holds two codes therefore fails.
+    """
+    if not contains_exact(reply, expected):
+        return False
+    if expected.isdigit():
+        rivals = [t for t in re.findall(r"(?<![\w.])\d+(?!\w|\.\d)", reply) if len(t) == len(expected) and t != expected]
+    elif re.fullmatch(r"\d+\.\d+", expected):
+        rivals = [t for t in re.findall(r"\d+\.\d+", reply) if t != expected]
+    else:
+        rivals = []
+    if rivals:
+        return False
+    return not any(other != expected and contains_exact(reply, other) for other in other_values)
+
+
+class WindowTracker:
+    """The first turn the model can still see. A reset at turn T keeps the last `kept` turns before it, so the window
+    starts at T - kept. Before any reset the window starts at turn 1. `kept` is the app's replay count, so the start is
+    approximate by the number of kept turns (#2875: dropped turns are not reliably recalled)."""
+
+    def __init__(self):
+        self.first = 1
+
+    def update(self, turn, reset, kept):
+        if reset:
+            self.first = (turn - kept) if kept is not None else None
+        return self.first
+
+
+def fact_in_window(plant_turn, first):
+    """True or False from the window start, or None when the window start is unknown."""
+    if first is None:
+        return None
+    return plant_turn >= first
+
+
+def _flag(value):
+    return str(value) == "True"
+
+
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def annotate_rows(rows):
+    """Adds window_first_turn and fact_in_window to every probe row, from the reset and replay columns of the rows.
+
+    Plant turns come from the fact rows in the same run, so old CSVs score with their own plant turns.
+    """
+    plant = {r.get("fact"): _int_or_none(r.get("turn")) for r in rows if r.get("kind") == "fact"}
+    tracker = WindowTracker()
+    for r in sorted(rows, key=lambda x: _int_or_none(x.get("turn")) or 0):
+        turn = _int_or_none(r.get("turn")) or 0
+        first = tracker.update(turn, _flag(r.get("reset")), _int_or_none(r.get("replay_kept")))
+        r["window_first_turn"] = "" if first is None else str(first)
+        if r.get("kind") == "probe":
+            value = fact_in_window(plant.get(r.get("fact"), 0), first)
+            r["fact_in_window"] = "" if value is None else str(value)
+    return rows
+
+
+def echo_keys(reply, turn, facts, probe_key=None):
+    """Fact keys whose value a reply repeats at this turn: planted before it, and not the probe that asks for it."""
+    keys = []
+    for key, (plant_turn, expected) in facts.items():
+        if plant_turn < turn and key != probe_key and contains_exact(reply, expected):
+            keys.append(key)
+    return keys
+
+
 def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PLANNED_PROBES):
     """Score and validity from the whole CSV, so an aborted run is still scored and marked incomplete.
 
-    score = recalled / planned probes (an unanswered probe is a miss). valid = no filler or fact turn made a tool
-    call or an intent, and focus stayed on Jandal. complete = every planned turn logged and every probe answered.
+    score = recalled / planned probes (an unanswered probe is a miss). valid = no contamination: no filler or fact turn
+    made a tool call, no memory was saved, no overflow, every row has the run's seed, no duplicate or missing turn, no
+    turn without generation, no focus loss, and no drop in native_tokens without a reset or rebuild (a changed chat).
+    complete = every planned turn logged, every probe answered and focus never lost.
     """
+    rows = annotate_rows([dict(r) for r in rows])
+    rows.sort(key=lambda r: _int_or_none(r.get("turn")) or 0)
+    seed_values = {f.key: f.expected for f in build_facts(int(run_seed))} if run_seed not in (None, "") else {}
+    plant = {r.get("fact"): _int_or_none(r.get("turn")) for r in rows if r.get("kind") == "fact"}
+    facts_for_echo = {k: (plant.get(k, 0), v) for k, v in seed_values.items()}
     probes = [r for r in rows if r.get("kind") == "probe"]
-    recalled = [r for r in probes if contains_exact(r.get("reply") or "", r.get("expected") or "")]
+    recalled = []
+    for r in probes:
+        others = [v for k, v in seed_values.items() if k != r.get("fact")]
+        if is_recalled(r.get("reply") or "", r.get("expected") or "", others):
+            recalled.append(r)
     recalled_keys = {r.get("fact") for r in recalled}
-    expected_keys = [f.key for f in build_facts(int(run_seed))] if run_seed not in (None, "") else []
+    expected_keys = list(seed_values) or [r.get("fact") for r in probes]
     missed = [k for k in expected_keys if k not in recalled_keys]
     no_reply = [r.get("fact") for r in probes if not r.get("reply")]
-    invalid = []
+
+    def in_window(r):
+        return r.get("fact_in_window")
+
+    out_probes = [r for r in probes if in_window(r) == "False"]
+    in_probes = [r for r in probes if in_window(r) == "True"]
+    out_recalled = [r for r in out_probes if r in recalled]
+    in_recalled = [r for r in in_probes if r in recalled]
+    gap_8_15_dropped = [
+        r.get("fact") for r in probes
+        if in_window(r) == "False" and 8 <= (_int_or_none(r.get("turn")) or 0) - plant.get(r.get("fact"), 0) <= 15
+    ]
+    probe_tool_calls = [{"fact": r.get("fact"), "tools": r.get("tool_calls")} for r in probes if r.get("tool_calls")]
+    echoes = []
     for r in rows:
+        if r.get("kind") not in ("filler", "fact", "probe"):
+            continue
+        keys = echo_keys(r.get("reply") or "", _int_or_none(r.get("turn")) or 0, facts_for_echo, r.get("fact") if r.get("kind") == "probe" else None)
+        if keys:
+            echoes.append({"turn": r.get("turn"), "keys": keys})
+
+    invalid = []
+
+    def bad(turn, why):
+        invalid.append({"turn": turn, "why": why})
+
+    turns = [_int_or_none(r.get("turn")) for r in rows]
+    if len(set(turns)) != len(turns):
+        bad("", "duplicate turns")
+    missing = sorted(set(range(1, planned_turns + 1)) - set(turns))
+    if missing:
+        bad("", f"missing turns {missing[:10]}")
+    for r in rows:
+        turn = r.get("turn")
+        if r.get("run_seed") not in (None, "", str(run_seed)):
+            bad(turn, f"seed mismatch ({r.get('run_seed')})")
         if r.get("kind") in ("filler", "fact") and r.get("tool_calls"):
-            invalid.append({"turn": r.get("turn"), "why": "tool_call " + r.get("tool_calls")})
+            bad(turn, "tool_call " + r.get("tool_calls"))
         if r.get("focus_jandal") == "False":
-            invalid.append({"turn": r.get("turn"), "why": "focus left Jandal"})
+            bad(turn, "focus left Jandal")
+        if _int_or_none(r.get("memory_saves")):
+            bad(turn, f"memory save ({r.get('memory_saves')})")
+        if _flag(r.get("overflow")):
+            bad(turn, "overflow")
+        if r.get("generation_logged") == "False":
+            bad(turn, "no generation logged")
+    for prev, cur in zip(rows, rows[1:]):
+        before, after = _int_or_none(prev.get("native_tokens")), _int_or_none(cur.get("native_tokens"))
+        # The app logs no count after a turn, so the opening count cannot be matched to the last one. A changed chat
+        # starts near the prompt size, far below the last count; a drop of a few percent is normal bookkeeping.
+        if before is None or after is None or after >= before * CHAT_DROP_RATIO:
+            continue
+        explained = any(_flag(x.get("reset")) or x.get("rebuild_reason") for x in (prev, cur))
+        if not explained:
+            bad(cur.get("turn"), f"native_tokens fell {before} to {after} with no reset or rebuild (chat changed?)")
+
     answered = len(probes) - len(no_reply)
-    turns_logged = len(rows)
-    complete = turns_logged == planned_turns and answered == planned_probes and not any(
-        x["why"] == "focus left Jandal" for x in invalid)
+    focus_lost = any(x["why"] == "focus left Jandal" for x in invalid)
+    complete = len(rows) == planned_turns and answered == planned_probes and not focus_lost
     return {
         "run_seed": run_seed,
         "planned_turns": planned_turns,
-        "turns_logged": turns_logged,
+        "turns_logged": len(rows),
         "probes_planned": planned_probes,
         "probes_answered": answered,
         "recalled": len(recalled),
         "score_out_of_6": len(recalled),
+        "score_out_of_window": f"{len(out_recalled)}/{len(out_probes)}",
+        "score_in_window": f"{len(in_recalled)}/{len(in_probes)}",
+        "dropped_asked_8_to_15_turns_later": gap_8_15_dropped,
         "missed": missed,
         "no_reply_found": no_reply,
+        "probe_tool_calls": probe_tool_calls,
+        "echoes": echoes,
         "invalid": invalid,
         "valid": not invalid,
         "complete": complete,
@@ -464,6 +683,45 @@ def score_rows(rows):
     }
 
 
+def battery_temp_c(dumpsys_battery_text):
+    """Battery temperature in degrees C from `dumpsys battery` (tenths of a degree), or None."""
+    m = re.search(r"temperature:\s*(-?\d+)", dumpsys_battery_text)
+    return round(int(m.group(1)) / 10, 1) if m else None
+
+
+def db_counts(sqlite_path, wal_copy_dir):
+    """Chats, episodic rows and core rows in a copied Room database. Read on the host; the device file is untouched."""
+    import sqlite3
+
+    counts = {"chats": None, "episodic_rows": None, "core_rows": None}
+    try:
+        con = sqlite3.connect(sqlite_path)
+        try:
+            for name, table in (("chats", "conversations"), ("episodic_rows", "episodic_memories"), ("core_rows", "core_memories")):
+                counts[name] = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        counts["error"] = str(e)
+    counts["copy_dir"] = wal_copy_dir
+    return counts
+
+
+def read_db_state(serial, state_dir):
+    """Copies kernel_db (and its -wal and -shm) through run-as, read-only on the device, and counts its rows."""
+    os.makedirs(state_dir, exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        dest = os.path.join(state_dir, "kernel_db" + suffix)
+        if os.path.exists(dest):
+            os.remove(dest)
+        res = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PACKAGE, "cat", f"databases/kernel_db{suffix}"],
+                             capture_output=True, timeout=120)
+        if res.returncode == 0 and res.stdout:
+            with open(dest, "wb") as fh:
+                fh.write(res.stdout)
+    return db_counts(os.path.join(state_dir, "kernel_db"), state_dir)
+
+
 def dump_ui(serial):
     adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
     return adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml")
@@ -472,12 +730,17 @@ def dump_ui(serial):
 def run_recall(args, serial):
     seed = args.run_seed if args.run_seed is not None else int(time.time())
     plan = build_recall_plan(seed, args.recall_variant, args.digits, args.total_turns)
+    facts = {f.key: f for f in build_facts(seed)}
+    fact_turns = {k: (f.plant_turn, f.expected) for k, f in facts.items()}
     end = args.end_turn or args.total_turns
     csv_has_rows = os.path.exists(args.csv) and os.path.getsize(args.csv) > 0
     app = read_app_version(adb(serial, "shell", "dumpsys", "package", PACKAGE))
     app_label = (app["version_name"] + "/" + app["version_code"]) if app["version_name"] and app["version_code"] else None
-    print(f"run_seed={seed} variant={args.recall_variant}", flush=True)
+    state_dir = args.state_dir or os.path.join(os.path.dirname(os.path.abspath(args.csv)), "state")
+    start_state = read_db_state(serial, os.path.join(state_dir, "start")) if args.start_turn == 1 else None
+    print(f"run_seed={seed} variant={args.recall_variant} start_state={start_state}", flush=True)
     error = None
+    tracker = WindowTracker()
     try:
         with open(args.out, "a", encoding="utf8") as out, open(args.csv, "a", newline="", encoding="utf8") as cf:
             writer = csv.DictWriter(cf, fieldnames=CSV_FIELDS)
@@ -495,22 +758,32 @@ def run_recall(args, serial):
                 log = wait_turn(serial, args.turn_timeout, no_generation_after=args.no_generation_after)
                 f = parse_turn_log(log)
                 focus_ok = focused_is_jandal(serial)
+                first = tracker.update(step.turn, f["reset"] is True, f["replay_kept"])
                 reply = ""
-                if step.kind == "probe" and focus_ok:
+                if focus_ok:
                     time.sleep(3)
-                    reply = reply_after_probe(texts_from_ui_xml(dump_ui(serial)), step.text)
+                    reply = assistant_reply(ui_nodes(dump_ui(serial)), step.text)
+                plant_turn = fact_turns[step.fact][0] if step.fact else None
+                in_window = fact_in_window(plant_turn, first) if step.kind == "probe" else None
                 kept = [ln for ln in log.splitlines() if KEEP.search(ln)]
                 out.write(f"--- turn {step.turn} kind={step.kind} sent_epoch={sent_at:.0f}\n" + "\n".join(kept) + "\n")
                 out.flush()
+                battery = subprocess.run(["adb", "-s", serial, "shell", "dumpsys", "battery"], capture_output=True,
+                                         text=True, timeout=60).stdout
                 row = {
                     "run_seed": seed, "turn": step.turn, "kind": step.kind, "fact": step.fact or "",
-                    "expected": step.expected or "", "rag_tiers": f["rag_tiers"], "battery_temp_c": f["battery_temp_c"],
+                    "expected": step.expected or "", "plant_turn": plant_turn if plant_turn is not None else "",
+                    "probe_turn": step.turn if step.kind == "probe" else "",
+                    "window_first_turn": "" if first is None else first,
+                    "fact_in_window": "" if in_window is None else in_window,
+                    "rag_tiers": f["rag_tiers"], "battery_temp_c": battery_temp_c(battery),
                     "model": args.model_label, "app_version": app_label, "focus_jandal": focus_ok,
-                    "reply_found": bool(reply) if step.kind == "probe" else "", "reply": reply,
+                    "reply_found": bool(reply), "reply": reply,
+                    "echo_keys": ";".join(echo_keys(reply, step.turn, fact_turns, step.fact if step.kind == "probe" else None)),
                     "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
                 }
                 row.update(f)
-                row["recalled"] = contains_exact(reply, step.expected) if step.kind == "probe" else ""
+                row["recalled"] = is_recalled(reply, step.expected, [v for k, (_, v) in fact_turns.items() if k != step.fact]) if step.kind == "probe" else ""
                 writer.writerow({k: ("" if v is None else v) for k, v in row.items()})
                 cf.flush()
                 print(f"turn {step.turn} {step.kind}: native={f['native_tokens']} reset={f['reset']} "
@@ -522,14 +795,15 @@ def run_recall(args, serial):
     except Exception as e:  # the score is written even after an abort
         error = f"{type(e).__name__}: {e}"
         print("STOPPED:", error, flush=True)
+    end_state = read_db_state(serial, os.path.join(state_dir, "end"))
     with open(args.csv, encoding="utf8") as rf:
         rows = list(csv.DictReader(rf))
     summary = summarise_run(rows, seed)
-    summary.update({"variant": args.recall_variant, "model": args.model_label, "app": app, "stopped_by": error})
+    summary.update({"variant": args.recall_variant, "model": args.model_label, "app": app, "stopped_by": error,
+                    "start_state": start_state, "end_state": end_state})
     with open(args.csv + ".score.json", "w", encoding="utf8") as sf:
         json.dump(summary, sf, indent=2)
     print(json.dumps(summary, indent=2), flush=True)
-
 
 
 def main():
