@@ -53,7 +53,7 @@ Usage is limited. Follow these on every Jandal session and worker.
 
 ### Workers
 - For smaller work, use Paseo agents on the local Qwen4 model (`omp/llama.cpp/Qwen4-35B-A3B-UD-Q4_K_XL`; free; at most 2 at a time) first.
-- Use Claude Code Haiku 5.5 subagents (the jandal-worker agent) when both Qwen4 slots are busy, for work Qwen4 can't do, or after Qwen4 stalls twice on the same task.
+- Use Claude Code Haiku subagents (the jandal-worker agent) when both Qwen4 slots are busy, for work Qwen4 can't do, or after Qwen4 stalls twice on the same task.
 - Opus only for reviews, design and hard debugging. No Haiku-only reviews.
 - Fixes after a review go back to the agent that owns the PR. The coordinator coordinates and verifies, and does not make the fixes.
 
@@ -62,17 +62,17 @@ Usage is limited. Follow these on every Jandal session and worker.
 - Small review fixes: the coordinator checks them against the diff and merges without a re-review. Big fixes get another Opus round.
 - Medium and high risk keep follow-up rounds as needed. High risk: router, inference and model loading, permissions, anything that changes data or sends messages, release and signing.
 - If unsure of the tier, pick the higher one and say so in the PR body.
-- Merge: a clean independent review plus green CI, then squash-merge. No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Merge: a clean independent review plus green CI, then squash-merge (promotion and merge-back PRs: merge commit, see runbook Branches). No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
 
 ## Branches, commits, PRs
 
 - Work in a task worktree, never a shared `main` checkout. Check `git branch --show-current` and `git worktree list` first; add one with `git worktree add ~/.omp/wt/<task-name> <branch>` only if needed.
-- Branch from `origin/main` as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
+- Branch from `origin/dev` (hotfixes: `origin/main`) as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
 - Commit: `type(#issue): short description`; types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`.
-- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`), and "Unrequested changes" (each change the issue, or with no issue the stated goal, did not ask for, or "None"). After opening, merge `main` if behind and check each CI job.
+- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`), and "Unrequested changes" (each change the issue, or with no issue the stated goal, did not ask for, or "None"). PRs target `dev` (hotfixes: `main`). After opening, merge the base if behind and check each CI job.
 - No GitHub auto-merge. Merge per the Usage rules section above. End implementation handoffs with **Do not merge — wait for review.**
 - Review path: an independent Opus review (see Usage rules) plus repo evidence. Do not request GitHub Copilot Review; treat Copilot-generated reviews as non-authoritative.
-- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `main`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
+- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `dev`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
 
 ## Build and test
 

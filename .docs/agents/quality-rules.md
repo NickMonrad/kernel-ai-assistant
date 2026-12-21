@@ -38,10 +38,10 @@ Report the probe results in the PR body: each probe, the phrases tried, and whet
 - Grep the tests for the phrase, intent or function you changed, and run the modules that hold those tests. Example: a reminder slot change means running `:feature:chat`'s `ActionsViewModelTest`.
 - Before you claim "passes locally", run the tests on the exact commit you pushed. `git rev-parse HEAD` must match the PR head.
 
-## Merge origin/main before you push
+## Merge the PR base before you push
 
-- The router golden gate compares against the PR base. A branch that is behind fails on rows it never touched.
-- Merge `origin/main` into the branch, then run the gate, then push.
+- The router golden gate compares against the PR base (`dev`, or `main` for a hotfix). A branch that is behind fails on rows it never touched.
+- Merge `origin/dev` (or `origin/main` for a hotfix) into the branch, then run the gate, then push.
 
 ## Owner decisions need a source
 

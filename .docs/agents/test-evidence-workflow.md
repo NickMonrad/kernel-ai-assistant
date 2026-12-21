@@ -59,7 +59,7 @@ python3 scripts/publish_test_evidence.py --input <result.json> --source on_devic
   --release <candidate-version> --commit <tested-40-char-sha>
 ```
 
-Never publish raw logcat, private paths, serials, unsigned artifact contents, tracked fixtures or a prior release's result. Durable real evidence belongs only on `test-results`, never on `main`.
+Never publish raw logcat, private paths, serials, unsigned artifact contents, tracked fixtures or a prior release's result. Durable real evidence belongs only on `test-results`, never on `dev` or `main`.
 
 ## Reporting
 

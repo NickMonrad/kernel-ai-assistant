@@ -22,9 +22,12 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Pinned to main: the public site and privacy policy deploy from production only. Without this, the
+      # repository_dispatch and workflow_dispatch runs would check out the default branch (dev once it is default).
       - name: Checkout main
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
+          ref: main
           path: repo
 
       - name: Checkout test-results

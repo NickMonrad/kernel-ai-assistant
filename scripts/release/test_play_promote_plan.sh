@@ -228,6 +228,10 @@ printf '{"total_count":2,"branch_policies":[{"id":1,"name":"main","type":"branch
 printf '{"total_count":1,"branch_policies":[{"id":1,"name":"main","type":"tag"}]}' > "$fx/pol_main_tag.json"
 printf '{"total_count":1,"branch_policies":[{"id":1,"name":"main*","type":"branch"}]}' > "$fx/pol_glob.json"
 printf 'not json' > "$fx/pol_garbled.json"
+printf '{"total_count":3,"branch_policies":[{"id":1,"name":"main","type":"branch"},{"id":2,"name":"dev","type":"branch"},{"id":3,"name":"feature/x","type":"branch"}]}' > "$fx/pol_three.json"
+# play-internal: no reviewer by design (wait timer only), admin bypass off, custom policies on
+printf '{"protection_rules":[{"type":"wait_timer","wait_timer":5}],"can_admins_bypass":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' > "$fx/env_internal_ok.json"
+printf '{"protection_rules":[{"type":"wait_timer","wait_timer":5}],"can_admins_bypass":true,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' > "$fx/env_internal_bypass.json"
 
 # expect_env <ok|refused> <label> <env_json>
 expect_env() {
@@ -271,6 +275,39 @@ expect_policies refused "main as a tag, not a branch" "$fx/pol_main_tag.json"
 expect_policies refused "glob main*" "$fx/pol_glob.json"
 expect_policies refused "reply not JSON" "$fx/pol_garbled.json"
 
+# play-internal must deploy from exactly dev and main. play-production and play-release stay main only.
+# expect_policies_for <ok|refused> <environment> <expected branches> <label> <policies_json>
+expect_policies_for() {
+  local want="$1" env_name="$2" branches="$3" label="$4" json="$5" out rc
+  out="$( (source "$envcheck"; check_branch_policies_json "$env_name" "$json" "$branches") 2>&1 )" && rc=0 || rc=$?
+  if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused, expected ok): $env_name $label -> $out"; failures=$((failures + 1)); return; fi
+  if [ "$want" = refused ]; then
+    if [ "$rc" -eq 0 ]; then echo "FAIL (accepted, expected refusal): $env_name $label -> $out"; failures=$((failures + 1)); return; fi
+    if ! grep -q '::error::' <<<"$out"; then echo "FAIL (no ::error::): $env_name $label -> $out"; failures=$((failures + 1)); return; fi
+  fi
+  echo "ok: $env_name branch policies $want $label"
+}
+
+expect_policies_for ok play-internal "dev main" "dev and main, type branch, total matches" "$fx/pol_main_dev.json"
+expect_policies_for refused play-internal "dev main" "main only (dev missing)" "$fx/pol_main.json"
+expect_policies_for refused play-internal "dev main" "dev only (main missing)" "$fx/pol_dev_only.json"
+expect_policies_for refused play-internal "dev main" "dev, main and a feature branch" "$fx/pol_three.json"
+expect_policies_for refused play-internal "dev main" "dev and main as a tag" "$fx/pol_main_tag.json"
+expect_policies_for refused play-production "main" "dev and main (production must be main only)" "$fx/pol_main_dev.json"
+expect_policies_for refused play-release "main" "dev and main (alpha must be main only)" "$fx/pol_main_dev.json"
+
+# check_environment_json: play-internal passes without a reviewer only when it says so; the default still needs one.
+expect_internal_env() {
+  local want="$1" label="$2" json="$3" mode="$4" out rc
+  out="$( (source "$envcheck"; check_environment_json play-internal "$json" "$mode") 2>&1 )" && rc=0 || rc=$?
+  if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused, expected ok): $label -> $out"; failures=$((failures + 1)); return; fi
+  if [ "$want" = refused ] && [ "$rc" -eq 0 ]; then echo "FAIL (accepted, expected refusal): $label -> $out"; failures=$((failures + 1)); return; fi
+  echo "ok: play-internal environment $want $label"
+}
+expect_internal_env ok "wait timer, no reviewer, bypass off (reviewer not required)" "$fx/env_internal_ok.json" no
+expect_internal_env refused "wait timer, no reviewer, but the reviewer rule is required by default" "$fx/env_internal_ok.json" yes
+expect_internal_env refused "admin bypass on (reviewer not required)" "$fx/env_internal_bypass.json" no
+
 # main() with a stub API. The stub answers the environment read (FAKE_ENV_*) and the branch policy
 # read (FAKE_POL_*), chosen by the URL. HTTP 404 on the environment and a bad policy list are refused.
 estub="$fx/estub"; mkdir -p "$estub"
@@ -308,8 +345,77 @@ out="$( (env_main FAKE_ENV_CODE=200 FAKE_POL_CODE=403 bash "$envcheck" play-prod
 if [ "$rc" -ne 0 ] && grep -q "HTTP 403" <<<"$out"; then echo "ok: environment main refuses when the policy list is unreadable (fail closed)"; else echo "FAIL: environment main policy 403 -> $out"; failures=$((failures + 1)); fi
 out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_no_custom.json" bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment main refuses all-branches environment"; else echo "FAIL: environment main all-branches -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_internal_ok.json" FAKE_POL_JSON="$fx/pol_main_dev.json" bash "$envcheck" play-internal) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -eq 0 ] && grep -q "deploys from dev and main only" <<<"$out"; then echo "ok: environment play-internal accepts dev and main only, no reviewer"; else echo "FAIL: environment play-internal dev+main -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_internal_ok.json" FAKE_POL_JSON="$fx/pol_main.json" bash "$envcheck" play-internal) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "must deploy from dev and main only" <<<"$out"; then echo "ok: environment play-internal refuses main only (dev missing)"; else echo "FAIL: environment play-internal main only -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_internal_ok.json" FAKE_POL_JSON="$fx/pol_three.json" bash "$envcheck" play-internal) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment play-internal refuses a third branch"; else echo "FAIL: environment play-internal three branches -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_internal_ok.json" FAKE_POL_JSON="$fx/pol_main_dev.json" FAKE_POL_CODE=403 bash "$envcheck" play-internal) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "HTTP 403" <<<"$out"; then echo "ok: environment play-internal refuses when the policy list is unreadable"; else echo "FAIL: environment play-internal policy 403 -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 bash "$envcheck" play-foo) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "No branch expectation for environment 'play-foo'" <<<"$out"; then echo "ok: environment play-foo (unknown) refused before any API call"; else echo "FAIL: environment unknown name -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_internal_bypass.json" bash "$envcheck" play-internal) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment play-internal refuses admin bypass on"; else echo "FAIL: environment play-internal bypass -> $out"; failures=$((failures + 1)); fi
 out="$( (env -u GH_TOKEN bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment main refuses without GH_TOKEN"; else echo "FAIL: environment main without token -> $out"; failures=$((failures + 1)); fi
+
+# ── Reviewer gate: play-production and play-release refuse an environment with no required reviewer ──
+for envn in play-production play-release; do
+  out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_no_reviewer.json" bash "$envcheck" "$envn") 2>&1 )" && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] && grep -q "no required reviewer" <<<"$out"; then echo "ok: $envn refused with 'no required reviewer'"; else echo "FAIL: $envn without reviewer -> $out"; failures=$((failures + 1)); fi
+done
+
+# Mutation: the same script with reviewer=yes changed to reviewer=no must accept the no-reviewer environment.
+# That acceptance is exactly what the refusal test above guards against, so the mutant proves the test has teeth.
+mut="$fx/mut"; mkdir -p "$mut"
+sed 's/reviewer=yes; branches=main/reviewer=no; branches=main/' "$envcheck" > "$mut/play_environment_check.sh"
+if [ "$(grep -c 'reviewer=no; branches=main' "$mut/play_environment_check.sh")" -ne 1 ]; then
+  echo "FAIL: mutation did not change the reviewer case line (expected one line naming play-production and play-release)"; failures=$((failures + 1))
+else
+  out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_no_reviewer.json" bash "$mut/play_environment_check.sh" play-production) 2>&1 )" && rc=0 || rc=$?
+  if [ "$rc" -eq 0 ]; then echo "ok: mutant reviewer=no accepts a reviewer-less environment, which the refusal test above would catch"; else echo "FAIL: mutant did not accept (test would not catch it): $out"; failures=$((failures + 1)); fi
+fi
+
+# ── Ref/track rule in play-release.yml: runs the real check-ref run block (extracted from the workflow, not a copy) ──
+wf="$here/../../.github/workflows/play-release.yml"
+refrun="$fx/check-ref.sh"
+awk '
+  /^      - name: Refuse other refs and tracks/ {inblk=1; grab=0; next}
+  inblk && /^        run: \|/ {grab=1; next}
+  grab && /^      [^ ]/ {exit}
+  grab && /^  [^ ]/ {exit}
+  grab { sub(/^          /, ""); print }
+' "$wf" > "$refrun"
+if ! grep -q 'case "\$REF:\$TRACK" in' "$refrun"; then
+  echo "FAIL: could not extract the check-ref run block from play-release.yml"; failures=$((failures + 1))
+else
+  # expect_ref <ok|refused> <label> <ref> <track>
+  expect_ref() {
+    local want="$1" label="$2" ref="$3" track="$4" out rc
+    out="$(env REF="$ref" TRACK="$track" bash "$refrun" 2>&1)" && rc=0 || rc=$?
+    if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused, expected ok): $label ($ref $track) -> $out"; failures=$((failures + 1)); return; fi
+    if [ "$want" = refused ]; then
+      if [ "$rc" -eq 0 ]; then echo "FAIL (accepted, expected refusal): $label ($ref $track)"; failures=$((failures + 1)); return; fi
+      if ! grep -q '::error::' <<<"$out"; then echo "FAIL (no ::error::): $label ($ref $track)"; failures=$((failures + 1)); return; fi
+    fi
+    echo "ok: ref/track $want: $label"
+  }
+  expect_ref ok "dev + internal (candidate)" refs/heads/dev internal
+  expect_ref refused "dev + alpha" refs/heads/dev alpha
+  expect_ref ok "main + internal (hotfix)" refs/heads/main internal
+  expect_ref ok "main + alpha" refs/heads/main alpha
+  expect_ref refused "feature branch + internal" refs/heads/feature/x internal
+  expect_ref refused "tag + internal" refs/tags/v0.1.28 internal
+  expect_ref refused "lookalike devx + internal" refs/heads/devx internal
+  expect_ref refused "lookalike main-hotfix + internal" refs/heads/main-hotfix internal
+  expect_ref refused "nested dev/x + internal" refs/heads/dev/x internal
+  expect_ref refused "pull request merge ref + internal" refs/pull/12/merge internal
+  expect_ref refused "main + beta (not on the path)" refs/heads/main beta
+  expect_ref refused "main + production track" refs/heads/main production
+  expect_ref refused "dev + empty track" refs/heads/dev ""
+  expect_ref refused "empty ref + internal" "" internal
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

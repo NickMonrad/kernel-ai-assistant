@@ -255,9 +255,11 @@ jobs:
           fi
           bash scripts/release/play_promote_precheck.sh "${ARGS[@]}"
 
-      # Owner decision: promotion must not carry this checkout's next-build release notes into the
-      # release that already exists. Remove the directory so the promoted release keeps its notes.
-      - name: Keep the existing release notes (no notes from main)
+      # Owner decision: promotion must not carry this checkout's release notes into the release that
+      # already exists. The checkout is main, which may hold notes for a later build (a hotfix or the next
+      # candidate), and the promoted versionCode may have been built from a dev commit. Remove the
+      # directory so the promoted release keeps its own notes, whatever the checkout holds.
+      - name: Keep the existing release notes (no notes from the checkout)
         run: rm -rf app/src/main/play/release-notes
 
       # ── The promotion itself: one Gradle task, no build of the bundle ──

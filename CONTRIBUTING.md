@@ -97,7 +97,7 @@ Common paths:
 
 ## Branch Strategy
 
-**`main` is protected.** Direct pushes are blocked. All changes go through a PR with a passing CI check.
+**`dev` and `main` are protected.** Direct pushes are blocked. All changes go through a PR with a passing CI check. `dev` takes the next build; `main` takes production and hotfixes. See [production-runbook.md](docs/play-store/production-runbook.md#branches-dev-main-and-hotfixes).
 
 ### Naming convention
 
@@ -118,7 +118,7 @@ docs/triage-phase-labels
 
 ### Rules
 
-- Branch off `main` — never off another feature branch
+- Branch off `dev` (hotfixes: off `main`) — never off another feature branch
 - One issue per branch where practical; complex epics may span one branch but should still be scoped
 - Delete the branch after merge (`--delete-branch` flag on `gh pr merge`)
 
@@ -155,7 +155,7 @@ Always include the `Co-authored-by` trailer for Copilot-assisted commits.
 
 ### Steps
 
-1. **Create branch** — from `main`, using the naming convention above
+1. **Create branch** — from `dev` (hotfixes: `main`), using the naming convention above. Open the PR into that same base (`dev`, or `main` for a hotfix).
 2. **Implement** — write code, tests, and update docs in the same PR where possible
 3. **Build locally** before opening PR:
    ```bash
@@ -165,9 +165,9 @@ Always include the `Co-authored-by` trailer for Copilot-assisted commits.
 5. **CI must pass** — "Build & Test" check is required; PRs without a green check cannot merge
 6. **Code review** — an independent Opus review on every PR; see .omp/AGENTS.md, "Usage rules (agents and reviews)", for rounds by risk tier. GitHub Copilot PR review does not count.
 7. **Address findings** — fixes go back to the agent that owns the PR; re-review per the Usage rules.
-8. **Merge** — always squash merge:
+8. **Merge** — squash merge for feature and hotfix PRs. Promotion and merge-back PRs use a merge commit (runbook, Branches). Do not use `--admin`: `dev` and `main` enforce their protection on admins too, so a blocked merge needs its blocker fixed, not a bypass.
    ```bash
-   gh pr merge NNN --squash --admin --delete-branch
+   gh pr merge NNN --squash --delete-branch
    ```
 
 ### PR Title Format
@@ -201,7 +201,7 @@ Closes #NNN
 
 ## CI / Build Checks
 
-The **"Build & Test"** GitHub Actions workflow runs on every PR and push to `main`:
+The **"Build & Test"** GitHub Actions workflow runs on every PR into and push to `dev` or `main`:
 
 | Job | What it does |
 |-----|-------------|
