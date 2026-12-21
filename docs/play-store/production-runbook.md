@@ -4,22 +4,22 @@ This runbook covers the first production release of Jandal AI and every update a
 workflows described in [Play Store Release Build Guide](../PLAY_RELEASE_BUILD.md). Read that guide
 first for building, uploading and the `play-release` and `play-promote` workflows.
 
-Owner decisions (17 Dec 2026) are fixed. This runbook records them. Change them only with the owner.
+Owner decisions (17 and 21 Dec 2026) are fixed. This runbook records them. Change them only with the owner.
 
 ## 1. Promotion path
 
 ```
-internal  →  owner smoke test  →  open testing (beta)  →  production
+internal  →  owner smoke test  →  production
 ```
 
 - The **same build** (same versionCode) moves through every step. Nothing is rebuilt or re-signed.
 - **Closed testing (alpha) is skipped** from now on. Do not publish to it, so it never holds a higher
   versionCode than production.
 - The owner's phone stays on **internal** to smoke test each build.
-- Open testing (`beta`) is the public "try new features early" channel. It replaces the beta page (#2676).
+- Open testing (`beta`) is not on the release path. Do not promote to it. Owner decision (21 Dec 2026).
 - Existing closed testers do not need to do anything. Once production has a higher versionCode, Play
   gives them the production build as a normal update. Optional: tell testers on Discord that they can
-  leave the test program, or join open testing for early builds.
+  leave the test program.
 - All countries. English only.
 - No device exclusion by RAM. Low-RAM phones are a monitored risk (#2674), not an excluded group.
 
@@ -37,15 +37,14 @@ Do these in order. Do not skip a step.
    The **Validate promotion** job refuses a run if this is wrong.
 2. **Dry run of play-promote.yml.** Dispatch with `dry_run=true` (the default). Check that the plan in the
    run summary is what you expect. Then rerun with `dry_run=false` only for the step you mean to take.
-3. **promote-beta.** Run `action=promote-beta` with the internal build's versionCode, after the owner's
-   smoke test passes. The environment is `play-release`.
+3. **Owner smoke test first.** Do not start a promote step until the owner's smoke test of the internal build passes.
+4. **promote-production, first release only.** Run `action=promote-production`, `rollout=full`, with the
+   internal build's versionCode. The `full` option is accepted only while production has no release. After
+   that it is refused.
    A 403 on the branch-policy read during this step means the job token lacks permission, not that the
    environment is set up wrong. The check fails closed, so nothing is approved. The plan job already has
    `actions: read`, the scope GitHub documents for the environment endpoints. Check that block before
    changing the environment.
-4. **promote-production, first release only.** Run `action=promote-production`, `rollout=full`, with the
-   beta build's versionCode. The `full` option is accepted only while production has no release. After
-   that it is refused.
 
 Before step 4, confirm the **Keyless sign-in** steps in the first run (see
 [Keyless sign-in](../PLAY_RELEASE_BUILD.md#keyless-sign-in-workload-identity-federation)). The first live
@@ -70,7 +69,7 @@ Commands (dispatch from `main`, with the owner approving in `play-production`):
 ```bash
 # Start an update at 10%
 gh workflow run play-promote.yml --ref main \
-  -f action=promote-production -f version_code=<beta versionCode> \
+  -f action=promote-production -f version_code=<internal versionCode> \
   -f rollout=staged -f user_fraction= -f dry_run=false
 
 # Raise 10% -> 50%
@@ -140,7 +139,7 @@ Rules:
 
 - The fix must have a **higher versionCode** than the bad release. Use the same Gradle/versionCode rule as
   other builds (see the versioning section of [PLAY_RELEASE_BUILD.md](../PLAY_RELEASE_BUILD.md#versioning-convention)).
-- The fix goes through the **same path**: internal → owner smoke test → beta → production. The path does not
+- The fix goes through the **same path**: internal → owner smoke test → production. The path does not
   change for hotfixes. It can happen on one day if the owner is free.
 - Hotfixes are staged like every update (10% → 50% → 100%). `full` is only for the first production release.
   To speed one up, run `rollout-complete` early, with owner approval.
@@ -187,7 +186,7 @@ Check these before each release. Each check is a stop, not a warning.
 ## 10. Update cadence and urgency
 
 Suggested rhythm (**suggestion for the owner to confirm**): one production update every two to four weeks,
-with fixes batched into it. Every update goes through internal, beta and a staged rollout.
+with fixes batched into it. Every update goes through internal, the owner's smoke test and a staged rollout.
 
 A **hotfix** is urgent when any of these holds:
 

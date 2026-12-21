@@ -253,12 +253,12 @@ A curated NZ cultural knowledge entry (a term, its definition and when to use it
 
 ## Testing and release
 
-### Internal track / closed testing track
+### Internal track
 
-The two Play test tracks the owner ships to. Every build goes to the internal track first, where the owner smoke-tests it. The owner then promotes the same build by hand to closed testing, which is the testers' Google Group.
+The Play test track every build goes to first. The owner smoke-tests the build there on the Honor phone. The owner then promotes the same build to production with Play promote (internal → production, staged rollout). Closed testing is no longer on the release path (owner decision, 21 Dec 2026).
 
 - Not to be confused with: test device, or a PR preview APK.
-- Avoid: "alpha track", "alpha" in prose. Alpha is the Play track ID and a CI input value only.
+- Avoid: "alpha track", "alpha" in prose. Alpha is the Play track ID and a CI input value only. Do not call the internal track "closed testing".
 - In code: the `track` input of `play-release.yml` (`alpha` = closed testing), passed to Gradle as `-PplayTrack`.
 
 ### Test device
