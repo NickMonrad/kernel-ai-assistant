@@ -21,12 +21,12 @@ internal val DATA_PRIVACY_SUMMARY: List<PrivacySummarySection> = listOf(
         lines = listOf(
             "- Weather: your approximate location (rounded to about 1 km), or a place you type, goes to OpenStreetMap and Open-Meteo, or MET Norway as a fallback.",
             "- Country lookups: the country name goes to REST Countries.",
-            "- Wikipedia: your search goes to Wikipedia.",
+            "- Wikipedia: your search goes to Wikipedia, sometimes with your home country added to find the right page.",
             "- Currency: only the currency codes go to Frankfurter. The amount stays on your phone.",
             "- Downloads: models and voices come from Hugging Face and GitHub. They see your IP address, not your chats.",
             "- Nextcloud (optional): only the lists you choose, only to your own server. Once on, sync runs in the background about every 15 minutes.",
             "- Online speech recognition (optional, off by default): your phone's speech service may send audio over the network.",
-            "All of these use encrypted connections (HTTPS).",
+            "Jandal makes all of these connections over encrypted HTTPS. Online speech recognition is the exception: your phone's speech service handles that connection itself.",
         ),
     ),
     PrivacySummarySection(
@@ -38,13 +38,13 @@ internal val DATA_PRIVACY_SUMMARY: List<PrivacySummarySection> = listOf(
     PrivacySummarySection(
         heading = "Sharing with other apps",
         lines = listOf(
-            "Texts and emails open in your own messaging or email app, and you decide whether to send them. Maps, calls, music and the share sheet pass only what that action needs.",
+            "Texts and emails open in your own messaging or email app, and you decide whether to send them. Maps, calls, music, web searches and the share sheet pass only what that action needs.",
         ),
     ),
     PrivacySummarySection(
         heading = "Support emails",
         lines = listOf(
-            "Email support opens your email app with a diagnostic log, redacted by default. Nothing is sent unless you press Send. We keep support emails for up to 12 months and delete them sooner if you ask.",
+            "Email support opens your email app with a diagnostic log, redacted by default. Nothing is sent unless you press Send. We keep support emails for up to 12 months after the last message, and delete them sooner if you ask.",
         ),
     ),
     PrivacySummarySection(
