@@ -82,13 +82,15 @@ This policy may be updated when Jandal's features or the services it connects to
 
 ## Your rights and how we use support emails
 
-Jandal-AI, the developer named on our Google Play listing, is responsible for the support emails described above. We process a support email and its attachment to answer your request and fix the problem you report. This relies on our legitimate interest in supporting the app, or on your request where that applies. Support email is hosted by Google (Gmail), so it may be stored and processed outside your country, including in the United States, under Google's safeguards.
+Jandal-AI, the developer named on our Google Play listing, is the data controller for the support and report emails described above. You can contact us at jandal.ai.support@gmail.com. We use a support or report email, and anything attached to it, only to answer you and to fix the problem you report. Our lawful basis is our legitimate interest in supporting and improving the app. We are based in New Zealand, which the European Commission and the UK recognise as giving adequate protection to personal data. Our email is hosted by Google (Gmail), so it may also be stored and processed in the United States and other countries. Google protects those transfers with safeguards such as the European Commission's Standard Contractual Clauses and the EU-U.S. Data Privacy Framework.
 
-Jandal itself does not collect your chats, memories, location or other app data on any server we operate, so we hold no other personal data about you. If you are in the EU, UK or another region with similar laws, you can ask us to access, correct or delete a support email, or object to how we use it, by emailing jandal.ai.support@gmail.com. You can also complain to your local data-protection authority. In New Zealand that is the Office of the Privacy Commissioner.
+We do not run any server that receives your chats, memories, location or other app data. Some features send specific information, such as your approximate location for weather or your search text for Wikipedia, directly from your phone to the third-party services described above. We do not receive or keep that information. Apart from support and report emails, we hold no personal data about you.
+
+Wherever you live, you can ask us to access, correct or delete a support or report email, to restrict how we use it, or to object to how we use it. Email jandal.ai.support@gmail.com and we will reply within one month. You can also complain to your local data-protection authority. In New Zealand that is the Office of the Privacy Commissioner, in the UK it is the Information Commissioner's Office, and in the EU it is the supervisory authority in your country.
 
 ## Children
 
-Jandal AI is not directed at children. Its Google Play target audience is 18 and over. It does not knowingly collect personal information from children. The app has no accounts and sends no data to a server we operate, except a support email someone chooses to send. If we find that we hold personal information about a child under 18, we will delete it as soon as we become aware of it. If you believe a child has sent us personal information, email jandal.ai.support@gmail.com and we will delete it.
+Jandal AI is not directed at children. Its Google Play target audience is 18 and over. It does not knowingly collect personal information from children. The app has no accounts, and we receive no data from it except a support or report email that someone chooses to send. If we find that we hold personal information about a child under 18, we will delete it as soon as we become aware of it. If you believe a child has sent us personal information, email jandal.ai.support@gmail.com and we will delete it.
 
 ## Contact
 
