@@ -40,6 +40,7 @@ class MemoryRepositoryImplTest {
     @BeforeEach
     fun setUp() {
         coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
         repository = MemoryRepositoryImpl(episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore)
     }
 
@@ -62,7 +63,7 @@ class MemoryRepositoryImplTest {
 
     @Test
     fun `addEpisodicMemory with embedding — inserts entity AND upserts to vec table`() = runTest {
-        coEvery { episodicDao.insert(any()) } returns 42L
+        coEvery { episodicDao.insertIfConversationLive(any()) } returns 42L
         every { vectorStore.createTable(any(), any()) } just Runs
         every { vectorStore.upsert(any(), any(), any()) } just Runs
         stubPrune()
@@ -70,13 +71,13 @@ class MemoryRepositoryImplTest {
         val id = repository.addEpisodicMemory("conv-1", "test content", floatArrayOf(0.1f, 0.2f, 0.3f))
 
         assertTrue(id.isNotBlank(), "Returned ID should not be blank")
-        coVerify(exactly = 1) { episodicDao.insert(any()) }
+        coVerify(exactly = 1) { episodicDao.insertIfConversationLive(any()) }
         verify(exactly = 1) { vectorStore.upsert(any(), 42L, floatArrayOf(0.1f, 0.2f, 0.3f)) }
     }
 
     @Test
     fun `addEpisodicMemory with embedding — creates vec table on first call`() = runTest {
-        coEvery { episodicDao.insert(any()) } returns 1L
+        coEvery { episodicDao.insertIfConversationLive(any()) } returns 1L
         every { vectorStore.createTable(any(), any()) } just Runs
         every { vectorStore.upsert(any(), any(), any()) } just Runs
         stubPrune()
@@ -88,7 +89,7 @@ class MemoryRepositoryImplTest {
 
     @Test
     fun `addEpisodicMemory with embedding — does NOT re-create vec table on second call`() = runTest {
-        coEvery { episodicDao.insert(any()) } returns 1L andThen 2L
+        coEvery { episodicDao.insertIfConversationLive(any()) } returns 1L andThen 2L
         every { vectorStore.createTable(any(), any()) } just Runs
         every { vectorStore.upsert(any(), any(), any()) } just Runs
         stubPrune()
@@ -196,7 +197,7 @@ class MemoryRepositoryImplTest {
             VectorSearchResult(12, 0.500f),
         )
         coEvery { coreDao.getAll() } returns coreRows
-        coEvery { episodicDao.getAll() } returns episodicRows
+        coEvery { episodicDao.getLiveByRowIds(any()) } returns episodicRows
         coEvery { kiwiMemoryDao.getByRowIds(any()) } returns kiwiRows
 
         val results = repository.searchMemories(
@@ -212,6 +213,82 @@ class MemoryRepositoryImplTest {
             results.map { it.id }.toSet(),
         )
         assertEquals(results.size, results.map { it.id }.toSet().size, "A core memory must not also be returned as identity")
+    }
+
+    // ─────────────────────────────── episodic and deleted chats (#2941) ─────────────
+
+    @Test
+    fun `addEpisodicMemory — distillation after its chat was deleted writes no row and no vector`() = runTest {
+        // The live-conversation insert wrote nothing: the chat was deleted while the distillation ran.
+        coEvery { episodicDao.insertIfConversationLive(any()) } returns null
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        every { vectorStore.createTable(any(), any()) } just Runs
+
+        val id = repository.addEpisodicMemory("deleted-conv", "a long enough memory sentence", floatArrayOf(0.1f, 0.2f))
+
+        assertTrue(id.isNotBlank())
+        coVerify(exactly = 0) { episodicDao.markVectorized(any()) }
+        verify(exactly = 0) { vectorStore.upsert(any(), any(), any()) }
+        verify(exactly = 0) { vectorStore.createTable(any(), any()) }
+    }
+
+    @Test
+    fun `searchMemories — a memory whose chat is gone is not recalled even when its vector still matches`() = runTest {
+        // A vector delete can fail and leave the vec row behind. Recall reads Room, and the Room row is already gone.
+        every { vectorStore.search("episodic_memories_vec", any(), any()) } returns listOf(VectorSearchResult(9L, 0.1f))
+        every { vectorStore.search("core_memories_vec", any(), any()) } returns emptyList()
+        coEvery { coreDao.getAll() } returns emptyList()
+        coEvery { episodicDao.getLiveByRowIds(listOf(9L)) } returns emptyList()
+
+        val results = repository.searchMemories(FloatArray(768) { 1f }, coreTopK = 0, episodicTopK = 3, identityTopK = 0, kiwiTopK = 0)
+
+        assertTrue(results.none { it.source == "episodic" }, "A memory of a deleted chat must not be recalled")
+        coVerify(exactly = 1) { episodicDao.getLiveByRowIds(listOf(9L)) }
+    }
+
+    @Test
+    fun `prune — removes orphaned episodic memories and their vectors even under the limits`() = runTest {
+        coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(21L, 22L)
+        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
+        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
+        coEvery { episodicDao.count() } returns 3
+        coEvery { coreDao.count() } returns 0
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.prune()
+
+        coVerify(exactly = 1) { episodicDao.deleteOrphansReturningRowIds() }
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 21L) }
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 22L) }
+    }
+
+    @Test
+    fun `prune — orphan Room rows are removed while the index is not current, without vector deletes`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(31L)
+        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
+        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
+        coEvery { episodicDao.count() } returns 0
+        coEvery { coreDao.count() } returns 0
+
+        repository.prune()
+
+        coVerify(exactly = 1) { episodicDao.deleteOrphansReturningRowIds() }
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+    }
+
+    @Test
+    fun `prune — a failing orphan vector delete does not throw`() = runTest {
+        coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(41L)
+        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
+        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
+        coEvery { episodicDao.count() } returns 0
+        coEvery { coreDao.count() } returns 0
+        every { vectorStore.delete("episodic_memories_vec", 41L) } throws RuntimeException("vec gone")
+
+        repository.prune()
+
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 41L) }
     }
 
     // ─────────────────────────────── deleteCoreMemory ────────────────────────────────

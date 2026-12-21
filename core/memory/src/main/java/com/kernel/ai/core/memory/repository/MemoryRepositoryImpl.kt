@@ -72,7 +72,13 @@ class MemoryRepositoryImpl @Inject constructor(
             createdAt = now,
             vectorized = false,
         )
-        val rowId = episodicDao.insert(entity)
+        // Written only if the conversation still exists, so a distillation that finishes after its chat was deleted
+        // cannot put a memory back (#2941).
+        val rowId = episodicDao.insertIfConversationLive(entity)
+        if (rowId == null) {
+            Log.i(TAG, "Episodic memory skipped: conversation no longer exists")
+            return id
+        }
         if (indexCurrent && rowId > 0 && embeddingVector.isNotEmpty()) {
             ensureEpisodicVecTable(embeddingVector.size)
             vectorStore.upsert(EPISODIC_VEC_TABLE, rowId, embeddingVector)
@@ -189,7 +195,8 @@ class MemoryRepositoryImpl @Inject constructor(
             val episodicResults = rawEpisodicResults.filter { it.distance <= EPISODIC_MAX_DISTANCE }
             val rowIds = episodicResults.map { it.rowId }
             if (rowIds.isNotEmpty()) {
-                val entities = episodicDao.getAll()
+                // Only rows whose conversation still exists: a memory of a deleted chat is never recalled (#2941).
+                val entities = episodicDao.getLiveByRowIds(rowIds)
                     .filter { it.vectorized && it.rowId in rowIds && it.content.length >= MIN_EPISODIC_CONTENT_LENGTH }
                 val distanceMap = episodicResults.associate { it.rowId to it.distance }
                 entities.forEach { entity ->
@@ -328,6 +335,12 @@ class MemoryRepositoryImpl @Inject constructor(
         val indexCurrent = indexMigration.ensureCurrent()
         val now = System.currentTimeMillis()
         val cutoff = now - EPISODIC_TTL_MS
+
+        // Orphan clean-up (#2941): episodic memories whose chat was deleted before chat deletes removed them. Runs on
+        // every prune, so the leftovers go at the first memory saved after the update.
+        val orphanRowIds = episodicDao.deleteOrphansReturningRowIds()
+        if (orphanRowIds.isNotEmpty()) Log.i(TAG, "Removed ${orphanRowIds.size} orphaned episodic memories")
+        if (indexCurrent) orphanRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
 
         val expiredRowIds = episodicDao.getRowIdsOlderThan(cutoff)
         episodicDao.deleteOlderThan(cutoff)
