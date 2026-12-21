@@ -18,14 +18,14 @@ Pick the worker per .omp/AGENTS.md, "Usage rules (agents and reviews)" (owner, 1
 
 | Work | `model` | Notes |
 |---|---|---|
-| Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (Claude Haiku 5.5) | The default for Claude Code subagent work. |
-| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (Claude Opus 5.5) | Reviews are read-only. Fixes from a review go back to the agent that owns the PR, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
+| Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (latest Claude Haiku) | The default for Claude Code subagent work. |
+| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (latest Claude Opus) | Reviews are read-only. Fixes from a review go back to the agent that owns the PR, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
 
-Never use Haiku 4.5 or older. Never use Fable for subagents unless the owner asks.
+Use the latest released version of each model; never Haiku 4.5 or older. Never use Fable for subagents unless the owner asks.
 Don't use `subagent_type: "fork"` for delegated work: a fork ignores `model` and runs on the coordinator's model.
 
 **Isolation.**
-- Any agent that edits files gets `isolation: "worktree"`, so it never touches another agent's checkout. Tell it to branch from `origin/main` (local `main` can be stale) as `<type>/<issue>-<short-name>`.
+- Any agent that edits files gets `isolation: "worktree"`, so it never touches another agent's checkout. Tell it to branch from `origin/dev` (hotfixes: `origin/main`; local branches can be stale) as `<type>/<issue>-<short-name>`.
 - For an existing PR, tell it to fetch the PR head into its worktree. Push with `git push origin HEAD:<pr-branch>`, where `<pr-branch>` comes from `gh pr view <N> --json headRefName -q .headRefName`. Never create a new remote branch.
 - Read-only reviewers and investigators may skip isolation only if they read the PR with `gh pr diff`, `gh pr view` and `git show <sha>:<path>`, and never check out a branch. A reviewer that needs the PR tree checked out gets `isolation: "worktree"`.
 
@@ -64,7 +64,7 @@ Re-review: <no | yes: previous findings with IDs; scope = those findings plus co
 Risks from the coordinator: <one per line, PR-specific>.
 Gates: <gate names from the key below that the diff touches>.
 
-Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. Run as Claude Opus 5.5 with high thinking; if you cannot confirm that, say so under Not verified. Check every claim against a primary source (code file:line, AOSP or platform docs, CI logs) and cite it.
+Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. Run as the latest Claude Opus with high thinking. State the model ID you ran as, and put anything you cannot confirm under Not verified. Check every claim against a primary source (code file:line, AOSP or platform docs, CI logs) and cite it.
 
 Report three axes separately:
 1. Standards: apply .docs/agents/review-checklist.md and each matching section of .docs/agents/review-gates.md.
@@ -103,7 +103,7 @@ Re-reviews after round 1 check the fix diff plus the earlier probes, not the who
 
 ## Legacy: OMP agents through Paseo
 
-Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo stop <id>`, `paseo archive <id>`). Smaller work now starts new Paseo agents on the local Qwen4 model first (see "Use workers"). For Claude-model OMP agents, use `paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main --new-branch <branch> --mode full --title "<title>" --no-wait "<brief>"`. For reviews, use `--provider omp/anthropic/claude-opus-5-5 --thinking high --worktree-mode checkout-pr --pr-number <N>`. Tell OMP agents to poll in waits of 300 s or less: in practice an OMP agent that waits about 10 minutes without output fails with "OMP provider idle deadline exceeded". A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
+Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo stop <id>`, `paseo archive <id>`). Smaller work now starts new Paseo agents on the local Qwen4 model first (see "Use workers"). For Claude-model OMP agents, use `paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/dev --new-branch <branch> --mode full --title "<title>" --no-wait "<brief>"`. For reviews, use `--provider omp/anthropic/claude-opus-5-5 --thinking high --worktree-mode checkout-pr --pr-number <N>`. Tell OMP agents to poll in waits of 300 s or less: in practice an OMP agent that waits about 10 minutes without output fails with "OMP provider idle deadline exceeded". A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
 
 ## After merge: clean up
 
@@ -116,7 +116,7 @@ Abandoned worktrees filled the disk on 2 Dec 2026 (225+ worktrees, about 240 GB)
 - Closed, unmerged PRs: the same cleanup, once the owner has closed the PR.
 - Sweep with the tool: run `scripts/cleanup-worktrees.sh` (dry run, changes nothing), read the table, then run `scripts/cleanup-worktrees.sh --apply`. It removes only worktrees whose PR is merged or closed and that have no uncommitted, ignored or unpushed work, and prunes stale Gradle output. Branches survive a worktree removal. No-PR entries under `.claude/worktrees/agent-*` are KEPT by design; clean those by hand after the merge.
 
-**Only a merged or closed PR makes a worktree removable.** A branch contained in `origin/main`, a clean tree, or no commits does not: a new branch with no commits looks exactly like that. Never remove a worktree that has uncommitted changes other than build output, commits not on the PR's remote branch, no PR yet, an open PR, or any agent that isn't archived (Paseo; idle agents count) or is still running (Claude Code subagent). Report it instead.
+**Only a merged or closed PR makes a worktree removable.** A branch contained in `origin/dev` or `origin/main`, a clean tree, or no commits does not: a new branch with no commits looks exactly like that. Never remove a worktree that has uncommitted changes other than build output, commits not on the PR's remote branch, no PR yet, an open PR, or any agent that isn't archived (Paseo; idle agents count) or is still running (Claude Code subagent). Report it instead.
 
 **Each agent, when its task finishes.**
 - Delete the temporary copies you made: worktrees you added with `git worktree add` (under `~/.omp/wt/` or `/tmp`, removed with `git worktree remove` then `git worktree prune`), APK copies, and scratch builds.
