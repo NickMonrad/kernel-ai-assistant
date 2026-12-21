@@ -118,13 +118,17 @@ def type_follow_up(serial, text):
         raise RuntimeError("no Send button; aborting")
 
 
-def wait_turn(serial, timeout):
-    deadline = time.time() + timeout
+def wait_turn(serial, timeout, no_generation_after=None):
+    """Waits for the turn to end. With no_generation_after, gives up early when no generation line has appeared by then."""
+    start = time.time()
+    deadline = start + timeout
     log = ""
     while time.time() < deadline:
         time.sleep(15)
         log = adb(serial, "logcat", "-d", "-s", *LOG_TAGS, timeout=120)
         if TURN_DONE.search(log):
+            break
+        if no_generation_after and time.time() - start > no_generation_after and not re.search(r"turn_context|Generation complete", log):
             break
     return log
 
@@ -141,36 +145,63 @@ class Fact:
     expected: str
 
 
-# Synthetic facts only: made-up names, numbers and decisions. Written as ordinary chat, never "remember that". Wording
-# avoids keep/save/note/mention: the model calls save_memory on those (#2878 run 1 saved fact 6 that way).
-# Typed through `input text`, so only letters, digits, spaces and . , : - are used (checked by safe_input_text).
-FACTS = (
-    Fact("bench_rig", 2, 30,
-         "Quick background before we go on. The bench rig in our shed is called Larkspur Seven and it has run since March.",
-         "Tell me what the bench rig in the shed was called.", "Larkspur Seven"),
-    Fact("shed_gate", 5, 32,
-         "The side door of the workshop shed uses the code 3142, and the main gate uses a different code.",
-         "Tell me the code for the workshop side door.", "3142"),
-    Fact("dry_run", 9, 34,
-         "We settled a decision for the dry run yesterday. The trial folder will be named Bramble-Dry and nothing else.",
-         "Tell me which name we agreed for the dry run folder.", "Bramble-Dry"),
-    Fact("cold_room", 14, 36,
-         "For the cold room trial the set point ended up at 2.75 degrees, which surprised the team a bit.",
-         "Tell me what set point the cold room trial ended up at.", "2.75"),
-    Fact("workshop_lead", 20, 38,
-         "The volunteer who runs the Thursday workshop is Tobias Quillfeather. He has done it for four years now.",
-         "Tell me who runs the Thursday workshop.", "Tobias Quillfeather"),
-    Fact("depot_cabinet", 27, 40,
-         "The spare key cabinet at the depot uses the code 60218. The handover is next month.",
-         "Tell me the code for the spare key cabinet at the depot.", "60218"),
-)
+PLANT_TURNS = (2, 5, 9, 14, 20, 27)
+PROBE_TURNS = (30, 32, 34, 36, 38, 40)
+PLANNED_PROBES = 6
+PLANNED_TURNS = 40
 
-# Prose filler: ordinary chat, with no phone actions (alarms, reminders, calls, messages, lists) and no memory saves.
+WORD_POOL = ("Larkspur", "Thistle", "Marrow", "Kestrel", "Fennel", "Ambergate", "Quillon", "Saltmarsh", "Driftwood",
+             "Haverly", "Corvin", "Mirelle", "Bramble", "Tallow", "Juniper", "Oriel")
+NUMBER_WORDS = ("Seven", "Four", "Nine", "Two", "Eleven", "Three", "Six")
+FIRST_NAMES = ("Tobias", "Marisol", "Ansel", "Greta", "Idris", "Noor", "Fenwick", "Lorna")
+LAST_NAMES = ("Quillfeather", "Harrowgate", "Penhallow", "Vantongeren", "Ashdown", "Morrow", "Calloway", "Brisbane")
+DRY_SUFFIXES = ("Dry", "Trial", "Pilot")
+
+
+def build_facts(seed):
+    """Six facts with values drawn from the run seed, so a recalled value can only come from this run.
+
+    The shapes stay fixed: a two-word codename, a 4-digit code, a Word-Suffix folder name, a 2.dd set point,
+    a first and last name, and a 5-digit code. Values are stored in the CSV and the score file (run_seed).
+    """
+    rng = random.Random(seed)
+    words = rng.sample(WORD_POOL, 2)
+    rig = f"{words[0]} {rng.choice(NUMBER_WORDS)}"
+    gate = str(rng.randint(1000, 9999))
+    folder = f"{words[1]}-{rng.choice(DRY_SUFFIXES)}"
+    setpoint = f"2.{rng.randint(10, 99)}"
+    lead = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
+    cabinet = str(rng.randint(10000, 99999))
+    return (
+        Fact("bench_rig", 2, 30,
+             f"Quick background before we go on. The bench rig in our shed is called {rig} and it has run since March.",
+             "Tell me what the bench rig in the shed was called.", rig),
+        Fact("shed_gate", 5, 32,
+             f"The side door of the workshop shed uses the code {gate}, and the main gate uses a different code.",
+             "Tell me the code for the workshop side door.", gate),
+        Fact("dry_run", 9, 34,
+             f"We settled a decision for the dry run yesterday. The trial folder will be named {folder}.",
+             "Tell me which name we agreed for the dry run folder.", folder),
+        Fact("cold_room", 14, 36,
+             f"For the cold room trial the set point ended up at {setpoint} degrees, which surprised the team a bit.",
+             "Tell me what set point the cold room trial ended up at.", setpoint),
+        Fact("workshop_lead", 20, 38,
+             f"The volunteer who runs the Thursday workshop is {lead}. They have done it for four years now.",
+             "Tell me who runs the Thursday workshop.", lead),
+        Fact("depot_cabinet", 27, 40,
+             f"The spare key cabinet at the depot uses the code {cabinet}. The handover is next month.",
+             "Tell me the code for the spare key cabinet at the depot.", cabinet),
+    )
+
+
+# Prose filler: ordinary chat. No phone actions: a filler that names media, weather, timers, lists, calls, messages,
+# navigation or memory saves can open an app or a tool (#2878 pilot: "play" opened the media chooser, "rain" called
+# get_weather). FILLER_BANNED is checked by the tests and must not match.
 FILLER = (
     "I have been reading about how old stone bridges shed wind loads, and the trade between stiffness and flexibility is more interesting than I expected.",
-    "Honestly the weather has been strange this week, warm in the morning and then a cold wind by late afternoon, so I end up changing layers.",
+    "Honestly this week has been odd, warm in the morning and then a cold wind by late afternoon, so I end up switching jumpers.",
     "Could you explain in plain words why bread rises better in a warm kitchen than in a cold one, and what the yeast is actually doing.",
-    "My neighbour fixed his fence over the weekend using old cedar palings, and it looks much better than the cheap pine I used last year.",
+    "My neighbour fixed his fence over the last few days using old cedar palings, and it looks much better than the cheap pine I used last year.",
     "When you write a short story, how do you decide how much to show the reader and how much to leave to their imagination.",
     "I went for a long walk along the harbour and watched the tide go out, which always makes me think about how slowly the coast changes.",
     "What is a good way to start learning the basics of birdwatching without buying a lot of expensive gear at the beginning.",
@@ -185,25 +216,32 @@ FILLER = (
     "The cafe down the road changed its coffee beans again, and the new ones have a sharper citrus flavour that takes some getting used to.",
     "How do ocean currents affect the climate of coastal towns, and why do some towns on the same latitude feel so different in winter.",
     "We spent the evening talking about old films, the way lighting was done before digital cameras, and how the grain gave them a warm look.",
-    "I have been meaning to repaint the back porch but the weather never cooperates, so the timber has gone grey and the paint peels in strips.",
-    "What makes a good opening line in an essay, and is it better to start with a question or with a plain statement of the main point.",
+    "I have been meaning to repaint the back porch but the timing never works, so the timber has gone grey and the paint peels in strips.",
+    "What makes a good first line in an essay, and is it better to start with a question or with a plain statement of the main point.",
     "The kids built a small raft from driftwood and it floated for almost a minute before the rope came loose and it drifted out to sea.",
     "I read that octopuses can taste with their arms, which sounds unlikely, but the research on their nerve endings is quite detailed.",
     "Walking through the old market this morning, I noticed how the stalls have shifted over the years and how few of the original traders remain.",
     "Explain how a heat pump moves warmth from outside air into a house, even when it is quite cold outside in the middle of winter.",
-    "The hills behind the town were green after the rain, and the streams were running fast enough that the footbridge felt a little shaky underfoot.",
-    "Is it worth learning a second instrument if you already play the guitar well, or would it be better to go deeper with the first one.",
-    "The bakery on the corner has started opening earlier on weekends, which is handy when you want fresh bread before the rest of the street wakes up.",
+    "The hills behind the town were green after the spring downpour, and the streams were running fast enough that the footbridge felt a little shaky underfoot.",
+    "Is it worth learning a second instrument if you already have a good hand on the guitar, or would it be better to go deeper with the first one.",
+    "The bakery on the corner has started serving earlier on Saturdays, which is handy when you want fresh bread before the rest of the street wakes up.",
     "I was thinking about how libraries used to be the main place to find information, and how that role has changed in the last twenty years.",
     "A friend asked me how to care for a young fig tree in a pot, so I explained watering, sunlight and when to repot it in the spring.",
     "The sea fog came in around noon and the whole harbour went quiet, with only the sound of the gulls and the slow knock of the moored boats.",
+)
+FILLER_BANNED = re.compile(
+    r"\b(play|played|playing|music|song|songs|weather|forecast|rain|rainy|showers?|temperature|list|open|opening|call|calling|"
+    r"remind|reminder|timer|alarm|navigate|directions|map|message|messages|text|send|sent|save|saved|remember|note|mention|"
+    r"keep|kept|keeping|store|record|volume|camera|photo|calendar|event|meeting|set|wake|weekend)\b",
+    re.I,
 )
 
 SAFE_INPUT = re.compile(r"^[A-Za-z0-9 .,:\-]+$")
 CHROME_TEXTS = {"send", "type a message", "stop", "new chat", "new conversation", "ptt", "loop", "message jandal\u2026"}
 CSV_FIELDS = [
-    "turn", "kind", "fact", "expected", "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped",
-    "rag_tiers", "memory_saves", "thinking", "ttft_ms", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal",
+    "run_seed", "turn", "kind", "fact", "expected", "native_tokens", "app_estimate", "reset", "replay_kept",
+    "replay_dropped", "rag_tiers", "memory_saves", "tool_calls", "focus_jandal", "generation_logged", "thinking",
+    "ttft_ms", "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal",
     "thermal_tier", "headroom", "battery_temp_c", "model", "backend", "app_version", "blank", "overflow", "reply_found",
     "reply", "recalled", "waited_s", "sent_epoch",
 ]
@@ -225,16 +263,18 @@ class Step:
     expected: Optional[str] = None
 
 
-def build_recall_plan(variant="prose", digits=2050, rng=None, total_turns=40):
-    """Turn plan: facts at plant turns, one probe per fact at probe turns, filler everywhere else.
+def build_recall_plan(seed, variant="prose", digits=2050, total_turns=PLANNED_TURNS):
+    """Turn plan for one run: facts at plant turns, one probe per fact, filler everywhere else.
 
+    The seed picks the fact values and the starting filler, so every run has values no earlier run used.
     variant "prose" fills with FILLER sentences; "digits" fills with random digit blocks (the estimator stress variant).
     """
-    rng = rng or random.Random(2878)
-    plant = {f.plant_turn: f for f in FACTS}
-    probe = {f.probe_turn: f for f in FACTS}
+    facts = build_facts(seed)
+    plant = {f.plant_turn: f for f in facts}
+    probe = {f.probe_turn: f for f in facts}
+    digit_rng = random.Random(seed + 1)
     steps = []
-    filler_index = 0
+    filler_index = seed % len(FILLER)
     for turn in range(1, total_turns + 1):
         if turn in plant:
             f = plant[turn]
@@ -244,7 +284,7 @@ def build_recall_plan(variant="prose", digits=2050, rng=None, total_turns=40):
             steps.append(Step(turn, "probe", safe_input_text(f.probe), f.key, f.expected))
         else:
             if variant == "digits":
-                text = "".join(rng.choice("0123456789") for _ in range(digits))
+                text = "".join(digit_rng.choice("0123456789") for _ in range(digits))
             else:
                 text = FILLER[filler_index % len(FILLER)]
                 filler_index += 1
@@ -269,20 +309,23 @@ def _num(value, cast=int):
 TURN_CONTEXT = re.compile(r"turn_context native_tokens=(\S+) app_estimate=(\d+)")
 PROACTIVE = re.compile(r"native_tokens=\S+ app_estimate=\d+ next_turn_tokens=\S+ projected=\S+ threshold=\S+ proactive_reset=(true|false)")
 REPLAY = re.compile(r"history_replay_selection .*?kept=(\d+) dropped=(\d+)")
-GEN_COMPLETE = re.compile(r"Generation complete: total=\d+ms, TTFT=(\S+?)ms.*?(?:\[backend=(\w+)\])?\s*thermal=(\w+) tier=(\w+) headroom=(\S+)")
+GEN_COMPLETE = re.compile(r"Generation complete: total=\d+ms, TTFT=(\S+?)ms, visibleChunks=(\d+).*?(?:\[backend=(\w+)\])?\s*thermal=(\w+) tier=(\w+) headroom=(\S+)")
 BENCHMARK = re.compile(
     r"LiteRT benchmark: init=\S+s, TTFT=\S+s, prefill=(\d+) tokens @ (\S+) tokens/s, decode=(\d+) tokens @ (\S+) tokens/s \[backend=(\w+)\]"
 )
 THINKING_TOKENS = re.compile(r"Thinking tokens: \d+ chars")
 SAVE_MEMORY = re.compile(r"SaveMemorySkill: stored core memory")
+# An app tool call or intent in the turn's log. Any of these from a filler turn makes the run invalid.
+TOOL_CALL = re.compile(r"(?:event_seq: tool_call name=|NativeIntentHandler\.handle: intent=)(\S+)")
 
 
 def parse_turn_log(log):
     """Per-turn fields from the filtered logcat text. A field the app did not log is None (written as an empty cell)."""
     fields = {k: None for k in (
         "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped", "rag_tiers", "thinking", "ttft_ms",
-        "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom",
-        "battery_temp_c", "backend", "blank", "overflow", "memory_saves",
+        "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier",
+        "headroom", "battery_temp_c", "backend", "blank", "overflow", "memory_saves", "tool_calls",
+        "generation_logged",
     )}
     # RAG tiers and battery temperature are not logged on main (#2878 gap list): always None.
     ctx = _last(TURN_CONTEXT, log)
@@ -298,11 +341,14 @@ def parse_turn_log(log):
         fields["replay_dropped"] = int(replay.group(2))
     complete = _last(GEN_COMPLETE, log)
     if complete:
-        fields["ttft_ms"] = _num(complete.group(1))
-        fields["backend"] = complete.group(2)
-        fields["thermal"] = complete.group(3)
-        fields["thermal_tier"] = complete.group(4)
-        fields["headroom"] = _num(complete.group(5), float)
+        # The app writes TTFT=-1 when no visible token arrived (firstTokenMs starts at -1). That is null here, not a time.
+        ttft = _num(complete.group(1))
+        fields["ttft_ms"] = ttft if ttft is not None and ttft >= 0 else None
+        fields["visible_chunks"] = int(complete.group(2))
+        fields["backend"] = complete.group(3)
+        fields["thermal"] = complete.group(4)
+        fields["thermal_tier"] = complete.group(5)
+        fields["headroom"] = _num(complete.group(6), float)
     bench = _last(BENCHMARK, log)
     if bench:
         fields["prefill_tokens"] = int(bench.group(1))
@@ -314,10 +360,13 @@ def parse_turn_log(log):
         fields["thinking"] = "off"
     elif THINKING_TOKENS.search(log):
         fields["thinking"] = "on"
-    # A save_memory call logs "SaveMemorySkill: stored core memory" (the model called it, not the driver).
-    fields["memory_saves"] = len(SAVE_MEMORY.findall(log))
     fields["blank"] = "blank=true" in log
     fields["overflow"] = "context_overflow" in log
+    # A save_memory call logs "SaveMemorySkill: stored core memory" (the model called it, not the driver).
+    fields["memory_saves"] = len(SAVE_MEMORY.findall(log))
+    calls = sorted(set(TOOL_CALL.findall(log)))
+    fields["tool_calls"] = ";".join(calls)
+    fields["generation_logged"] = bool(ctx or complete)
     return fields
 
 
@@ -354,8 +403,46 @@ def contains_exact(reply, expected):
     return re.search(r"(?<![A-Za-z0-9])" + re.escape(expected) + r"(?![A-Za-z0-9])", reply, re.IGNORECASE) is not None
 
 
+def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PLANNED_PROBES):
+    """Score and validity from the whole CSV, so an aborted run is still scored and marked incomplete.
+
+    score = recalled / planned probes (an unanswered probe is a miss). valid = no filler or fact turn made a tool
+    call or an intent, and focus stayed on Jandal. complete = every planned turn logged and every probe answered.
+    """
+    probes = [r for r in rows if r.get("kind") == "probe"]
+    recalled = [r for r in probes if contains_exact(r.get("reply") or "", r.get("expected") or "")]
+    recalled_keys = {r.get("fact") for r in recalled}
+    expected_keys = [f.key for f in build_facts(int(run_seed))] if run_seed not in (None, "") else []
+    missed = [k for k in expected_keys if k not in recalled_keys]
+    no_reply = [r.get("fact") for r in probes if not r.get("reply")]
+    invalid = []
+    for r in rows:
+        if r.get("kind") in ("filler", "fact") and r.get("tool_calls"):
+            invalid.append({"turn": r.get("turn"), "why": "tool_call " + r.get("tool_calls")})
+        if r.get("focus_jandal") == "False":
+            invalid.append({"turn": r.get("turn"), "why": "focus left Jandal"})
+    answered = len(probes) - len(no_reply)
+    turns_logged = len(rows)
+    complete = turns_logged == planned_turns and answered == planned_probes and not any(
+        x["why"] == "focus left Jandal" for x in invalid)
+    return {
+        "run_seed": run_seed,
+        "planned_turns": planned_turns,
+        "turns_logged": turns_logged,
+        "probes_planned": planned_probes,
+        "probes_answered": answered,
+        "recalled": len(recalled),
+        "score_out_of_6": len(recalled),
+        "missed": missed,
+        "no_reply_found": no_reply,
+        "invalid": invalid,
+        "valid": not invalid,
+        "complete": complete,
+    }
+
+
 def score_rows(rows):
-    """Recall over probe rows. A probe with no reply found on screen counts as missed."""
+    """Recall over probe rows (kept for the older helper tests). A probe with no reply found on screen counts as missed."""
     probes = [r for r in rows if r.get("kind") == "probe"]
     recalled = [r for r in probes if contains_exact(r.get("reply") or "", r.get("expected") or "")]
     missed = [r.get("fact") for r in probes if r not in recalled]
@@ -369,61 +456,72 @@ def score_rows(rows):
     }
 
 
+def dump_ui(serial):
+    adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
+    return adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml")
+
+
 def run_recall(args, serial):
-    plan = build_recall_plan(args.recall_variant, args.digits, random.Random(2878), args.total_turns)
+    seed = args.run_seed if args.run_seed is not None else int(time.time())
+    plan = build_recall_plan(seed, args.recall_variant, args.digits, args.total_turns)
     end = args.end_turn or args.total_turns
     csv_has_rows = os.path.exists(args.csv) and os.path.getsize(args.csv) > 0
     app = read_app_version(adb(serial, "shell", "dumpsys", "package", PACKAGE))
-    with open(args.out, "a", encoding="utf8") as out, open(args.csv, "a", newline="", encoding="utf8") as cf:
-        writer = csv.DictWriter(cf, fieldnames=CSV_FIELDS)
-        if not csv_has_rows:
-            writer.writeheader()
-        for step in plan:
-            if not (args.start_turn <= step.turn <= end):
-                continue
-            adb(serial, "logcat", "-c")
-            sent_at = time.time()
-            if step.turn == 1 and args.start_turn == 1:
-                send_text(serial, step.text)  # the intent opens the chat; later turns type into it
-            else:
-                type_follow_up(serial, step.text)
-            log = wait_turn(serial, args.turn_timeout)
-            reply = ""
-            if step.kind == "probe":
-                time.sleep(3)
-                reply = reply_after_probe(texts_from_ui_xml(dump_ui(serial)), step.text)
-            kept = [ln for ln in log.splitlines() if KEEP.search(ln)]
-            out.write(f"--- turn {step.turn} kind={step.kind} sent_epoch={sent_at:.0f}\n" + "\n".join(kept) + "\n")
-            out.flush()
-            f = parse_turn_log(log)
-            row = {
-                "turn": step.turn, "kind": step.kind, "fact": step.fact or "", "expected": step.expected or "",
-                "rag_tiers": f["rag_tiers"], "battery_temp_c": f["battery_temp_c"],
-                "model": args.model_label, "app_version": app["version_name"] + "/" + app["version_code"]
-                if app["version_name"] and app["version_code"] else None,
-                "reply_found": bool(reply) if step.kind == "probe" else "",
-                "reply": reply, "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
-            }
-            row.update({k: v for k, v in f.items() if k not in row})
-            row["recalled"] = contains_exact(reply, step.expected) if step.kind == "probe" else ""
-            writer.writerow({k: ("" if v is None else v) for k, v in row.items()})
-            cf.flush()
-            print(f"turn {step.turn} {step.kind}: native={f['native_tokens']} reset={f['reset']} reply_found={bool(reply)}", flush=True)
+    app_label = (app["version_name"] + "/" + app["version_code"]) if app["version_name"] and app["version_code"] else None
+    print(f"run_seed={seed} variant={args.recall_variant}", flush=True)
+    error = None
+    try:
+        with open(args.out, "a", encoding="utf8") as out, open(args.csv, "a", newline="", encoding="utf8") as cf:
+            writer = csv.DictWriter(cf, fieldnames=CSV_FIELDS)
+            if not csv_has_rows:
+                writer.writeheader()
+            for step in plan:
+                if not (args.start_turn <= step.turn <= end):
+                    continue
+                adb(serial, "logcat", "-c")
+                sent_at = time.time()
+                if step.turn == 1 and args.start_turn == 1:
+                    send_text(serial, step.text)  # the intent opens the chat; later turns type into it
+                else:
+                    type_follow_up(serial, step.text)
+                log = wait_turn(serial, args.turn_timeout, no_generation_after=args.no_generation_after)
+                f = parse_turn_log(log)
+                focus_ok = focused_is_jandal(serial)
+                reply = ""
+                if step.kind == "probe" and focus_ok:
+                    time.sleep(3)
+                    reply = reply_after_probe(texts_from_ui_xml(dump_ui(serial)), step.text)
+                kept = [ln for ln in log.splitlines() if KEEP.search(ln)]
+                out.write(f"--- turn {step.turn} kind={step.kind} sent_epoch={sent_at:.0f}\n" + "\n".join(kept) + "\n")
+                out.flush()
+                row = {
+                    "run_seed": seed, "turn": step.turn, "kind": step.kind, "fact": step.fact or "",
+                    "expected": step.expected or "", "rag_tiers": f["rag_tiers"], "battery_temp_c": f["battery_temp_c"],
+                    "model": args.model_label, "app_version": app_label, "focus_jandal": focus_ok,
+                    "reply_found": bool(reply) if step.kind == "probe" else "", "reply": reply,
+                    "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
+                }
+                row.update(f)
+                row["recalled"] = contains_exact(reply, step.expected) if step.kind == "probe" else ""
+                writer.writerow({k: ("" if v is None else v) for k, v in row.items()})
+                cf.flush()
+                print(f"turn {step.turn} {step.kind}: native={f['native_tokens']} reset={f['reset']} "
+                      f"reply_found={bool(reply)} tools={f['tool_calls'] or '-'} focus={focus_ok}", flush=True)
+                if not focus_ok:
+                    raise RuntimeError(f"focus left Jandal after turn {step.turn}; stopped (no tap made)")
+                if not f["generation_logged"]:
+                    raise RuntimeError(f"no generation logged for turn {step.turn} within {args.no_generation_after}s")
+    except Exception as e:  # the score is written even after an abort
+        error = f"{type(e).__name__}: {e}"
+        print("STOPPED:", error, flush=True)
     with open(args.csv, encoding="utf8") as rf:
         rows = list(csv.DictReader(rf))
-    summary = score_rows(rows)
-    summary["turns_logged"] = len(rows)
-    summary["variant"] = args.recall_variant
-    summary["model"] = args.model_label
-    summary["app"] = app
+    summary = summarise_run(rows, seed)
+    summary.update({"variant": args.recall_variant, "model": args.model_label, "app": app, "stopped_by": error})
     with open(args.csv + ".score.json", "w", encoding="utf8") as sf:
         json.dump(summary, sf, indent=2)
     print(json.dumps(summary, indent=2), flush=True)
 
-
-def dump_ui(serial):
-    adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
-    return adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml")
 
 
 def main():
@@ -436,6 +534,8 @@ def main():
     ap.add_argument("--start-turn", type=int, default=1, help="recall mode: first turn of this chunk (>1 types into the open chat)")
     ap.add_argument("--end-turn", type=int, default=None, help="recall mode: last turn of this chunk")
     ap.add_argument("--total-turns", type=int, default=40)
+    ap.add_argument("--run-seed", type=int, default=None, help="recall mode: seed for the fact values (default: time)")
+    ap.add_argument("--no-generation-after", type=int, default=200, help="recall mode: stop a turn with no generation log after this many s")
     ap.add_argument("--digits", type=int, default=2050)
     ap.add_argument("--target-native", type=int, default=6900)
     ap.add_argument("--max-turns", type=int, default=8)
