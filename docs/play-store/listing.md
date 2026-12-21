@@ -12,13 +12,13 @@ Do not paste that section into Play Console.
 
 Limits are from Play Console (app name 30, short description 80, full description 4,000). Counts are `wc -m` on
 the text in each code block, without a trailing newline. Re-check after any edit: the full description has only
-79 characters to spare.
+36 characters to spare.
 
 | Field | Chars | Limit |
 |---|---:|---:|
 | App name | 9 | 30 |
 | Short description | 42 | 80 |
-| Full description | 3921 | 4000 |
+| Full description | 3964 | 4000 |
 
 ## App name
 
@@ -70,13 +70,13 @@ Voice and Hey Jandal
 - Make Jandal your default assistant and Hey Jandal also works with the screen off or locked.
 
 On a locked phone
-Jandal sets timers and saves things, but it won't make calls, send messages, delete anything or read out personal details. You can turn those on in Settings. Even then, Jandal reads a call, message or delete back to you and only goes ahead when you say yes.
+Jandal sets timers and saves things, but it won't make calls, send messages, remove saved items or read out personal details. You can turn those on in Settings. Even then, Jandal reads a call, message or delete back to you and only goes ahead when you say yes.
 
 What goes online
 A few features use the internet, only when you use them or turn them on:
 - Weather: your approximate location (rounded to about 1 km) or a place you type goes to OpenStreetMap and Open-Meteo, or MET Norway as a fallback.
 - Country lookups: the country name goes to REST Countries.
-- Wikipedia: your search goes to Wikipedia.
+- Wikipedia: your search goes to Wikipedia, sometimes with your home country added.
 - Currency: the currency codes go to Frankfurter for exchange rates. The amount stays on your phone.
 - Downloads: models and voices come from Hugging Face and GitHub.
 - Nextcloud (optional): only the lists you pick, and only to your own server. Once on, sync runs in the background every 15 minutes.
@@ -150,7 +150,7 @@ Internal only. Do not paste into Play Console.
 | Wake-word listening happens on the phone | `OnnxWakeWordDetector.kt`; Hey Jandal classifier bundled in the app (`ReleaseAssetAttributionCatalog.kt`) |
 | Default assistant: Hey Jandal works with the screen off or locked | `SetupWizardScreen.kt` "Default assistant" card text |
 | Locked phone: timers and saves run; calls, messages, deletes and personal reads are off until turned on; HIGH actions then need a spoken yes | `core/skills/.../intent/LockedActionGate.kt` (`LockedActionPolicy.decide`, `PERSONAL_READS`, `questionFor`); `LockedActionPreferences.kt` (opt-in defaults to false); `LockedActionSettingsRowTest.kt` (Off text); #2673; 0.1.27 release notes |
-| What goes online: weather, country lookups, Wikipedia, currency, downloads, Nextcloud, online speech | PRIVACY.md; site "Private by design"; hosts in code: `nominatim.openstreetmap.org`, `api.open-meteo.com`, `api.met.no`, `restcountries.com`, `en.wikipedia.org`, `api.frankfurter.dev`, `huggingface.co`, `github.com` |
+| What goes online: weather, country lookups, Wikipedia, currency, downloads, Nextcloud, online speech | PRIVACY.md; site "Private by design"; hosts in code: `nominatim.openstreetmap.org`, `api.open-meteo.com`, `api.met.no`, `restcountries.com`, `en.wikipedia.org` (search text, sometimes home-country qualified: `QueryWikipediaSkill.kt` `homeQualifiedQuery`), `api.frankfurter.dev`, `huggingface.co`, `github.com` |
 | Currency amount stays on the phone | `CurrencyConversionService.kt` (only rates are fetched) |
 | Weather location rounded to about 1 km | `GetWeatherSkill.kt` (`roundDeviceLocationCoordinate`, 2 dp) |
 | Nextcloud sync every 15 minutes once on | `NextcloudSyncWorker.kt` (periodic work); PRIVACY.md |
