@@ -757,7 +757,7 @@
           "env": "DEMO_WAKE_CMD",
           "args": [
             "--sequence",
-            "demo_s01_wake,demo_s02_bananas"
+            "demo_s01_wake,demo_s02_stick1"
           ],
           "says": "Hey Jandal … Stick bananas on the grocery list",
           "compress": true,

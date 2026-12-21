@@ -92,6 +92,19 @@ python3 scripts/demo_edit.py --layout play --clips <dir> --out <dir>/play.mp4 --
     --art-dir <Images folder> --music <track.mp3>
 ```
 
+### Recording record (22 Dec 2026): shot P02 still to record
+
+- **Build:** debug app on the S23U, E-4B on GPU. Commit `a250030f3`, versionCode 100077, APK SHA-256 `1e51db96b00b4c313dfa9ffc58d467d567a46b79ab08a562dbfb015dfc051d06`. Its app code differs from v0.1.28 in one change: it lacks #2927 (Data & Privacy Summary screen), which no shot opens.
+- **Takes:** P03: 1 (used). P04: 2 (take 2 used). P05: 1 (used). P02: 5, all failed, so there is no final cut yet.
+- **P02:** the wake word worked in all five tries; the command did not.
+  - Takes 1 and 2 used `demo_s02_bananas`. Android native heard "Step" and "Steph" instead of "Stick". That clip is a poor render: offline Whisper also hears "Steak" or "Stepped".
+  - Take 3 used the same clip with more treble and compression. The partial text was right, but the recogniser returned no match.
+  - Take 4 (same clip as take 3) and take 5 (`demo_s02_stick1`) ended with "Android speech recognition stopped responding": speech was detected, but no text came back. The cause is not known.
+  - `demo_s02_stick1` is another take of the same line in the same voice. Whisper hears it correctly in 10 of 10 simulated rooms, so `shots.json` now names it. It has not yet worked on the phone.
+- **Status bar:** the edit crops it out of the phone frame, because the raw clips show notification icons.
+- **Music:** "Optimistic Electronic Music - Air Light" by Sonican, Pixabay Content License, ID 266982.
+- **Not in the repo:** clips, manifest, music and artwork.
+
 ## Feature catalogue (mini videos, follow-up issue)
 
 These reuse the same runner. They are listed so the pipeline is built for them now; they are not in the intro cut.
