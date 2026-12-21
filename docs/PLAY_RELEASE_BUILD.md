@@ -148,7 +148,7 @@ To publish to the closed test instead, add `-PplayTrack=alpha`. In this repo's m
 
 Update `app/src/main/play/release-notes/en-AU/default.txt` before each upload (Play allows 500 characters).
 
-This uploads the signed release AAB to the **internal** track. `-PplayTrack` accepts only `internal`, `alpha` (closed testing), or `beta`; GPP's production tasks are disabled, and its promote task is enabled only for the **Play promote** workflow (see [Promote a release](#promote-a-release-play-promoteyml)). Moving a build to beta or production is done there, or by hand in Play Console (see [Release steps](#release-steps)). GPP's `AUTO` version resolution chooses one more than the highest Play version for an upload, while explicit `-PversionCode` remains effective for non-publish builds such as CI. Release notes come from `app/src/main/play/release-notes/en-AU/default.txt`. Store listing text and images remain console-managed and are not part of bundle publishing.
+This uploads the signed release AAB to the **internal** track. `-PplayTrack` accepts only `internal`, `alpha` (closed testing), or `beta`; GPP's production tasks are disabled, and its promote task is enabled only for the **Play promote** workflow (see [Promote a release](#promote-a-release-play-promoteyml)). Moving a build to production is done there, or by hand in Play Console (see [Release steps](#release-steps)). GPP's `AUTO` version resolution chooses one more than the highest Play version for an upload, while explicit `-PversionCode` remains effective for non-publish builds such as CI. Release notes come from `app/src/main/play/release-notes/en-AU/default.txt`. Store listing text and images remain console-managed and are not part of bundle publishing.
 
 The local command above remains the alternative to publishing from GitHub.
 
@@ -207,12 +207,12 @@ Write access is currently limited to the owner's two accounts; review this if a 
 
 #### Release steps
 
-Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build to **open testing** (`beta`) and then to **production**, with **Play promote** (see [Promote a release](#promote-a-release-play-promoteyml)). Closed testing (`alpha`) is not on the release path; its upload stays for compatibility only.
+Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build straight to **production**, with **Play promote** (see [Promote a release](#promote-a-release-play-promoteyml)). Closed testing (`alpha`) is not on the release path; its upload stays for compatibility only.
 
 | Track | Google review | Testers |
 |---|---|---|
 | Internal testing (`internal`) | Normally none; installable within minutes | Up to 100, by email list in Play Console. The owner's account must be on the list. |
-| Open testing (`beta`) | Google review applies to the promoted build | Open testing opt-in, promoted from internal by Play promote |
+| Open testing (`beta`) | Not on the release path. Kept for compatibility only | Open testing opt-in |
 | Production (`production`) | Google review applies; the rollout is staged (start at 0.1, raise, complete or halt) | All users, through the rollout |
 | Closed testing (`alpha`) | Not on the release path. Kept for compatibility only | Email lists or the testers' Google Group |
 
@@ -221,7 +221,7 @@ Every build goes to **internal testing** first. The owner smoke tests it there, 
 3. Open the run. For **alpha**, `Publish to Play` waits for review; choose **Review deployments**, tick `play-release`, then **Approve and deploy**. The job receives the secrets only after this approval. For **internal**, the job waits for the `play-internal` wait timer instead (cancel the run within it to stop the upload).
 4. The job builds and signs the AAB, rejects it if unsigned (`verifyReleaseBundleForPlayUpload`), uploads it to internal testing with the next Play `versionCode`, and removes the credentials. With **github_release** ticked, the same Gradle run also builds the signed release APK (`:app:assembleRelease`, ordered before the upload) and publishes it as a GitHub **pre-release** (see below), which Obtainium and the Latest badge ignore. If the APK build fails, nothing is uploaded to Play.
 5. **Smoke test:** the owner updates from the Play internal-testing link and checks the build on a real phone. The GitHub pre-release is public and downloadable, but Obtainium doesn't offer it, so non-Play testers don't get it unless someone points them at it.
-6. **Promote to beta:** after the smoke test passes, run **Play promote** with `action=promote-beta` and the internal build's `version_code` (see [Promote a release](#promote-a-release-play-promoteyml)). It moves the same build to open testing (`beta`) without rebuilding it. The same steps can be done by hand in Play Console under **Internal testing › Promote release › Open testing**. Closed testing (`alpha`) is not on the release path.
+6. **Promote to production:** after the smoke test passes, run **Play promote** with `action=promote-production` and the internal build's `version_code`, using the rollout options in the table below (see [Promote a release](#promote-a-release-play-promoteyml)). It moves the same build to production without rebuilding it. The same steps can be done by hand in Play Console under **Internal testing › Promote release › Production**. Closed testing (`alpha`) and open testing (`beta`) are not on the release path.
 7. **Publish the GitHub APK:** turn the pre-release into the full, Latest release so GitHub and Obtainium testers get it:
 
    ```bash
@@ -240,18 +240,17 @@ The step-by-step production runbook (staged rollout, halt criteria, hotfixes, re
 
 **Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches beta and production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow.
 
-The only allowed path is **internal → beta → production**. Each step is a separate dispatch with its own approval. There is no internal → production step and no step involving closed testing (`alpha`); the guard script refuses both.
+The only allowed path is **internal → production** (owner decision, 21 Dec 2026). Each step is a separate dispatch with its own approval. No step uses closed testing (`alpha`) or open testing (`beta`).
 
 | Step | Action | Dispatch inputs | Play effect | Environment (reviewer) |
 |---|---|---|---|---|
-| 1 | `promote-beta` | `version_code` = the internal build's versionCode | internal → beta, full release (`completed`) | `play-release` (required reviewer) |
-| 2a | `promote-production` | `version_code` = the beta build's versionCode, `rollout` = `staged` (default), `user_fraction` empty (defaults to `0.1`) | beta → production, staged rollout (`inProgress`) at 10% | `play-production` (required reviewer) |
-| 2b | `promote-production` | `version_code` = the beta build's versionCode, `rollout` = `full` | beta → production at 100% (`completed`). Use this for the **first** production release: Play may refuse a staged rollout there. It is not the default | `play-production` |
-| 3 | `rollout-raise` | `version_code` = the production build's versionCode, `user_fraction` = `0.5` | raises the in-progress rollout to 50% | `play-production` |
-| 4 | `rollout-complete` | `version_code` = the production build's versionCode | rolls out to 100% (`completed`) | `play-production` |
-| 5 | `rollout-halt` | `version_code` = the production build's versionCode | halts the rollout (`halted`); users stop receiving the update | `play-production` |
+| 1a | `promote-production` | `version_code` = the internal build's versionCode, `rollout` = `staged` (default), `user_fraction` empty (defaults to `0.1`) | internal → production, staged rollout (`inProgress`) at 10% | `play-production` (required reviewer) |
+| 1b | `promote-production` | `version_code` = the internal build's versionCode, `rollout` = `full` | internal → production at 100% (`completed`). Use this for the **first** production release: Play may refuse a staged rollout there. It is not the default | `play-production` |
+| 2 | `rollout-raise` | `version_code` = the production build's versionCode, `user_fraction` = `0.5` | raises the in-progress rollout to 50% | `play-production` |
+| 3 | `rollout-complete` | `version_code` = the production build's versionCode | rolls out to 100% (`completed`) | `play-production` |
+| 4 | `rollout-halt` | `version_code` = the production build's versionCode | halts the rollout (`halted`); users stop receiving the update | `play-production` |
 
-Owner decision: an update to production starts as a staged rollout at 0.1. After a quiet day, raise it to 0.5 (step 3), then complete it (step 4). Use the full rollout (2b) only for the very first production release.
+Owner decision: an update to production starts as a staged rollout at 0.1. After a quiet day, raise it to 0.5 (step 2), then complete it (step 3). Use the full rollout (1b) only for the very first production release.
 
 **Resuming a halted rollout:** a halted release can be resumed with `rollout-raise` (a `user_fraction` at or above the current fraction) or with `rollout-complete`. Both use the halted release's versionCode.
 
@@ -262,8 +261,7 @@ Every dispatch has **dry_run** ticked by default. A dry run validates the reques
 1. **Plan job** (no environment, no secrets): `scripts/release/play_promote_plan.sh` checks the action, step order, versionCode (1 to 2100000000, no leading zero), user fraction (greater than 0 and less than 1) and rollout value. It also cross-checks the environment the promote job will request against its own answer, and stops on a mismatch before any approval is requested.
 2. **Approval:** the job waits for the environment's reviewer.
 3. **Read-only pre-check** (`scripts/release/play_promote_precheck.sh`): with the access token from the keyless sign-in (below), it opens a Play edit, reads the tracks it needs, then deletes the edit. Nothing is committed. It refuses unless Play's state matches the request:
-   - `promote-beta`: the versionCode is the highest on internal.
-   - `promote-production`: the versionCode is the highest on beta, and no production rollout is already `inProgress`.
+   - `promote-production`: the versionCode is the highest on internal, and no production rollout is already `inProgress`.
    - `rollout-raise`: production has an `inProgress` or `halted` release with that versionCode, and the new fraction is at least its current fraction.
    - `rollout-complete`: that release is `inProgress` or `halted`.
    - `rollout-halt`: that release is `inProgress`.
@@ -357,11 +355,11 @@ The environment holds **no secrets**. Its protection is the required reviewer, a
 
 ##### Promote a release: exact dispatch
 
-Start **Actions › Play promote › Run workflow**, keep **Use workflow from** on `main`, and set the inputs. Example for step 2a, with the default dry run:
+Start **Actions › Play promote › Run workflow**, keep **Use workflow from** on `main`, and set the inputs. Example for step 1a, with the default dry run:
 
 ```bash
 gh workflow run play-promote.yml --ref main \
-  -f action=promote-production -f version_code=<beta versionCode> \
+  -f action=promote-production -f version_code=<internal versionCode> \
   -f rollout=staged -f user_fraction= -f dry_run=true
 ```
 
