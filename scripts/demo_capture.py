@@ -360,8 +360,10 @@ class Device:
 
     def require_app_focus(self) -> None:
         """Raise unless the app under test holds input focus, so a tap never lands elsewhere."""
-        focus = self.shell("dumpsys window | grep -m1 mCurrentFocus")
-        if f"{self.package}/" not in focus:
+        # One line per display: while scrcpy records there is a second display with no focus.
+        lines = self.shell("dumpsys window | grep mCurrentFocus").splitlines()
+        focused = [ln for ln in lines if "mCurrentFocus=" in ln and "mCurrentFocus=null" not in ln]
+        if not focused or not all(f"{self.package}/" in ln for ln in focused):
             raise CaptureError(f"{self.package} is not in front; input refused")
 
     def shell(self, cmd: str, timeout: float = 30) -> str:

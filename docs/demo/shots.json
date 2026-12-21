@@ -878,6 +878,7 @@
         {
           "do": "wait_gone",
           "desc": "Cancel response",
+          "appear_timeout": 2,
           "timeout": 240,
           "compress": true,
           "compress_to": 1.5

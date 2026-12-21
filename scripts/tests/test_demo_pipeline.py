@@ -728,6 +728,14 @@ class DeviceGuardTest(unittest.TestCase):
                 "mCurrentFocus=Window{1 u0 ai.jandal.assistant.debug/com.kernel.ai.MainActivity}")):
             dev.tap_xy(1, 2)
         self.assertEqual(sent[-1][-3:], ["tap", "1", "2"])
+        # scrcpy adds a second display, listed first with no focus.
+        app = "mCurrentFocus=Window{1 u0 ai.jandal.assistant.debug/com.kernel.ai.MainActivity}"
+        with unittest.mock.patch("subprocess.run", side_effect=fake(f"  mCurrentFocus=null\n  {app}")):
+            dev.tap_xy(3, 4)
+        self.assertEqual(sent[-1][-3:], ["tap", "3", "4"])
+        for bad in ("  mCurrentFocus=null", f"  {app}\n  mCurrentFocus=Window{{2 u0 NotificationShade}}"):
+            with unittest.mock.patch("subprocess.run", side_effect=fake(bad)), self.assertRaises(cap.CaptureError):
+                dev.tap_xy(5, 6)
 
     def test_scrcpy_can_leave_stay_awake_alone(self):
         self.assertIn("--stay-awake", cap.scrcpy_cmd("s", Path("x.mp4")))
@@ -770,7 +778,9 @@ class PlayPlanTest(unittest.TestCase):
         self.assertEqual(h % 2, 0)
         self.assertLessEqual(edit.PHONE_X + w + edit.BEZEL, edit.PW)
         self.assertGreater(edit.PHONE_X - edit.BEZEL, edit.COLUMN_X + edit.COLUMN_W)
-        self.assertIn(f"crop={w}:{edit.PH - edit.PHONE_Y}:0:0", edit.play_segment_filter([1080, 2316], 0.0)(1.0))
+        bar = round(h * edit.STATUS_BAR)
+        self.assertGreater(bar * 2316 / h, 105)  # the S23U status bar, with its notification icons
+        self.assertIn(f"crop={w}:{edit.PH - edit.PHONE_Y}:0:{bar},", edit.play_segment_filter([1080, 2316], 0.0)(1.0))
 
     def test_intro_still_requires_an_end_card(self):
         with unittest.mock.patch("sys.stderr"), self.assertRaises(SystemExit):

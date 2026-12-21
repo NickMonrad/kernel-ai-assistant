@@ -812,6 +812,7 @@ PW, PH = 1920, 1080
 # stays readable when Play shows the video small.
 PHONE_X, PHONE_Y, PHONE_W = 1128, 64, 680  # the recorded screen, inside the bezel
 PHONE_RADIUS, BEZEL = 56, 16
+STATUS_BAR = 0.048  # top share of the recording left out: the phone's own notification icons and clock
 COLUMN_X, COLUMN_W = 110, 900  # caption column
 PLAY_BACKGROUND = "hero-background-16x9.png"
 PLAY_FADE = 0.2  # crossfade at a cut; taken inside the slot, so shot times never move
@@ -855,15 +856,16 @@ def phone_scale(clip_size: list[int]) -> tuple[int, int]:
 def play_segment_filter(clip_size: list[int], offset: float):
     """Retiming filter that crops the scaled recording to the part of the phone in frame.
 
-    ``offset`` is 0 for the top of the screen and 1 for the bottom.
+    ``offset`` is 0 for the top of the screen (just under the status bar) and 1 for the bottom.
     """
     w, h = phone_scale(clip_size)
-    visible = min(h, PH - PHONE_Y)
+    bar = round(h * STATUS_BAR)
+    visible = min(h - bar, PH - PHONE_Y)
 
     def build(speed: float, pad: float = 0.0) -> str:
         tpad = f"tpad=stop_mode=clone:stop_duration={pad}," if pad > 0 else ""
         return (f"setpts=(PTS-STARTPTS)/{speed},{tpad}fps={FPS},scale={w}:{h}:flags=lanczos,"
-                f"crop={w}:{visible}:0:{int((h - visible) * offset)},setsar=1")
+                f"crop={w}:{visible}:0:{bar + int((h - bar - visible) * offset)},setsar=1")
     return build
 
 
@@ -1048,7 +1050,8 @@ def render_play_shot(clip: Path, shot: dict, take: dict, art_dir: Path, work: Pa
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(joined)])
     canvas = play_canvas(art_dir, shot.get("background", PLAY_BACKGROUND))
     play_caption(canvas, shot, art_dir, font)
-    phone_frame(canvas, phone_scale(size)[1])
+    h = phone_scale(size)[1]
+    phone_frame(canvas, h - round(h * STATUS_BAR))
     frame = work / f"{sid}_frame.png"
     canvas.save(frame)
     inputs = ["-i", str(joined), "-loop", "1", "-framerate", str(FPS), "-i", str(frame)]
