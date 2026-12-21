@@ -74,7 +74,7 @@ jobs:
       pull-requests: read
 
     steps:
-      # fetch-depth 2 (#2706): the golden gate reads HEAD^1 (main's tip) from the PR merge commit.
+      # fetch-depth 2 (#2706): the golden gate reads HEAD^1 (the base branch's tip, dev or main) from the PR merge commit.
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           fetch-depth: 2
@@ -142,7 +142,7 @@ jobs:
           fi
 
       # Restore-only in every job except release, which saves this key (it runs on
-      # every main push, so it has the widest dependency set). Same key and paths as play-release.yml.
+      # every push to dev or main, so it has the widest dependency set). Same key and paths as play-release.yml.
       - name: Cache Gradle packages
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
@@ -201,7 +201,7 @@ jobs:
           BASE=$(git rev-parse HEAD^1)
           git fetch --no-tags --depth=1 origin "$BASE"
           if ! git cat-file -e "$BASE:$GOLDEN" 2>/dev/null; then
-            echo "router golden gate: main has no golden table yet; nothing to compare"
+            echo "router golden gate: the PR base has no golden table yet; nothing to compare"
             exit 0
           fi
           git show "$BASE:$GOLDEN" > "$RUNNER_TEMP/golden-base.jsonl"
@@ -625,7 +625,7 @@ jobs:
           fi
 
       # #2738: the release job is the only one that saves the shared Gradle cache, and it
-      # runs on every main push. Compiling the unit-test sources here (without running the
+      # runs on every push to dev or main. Compiling the unit-test sources here (without running the
       # tests) resolves the testImplementation dependencies, e.g. com.ibm.icu:icu4j, into
       # ~/.gradle/caches, so the cache-save step stores them and PR unit-test runs restore
       # them instead of fetching from Maven Central, which rate-limits shared runner IPs

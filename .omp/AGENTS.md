@@ -62,7 +62,7 @@ Usage is limited. Follow these on every Jandal session and worker.
 - Small review fixes: the coordinator checks them against the diff and merges without a re-review. Big fixes get another Opus round.
 - Medium and high risk keep follow-up rounds as needed. High risk: router, inference and model loading, permissions, anything that changes data or sends messages, release and signing.
 - If unsure of the tier, pick the higher one and say so in the PR body.
-- Merge: a clean independent review plus green CI, then squash-merge. No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Merge: a clean independent review plus green CI, then squash-merge (promotion and merge-back PRs: merge commit, see runbook Branches). No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
 
 ## Branches, commits, PRs
 

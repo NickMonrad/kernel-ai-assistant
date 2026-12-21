@@ -360,6 +360,63 @@ if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment 
 out="$( (env -u GH_TOKEN bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment main refuses without GH_TOKEN"; else echo "FAIL: environment main without token -> $out"; failures=$((failures + 1)); fi
 
+# ── Reviewer gate: play-production and play-release refuse an environment with no required reviewer ──
+for envn in play-production play-release; do
+  out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_no_reviewer.json" bash "$envcheck" "$envn") 2>&1 )" && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] && grep -q "no required reviewer" <<<"$out"; then echo "ok: $envn refused with 'no required reviewer'"; else echo "FAIL: $envn without reviewer -> $out"; failures=$((failures + 1)); fi
+done
+
+# Mutation: the same script with reviewer=yes changed to reviewer=no must accept the no-reviewer environment.
+# That acceptance is exactly what the refusal test above guards against, so the mutant proves the test has teeth.
+mut="$fx/mut"; mkdir -p "$mut"
+sed 's/reviewer=yes; branches=main/reviewer=no; branches=main/' "$envcheck" > "$mut/play_environment_check.sh"
+if [ "$(grep -c 'reviewer=no; branches=main' "$mut/play_environment_check.sh")" -ne 1 ]; then
+  echo "FAIL: mutation did not change the reviewer case line (expected one line naming play-production and play-release)"; failures=$((failures + 1))
+else
+  out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_no_reviewer.json" bash "$mut/play_environment_check.sh" play-production) 2>&1 )" && rc=0 || rc=$?
+  if [ "$rc" -eq 0 ]; then echo "ok: mutant reviewer=no accepts a reviewer-less environment, which the refusal test above would catch"; else echo "FAIL: mutant did not accept (test would not catch it): $out"; failures=$((failures + 1)); fi
+fi
+
+# ── Ref/track rule in play-release.yml: runs the real check-ref run block (extracted from the workflow, not a copy) ──
+wf="$here/../../.github/workflows/play-release.yml"
+refrun="$fx/check-ref.sh"
+awk '
+  /^      - name: Refuse other refs and tracks/ {inblk=1; grab=0; next}
+  inblk && /^        run: \|/ {grab=1; next}
+  grab && /^      [^ ]/ {exit}
+  grab && /^  [^ ]/ {exit}
+  grab { sub(/^          /, ""); print }
+' "$wf" > "$refrun"
+if ! grep -q 'case "\$REF:\$TRACK" in' "$refrun"; then
+  echo "FAIL: could not extract the check-ref run block from play-release.yml"; failures=$((failures + 1))
+else
+  # expect_ref <ok|refused> <label> <ref> <track>
+  expect_ref() {
+    local want="$1" label="$2" ref="$3" track="$4" out rc
+    out="$(env REF="$ref" TRACK="$track" bash "$refrun" 2>&1)" && rc=0 || rc=$?
+    if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused, expected ok): $label ($ref $track) -> $out"; failures=$((failures + 1)); return; fi
+    if [ "$want" = refused ]; then
+      if [ "$rc" -eq 0 ]; then echo "FAIL (accepted, expected refusal): $label ($ref $track)"; failures=$((failures + 1)); return; fi
+      if ! grep -q '::error::' <<<"$out"; then echo "FAIL (no ::error::): $label ($ref $track)"; failures=$((failures + 1)); return; fi
+    fi
+    echo "ok: ref/track $want: $label"
+  }
+  expect_ref ok "dev + internal (candidate)" refs/heads/dev internal
+  expect_ref refused "dev + alpha" refs/heads/dev alpha
+  expect_ref ok "main + internal (hotfix)" refs/heads/main internal
+  expect_ref ok "main + alpha" refs/heads/main alpha
+  expect_ref refused "feature branch + internal" refs/heads/feature/x internal
+  expect_ref refused "tag + internal" refs/tags/v0.1.28 internal
+  expect_ref refused "lookalike devx + internal" refs/heads/devx internal
+  expect_ref refused "lookalike main-hotfix + internal" refs/heads/main-hotfix internal
+  expect_ref refused "nested dev/x + internal" refs/heads/dev/x internal
+  expect_ref refused "pull request merge ref + internal" refs/pull/12/merge internal
+  expect_ref refused "main + beta (not on the path)" refs/heads/main beta
+  expect_ref refused "main + production track" refs/heads/main production
+  expect_ref refused "dev + empty track" refs/heads/dev ""
+  expect_ref refused "empty ref + internal" "" internal
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
   exit 1

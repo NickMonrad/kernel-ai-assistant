@@ -165,9 +165,9 @@ Always include the `Co-authored-by` trailer for Copilot-assisted commits.
 5. **CI must pass** — "Build & Test" check is required; PRs without a green check cannot merge
 6. **Code review** — an independent Opus review on every PR; see .omp/AGENTS.md, "Usage rules (agents and reviews)", for rounds by risk tier. GitHub Copilot PR review does not count.
 7. **Address findings** — fixes go back to the agent that owns the PR; re-review per the Usage rules.
-8. **Merge** — always squash merge:
+8. **Merge** — squash merge for feature and hotfix PRs. Promotion and merge-back PRs use a merge commit (runbook, Branches). Do not use `--admin`: `dev` and `main` enforce their protection on admins too, so a blocked merge needs its blocker fixed, not a bypass.
    ```bash
-   gh pr merge NNN --squash --admin --delete-branch
+   gh pr merge NNN --squash --delete-branch
    ```
 
 ### PR Title Format

@@ -200,91 +200,129 @@ For urgent hotfixes, halt first, then ship the fix (section 6). For anything els
 
 ## Branches: dev, main and hotfixes
 
-Owner decision (22 Dec 2026, Option A). Commands use `gh` and `git`; run them from a clean checkout.
+Owner decision (22 Dec 2026, Option A). `main` must match the release users run, so a hotfix cut from `main` never carries next-build code.
 
-- `dev` holds the next build. Agents branch from `origin/dev` and PR into `dev`.
+- `dev` holds the next build. Branch from `origin/dev` and PR into `dev`.
 - Candidates are built from `dev` and uploaded to internal. Nothing else is uploaded from `dev`.
-- `main` holds production. It gets the exact commit of each promoted candidate, and any hotfix.
+- `main` holds what production runs. A candidate's exact commit reaches `main` only after Google has approved it and it is live. Hotfixes go to `main`. Site and privacy-policy changes go to `main` between releases (they deploy from `main`), followed by a merge back.
 - Freeze: from a candidate's upload until its promotion, `dev` takes only fixes for the current build.
-- Both branches are protected. Direct pushes are blocked, so every change goes through a PR with green CI.
-  Use **merge commits** on these PRs. **Never squash or rebase** a candidate into `main`: the candidate
-  commit must stay in `main`'s history unchanged, so the released code is exactly what was tested.
+- Both branches are protected. Direct pushes are blocked, so every change goes through a PR with green CI. Promotion and merge-back PRs use a **merge commit**, never squash or rebase, so the candidate commit stays in `main`'s history unchanged.
+- Do not cut a hotfix while a promotion PR is open. Merge the promotion PR first, so a hotfix branch carries the released code.
 
-### Build and upload a candidate
+Closing keywords: GitHub closes issues from a PR only when it merges into the default branch. `dev` becomes the default branch (repository settings, step 4), so `Closes #N` in a merge-back PR into `dev` closes the issue. A hotfix PR into `main` does not close it. Close those issues by hand, or put `Closes #N` in the merge-back PR.
+
+### 1. Build and upload a candidate
 
 ```bash
 git fetch origin
-git rev-parse origin/dev            # the candidate commit C; note it
+C=$(git rev-parse origin/dev)                 # the candidate commit; keep it
+echo "candidate: $C"
+git show "$C:app/src/main/play/release-notes/en-AU/default.txt"   # check the notes on dev before the run
 gh workflow run play-release.yml --ref dev -f track=internal -f github_release=true
 ```
 
-Record the commit the run used: `gh run list --workflow play-release.yml --limit 1` then
-`gh run view <run-id> --json headSha --jq .headSha`. This must equal C.
+Confirm the run built `C`: `gh run list --workflow play-release.yml --limit 1 --json databaseId --jq '.[0].databaseId'`, then `gh run view <run-id> --json headSha --jq .headSha`. It must equal `C`. Note the versionCode from the run.
 
-### Promote the candidate commit to main (no hotfix since C)
+### 2. Smoke test, then Play promote, then Google
 
-Run this after the owner's smoke test passes. `C` is the candidate commit recorded above.
+1. The owner smoke-tests the internal build (see section 6 for a hotfix; the Room check there applies to a candidate too).
+2. **Play promote** moves the build to production (`promote-production`, runbook sections 2 and 3).
+3. Google approves and the release is live. Only now go to step 3.
 
-```bash
-git fetch origin
-git merge-base --is-ancestor origin/main C && echo "main is behind C: continue" \
-  || echo "main has a commit C lacks: go to the hotfix section, do not promote C"
-git push origin C:refs/heads/release/v0.1.<versionCode>
-gh pr create --base main --head release/v0.1.<versionCode> \
-  --title "release: 0.1.<versionCode> to production" \
-  --body "Promotes candidate commit C (versionCode <versionCode>) to main. Merge commit only."
-gh pr merge <PR-number> --merge          # merge commit, not --squash or --rebase
-git fetch origin
-git merge-base --is-ancestor C origin/main && echo "C is on main"
-```
+Do not touch `main` before this. If Google rejects the build, `main` stays as it is.
 
-Because the release branch points at C, GitHub's merge commit has C as its second parent and leaves C
-unchanged. A fast-forward (`git push origin C:main`) would also keep C exact, but branch protection
-blocks direct pushes to `main`, so use the PR. If the PR shows a merge with more than C's changes,
-stop: `main` moved after C was cut.
-
-Then run **Play promote** as usual (it runs from `main`, see [Promote a release](#promote-a-release-play-promoteyml) in the guide).
-
-### Merge main back into dev
-
-After promotion, `main` contains `dev` at C plus a merge commit, so the merge back is usually a fast-forward:
+### 3. Promote the candidate commit to main (after the release is live)
 
 ```bash
+C=<candidate commit from step 1>
+VC=<versionCode>
 git fetch origin
-git switch -c chore/2934-merge-main-into-dev origin/dev
-git merge --no-ff origin/main -m "chore: merge main into dev after release 0.1.<versionCode>"
-gh pr create --base dev --head chore/2934-merge-main-into-dev --title "chore: merge main into dev" \
-  --body "Merges main (release 0.1.<versionCode>) back into dev. Merge commit only."
+git merge-base --is-ancestor origin/main "$C" \
+  || { echo "main has commits C lacks: use 'A hotfix lands while a candidate is in internal'"; exit 1; }
+git branch "release/v0.1.$VC" "$C"
+git push origin "release/v0.1.$VC"
 ```
 
-Release notes: `app/src/main/play/release-notes/en-AU/default.txt` on `dev` is the next build's notes, and
-`main` holds the notes of the release it shipped. Keep dev's copy: if git reports a conflict there, run
-`git checkout --ours app/src/main/play/release-notes/en-AU/default.txt && git add` on that file during the
-merge (during a merge, `--ours` is dev). Do not edit the notes on `main` to match dev, or the next
-merge-back conflicts again. The version name is set on `dev` only, and the versionCode comes from Play,
-so a hotfix does not change a version file.
+Build the PR body. The router golden gate compares `main` with the candidate and refuses any changed golden row that the body does not name, so list them first:
 
-### Hotfix (a fix for production, from main)
+```bash
+G=core/skills/src/sharedTest/resources/router/golden.jsonl
+ROWS=$(python3 scripts/router_golden_gate.py --base <(git show "origin/main:$G") --head <(git show "$C:$G") --pr-body /dev/null \
+  | sed -n 's/.*name these changes there: //p' | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' || true)
+BODY=$(mktemp -d)/promote-body.md
+{
+  echo "Promotes candidate $C (versionCode $VC) to main. Merge commit only."
+  echo
+  echo "## Unrequested changes"
+  if [ -n "$ROWS" ]; then echo "$ROWS" | sed 's/^/- /'; else echo "None"; fi
+} > "$BODY"
+```
 
-1. Branch from `main`: `git fetch origin && git switch -c fix/<issue>-<short-name> origin/main`.
-   Commit, then `gh pr create --base main`. Review and CI as usual. Merge with a merge commit or squash.
+Then open, check and merge:
+
+```bash
+gh pr create --base main --head "release/v0.1.$VC" --title "release: 0.1.$VC to production" --body-file "$BODY"
+gh pr checks <PR-number> --watch
+gh pr merge <PR-number> --merge --delete-branch --match-head-commit "$C"
+git fetch origin
+git merge-base --is-ancestor "$C" origin/main && echo "C is on main"
+```
+
+`--merge` makes a merge commit whose second parent is `C`. `--match-head-commit` stops the merge if the release branch has moved. Tested in a throwaway repository on v0.1.25 to v0.1.28 (see the PR).
+
+### 4. Merge main back into dev
+
+Run after every promotion and after every hotfix:
+
+```bash
+VC=<versionCode>
+git fetch origin
+git switch -c "chore/merge-main-into-dev-0.1.$VC" origin/dev
+git merge --no-ff origin/main -m "chore: merge main into dev after release 0.1.$VC"
+```
+
+If git reports a conflict, expect it only in `app/src/main/play/release-notes/en-AU/default.txt`. It happens when both `dev` (the next build's notes) and `main` (the hotfix's notes) changed that file since the last merge back. A promotion merge never conflicts, and a hotfix merge back is clean when only `main` changed the notes. Keep dev's side:
+
+```bash
+git checkout --ours app/src/main/play/release-notes/en-AU/default.txt
+git add app/src/main/play/release-notes/en-AU/default.txt
+git commit --no-edit
+```
+
+During a merge, `--ours` is `dev`. Any other conflicted file: resolve it by hand and say so in the PR. Then:
+
+```bash
+git push -u origin "chore/merge-main-into-dev-0.1.$VC"
+gh pr create --base dev --head "chore/merge-main-into-dev-0.1.$VC" --title "chore: merge main into dev after 0.1.$VC" --body-file "$BODY"
+gh pr checks <PR-number> --watch
+gh pr merge <PR-number> --merge --delete-branch
+```
+
+Use a body that says "Merge commit only.", ends with `## Unrequested changes` and `None` (or the rows named), and, for a hotfix, has `Closes #<issue>` (see the closing-keywords note above).
+
+### 5. Hotfix (a fix for production, from main)
+
+1. Branch from `main`: `git fetch origin && git switch -c fix/<issue>-<short-name> origin/main`. Commit, then `gh pr create --base main` with `Closes #<issue>` in the body (it will not close the issue; see the note above). Review and CI as usual. Merge with a merge commit or squash, after `gh pr checks <PR-number> --watch`.
 2. Release from `main`: `gh workflow run play-release.yml --ref main -f track=internal -f github_release=true`.
-   Smoke test, then promote with **Play promote**, staged as usual (section 6).
-3. Merge main back into dev before the next candidate is cut. Use the merge-back commands above, on a
-   branch named for the hotfix issue (`chore/<issue>-merge-main-into-dev`), then PR into `dev`.
+3. Smoke test. **Room check first:** if `dev` has a higher database version than `main`, a phone that has the candidate installed will crash on the hotfix, because installing an older schema is a downgrade. Check:
+   ```bash
+   git show origin/main:core/memory/src/main/java/com/kernel/ai/core/memory/KernelDatabase.kt | grep -m1 "version = "
+   git show origin/dev:core/memory/src/main/java/com/kernel/ai/core/memory/KernelDatabase.kt | grep -m1 "version = "
+   ```
+   If the numbers differ, the owner must **uninstall the internal build first. This deletes its local Jandal data** (chats, memories, downloaded models). Better: smoke-test the hotfix on a second phone, or move the data off first. Then continue.
+4. Promote with **Play promote**, staged as usual (runbook section 6). After Google approves and it is live, run "Merge main back into dev" (section 4) with the hotfix's versionCode. Put `Closes #<issue>` in that PR.
 
 ### A hotfix lands while a candidate is in internal
 
-If `main` gets a hotfix H after C was cut, C cannot move to `main` by the steps above: `main` has a
-commit C lacks, and promoting C would put H into production without testing it together with C.
-Do this instead:
+`C` cannot move to `main` by section 3, because `main` now has a commit `C` lacks. Promoting `C` by PR would put the hotfix into production untested with `C`. Do this instead:
 
-1. Ship H on its own (hotfix steps above, through internal, the owner's smoke test, then production).
-2. Merge main into dev (merge-back above), so dev contains H.
-3. Cut a new candidate C2 from `dev` with a new versionCode, smoke test it, and promote C2 with the
-   "Promote the candidate commit" steps, using C2 in place of C.
+1. Ship the hotfix alone (section 5), through internal, the smoke test, production, and the merge back (section 4). `dev` then contains the hotfix.
+2. Cut a new candidate `C2` from `dev` with its own versionCode. Smoke test it, including the Room check for `C2`.
+3. Promote `C2` with section 3, using `C2` in place of `C`. `C` is discarded; its internal build is never promoted.
 
-C is then discarded. Its internal build is never promoted.
+### Site and privacy-policy changes
+
+`site/` and `PRIVACY.md` deploy from `main` (publish-test-dashboard runs on a push to `main`). Between releases, open the change as a PR into `main` (docs only, no candidate needed), wait for CI, merge with a merge commit, then run the merge back (section 4). Do this for each such merge, so `dev` does not drift from `main`.
 
 ## Open items to check in Play Console
 
