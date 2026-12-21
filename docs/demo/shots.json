@@ -56,6 +56,32 @@
       "seconds": 4
     }
   },
+  "play": {
+    "note": "30 s landscape Google Play preview (#2805), approved 22 Dec 2026. Record with --shots play, render with --layout play. It must work muted, says nothing about being offline, and shows no airplane badge.",
+    "seconds": 30,
+    "order": [
+      "P02",
+      "P03",
+      "P04",
+      "P05"
+    ],
+    "poster_s": 8.6,
+    "title_card": {
+      "title": "Jandal AI",
+      "lines": [
+        "The AI assistant that stays on your phone."
+      ],
+      "seconds": 2
+    },
+    "end_card": {
+      "title": "Runs on your phone. Private by default.",
+      "lines": [
+        "Free on Google Play."
+      ],
+      "art": "privacy.png",
+      "seconds": 4
+    }
+  },
   "shots": [
     {
       "id": "S00",
@@ -702,6 +728,217 @@
         {
           "do": "sleep",
           "s": 3
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "feature": "Play preview: Hey Jandal and lists",
+      "caption": "Lists, Kiwi style",
+      "small_line": "Hey Jandal is optional",
+      "network": "untouched",
+      "slot_s": 7,
+      "art": "pillar-action.png",
+      "needs_source_device": true,
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "tap",
+          "text": "Actions"
+        },
+        {
+          "do": "sleep",
+          "s": 1.5
+        },
+        {
+          "do": "host",
+          "env": "DEMO_WAKE_CMD",
+          "args": [
+            "--sequence",
+            "demo_s01_wake,demo_s02_bananas"
+          ],
+          "says": "Hey Jandal … Stick bananas on the grocery list",
+          "compress": true,
+          "compress_to": 0.5,
+          "note": "Spoken by the S21 in Lokhor's cloned voice. The speech plays at real speed; only the silence around it is sped up"
+        },
+        {
+          "do": "wait",
+          "text": "shopping list",
+          "new": true,
+          "timeout": 20,
+          "compress": true,
+          "compress_to": 0.8
+        },
+        {
+          "do": "tap",
+          "text": "Tools",
+          "compress": true,
+          "compress_to": 0.3
+        },
+        {
+          "do": "tap",
+          "text": "Lists",
+          "compress": true,
+          "compress_to": 0.3
+        },
+        {
+          "do": "tap",
+          "text": "shopping list",
+          "compress": true,
+          "compress_to": 0.3
+        },
+        {
+          "do": "wait",
+          "text": "bananas",
+          "timeout": 10,
+          "compress": true,
+          "compress_to": 0.3
+        },
+        {
+          "do": "sleep",
+          "s": 2
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "feature": "Play preview: reminder",
+      "caption": "Reminders, sorted",
+      "network": "untouched",
+      "slot_s": 5,
+      "art": "pillar-action.png",
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "tap",
+          "text": "Actions"
+        },
+        {
+          "do": "tap",
+          "desc": "Run quick action"
+        },
+        {
+          "do": "type",
+          "text": "Remind me at 4:45 to call Mum",
+          "compress": true,
+          "compress_to": 1.2,
+          "note": "'Mum' is only the reminder text; no contact is opened"
+        },
+        {
+          "do": "wait",
+          "text": "call Mum",
+          "new": true,
+          "timeout": 15,
+          "compress": true,
+          "compress_to": 0.5
+        },
+        {
+          "do": "sleep",
+          "s": 3
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "feature": "Play preview: memory",
+      "caption": "Remembers what matters",
+      "network": "untouched",
+      "slot_s": 6,
+      "model": true,
+      "art": "pillar-memory.png",
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "tap",
+          "text": "Chats"
+        },
+        {
+          "do": "tap",
+          "desc": "New conversation"
+        },
+        {
+          "do": "wait_gone",
+          "text": "Still loading the on-device model",
+          "appear_timeout": 4,
+          "timeout": 300
+        },
+        {
+          "do": "type",
+          "text": "What's my favourite coffee?",
+          "compress": true,
+          "compress_to": 1.0
+        },
+        {
+          "do": "wait_gone",
+          "desc": "Cancel response",
+          "timeout": 240,
+          "compress": true,
+          "compress_to": 1.5
+        },
+        {
+          "do": "wait",
+          "text": "flat white",
+          "timeout": 5,
+          "compress": true,
+          "compress_to": 0.3
+        },
+        {
+          "do": "sleep",
+          "s": 3
+        }
+      ]
+    },
+    {
+      "id": "P05",
+      "feature": "Play preview: persona chat",
+      "caption": "A good yarn, on your phone",
+      "network": "untouched",
+      "slot_s": 6,
+      "model": true,
+      "persona": "Full Jandal",
+      "art": "pillar-brain.png",
+      "steps": [
+        {
+          "do": "launch"
+        },
+        {
+          "do": "tap",
+          "text": "Chats"
+        },
+        {
+          "do": "tap",
+          "desc": "New conversation"
+        },
+        {
+          "do": "wait_gone",
+          "text": "Still loading the on-device model",
+          "appear_timeout": 4,
+          "timeout": 300
+        },
+        {
+          "do": "type",
+          "text": "Should I have a sick day tomorrow?",
+          "compress": true,
+          "compress_to": 0.8
+        },
+        {
+          "do": "wait_gone",
+          "desc": "Cancel response",
+          "timeout": 300,
+          "compress": true,
+          "compress_to": 1.5,
+          "note": "Thinking mode is off in the app's own settings, so no thinking text appears"
+        },
+        {
+          "do": "sleep",
+          "s": 3.5
         }
       ]
     }

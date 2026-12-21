@@ -663,6 +663,162 @@ class WakeScriptTest(unittest.TestCase):
         self.assertEqual(demo_wake.broadcast_outcome("garbage")[0], None)
 
 
+class PlayShotListTest(unittest.TestCase):
+    def setUp(self):
+        self.data = cap.load_shots()
+        self.shots = {s["id"]: s for s in cap.select_shots(self.data, "play")}
+
+    def test_approved_wording_and_slots(self):
+        play = self.data["play"]
+        self.assertEqual(play["title_card"]["lines"], ["The AI assistant that stays on your phone."])
+        self.assertEqual({k: s["caption"] for k, s in self.shots.items()},
+                         {"P02": "Lists, Kiwi style", "P03": "Reminders, sorted", "P04": "Remembers what matters",
+                          "P05": "A good yarn, on your phone"})
+        self.assertEqual(self.shots["P02"]["small_line"], "Hey Jandal is optional")
+        self.assertEqual(play["end_card"]["title"], "Runs on your phone. Private by default.")
+        self.assertEqual(play["end_card"]["lines"], ["Free on Google Play."])
+        self.assertEqual([self.shots[i]["slot_s"] for i in play["order"]], [7, 5, 6, 6])
+        self.assertEqual(play["title_card"]["seconds"] + 24 + play["end_card"]["seconds"], play["seconds"])
+
+    def test_only_the_list_shot_is_spoken(self):
+        for sid, shot in self.shots.items():
+            spoken = any(st["do"] in ("host", "voice") for st in shot["steps"])
+            self.assertEqual(spoken, sid == "P02", sid)
+
+    def test_play_set_never_goes_near_the_radios(self):
+        for shot in self.shots.values():
+            self.assertTrue(cap.radios_untouched(shot))
+            self.assertFalse(shot.get("offline"))
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = {"shots": [{**self.shots["P03"], "offline": True}]}
+            path = Path(tmp) / "shots.json"
+            path.write_text(json.dumps(bad))
+            with self.assertRaises(cap.CaptureError):
+                cap.load_shots(path)
+
+
+class DeviceGuardTest(unittest.TestCase):
+    def test_radio_commands_are_refused_when_locked(self):
+        dev = cap.Device("192.0.2.1:5555", "app", adb="adb", radio_locked=True)
+        commands = cap.airplane_commands(True) + cap.airplane_commands(False) + cap.restore_radio_commands(True, False)
+        with unittest.mock.patch("subprocess.run") as run:
+            for cmd in [*commands, "svc wifi disable", "settings put global airplane_mode_on 1"]:
+                with self.assertRaises(cap.CaptureError, msg=cmd):
+                    dev.shell(cmd)
+            run.assert_not_called()
+            run.return_value = unittest.mock.Mock(returncode=0, stdout="0")
+            self.assertEqual(dev.shell("settings get global airplane_mode_on"), "0")  # reading is fine
+
+    def test_input_is_refused_unless_the_app_is_in_front(self):
+        dev = cap.Device("s", "ai.jandal.assistant.debug", adb="adb", app_only=True)
+        sent = []
+
+        def fake(focus):
+            def run(cmd, **kw):
+                sent.append(cmd)
+                return unittest.mock.Mock(returncode=0, stdout=focus if "mCurrentFocus" in cmd[-1] else "")
+            return run
+        with unittest.mock.patch("subprocess.run", side_effect=fake("mCurrentFocus=Window{1 u0 com.android.vending/x}")):
+            with self.assertRaises(cap.CaptureError):
+                dev.tap_xy(1, 2)
+            with self.assertRaises(cap.CaptureError):
+                dev.run("shell", "input", "text", "hi")
+        self.assertFalse([c for c in sent if "input" in c])
+        with unittest.mock.patch("subprocess.run", side_effect=fake(
+                "mCurrentFocus=Window{1 u0 ai.jandal.assistant.debug/com.kernel.ai.MainActivity}")):
+            dev.tap_xy(1, 2)
+        self.assertEqual(sent[-1][-3:], ["tap", "1", "2"])
+
+    def test_scrcpy_can_leave_stay_awake_alone(self):
+        self.assertIn("--stay-awake", cap.scrcpy_cmd("s", Path("x.mp4")))
+        self.assertNotIn("--stay-awake", cap.scrcpy_cmd("s", Path("x.mp4"), stay_awake=False))
+
+
+class PlayPlanTest(unittest.TestCase):
+    TAKE = {"id": "P03", "lead_in_s": 1.0, "duration_s": 20.0,
+            "events": [{"do": "type", "start": 2.0, "end": 8.0}],
+            "compress": [{"start": 2.0, "end": 8.0, "max_s": 1.5}, {"start": 8.0, "end": 17.0, "max_s": 1.5}]}
+
+    def test_only_marked_spans_get_faster(self):
+        segments = edit.fit_to_slot(self.TAKE, 5.0)
+        self.assertAlmostEqual(sum(s.out_len for s in segments), 5.0, delta=0.05)
+        real = sum(s.out_len for s in segments if s.speed == 1.0)
+        self.assertAlmostEqual(real, 3.15, delta=0.01)  # the 3 s hold and the short pre-roll are untouched
+        self.assertEqual(len(edit.marker_windows(segments)), 2)
+
+    def test_short_take_is_left_alone_and_a_long_one_is_refused(self):
+        self.assertLess(sum(s.out_len for s in edit.fit_to_slot(self.TAKE, 9.0)), 9.0)
+        with self.assertRaises(edit.EditError):
+            edit.fit_to_slot(self.TAKE, 3.2)
+
+    def test_speech_is_never_sped_up(self):
+        segments = edit.fit_to_slot(self.TAKE, 6.0, keep_real=[(9.0, 11.0)])
+        self.assertTrue(any(s.speed == 1.0 and s.src_start <= 10.0 and s.src_end >= 12.0 for s in segments))
+
+    def test_voiced_span_drops_edge_silence_only(self):
+        log = ("silence_start: 0\nsilence_end: 0.5 | x\nsilence_start: 1.0\nsilence_end: 1.2 | x\n"
+               "silence_start: 2.5\nsilence_end: 2.82 | x")
+        begin, finish = edit.voiced_span(log, 2.82)
+        self.assertAlmostEqual(begin, 0.44)
+        self.assertAlmostEqual(finish, 2.6)
+        self.assertEqual(edit.voiced_span("", 2.0), (0.0, 2.0))
+        self.assertEqual(edit.voiced_span("silence_start: 1.0\nsilence_end: 1.2", 2.0), (0.0, 2.0))
+
+    def test_phone_geometry_stays_in_frame(self):
+        w, h = edit.phone_scale([1080, 2316])
+        self.assertEqual(w, edit.PHONE_W)
+        self.assertEqual(h % 2, 0)
+        self.assertLessEqual(edit.PHONE_X + w + edit.BEZEL, edit.PW)
+        self.assertGreater(edit.PHONE_X - edit.BEZEL, edit.COLUMN_X + edit.COLUMN_W)
+        self.assertIn(f"crop={w}:{edit.PH - edit.PHONE_Y}:0:0", edit.play_segment_filter([1080, 2316], 0.0)(1.0))
+
+    def test_intro_still_requires_an_end_card(self):
+        with unittest.mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            edit.main(["--clips", "/nonexistent", "--out", "/nonexistent/x.mp4"])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("rsvg-convert") and edit.pillow_available(),
+                     "needs ffmpeg, rsvg-convert and Pillow")
+class PlayRenderTest(unittest.TestCase):
+    def test_renders_exactly_thirty_seconds_landscape(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            art = tmp / "art"
+            art.mkdir()
+            Image.new("RGB", (160, 90), (70, 110, 60)).save(art / edit.PLAY_BACKGROUND)
+            data = cap.load_shots()
+            for name in {s["art"] for s in cap.select_shots(data, "play")} | {data["play"]["end_card"]["art"]}:
+                Image.new("RGBA", (50, 50), (0, 0, 0, 0)).save(art / name)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=270x580:r=30:d=9",
+                            "-pix_fmt", "yuv420p", str(tmp / "clip.mp4")], check=True)
+            take = {"take": 1, "clip": "clip.mp4", "status": "ok", "recorded_at": "x", "lead_in_s": 0.5,
+                    "duration_s": 8.0, "clip_size": [270, 580], "events": [{"do": "type", "start": 1, "end": 5}],
+                    "compress": [{"start": 1, "end": 5, "max_s": 1.0}]}
+            (tmp / "manifest.json").write_text(json.dumps(
+                {"takes": [{**take, "id": sid} for sid in data["play"]["order"]]}))
+            out = tmp / "play.mp4"
+            with unittest.mock.patch("builtins.print"):
+                self.assertEqual(edit.main(["--layout", "play", "--clips", str(tmp), "--out", str(out), "--art-dir",
+                                            str(art), "--silent", "--poster", str(tmp / "poster.png")]), 0)
+            info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                   "stream=width,height,nb_frames", "-of", "csv=p=0", str(out)],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(info, "1920,1080,900")
+            self.assertLessEqual(edit.clip_duration(out), 30.0)
+            with Image.open(tmp / "poster.png") as poster:
+                self.assertEqual(poster.size, (1280, 720))
+            self.assertEqual(len(json.loads(out.with_suffix(".edl.json").read_text())["shots"]), 4)
+
+            def pixel(t, x, y):
+                raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1", "-vf",
+                                      f"crop=2:2:{x}:{y},scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                     capture_output=True, check=True).stdout
+                return raw[:3]
+            self.assertGreater(pixel(5, edit.PHONE_X + 300, 500)[2], 200)  # the recording fills the phone window
+            self.assertLess(pixel(5, 1000, 300)[2], 100)                   # and not the background beside it
+
+
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class FfmpegSmokeTest(unittest.TestCase):
     def test_blur_graph_and_segment_filter_run(self):

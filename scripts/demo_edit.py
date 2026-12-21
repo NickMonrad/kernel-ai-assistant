@@ -19,7 +19,15 @@ What it does, per intro shot (``intro_order`` in docs/demo/shots.json):
 - burns in the shot caption and, for offline shots only, an airplane-mode badge;
 - fits the portrait recording onto a 1080 × 1920 canvas.
 
-It then appends the end card chosen with ``--end-card`` (``beta``: "Join the beta",
+``--layout play`` renders the landscape Google Play preview instead (the ``play`` block of
+shots.json): 1920 × 1080, exactly 30 s, a fixed slot per shot, illustrated green background,
+caption on the left and the phone on the right. Its artwork is not in the repo; give the folder
+with ``--art-dir`` or ``DEMO_ART_DIR``::
+
+    python3 scripts/demo_edit.py --layout play --clips <dir> --out <dir>/play.mp4 \\
+        --art-dir <Images folder> --music <track.mp3> --poster <dir>/poster.png
+
+For the intro, it then appends the end card chosen with ``--end-card`` (``beta``: "Join the beta",
 for recruitment before the Play listing is public; ``soon``: "Coming soon to Google Play" plus the
 website; ``launch``: "Free on Google Play"),
 joins everything, optionally mixes a voiceover file,
@@ -498,6 +506,28 @@ def still_clip(source: Path, seconds: float, out: Path, png: Path) -> Path:
     return out
 
 
+def render_segments(clip: Path, sid: str, segments: list[Segment], boxes: list[tuple[int, int, int, int]],
+                    work: Path, seg_filter=segment_filter) -> tuple[list[Path], list[float]]:
+    """Cut each segment on its own (bounded memory); returns the files and their real lengths."""
+    clip_end = clip_duration(clip)
+    steady = constant_rate(clip, work / f"{sid}_steady.mp4")
+    # A tail pad only fills frames the clip is missing inside a segment's planned length.
+    pads = [tail_pad(seg, clip_end) for seg in segments]
+    seg_files: list[Path] = []
+    for i, seg in enumerate(segments):
+        seg_file = work / f"{sid}_seg{i}.mp4"
+        if seg_files and clip_end is not None and seg.src_start >= clip_end - 0.05:
+            # The clip ended before this segment starts (scrcpy drops the tail of static
+            # screens): hold the previous segment's last frame for the planned length.
+            still_clip(seg_files[-1], seg.out_len, seg_file, work / f"{sid}_seg{i}.png")
+            seg_files.append(seg_file)
+            continue
+        cut_segment(steady, seg.src_start, seg.src_end, blur_graph(boxes),
+                    f"[pre]{seg_filter(seg.speed, pads[i])}[v]", seg_file)
+        seg_files.append(seg_file)
+    return seg_files, [clip_duration(f) or seg.out_len for f, seg in zip(seg_files, segments)]
+
+
 def render_shot(clip: Path, shot: dict, take: dict, work: Path, font: Path, max_wait: float,
                 sounds: list[Sound] | None = None) -> tuple[Path, dict]:
     sounds = sounds or []
@@ -512,10 +542,6 @@ def render_shot(clip: Path, shot: dict, take: dict, work: Path, font: Path, max_
         # means the capture runner never read it on screen, not that there is nothing to hide.
         raise EditError(f"{shot['id']}: no regions to blur were recorded, but the shot always shows "
                         "the test server; re-take it")
-    clip_end = clip_duration(clip)
-    steady = constant_rate(clip, work / f"{shot['id']}_steady.mp4")
-    # A tail pad only fills frames the clip is missing inside a segment's planned length.
-    pads = [tail_pad(seg, clip_end) for seg in segments]
     caption = work / f"{shot['id']}_caption.txt"
     caption_text, caption_size = fit_text(shot["caption"], 54)
     caption.write_text(caption_text, encoding="utf-8")
@@ -526,22 +552,9 @@ def render_shot(clip: Path, shot: dict, take: dict, work: Path, font: Path, max_
         p = work / f"{shot['id']}_marker{i}.txt"
         p.write_text(f"▶▶ sped up {window[2]}×", encoding="utf-8")
         markers[window] = p
-    # Cut each segment on its own (bounded memory), join, then overlay text in one pass.
-    seg_files = []
-    for i, seg in enumerate(segments):
-        seg_file = work / f"{shot['id']}_seg{i}.mp4"
-        if seg_files and clip_end is not None and seg.src_start >= clip_end - 0.05:
-            # The clip ended before this segment starts (scrcpy drops the tail of static
-            # screens): hold the previous segment's last frame for the planned length.
-            still_clip(seg_files[-1], seg.out_len, seg_file, work / f"{shot['id']}_seg{i}.png")
-            seg_files.append(seg_file)
-            continue
-        cut_segment(steady, seg.src_start, seg.src_end, blur_graph(boxes),
-                    f"[pre]{segment_filter(seg.speed, pads[i])}[v]", seg_file)
-        seg_files.append(seg_file)
+    seg_files, lengths = render_segments(clip, shot["id"], segments, boxes, work)
     # Place the sounds against what was actually rendered, then hold the last frame until
     # the last reply has finished (the cut may run longer for speech).
-    lengths = [clip_duration(f) or seg.out_len for f, seg in zip(seg_files, segments)]
     placed = place_sounds(sounds, segments, float(take["lead_in_s"]), lengths)
     extra_hold = hold_for_sound(placed, sum(lengths))
     # A shot can ask for a longer end hold, e.g. so a reply can be read (S05K).
@@ -590,30 +603,50 @@ def render_shot(clip: Path, shot: dict, take: dict, work: Path, font: Path, max_
 
 
 ICON_DRAWABLES = REPO / "app" / "src" / "main" / "res" / "drawable"
+ICON_COLOURS = REPO / "feature" / "settings" / "src" / "main" / "res" / "values" / "colors.xml"
 
 
-def icon_svg(drawables: Path = ICON_DRAWABLES) -> str | None:
+def app_colour(value: str | None, colours: Path = ICON_COLOURS) -> str | None:
+    """Resolve ``@color/name`` from the app's colors.xml; ``@android:color/transparent`` is no fill."""
+    import xml.etree.ElementTree as ET
+    if value == "@android:color/transparent":
+        return "none"
+    if value and value.startswith("@color/") and colours.exists():
+        for node in ET.parse(colours).getroot().iter("color"):
+            if node.get("name") == value.removeprefix("@color/"):
+                return (node.text or "").strip() or value
+    return value
+
+
+def icon_svg(drawables: Path = ICON_DRAWABLES, background: bool = True) -> str | None:
     """The launcher icon (background + foreground VectorDrawables) as a rounded-square SVG.
 
     The whole 108-unit canvas is shown: the jandal is drawn larger than the adaptive-icon
-    safe zone, so the usual 72-unit crop would cut it off.
+    safe zone, so the usual 72-unit crop would cut it off. ``background=False`` gives the
+    jandal alone on transparency.
     """
     import xml.etree.ElementTree as ET
     android = "{http://schemas.android.com/apk/res/android}"
     paths = []
-    for name in ("ic_launcher_background.xml", "ic_launcher_foreground.xml"):
+    names = ("ic_launcher_background.xml", "ic_launcher_foreground.xml")
+    for name in names if background else names[1:]:
         f = drawables / name
         if not f.exists():
             return None
         for node in ET.parse(f).getroot().iter("path"):
             attrs = [f'd="{" ".join(node.get(android + "pathData", "").split())}"',
-                     f'fill="{node.get(android + "fillColor") or "none"}"']
+                     f'fill="{app_colour(node.get(android + "fillColor")) or "none"}"']
             if node.get(android + "fillType", "").lower() == "evenodd":
                 attrs.append('fill-rule="evenodd"')
+            if not background and node.get(android + "strokeLineCap"):
+                attrs.append(f'stroke-linecap="{node.get(android + "strokeLineCap")}"')
             if node.get(android + "strokeColor"):
-                attrs.append(f'stroke="{node.get(android + "strokeColor")}" '
+                attrs.append(f'stroke="{app_colour(node.get(android + "strokeColor"))}" '
                              f'stroke-width="{node.get(android + "strokeWidth", "1")}"')
             paths.append("<path " + " ".join(attrs) + "/>")
+    if not background:
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">'
+                f'{"".join(paths)}</svg>')
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">'
             '<defs><clipPath id="m"><rect width="108" height="108" rx="24" ry="24"/></clipPath></defs>'
             f'<g clip-path="url(#m)">{"".join(paths)}</g></svg>')
@@ -772,6 +805,361 @@ def join(parts: list[Path], out: Path, voiceover: Path | None, work: Path,
          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)])
 
 
+# ── landscape Play preview (#1736, #2805) ──────────────────────────────────
+
+PW, PH = 1920, 1080
+# The phone is drawn larger than the frame is tall and runs off the bottom edge, so its text
+# stays readable when Play shows the video small.
+PHONE_X, PHONE_Y, PHONE_W = 1128, 64, 680  # the recorded screen, inside the bezel
+PHONE_RADIUS, BEZEL = 56, 16
+COLUMN_X, COLUMN_W = 110, 900  # caption column
+PLAY_BACKGROUND = "hero-background-16x9.png"
+PLAY_FADE = 0.2  # crossfade at a cut; taken inside the slot, so shot times never move
+PLAY_LUFS = -17.5
+SMALL_FONTS = [p.replace("ExtraBold", "SemiBold") for p in CAPTION_FONTS]
+
+
+def fit_to_slot(take: dict, slot: float, max_wait: float = 2.0,
+                keep_real: list[tuple[float, float]] | None = None, pre_roll: float = 0.15) -> list[Segment]:
+    """Plan a take so it is no longer than ``slot`` seconds.
+
+    Only spans already marked for compression get faster (they carry the sped-up marker);
+    real-time footage is never cut or sped up to fit. A shorter plan is returned as it is:
+    the renderer holds the last frame for the rest.
+    """
+    def plan(factor: float) -> list[Segment]:
+        spans = [{**c, "max_s": float(c.get("max_s", max_wait)) * factor} for c in take.get("compress", [])]
+        return plan_segments({**take, "compress": spans}, max_wait=max_wait * factor, pre_roll=pre_roll,
+                             keep_real=keep_real)
+
+    def total(segments: list[Segment]) -> float:
+        return sum(s.out_len for s in segments)
+
+    if total(plan(1.0)) <= slot:
+        return plan(1.0)
+    lo, hi = 0.1, 1.0
+    if total(plan(lo)) > slot:
+        raise EditError(f"{take['id']}: {total(plan(lo)):.1f} s even with every marked wait at its shortest; "
+                        f"the slot is {slot:.1f} s. Shorten a hold or mark another wait")
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if total(plan(mid)) <= slot else (lo, mid)
+    return plan(lo)
+
+
+def phone_scale(clip_size: list[int]) -> tuple[int, int]:
+    """Even (width, height) of the recording scaled to the phone's screen width."""
+    return PHONE_W, round(PHONE_W * clip_size[1] / clip_size[0] / 2) * 2
+
+
+def play_segment_filter(clip_size: list[int], offset: float):
+    """Retiming filter that crops the scaled recording to the part of the phone in frame.
+
+    ``offset`` is 0 for the top of the screen and 1 for the bottom.
+    """
+    w, h = phone_scale(clip_size)
+    visible = min(h, PH - PHONE_Y)
+
+    def build(speed: float, pad: float = 0.0) -> str:
+        tpad = f"tpad=stop_mode=clone:stop_duration={pad}," if pad > 0 else ""
+        return (f"setpts=(PTS-STARTPTS)/{speed},{tpad}fps={FPS},scale={w}:{h}:flags=lanczos,"
+                f"crop={w}:{visible}:0:{int((h - visible) * offset)},setsar=1")
+    return build
+
+
+def wrap_to_width(text: str, font, width: float) -> list[str]:
+    """Greedy word wrap by measured width."""
+    lines: list[str] = []
+    for word in text.split():
+        trial = f"{lines[-1]} {word}" if lines else word
+        if lines and font.getlength(trial) <= width:
+            lines[-1] = trial
+        else:
+            lines.append(word)
+    return lines
+
+
+def balanced_lines(text: str, font, width: float) -> list[str]:
+    """As few lines as fit ``width``, then as even as possible (no single word left over)."""
+    best = wrap_to_width(text, font, width)
+    trial_width = width
+    while len(best) > 1 and trial_width > width / 2:
+        trial_width -= 10
+        trial = wrap_to_width(text, font, trial_width)
+        if len(trial) > len(best):
+            break
+        best = trial
+    return best
+
+
+def _shadow_text(img, xy: tuple[float, float], text: str, font, fill=(255, 255, 255)):
+    from PIL import Image, ImageDraw, ImageFilter
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).text((xy[0] + 3, xy[1] + 5), text, font=font, fill=(10, 30, 10, 150))
+    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(6)))
+    ImageDraw.Draw(img).text(xy, text, font=font, fill=fill)
+
+
+def art_file(art_dir: Path, name: str) -> Path:
+    path = art_dir / name
+    if not path.exists():
+        raise EditError(f"artwork {name} not found in {art_dir}; pass --art-dir (or set DEMO_ART_DIR)")
+    return path
+
+
+def play_canvas(art_dir: Path, background: str):
+    from PIL import Image
+    return Image.open(art_file(art_dir, background)).convert("RGBA").resize((PW, PH), Image.LANCZOS)
+
+
+def play_caption(img, shot: dict, art_dir: Path, symbol_font: Path) -> None:
+    """The left column: illustration, caption and optional small line."""
+    from PIL import Image
+    big, small = _font(CAPTION_FONTS, 102, symbol_font), _font(SMALL_FONTS, 54, symbol_font)
+    lines = balanced_lines(shot["caption"], big, COLUMN_W)
+    y = 580
+    if shot.get("art"):
+        art = Image.open(art_file(art_dir, shot["art"])).convert("RGBA").resize((500, 500), Image.LANCZOS)
+        img.alpha_composite(art, (COLUMN_X - 24, 60))
+    for line in lines:
+        _shadow_text(img, (COLUMN_X, y), line, big)
+        y += 122
+    if shot.get("small_line"):
+        _shadow_text(img, (COLUMN_X, y + 22), shot["small_line"], small)
+
+
+def phone_frame(img, screen_h: int) -> None:
+    """Draw the phone body and cut a rounded, transparent window for the recording."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    x0, y0, x1, y1 = PHONE_X, PHONE_Y, PHONE_X + PHONE_W, PHONE_Y + screen_h
+    if y1 >= PH:
+        y1 = PH + 2 * PHONE_RADIUS  # runs off the bottom: no lower corners
+    body = [x0 - BEZEL, y0 - BEZEL, x1 + BEZEL, y1 + BEZEL]
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle([body[0] - 4, body[1] + 12, body[2] + 12, body[3] + 16],
+                                             PHONE_RADIUS + BEZEL, fill=(0, 20, 0, 150))
+    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(22)))
+    ImageDraw.Draw(img).rounded_rectangle(body, PHONE_RADIUS + BEZEL, fill=(16, 20, 18, 255),
+                                          outline=(92, 108, 96, 255), width=3)
+    window = Image.new("L", img.size, 0)
+    ImageDraw.Draw(window).rounded_rectangle([x0, y0, x1 - 1, y1 - 1], PHONE_RADIUS, fill=255)
+    img.putalpha(ImageChops.subtract(img.getchannel("A"), window))
+
+
+def play_marker(factor: int, symbol_font: Path, out: Path) -> Path:
+    """The sped-up marker, beside the phone (never inside it)."""
+    from PIL import Image, ImageDraw
+    font, sym = _font(CAPTION_FONTS, 40, symbol_font), _font([str(symbol_font)], 36, symbol_font)
+    text, symbol = f"sped up {factor}×", "▶▶"
+    width = sym.getlength(symbol) + 16 + font.getlength(text) + 64
+    img = Image.new("RGBA", (PW, PH), (0, 0, 0, 0))
+    img.alpha_composite(_pill((PW, PH), [COLUMN_X, 930, COLUMN_X + width, 1006], 38, shadow=False))
+    d = ImageDraw.Draw(img)
+    d.text((COLUMN_X + 32, 968), symbol, font=sym, fill=(150, 205, 130), anchor="lm")
+    d.text((COLUMN_X + 48 + sym.getlength(symbol), 968), text, font=font, fill=(255, 255, 255), anchor="lm")
+    img.save(out)
+    return out
+
+
+def play_title(card: dict, art_dir: Path, work: Path, symbol_font: Path, icon: Path | None):
+    """Opening card: the jandal, the name and the listing headline."""
+    from PIL import Image
+    img = play_canvas(art_dir, card.get("background", PLAY_BACKGROUND))
+    svg = icon_svg(background=False)
+    mark = icon
+    if mark is None and svg and shutil.which("rsvg-convert"):
+        (work / "mark.svg").write_text(svg, encoding="utf-8")
+        mark = work / "mark.png"
+        run(["rsvg-convert", "-h", "760", str(work / "mark.svg"), "-o", str(mark)])
+    if mark is None:
+        raise EditError("the Play title card needs rsvg-convert, or pass --icon")
+    art = Image.open(mark).convert("RGBA")
+    art = art.crop(art.getbbox())
+    art = art.resize((round(art.width * 560 / art.height), 560), Image.LANCZOS)
+    img.alpha_composite(art, (170, 250))
+    x = 170 + art.width + 90
+    _shadow_text(img, (x, 330), card["title"], _font(CAPTION_FONTS, 170, symbol_font))
+    small = _font(SMALL_FONTS, 62, symbol_font)
+    y = 570
+    for line in (ln for text in card["lines"] for ln in balanced_lines(text, small, PW - x - 330)):
+        _shadow_text(img, (x + 6, y), line, small)
+        y += 82
+    return img
+
+
+def play_end(card: dict, art_dir: Path, symbol_font: Path):
+    """Closing card: the promise large, where to get it below, the privacy picture on the right."""
+    from PIL import Image
+    img = play_canvas(art_dir, card.get("background", PLAY_BACKGROUND))
+    if card.get("art"):
+        art = Image.open(art_file(art_dir, card["art"])).convert("RGBA").resize((820, 820), Image.LANCZOS)
+        img.alpha_composite(art, (1080, 140))
+    big, small = _font(CAPTION_FONTS, 92, symbol_font), _font(CAPTION_FONTS, 62, symbol_font)
+    y = 330
+    for sentence in card["title"].replace(". ", ".|").split("|"):
+        for line in balanced_lines(sentence, big, 1000):
+            _shadow_text(img, (COLUMN_X, y), line, big)
+            y += 122
+    y += 46
+    for line in card["lines"]:
+        _shadow_text(img, (COLUMN_X, y), line, small, fill=(255, 236, 160))
+        y += 84
+    return img
+
+
+def still_part(png: Path, seconds: float, out: Path) -> Path:
+    run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-i", str(png),
+         "-frames:v", str(round(seconds * FPS)), "-vf", "format=yuv420p,setsar=1", *encode_args(), str(out)])
+    return out
+
+
+def crossfade_from(previous: Path, part: Path, seconds: float, work: Path, out: Path) -> Path:
+    """Fade the previous part's last frame out over the start of ``part`` (same length out as in)."""
+    png = work / f"{out.stem}_prev.png"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(previous), "-update", "1", str(png)])
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(part), "-loop", "1", "-framerate", str(FPS), "-t", str(PLAY_FADE),
+         "-i", str(png), "-filter_complex",
+         f"[1:v]format=rgba,fade=out:st=0:d={PLAY_FADE}:alpha=1[p];[0:v][p]overlay=0:0:eof_action=pass[v]",
+         "-map", "[v]", "-frames:v", str(round(seconds * FPS)), *encode_args(), str(out)])
+    return out
+
+
+def render_play_shot(clip: Path, shot: dict, take: dict, art_dir: Path, work: Path, font: Path,
+                     max_wait: float, sounds: list[Sound]) -> tuple[Path, dict]:
+    """One phone shot on the landscape canvas, exactly ``slot_s`` long."""
+    sid, slot = shot["id"], float(shot["slot_s"])
+    if take.get("redact"):
+        raise EditError(f"{sid}: the Play layout has no blur step; use a shot with nothing to hide")
+    if not take.get("clip_size"):
+        raise EditError(f"{sid}: no clip size in the manifest; re-record it")
+    # Spoken input plays at real speed. Jandal's reply may run on while the screen moves.
+    keep_real = [(s.t, s.t + s.seconds) for s in sounds if s.kind == "input"]
+    segments = fit_to_slot(take, slot, max_wait, keep_real)
+    size = take["clip_size"]
+    files, lengths = render_segments(clip, sid, segments, [], work,
+                                     play_segment_filter(size, float(shot.get("view", 0.0))))
+    placed = place_sounds(sounds, segments, float(take["lead_in_s"]), lengths)
+    over = max((at + s.seconds for s, at in placed), default=0.0) - slot
+    if over > 0:
+        raise EditError(f"{sid}: speech runs {over:.2f} s past its {slot:.1f} s slot")
+    listing = work / f"{sid}_segs.txt"
+    listing.write_text("".join(f"file {_concat_q(p)}\n" for p in files), encoding="utf-8")
+    joined = work / f"{sid}_joined.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(joined)])
+    canvas = play_canvas(art_dir, shot.get("background", PLAY_BACKGROUND))
+    play_caption(canvas, shot, art_dir, font)
+    phone_frame(canvas, phone_scale(size)[1])
+    frame = work / f"{sid}_frame.png"
+    canvas.save(frame)
+    inputs = ["-i", str(joined), "-loop", "1", "-framerate", str(FPS), "-i", str(frame)]
+    graph = [f"[0:v]tpad=stop_mode=clone:stop_duration={slot},pad={PW}:{PH}:{PHONE_X}:{PHONE_Y}:color=black[s]",
+             "[s][1:v]overlay=0:0:shortest=1[v1]"]
+    last, windows = "v1", marker_windows(segments)
+    for i, (start, end, factor) in enumerate(windows, start=2):
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-i",
+                   str(play_marker(factor, font, work / f"{sid}_marker{i}.png"))]
+        graph.append(f"[{last}][{i}:v]overlay=0:0:shortest=1:enable='between(t,{start},{end})'[v{i}]")
+        last = f"v{i}"
+    out = work / f"{sid}_play.mp4"
+    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(graph), "-map", f"[{last}]",
+         "-frames:v", str(round(slot * FPS)), "-an", *encode_args(), str(out)])
+    planned = sum(lengths)
+    return out, {
+        "id": sid, "take": take["take"], "clip": take["clip"], "seconds": slot,
+        "segments": [{"src_start": s.src_start, "src_end": s.src_end, "speed": s.speed} for s in segments],
+        "sped_up_windows": [{"start": a, "end": b, "factor": f} for a, b, f in windows],
+        "held_last_frame_s": round(max(0.0, slot - planned), 2),
+        "sounds": [{"kind": s.kind, "file": s.path.name, "at": at, "seconds": s.seconds} for s, at in placed],
+        "audio": str(render_shot_audio(placed, slot, work / f"{sid}_audio.wav")),
+        "build": take.get("build"),
+    }
+
+
+def voiced_span(silence_log: str, seconds: float) -> tuple[float, float]:
+    """Start and end of the speech in a fixture, from ffmpeg's ``silencedetect`` output."""
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[0-9.]+)", silence_log)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", silence_log)]
+    begin = ends[0] if starts and starts[0] <= 0.01 and ends else 0.0
+    finish = starts[-1] if starts and starts[-1] > begin and (len(starts) > len(ends) or ends[-1] >= seconds - 0.05) else seconds
+    return max(0.0, begin - 0.06), min(seconds, finish + 0.1)
+
+
+def trim_input(sound: Sound, work: Path) -> Sound:
+    """Drop a fixture's leading and trailing silence, so only the speech itself needs real time."""
+    if sound.kind != "input":
+        return sound
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(sound.path), "-af",
+                          "silencedetect=n=-40dB:d=0.15", "-f", "null", "-"], capture_output=True, text=True).stderr
+    begin, finish = voiced_span(log, sound.seconds)
+    out = work / sound.path.name
+    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(sound.path),
+         *AUDIO_FMT, str(out)])
+    return Sound(out, sound.t + begin, clip_duration(out) or finish - begin, sound.kind)
+
+
+def play_mix(voice: Path, music: Path | None, seconds: float, out: Path) -> Path:
+    """The voice track over ducked music, levelled as a whole to about ``PLAY_LUFS``.
+
+    Most of this cut is music only, so (unlike the intro) the level is set from the mix.
+    """
+    base = final_mix(voice, music, seconds, out.with_name("play_base.wav"))
+    gain, lufs = 0.0, loudness(base)
+    for _ in range(3):  # the limiter takes a little back, so measure again
+        if lufs is None or abs(PLAY_LUFS - lufs) < 0.2:
+            break
+        gain += PLAY_LUFS - lufs
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(base), "-af",
+             f"volume={gain:.2f}dB,alimiter=limit=0.84:level=disabled", *AUDIO_FMT, str(out)])
+        lufs = loudness(out)
+    if gain == 0.0:
+        shutil.copy(base, out)
+    return out
+
+
+def render_play(shots_data: dict, clips: Path, manifest: dict, picks: dict[str, int], out: Path, work: Path,
+                art_dir: Path | None, font: Path, icon: Path | None, max_wait: float, music: Path | None,
+                sounds_for, poster: Path | None) -> dict:
+    """The whole landscape Play preview; returns its edit list."""
+    if not pillow_available():
+        raise EditError("the Play layout needs Pillow")
+    if art_dir is None:
+        raise EditError("the Play layout needs --art-dir (or DEMO_ART_DIR): the artwork is not in the repo")
+    play, by_id = shots_data["play"], {s["id"]: s for s in shots_data["shots"]}
+    total = play["title_card"]["seconds"] + play["end_card"]["seconds"] + sum(by_id[i]["slot_s"] for i in play["order"])
+    if abs(total - play["seconds"]) > 0.001:
+        raise EditError(f"the Play slots add up to {total} s, not {play['seconds']} s")
+    title, end = work / "play_title.png", work / "play_end.png"
+    play_title(play["title_card"], art_dir, work, font, icon).save(title)
+    play_end(play["end_card"], art_dir, font).save(end)
+    edl: dict = {"layout": "play", "builds": [], "shots": [], "title_card": play["title_card"],
+                 "end_card": play["end_card"]}
+    raw = [(still_part(title, play["title_card"]["seconds"], work / "title_part.mp4"), play["title_card"]["seconds"])]
+    audio = [silence(play["title_card"]["seconds"], work / "title.wav")]
+    for sid in play["order"]:
+        take = pick_take(manifest, sid, picks)
+        part, entry = render_play_shot(clips / take["clip"], by_id[sid], take, art_dir, work, font, max_wait,
+                                       [trim_input(s, work) for s in sounds_for(take)])
+        raw.append((part, by_id[sid]["slot_s"]))
+        audio.append(Path(entry.pop("audio")))
+        edl["shots"].append(entry)
+        if take.get("build") and take["build"] not in edl["builds"]:
+            edl["builds"].append(take["build"])
+    raw.append((still_part(end, play["end_card"]["seconds"], work / "end_part.mp4"), play["end_card"]["seconds"]))
+    audio.append(silence(play["end_card"]["seconds"], work / "end.wav"))
+    parts = [raw[0][0]] + [crossfade_from(raw[i - 1][0], part, seconds, work, work / f"part{i}.mp4")
+                           for i, (part, seconds) in enumerate(raw) if i > 0]
+    mixed = play_mix(concat_audio(audio, work / "voice.wav"), music, total, work / "play_mix.wav")
+    join(parts, out, mixed, work)
+    if poster:
+        run(["ffmpeg", "-y", "-v", "error", "-ss", str(play.get("poster_s", 1.0)), "-i", str(out), "-frames:v", "1",
+             "-vf", "scale=1280:720:flags=lanczos", str(poster)])
+        edl["poster"] = {"file": poster.name, "at": play.get("poster_s", 1.0)}
+    if music:
+        edl["music"] = music.name
+    edl["seconds"] = total
+    return edl
+
+
 def find_font(explicit: Path | None) -> Path:
     for cand in ([explicit] if explicit else []) + [Path(p) for p in FONT_CANDIDATES]:
         if cand and cand.exists():
@@ -794,8 +1182,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--clips", type=Path, required=True, help="Directory with manifest.json and clips")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--pick", action="append", default=[], help="Choose a take, e.g. S04=2")
-    ap.add_argument("--end-card", required=True, choices=("beta", "launch", "repo", "soon"),
-                    help="beta: 'Join the beta' (pre-launch recruitment); launch: 'Free on Google Play'; "
+    ap.add_argument("--layout", choices=("intro", "play"), default="intro",
+                    help="intro: the portrait showcase; play: the 30 s landscape Google Play preview")
+    ap.add_argument("--art-dir", type=Path, help="Folder with the listing artwork, for --layout play (or DEMO_ART_DIR)")
+    ap.add_argument("--poster", type=Path, help="--layout play: also write a 1280x720 poster frame here")
+    ap.add_argument("--end-card", choices=("beta", "launch", "repo", "soon"),
+                    help="Required for the intro. beta: 'Join the beta' (pre-launch recruitment); launch: 'Free on Google Play'; "
                          "repo: open source + GitHub link (before the beta page is live); "
                          "soon: 'Coming soon to Google Play' + the website")
     ap.add_argument("--max-wait", type=float, default=2.0, help="Seconds a model wait is compressed to")
@@ -812,6 +1204,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="'intro' (full cut with end card) or comma-separated ids for a preview without one")
     ap.add_argument("--allow-over-cap", action="store_true", help="Write a cut longer than the 150 s cap anyway")
     args = ap.parse_args(argv)
+    if args.layout == "intro" and not args.end_card:
+        ap.error("the following arguments are required: --end-card")
 
     if not shutil.which("ffmpeg"):
         print("error: ffmpeg not found", file=sys.stderr)
@@ -828,12 +1222,26 @@ def main(argv: list[str] | None = None) -> int:
         clips = args.clips.expanduser().resolve()
         manifest = json.loads((clips / "manifest.json").read_text())
         picks = parse_picks(args.pick)
-        card = select_end_card(shots_data, args.end_card)
         font = find_font(args.font)
         out = args.out.expanduser().resolve()
         if out == REPO or REPO in out.parents:
             raise EditError("--out must be outside the repository")
         out.parent.mkdir(parents=True, exist_ok=True)
+        if args.layout == "play":
+            art = args.art_dir or (Path(os.environ["DEMO_ART_DIR"]) if os.environ.get("DEMO_ART_DIR") else None)
+            poster = args.poster.expanduser().resolve() if args.poster else None
+            if poster and REPO in poster.parents:
+                raise EditError("--poster must be outside the repository")
+            with tempfile.TemporaryDirectory(prefix="jandal-play-") as tmp:
+                edl = render_play(
+                    shots_data, clips, manifest, picks, out, Path(tmp), art.expanduser() if art else None, font,
+                    args.icon, args.max_wait, args.music,
+                    lambda take: shot_sounds(take, voice_dir, cori_cmd, clips / "speech_cache") if mix else [],
+                    poster)
+            out.with_suffix(".edl.json").write_text(json.dumps(edl, indent=2, ensure_ascii=False) + "\n")
+            print(f"wrote {out} ({edl['seconds']} s); cut list in {out.with_suffix('.edl.json').name}")
+            return 0
+        card = select_end_card(shots_data, args.end_card)
         with tempfile.TemporaryDirectory(prefix="jandal-demo-") as tmp:
             work = Path(tmp)
             parts, edl = [], {"end_card": args.end_card, "builds": [], "shots": []}
