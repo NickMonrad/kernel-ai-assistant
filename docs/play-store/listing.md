@@ -12,16 +12,13 @@ Do not paste that section into Play Console.
 
 Limits are from Play Console (app name 30, short description 80, full description 4,000). Counts are `wc -m` on
 the text in each code block, without a trailing newline. Re-check after any edit: the full description has only
-30 characters to spare.
+79 characters to spare.
 
 | Field | Chars | Limit |
 |---|---:|---:|
 | App name | 9 | 30 |
-| Short description (chosen) | 42 | 80 |
-| Short description alt 1 | 49 | 80 |
-| Short description alt 2 | 68 | 80 |
-| Short description alt 3 | 66 | 80 |
-| Full description | 3970 | 4000 |
+| Short description | 42 | 80 |
+| Full description | 3921 | 4000 |
 
 ## App name
 
@@ -33,17 +30,11 @@ Confirmed: it matches the website, the in-app name and the Play app already used
 
 ## Short description
 
-Chosen (the website headline):
+Chosen (the website headline). The owner delegated this choice and picked it; the alternatives were removed.
 
 ```
 The AI assistant that stays on your phone.
 ```
-
-Alternatives:
-
-1. `A good yarn. A helping hand. Right on your phone.` (the website tagline)
-2. `A Kiwi AI assistant that runs on your phone. No account, no sign-in.`
-3. `Chat, lists, timers and memory, with the AI running on your phone.`
 
 ## Full description
 
@@ -93,7 +84,7 @@ A few features use the internet, only when you use them or turn them on:
 
 Good to know
 - Needs Android 15 or newer.
-- Works best with 8 GB of RAM or more. Phones with less still run it, just more slowly.
+- Works best with 8 GB of RAM or more.
 - The first download is about 2.9 GB, or about 4 GB on phones with 12 GB of RAM or more, including a voice and a speech model. Make sure you have the space, and use Wi-Fi.
 - English only.
 - Hey Jandal keeps the microphone listening while it's on, which uses extra battery.
@@ -111,7 +102,7 @@ Email jandal.ai.support@gmail.com, or use Email support in the app's About scree
 
 ## Owner decisions and open items
 
-1. **Short description.** The website headline is chosen. Swap in an alternative if you prefer.
+1. **Short description.** The website headline, chosen by the owner. The alternatives were removed from the file.
 2. **Download sizes.** Worked out from `KernelModel.kt` and the setup wizard's plan (decimal GB, as Android shows
    sizes): chat model E-2B 2.58 + embeddings 0.11 + speech model (asr4all M) 0.06 + Cori voice 0.12 = 2.87 GB,
    "about 2.9 GB". Flagship tier swaps in E-4B 3.65: 3.94 GB, "about 4 GB". Low-power phones use the built-in
@@ -119,10 +110,10 @@ Email jandal.ai.support@gmail.com, or use Email support in the app's About scree
    speech model; the site already says 2.9 / 4 GB (#2800).
 3. **RAM wording.** "12 GB of RAM or more" is the marketed figure for the `HardwareTier` FLAGSHIP cut (10 GiB
    reported). "Works best with 8 GB" matches the MID_RANGE cut (6 GiB reported, which 8 GB phones meet; 6 GB
-   phones report less and run on the CPU). `production-runbook.md` section 7 still says "6 GB"; it should say
-   8 GB to match the site and this listing. Not changed here.
-4. **Under 6 GB.** The low-power tier has only been tested as a forced mode on the S21, not on a real phone with
-   under 6 GB. "Phones with less still run it, just more slowly" is the site's wording; tighten it if you prefer.
+   phones report less and run on the CPU). `production-runbook.md` section 7 now says 8 GB to match the site and
+   this listing.
+4. **Under 8 GB.** The copy makes no claim about phones under 8 GB. The low-power tier has only been tested as a
+   forced mode on the S21, not on a real phone with under 6 GB.
 5. **English only.** The app has only default (English) resources and the router matches English phrasing.
 6. **Gemma credit.** The site names Gemma 4, so the credit line keeps it with the trademark notice. Drop the
    line if you want no third-party marks in the description; the licences are in the app either way.

@@ -157,7 +157,7 @@ For what makes a hotfix urgent, see section 10.
   upload run (see [PLAY_RELEASE_BUILD.md](../PLAY_RELEASE_BUILD.md#release-steps)).
 - Promotion keeps the notes already on the release. The promote job removes this checkout's next-build notes
   first.
-- Keep the 6 GB recommendation wording consistent with the website and listing ("works best with 6 GB RAM
+- Keep the 8 GB recommendation wording consistent with the website and listing ("works best with 8 GB RAM
   or more", a recommendation, not a requirement).
 
 ## 8. Per-release declaration checks
