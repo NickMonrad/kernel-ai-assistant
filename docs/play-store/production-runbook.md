@@ -298,7 +298,23 @@ gh pr checks <PR-number> --watch
 gh pr merge <PR-number> --merge --delete-branch
 ```
 
-Use a body that says "Merge commit only.", ends with `## Unrequested changes` and `None` (or the rows named), and, for a hotfix, has `Closes #<issue>` (see the closing-keywords note above).
+The golden gate also runs on this PR. If main changed any golden row that dev has not got, name those rows in the body, with the same command as section 3 but against `dev`:
+
+```bash
+G=core/skills/src/sharedTest/resources/router/golden.jsonl
+ROWS=$(python3 scripts/router_golden_gate.py --base <(git show "origin/dev:$G") --head <(git show "HEAD:$G") --pr-body /dev/null \
+  | sed -n 's/.*name these changes there: //p' | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' || true)
+BODY=$(mktemp -d)/merge-back-body.md
+{
+  echo "Merge commit only. Merges main (release 0.1.$VC) back into dev."
+  # hotfix only: add the line "Closes #<issue>" here, with the hotfix issue number
+  echo
+  echo "## Unrequested changes"
+  if [ -n "$ROWS" ]; then echo "$ROWS" | sed 's/^/- /'; else echo "None"; fi
+} > "$BODY"
+```
+
+A hotfix merge back must carry `Closes #<issue>` (see the closing-keywords note above). A candidate merge back does not need it.
 
 ### 5. Hotfix (a fix for production, from main)
 
