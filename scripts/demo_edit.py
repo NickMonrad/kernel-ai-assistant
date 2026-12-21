@@ -810,10 +810,10 @@ def join(parts: list[Path], out: Path, voiceover: Path | None, work: Path,
 PW, PH = 1920, 1080
 # The phone is drawn larger than the frame is tall and runs off the bottom edge, so its text
 # stays readable when Play shows the video small.
-PHONE_X, PHONE_Y, PHONE_W = 1128, 64, 680  # the recorded screen, inside the bezel
+PHONE_X, PHONE_Y, PHONE_W = 1056, 64, 760  # the recorded screen, inside the bezel
 PHONE_RADIUS, BEZEL = 56, 16
 STATUS_BAR = 0.048  # top share of the recording left out: the phone's own notification icons and clock
-COLUMN_X, COLUMN_W = 110, 900  # caption column
+COLUMN_X, COLUMN_W = 110, 860  # caption column
 PLAY_BACKGROUND = "hero-background-16x9.png"
 PLAY_FADE = 0.2  # crossfade at a cut; taken inside the slot, so shot times never move
 PLAY_LUFS = -17.5
