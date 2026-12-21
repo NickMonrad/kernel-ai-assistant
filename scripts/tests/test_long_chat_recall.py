@@ -81,6 +81,15 @@ class PlanTest(unittest.TestCase):
             self.assertIsNone(driver.FILLER_BANNED.search(text), text)
             self.assertIsNone(PHONE_ACTION_WORDS.search(text), text)
 
+    def test_filler_is_statements_not_questions_or_lookup_requests(self) -> None:
+        # A question or an "explain" request makes the model call a lookup tool (#2878 pilot: query_wikipedia).
+        for text in driver.FILLER:
+            self.assertIsNone(driver.FILLER_QUESTION.search(text), text)
+
+    def test_question_rule_can_fail(self) -> None:
+        self.assertIsNotNone(driver.FILLER_QUESTION.search("Explain how a heat pump works."))
+        self.assertIsNotNone(driver.FILLER_QUESTION.search("Is it worth it?"))
+
     def test_no_wording_that_makes_the_model_call_save_memory(self) -> None:
         for step in driver.build_recall_plan(SEED):
             self.assertIsNone(SAVE_TRIGGER_WORDS.search(step.text), f"turn {step.turn} uses a save-trigger word")
