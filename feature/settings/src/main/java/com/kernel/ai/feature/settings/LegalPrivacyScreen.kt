@@ -19,18 +19,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val PRIVACY_POLICY_URL = "https://nickmonrad.github.io/kernel-ai-assistant/privacy/"
@@ -66,6 +73,8 @@ fun LegalPrivacyScreen(
     onOpenDataPrivacySummary: () -> Unit,
 ) {
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -78,6 +87,7 @@ fun LegalPrivacyScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -88,7 +98,11 @@ fun LegalPrivacyScreen(
             ListItem(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { openInAppBrowser(context, PRIVACY_POLICY_URL) },
+                    .clickable {
+                        if (!openInAppBrowser(context, PRIVACY_POLICY_URL)) {
+                            scope.launch { snackbarHostState.showSnackbar(privacyPolicyFallbackMessage()) }
+                        }
+                    },
                 headlineContent = { Text("Privacy Policy") },
                 supportingContent = { Text("Opens online") },
                 trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
@@ -98,7 +112,11 @@ fun LegalPrivacyScreen(
             ListItem(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { openInAppBrowser(context, TERMS_OF_USE_URL) },
+                    .clickable {
+                        if (!openInAppBrowser(context, TERMS_OF_USE_URL)) {
+                            scope.launch { snackbarHostState.showSnackbar(termsFallbackMessage()) }
+                        }
+                    },
                 headlineContent = { Text("Terms of Use") },
                 supportingContent = { Text("Opens online") },
                 trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
@@ -256,6 +274,10 @@ fun ModelsVoicesWakeWordScreen(onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataPrivacySummaryScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -267,11 +289,49 @@ fun DataPrivacySummaryScreen(onBack: () -> Unit) {
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        Text(
-            "Data & Privacy Summary content is owned by issue #1260 and is not yet available.",
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+        ) {
+            DATA_PRIVACY_SUMMARY.forEach { section ->
+                Text(
+                    section.heading,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+                )
+                section.lines.forEach { line ->
+                    val text = if (line.startsWith("- ")) "\u2022  " + line.removePrefix("- ") else line
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                }
+            }
+            HorizontalDivider(modifier = Modifier.padding(top = 16.dp))
+            ListItem(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (!openInAppBrowser(context, PRIVACY_POLICY_URL)) {
+                            scope.launch { snackbarHostState.showSnackbar(privacyPolicyFallbackMessage()) }
+                        }
+                    },
+                headlineContent = { Text("Open full Privacy Policy") },
+                supportingContent = { Text("Opens online") },
+                trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+            )
+        }
     }
 }
+
+internal fun privacyPolicyFallbackMessage(): String =
+    "Couldn't open a browser. The policy is at nickmonrad.github.io/kernel-ai-assistant/privacy"
+
+internal fun termsFallbackMessage(): String =
+    "Couldn't open a browser. The terms are at nickmonrad.github.io/kernel-ai-assistant/terms"
