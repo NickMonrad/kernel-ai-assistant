@@ -84,6 +84,7 @@ How it differs from the intro:
 - **Radios.** The `P` shots carry `"network": "untouched"`. The runner sends no airplane-mode or Wi-Fi command for them and refuses any that is tried, so they can be recorded over wireless adb. They must be recorded in their own run. It also leaves the phone's stay-on setting alone, and checks that Jandal is in front before every tap and all typing.
 - **Fixed slots.** Each shot has a `slot_s`. The edit speeds up only the spans marked for compression, always with the sped-up marker, until the take fits. If it still does not fit, the render fails. A short take holds its last frame.
 - **Layout.** Green listing artwork, caption on the left, phone on the right. The phone is larger than the frame is tall and runs off the bottom edge, so its text can be read at a small size. The marker sits beside the phone, never inside it.
+- **Hand-made cut.** A shot can carry a `play_cut` for one take: clip times, speeds, and `raised_until`. The render fails if it leaves a gap, speeds up speech, drops a spoken line or overruns the slot.
 - **Artwork** is not in the repo. Pass the folder that holds the listing images (Drive: `Jandal.ai/Images`) with `--art-dir` or `DEMO_ART_DIR`.
 
 ```sh
@@ -92,18 +93,20 @@ python3 scripts/demo_edit.py --layout play --clips <dir> --out <dir>/play.mp4 --
     --art-dir <Images folder> --music <track.mp3>
 ```
 
-### Recording record (22 Dec 2026): shot P02 still to record
+### Recording record (22 Dec 2026)
 
 - **Build:** debug app on the S23U, E-4B on GPU. Commit `a250030f3`, versionCode 100077, APK SHA-256 `1e51db96b00b4c313dfa9ffc58d467d567a46b79ab08a562dbfb015dfc051d06`. Its app code differs from v0.1.28 in one change: it lacks #2927 (Data & Privacy Summary screen), which no shot opens.
-- **Takes:** P03: 1 (used). P04: 2 (take 2 used). P05: 1 (used). P02: 5, all failed, so there is no final cut yet.
-- **P02:** the wake word worked in all five tries; the command did not.
-  - Takes 1 and 2 used `demo_s02_bananas`. Android native heard "Step" and "Steph" instead of "Stick". That clip is a poor render: offline Whisper also hears "Steak" or "Stepped".
-  - Take 3 used the same clip with more treble and compression. The partial text was right, but the recogniser returned no match.
-  - Take 4 (same clip as take 3) and take 5 (`demo_s02_stick1`) ended with "Android speech recognition stopped responding": speech was detected, but no text came back. The cause is not known.
-  - `demo_s02_stick1` is another take of the same line in the same voice. Whisper hears it correctly in 10 of 10 simulated rooms, so `shots.json` now names it. It has not yet worked on the phone.
+- **Takes:** P02: 8 (take 8 used). P03: 1 (used). P04: 2 (take 2 used). P05: 1 (used).
+- **P02 failures:**
+  - Takes 1 to 3 used `demo_s02_bananas`, a poor render of the line: Android native heard "Step" and "Steph", then the right text but no final result. `shots.json` now uses `demo_s02_stick1`, another take of the same line in the same voice.
+  - Takes 4 and 5 ended with "Android speech recognition stopped responding".
+  - Takes 6 and 7 missed the wake word. In take 7 the room was noisy, by the app's own event journal.
+- **For a retake:** restart Jandal first, so that Automatic uses its offline speech model, and start when the room is quiet.
+- **P02 cut:** `play_cut` in `shots.json` sets the cut for take 8. The phone sits raised while the voice bar at the bottom of its screen matters, then slides down to the result. While the words are still arriving, the live text briefly reads "grocery line"; the final text is right.
+- **Jandal's reply** is not in the soundtrack of any shot. None was logged for P02.
 - **Status bar:** the edit crops it out of the phone frame, because the raw clips show notification icons.
 - **Music:** "Optimistic Electronic Music - Air Light" by Sonican, Pixabay Content License, ID 266982.
-- **Not in the repo:** clips, manifest, music and artwork.
+- **Not in the repo:** video, clips, manifest, music and artwork.
 
 ## Feature catalogue (mini videos, follow-up issue)
 

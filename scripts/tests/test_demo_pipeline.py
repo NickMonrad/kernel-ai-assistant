@@ -782,6 +782,19 @@ class PlayPlanTest(unittest.TestCase):
         self.assertGreater(bar * 2316 / h, 105)  # the S23U status bar, with its notification icons
         self.assertIn(f"crop={w}:{edit.PH - edit.PHONE_Y}:0:{bar},", edit.play_segment_filter([1080, 2316], 0.0)(1.0))
 
+    def test_play_cut_is_checked_and_only_for_its_take(self):
+        shot = {"id": "P02", "slot_s": 3, "play_cut": {"take": 8, "segments": [[1, 2, 1], [2, 12, 10]]}}
+        take = {"take": 8, "lead_in_s": 0.5}
+        self.assertEqual(edit.play_cut(shot, take, [(0.5, 1.5)]),
+                         [edit.Segment(1.0, 2.0, 1.0), edit.Segment(2.0, 12.0, 10.0)])
+        self.assertIsNone(edit.play_cut(shot, {**take, "take": 9}))
+        self.assertIsNone(edit.play_cut({"id": "P03", "slot_s": 3}, take))
+        with self.assertRaisesRegex(edit.EditError, "speeds up speech"):
+            edit.play_cut(shot, take, [(1.0, 2.0)])
+        for bad, why in (([[1, 2, 1], [3, 4, 1]], "without gaps"), ([[1, 9, 1]], "the slot is")):
+            with self.assertRaisesRegex(edit.EditError, why):
+                edit.play_cut({**shot, "play_cut": {"take": 8, "segments": bad}}, take)
+
     def test_intro_still_requires_an_end_card(self):
         with unittest.mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             edit.main(["--clips", "/nonexistent", "--out", "/nonexistent/x.mp4"])
@@ -827,6 +840,19 @@ class PlayRenderTest(unittest.TestCase):
                 return raw[:3]
             self.assertGreater(pixel(5, edit.PHONE_X + 300, 500)[2], 200)  # the recording fills the phone window
             self.assertLess(pixel(5, 1000, 300)[2], 100)                   # and not the background beside it
+
+            # A raised phone shows its last rows until the cut point, then slides back down.
+            clip = tmp / "split.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=270x580:r=30:d=9", "-vf",
+                            "drawbox=y=520:h=60:c=red:t=fill", "-pix_fmt", "yuv420p", str(clip)], check=True)
+            shot = {**next(s for s in data["shots"] if s["id"] == "P03"), "slot_s": 3,
+                    "play_cut": {"take": 1, "raised_until": 2, "segments": [[1, 4, 1]]}}
+            out, _ = edit.render_play_shot(clip, shot, take, art, tmp, edit.find_font(None), 2.0, [])
+            self.assertGreater(pixel(0.5, edit.PHONE_X + 300, 1000)[0], 200)
+            self.assertGreater(pixel(2.5, edit.PHONE_X + 300, 1000)[2], 200)
+            early = edit.Sound(tmp / "x.wav", 0.4, 0.5, "input")  # starts before the cut does
+            with self.assertRaisesRegex(edit.EditError, "leaves out 1 spoken"):
+                edit.render_play_shot(clip, shot, take, art, tmp, edit.find_font(None), 2.0, [early])
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")

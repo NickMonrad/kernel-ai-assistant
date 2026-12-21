@@ -812,6 +812,7 @@ PW, PH = 1920, 1080
 # stays readable when Play shows the video small.
 PHONE_X, PHONE_Y, PHONE_W = 1056, 64, 760  # the recorded screen, inside the bezel
 PHONE_RADIUS, BEZEL = 56, 16
+PHONE_SLIDE = 0.3  # seconds a raised phone takes to come down
 STATUS_BAR = 0.048  # top share of the recording left out: the phone's own notification icons and clock
 COLUMN_X, COLUMN_W = 110, 860  # caption column
 PLAY_BACKGROUND = "hero-background-16x9.png"
@@ -853,14 +854,38 @@ def phone_scale(clip_size: list[int]) -> tuple[int, int]:
     return PHONE_W, round(PHONE_W * clip_size[1] / clip_size[0] / 2) * 2
 
 
-def play_segment_filter(clip_size: list[int], offset: float):
+def play_cut(shot: dict, take: dict, keep_real: list[tuple[float, float]] | None = None) -> list[Segment] | None:
+    """The hand-made cut in ``shot["play_cut"]`` for this take, or None to plan it automatically.
+
+    Its ``segments`` are ``[clip start, clip end, speed]`` without gaps, so nothing is dropped in
+    the middle of a take. Speech must be at real speed, and any faster segment gets the marker.
+    """
+    cut = shot.get("play_cut")
+    if not cut or cut["take"] != take["take"]:
+        return None
+    segments = [Segment(float(a), float(b), float(speed)) for a, b, speed in cut["segments"]]
+    lead = float(take["lead_in_s"])
+    for i, seg in enumerate(segments):
+        if seg.src_end <= seg.src_start or seg.speed < 1 or (i and seg.src_start != segments[i - 1].src_end):
+            raise EditError(f"{shot['id']}: play_cut segments must run forward without gaps, at speed 1 or more")
+        if seg.speed > 1 and any(lead + a < seg.src_end - 0.001 and lead + b > seg.src_start + 0.001
+                                 for a, b in keep_real or []):
+            raise EditError(f"{shot['id']}: play_cut speeds up speech")
+    total = sum(seg.out_len for seg in segments)
+    if total > float(shot["slot_s"]) + 0.001:
+        raise EditError(f"{shot['id']}: play_cut is {total:.2f} s; the slot is {float(shot['slot_s']):.1f} s")
+    return segments
+
+
+def play_segment_filter(clip_size: list[int], offset: float, whole: bool = False):
     """Retiming filter that crops the scaled recording to the part of the phone in frame.
 
     ``offset`` is 0 for the top of the screen (just under the status bar) and 1 for the bottom.
+    ``whole`` keeps everything under the status bar, for a phone that slides.
     """
     w, h = phone_scale(clip_size)
     bar = round(h * STATUS_BAR)
-    visible = min(h - bar, PH - PHONE_Y)
+    visible = h - bar if whole else min(h - bar, PH - PHONE_Y)
 
     def build(speed: float, pad: float = 0.0) -> str:
         tpad = f"tpad=stop_mode=clone:stop_duration={pad}," if pad > 0 else ""
@@ -934,8 +959,8 @@ def phone_frame(img, screen_h: int) -> None:
     """Draw the phone body and cut a rounded, transparent window for the recording."""
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
     x0, y0, x1, y1 = PHONE_X, PHONE_Y, PHONE_X + PHONE_W, PHONE_Y + screen_h
-    if y1 >= PH:
-        y1 = PH + 2 * PHONE_RADIUS  # runs off the bottom: no lower corners
+    if y1 >= img.height:
+        y1 = img.height + 2 * PHONE_RADIUS  # runs off the bottom: no lower corners
     body = [x0 - BEZEL, y0 - BEZEL, x1 + BEZEL, y1 + BEZEL]
     shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rounded_rectangle([body[0] - 4, body[1] + 12, body[2] + 12, body[3] + 16],
@@ -946,6 +971,19 @@ def phone_frame(img, screen_h: int) -> None:
     window = Image.new("L", img.size, 0)
     ImageDraw.Draw(window).rounded_rectangle([x0, y0, x1 - 1, y1 - 1], PHONE_RADIUS, fill=255)
     img.putalpha(ImageChops.subtract(img.getchannel("A"), window))
+
+
+def phone_layers(screen_h: int, frame: Path, mask: Path) -> int:
+    """Write the phone body on its own, and the rounded mask for its screen. Returns how far the
+    phone must move up for the bottom of its screen to show."""
+    from PIL import Image, ImageDraw
+    body = Image.new("RGBA", (PW, PHONE_Y + screen_h + 80), (0, 0, 0, 0))
+    phone_frame(body, screen_h)
+    body.save(frame)
+    window = Image.new("L", (PHONE_W, screen_h), 0)
+    ImageDraw.Draw(window).rounded_rectangle([0, 0, PHONE_W - 1, screen_h - 1], PHONE_RADIUS, fill=255)
+    window.save(mask)
+    return max(0, PHONE_Y + screen_h + 40 - PH)
 
 
 def play_marker(factor: int, symbol_font: Path, out: Path) -> Path:
@@ -1036,11 +1074,16 @@ def render_play_shot(clip: Path, shot: dict, take: dict, art_dir: Path, work: Pa
         raise EditError(f"{sid}: no clip size in the manifest; re-record it")
     # Spoken input plays at real speed. Jandal's reply may run on while the screen moves.
     keep_real = [(s.t, s.t + s.seconds) for s in sounds if s.kind == "input"]
-    segments = fit_to_slot(take, slot, max_wait, keep_real)
+    cut = play_cut(shot, take, keep_real)
+    segments = cut or fit_to_slot(take, slot, max_wait, keep_real)
+    # Clip time until which the phone sits raised, so the voice bar at the bottom of its screen shows.
+    raised_until = shot["play_cut"].get("raised_until") if cut else None
     size = take["clip_size"]
     files, lengths = render_segments(clip, sid, segments, [], work,
-                                     play_segment_filter(size, float(shot.get("view", 0.0))))
+                                     play_segment_filter(size, float(shot.get("view", 0.0)), raised_until is not None))
     placed = place_sounds(sounds, segments, float(take["lead_in_s"]), lengths)
+    if len(placed) < len(sounds):
+        raise EditError(f"{sid}: the cut leaves out {len(sounds) - len(placed)} spoken line(s)")
     over = max((at + s.seconds for s, at in placed), default=0.0) - slot
     if over > 0:
         raise EditError(f"{sid}: speech runs {over:.2f} s past its {slot:.1f} s slot")
@@ -1051,14 +1094,32 @@ def render_play_shot(clip: Path, shot: dict, take: dict, art_dir: Path, work: Pa
     canvas = play_canvas(art_dir, shot.get("background", PLAY_BACKGROUND))
     play_caption(canvas, shot, art_dir, font)
     h = phone_scale(size)[1]
-    phone_frame(canvas, h - round(h * STATUS_BAR))
+    screen_h = h - round(h * STATUS_BAR)
     frame = work / f"{sid}_frame.png"
-    canvas.save(frame)
-    inputs = ["-i", str(joined), "-loop", "1", "-framerate", str(FPS), "-i", str(frame)]
-    graph = [f"[0:v]tpad=stop_mode=clone:stop_duration={slot},pad={PW}:{PH}:{PHONE_X}:{PHONE_Y}:color=black[s]",
-             "[s][1:v]overlay=0:0:shortest=1[v1]"]
+    still = ["-loop", "1", "-framerate", str(FPS), "-i"]
+    inputs = ["-i", str(joined), *still, str(frame)]
+    if raised_until is None:
+        phone_frame(canvas, screen_h)
+        canvas.save(frame)
+        graph = [f"[0:v]tpad=stop_mode=clone:stop_duration={slot},pad={PW}:{PH}:{PHONE_X}:{PHONE_Y}:color=black[s]",
+                 "[s][1:v]overlay=0:0:shortest=1[v1]"]
+        first_marker = 2
+    else:
+        canvas.save(frame)
+        body, mask = work / f"{sid}_phone.png", work / f"{sid}_mask.png"
+        lift = phone_layers(screen_h, body, mask)
+        down = out_time(segments, float(raised_until), lengths)
+        if down is None:
+            raise EditError(f"{sid}: raised_until is outside the cut")
+        ease = f"clip((t-{down})/{PHONE_SLIDE},0,1)"
+        y = f"-{lift}*(1-{ease}*{ease}*(3-2*{ease}))"
+        inputs += [*still, str(mask), *still, str(body)]
+        graph = [f"[0:v]tpad=stop_mode=clone:stop_duration={slot},format=yuva444p[r]", "[2:v]format=gray[m]",
+                 "[r][m]alphamerge[s]", f"[1:v][s]overlay=x={PHONE_X}:y='{PHONE_Y}+{y}':shortest=1[p]",
+                 f"[p][3:v]overlay=x=0:y='{y}':shortest=1[v1]"]
+        first_marker = 4
     last, windows = "v1", marker_windows(segments)
-    for i, (start, end, factor) in enumerate(windows, start=2):
+    for i, (start, end, factor) in enumerate(windows, start=first_marker):
         inputs += ["-loop", "1", "-framerate", str(FPS), "-i",
                    str(play_marker(factor, font, work / f"{sid}_marker{i}.png"))]
         graph.append(f"[{last}][{i}:v]overlay=0:0:shortest=1:enable='between(t,{start},{end})'[v{i}]")
