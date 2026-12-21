@@ -66,13 +66,14 @@ class LegalPrivacySurfaceTest {
     }
 
     @Test
-    fun dataPrivacyScreenIdentifiesItsOwnerAndMissingContent() {
+    fun dataPrivacyScreenShowsSummaryAndPolicyLink() {
         composeRule.setContent {
             MaterialTheme {
                 DataPrivacySummaryScreen(onBack = {})
             }
         }
-        composeRule.onNodeWithText("Data & Privacy Summary content is owned by issue #1260 and is not yet available.").assertIsDisplayed()
+        composeRule.onNodeWithText("On your phone").assertIsDisplayed()
+        composeRule.onNodeWithText("Open full Privacy Policy").assertExists()
     }
 
     @Test
