@@ -154,7 +154,7 @@ The local command above remains the alternative to publishing from GitHub.
 
 ### Publish from GitHub
 
-`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option. Moving a built release along the path (internal → production) and controlling the production rollout is a separate workflow, **Play promote** (`.github/workflows/play-promote.yml`), described in [Promote a release](#promote-a-release-play-promoteyml). The release path no longer includes closed testing (`alpha`): the `alpha` upload above is kept for compatibility only and is not part of the release path.
+`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, runs only from `dev` (internal track) or `main` (internal or alpha), refuses any other ref or track in the `Require a release ref and track` job, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option. Moving a built release along the path (internal → production) and controlling the production rollout is a separate workflow, **Play promote** (`.github/workflows/play-promote.yml`), described in [Promote a release](#promote-a-release-play-promoteyml). The release path no longer includes closed testing (`alpha`): the `alpha` upload above is kept for compatibility only and is not part of the release path.
 
 #### One-time setup
 
@@ -197,17 +197,17 @@ Configure **Settings › Environments › New environment › `play-internal`**:
 | Required reviewers | None |
 | Wait timer | 5 minutes, so a run started by mistake can be cancelled before it gets the secrets |
 | Allow administrators to bypass configured protection rules | Off |
-| Deployment branches and tags | **Selected branches and tags**, `main` only |
+| Deployment branches and tags | **Selected branches and tags**, `dev` and `main` only (exactly these two). The play-release workflow does not run the environment check; `scripts/release/play_environment_check.sh play-internal` does, and it refuses any other list |
 
 Environment secrets can't be shared between environments, so add the same five secrets to `play-internal`, using the same commands as above with `--env play-internal`, and the three short ones in **Settings › Environments › play-internal › Environment secrets**. Until they exist, internal runs stop at **Check required secrets** without uploading anything.
 
-Trade-off: internal runs (including `bundle_only` runs, whose track defaults to `internal`) need no approval. `main` requires a pull request but no approving review, so anyone with write access can merge a change, start an internal run and, after the 5-minute wait timer, run that code with the upload keystore and Play service-account secrets. That is enough to publish an internal build, create a public GitHub pre-release, build a signed `bundle_only` AAB, or copy the credentials. The service account can release to every testing track, so the `play-release` reviewer protects alpha only while the workflow on `main` is unchanged. The workflow has no `pull_request` trigger and refuses refs other than `main`.
+Trade-off: internal runs (including `bundle_only` runs, whose track defaults to `internal`) need no approval. `dev` and `main` require a pull request but no approving review, so anyone with write access can merge a change, start an internal run and, after the 5-minute wait timer, run that code with the upload keystore and Play service-account secrets. That is enough to publish an internal build, create a public GitHub pre-release, build a signed `bundle_only` AAB, or copy the credentials. The service account can release to every testing track, so the `play-release` reviewer protects alpha only while the workflow on `dev` and `main` is unchanged. The workflow has no `pull_request` trigger. It accepts `dev` with the internal track only, and `main` with internal or alpha; every other pair is refused.
 
 Write access is currently limited to the owner's two accounts; review this if a collaborator is added.
 
 #### Release steps
 
-Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build straight to **production**, with **Play promote** (see [Promote a release](#promote-a-release-play-promoteyml)). Closed testing (`alpha`) is not on the release path; its upload stays for compatibility only.
+Candidates are built from `dev`; hotfixes from `main` (see [Branches: dev, main and hotfixes](play-store/production-runbook.md#branches-dev-main-and-hotfixes)). Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build straight to **production**, with **Play promote** (see [Promote a release](#promote-a-release-play-promoteyml)). Closed testing (`alpha`) is not on the release path; its upload stays for compatibility only.
 
 | Track | Google review | Testers |
 |---|---|---|
@@ -216,19 +216,19 @@ Every build goes to **internal testing** first. The owner smoke tests it there, 
 | Production (`production`) | Google review applies; the rollout is staged (start at 0.1, raise, complete or halt) | All users, through the rollout |
 | Closed testing (`alpha`) | Not on the release path. Kept for compatibility only | Email lists or the testers' Google Group |
 
-1. Update `app/src/main/play/release-notes/en-AU/default.txt` and merge it to `main`. The run builds the `main` commit current when it is started, so the notes must be merged first.
-2. **Actions › Play release › Run workflow**: leave **Use workflow from** on `main`, keep the track on `internal`, tick **github_release**, then **Run workflow**. Any other branch fails in the `Require main` job without requesting approval.
+1. Update `app/src/main/play/release-notes/en-AU/default.txt` and merge it to the branch you will build from: `dev` for a candidate, `main` for a hotfix. The run builds the head of the selected branch when it starts, so the notes must be merged first.
+2. **Actions › Play release › Run workflow**: set **Use workflow from** to `dev` (candidate) or `main` (hotfix), keep the track on `internal`, tick **github_release**, then **Run workflow**. Any other ref, or `alpha` from `dev`, fails in the `Require a release ref and track` job without requesting approval.
 3. Open the run. For **alpha**, `Publish to Play` waits for review; choose **Review deployments**, tick `play-release`, then **Approve and deploy**. The job receives the secrets only after this approval. For **internal**, the job waits for the `play-internal` wait timer instead (cancel the run within it to stop the upload).
 4. The job builds and signs the AAB, rejects it if unsigned (`verifyReleaseBundleForPlayUpload`), uploads it to internal testing with the next Play `versionCode`, and removes the credentials. With **github_release** ticked, the same Gradle run also builds the signed release APK (`:app:assembleRelease`, ordered before the upload) and publishes it as a GitHub **pre-release** (see below), which Obtainium and the Latest badge ignore. If the APK build fails, nothing is uploaded to Play.
 5. **Smoke test:** the owner updates from the Play internal-testing link and checks the build on a real phone. The GitHub pre-release is public and downloadable, but Obtainium doesn't offer it, so non-Play testers don't get it unless someone points them at it.
-6. **Promote to production:** after the smoke test passes, run **Play promote** with `action=promote-production` and the internal build's `version_code`, using the rollout options in the table below (see [Promote a release](#promote-a-release-play-promoteyml)). It moves the same build to production without rebuilding it. The same steps can be done by hand in Play Console under **Internal testing › Promote release › Production**. Closed testing (`alpha`) and open testing (`beta`) are not on the release path.
+6. **Promote to production:** after the smoke test passes, run **Play promote** with `action=promote-production` and the internal build's `version_code`, using the rollout options in the table below (see [Promote a release](#promote-a-release-play-promoteyml)). It moves the same build to production without rebuilding it. The same steps can be done by hand in Play Console under **Internal testing › Promote release › Production**. Once the release is live, move the candidate's commit to `main` (runbook, Branches, section 3). Closed testing (`alpha`) and open testing (`beta`) are not on the release path.
 7. **Publish the GitHub APK:** turn the pre-release into the full, Latest release so GitHub and Obtainium testers get it:
 
    ```bash
    gh release edit v0.1.<versionCode> --prerelease=false --latest
    ```
 
-8. If the smoke test fails, don't promote. Delete the pre-release and its tag (`gh release delete v0.1.<versionCode> --cleanup-tag`), fix it on `main`, and start again from step 1; the next upload gets a new `versionCode`.
+8. If the smoke test fails, don't promote. Delete the pre-release and its tag (`gh release delete v0.1.<versionCode> --cleanup-tag`), fix it on `dev` (current build) or `main` (hotfix), and start again from step 1; the next upload gets a new `versionCode`.
 
 Choosing `alpha` in the workflow uploads straight to closed testing, skipping the smoke test, and always publishes the GitHub APK as a full, Latest release. Testers who opted into internal testing, including the owner, only receive internal-track builds, so they won't get a build uploaded straight to `alpha`. Keep that for when the owner explicitly wants to skip internal testing. Build 6 (0.1.6) went this way, before this process was written down.
 
@@ -238,7 +238,7 @@ The workflow decodes the keystore and writes the signing properties file and ser
 
 The step-by-step production runbook (staged rollout, halt criteria, hotfixes, release notes and declaration checks) is in [docs/play-store/production-runbook.md](play-store/production-runbook.md). Start with its **First live use** checklist.
 
-**Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow.
+**Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow. The promoted versionCode may have been built from a `dev` commit: promotion checks the versionCode and its track in Play, never the source branch, so that is expected. The branch rules for moving the candidate's commit to `main` are in [Branches: dev, main and hotfixes](play-store/production-runbook.md#branches-dev-main-and-hotfixes).
 
 The only allowed path is **internal → production** (owner decision, 21 Dec 2026). Each step is a separate dispatch with its own approval. No step uses closed testing (`alpha`) or open testing (`beta`).
 
@@ -410,7 +410,7 @@ Obtainium cannot install over a Play-installed copy (different signature), so us
 - Keep the locally generated upload keystore outside the checkout; retain encrypted backups, including one offline, and store passwords separately in a password manager.
 - Never pass passwords in command-line arguments or Gradle `-P`/`-D` properties. Gradle reads them only from a signing properties file: the ignored local `keystore.properties` (owner read/write only), or the owner-only temporary file the Play release workflow writes and deletes.
 - Play Console credentials and service-account keys remain outside the repository. The promote workflow holds no key: it signs in with Workload Identity Federation (see [Keyless sign-in](#keyless-sign-in-workload-identity-federation)).
-- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow stores no key: it signs in with Workload Identity Federation, and runs through `play-production` (required reviewer) for every action, including halt.
+- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `dev` (internal track only) or `main`, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow stores no key: it signs in with Workload Identity Federation, and runs through `play-production` (required reviewer) for every action, including halt.
 
 ## Versioning Convention
 

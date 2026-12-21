@@ -317,14 +317,18 @@ def classify(wt, ctx):
     oids = [p.get("headRefOid") or "" for p in prs]
     if not all(oids):
         return keep("gh-error", "PR has no head SHA")
+    # Integration branches: main (production) always; dev (the next build) once it exists.
+    bases = ["origin/main"]
+    if sh(["git", "-C", path, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/dev"])[0] == 0:
+        bases.append("origin/dev")
     rc, out, err = sh(["git", "-C", path, "rev-list", "--count", wt["head"],
-                       "--not", "origin/main", *oids])
+                       "--not", *bases, *oids])
     if rc != 0:
-        return keep("git-error", "cannot compare with origin/main or the PR head: "
+        return keep("git-error", f"cannot compare with {' or '.join(bases)} or the PR head: "
                     + err.strip()[:120])
     unpushed = int(out.strip() or 0)
     if unpushed:
-        return keep("unpushed", f"{unpushed} commit(s) not on origin/main or the PR head")
+        return keep("unpushed", f"{unpushed} commit(s) not on {' or '.join(bases)} or the PR head")
 
     why_extra = " (-N suffix confirmed by SHA)" if row.get("suffix") else ""
     row.update(cls="REMOVABLE", why="done-pr",
