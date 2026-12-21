@@ -18,10 +18,10 @@ Pick the worker per .omp/AGENTS.md, "Usage rules (agents and reviews)" (owner, 1
 
 | Work | `model` | Notes |
 |---|---|---|
-| Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (Claude Haiku 5.5) | The default for Claude Code subagent work. |
-| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (Claude Opus 5.5) | Reviews are read-only. Fixes from a review go back to the agent that owns the PR, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
+| Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (latest Claude Haiku) | The default for Claude Code subagent work. |
+| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (latest Claude Opus) | Reviews are read-only. Fixes from a review go back to the agent that owns the PR, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
 
-Never use Haiku 4.5 or older. Never use Fable for subagents unless the owner asks.
+Use the latest released version of each model; never Haiku 4.5 or older. Never use Fable for subagents unless the owner asks.
 Don't use `subagent_type: "fork"` for delegated work: a fork ignores `model` and runs on the coordinator's model.
 
 **Isolation.**
@@ -64,7 +64,7 @@ Re-review: <no | yes: previous findings with IDs; scope = those findings plus co
 Risks from the coordinator: <one per line, PR-specific>.
 Gates: <gate names from the key below that the diff touches>.
 
-Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. Run as Claude Opus 5.5 with high thinking; if you cannot confirm that, say so under Not verified. Check every claim against a primary source (code file:line, AOSP or platform docs, CI logs) and cite it.
+Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. Run as the latest Claude Opus with high thinking. State the model ID you ran as, and put anything you cannot confirm under Not verified. Check every claim against a primary source (code file:line, AOSP or platform docs, CI logs) and cite it.
 
 Report three axes separately:
 1. Standards: apply .docs/agents/review-checklist.md and each matching section of .docs/agents/review-gates.md.

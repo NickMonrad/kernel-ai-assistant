@@ -53,7 +53,7 @@ Usage is limited. Follow these on every Jandal session and worker.
 
 ### Workers
 - For smaller work, use Paseo agents on the local Qwen4 model (`omp/llama.cpp/Qwen4-35B-A3B-UD-Q4_K_XL`; free; at most 2 at a time) first.
-- Use Claude Code Haiku 5.5 subagents (the jandal-worker agent) when both Qwen4 slots are busy, for work Qwen4 can't do, or after Qwen4 stalls twice on the same task.
+- Use Claude Code Haiku subagents (the jandal-worker agent) when both Qwen4 slots are busy, for work Qwen4 can't do, or after Qwen4 stalls twice on the same task.
 - Opus only for reviews, design and hard debugging. No Haiku-only reviews.
 - Fixes after a review go back to the agent that owns the PR. The coordinator coordinates and verifies, and does not make the fixes.
 
