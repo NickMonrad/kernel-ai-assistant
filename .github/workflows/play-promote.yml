@@ -1,26 +1,26 @@
 name: Play promote
 
 # Promotes an existing Play release between tracks without rebuilding or re-signing it:
-# internal -> beta, and beta -> production (with staged rollout control). Alpha is not on this path.
+# internal -> production (with staged rollout control). Closed (alpha) and open (beta) testing are not on
+# this path (owner decision, 21 Dec 2026).
 # The same build moves through each track. A read-only pre-check reads Play's state and refuses a
 # versionCode that is not on the source track (gradle-play-publisher 4.1.1 does not check it).
 #
 # Credentials: none stored. The promote job authenticates keylessly with Workload Identity Federation
 # (OIDC token from GitHub, exchanged by google-github-actions/auth). Nothing in this workflow reads
-# PLAY_SERVICE_ACCOUNT_JSON. The job runs in `play-release` for promote-beta and in `play-production`
-# (required reviewer) for every production action, including halt. A dry run has no environment.
+# PLAY_SERVICE_ACCOUNT_JSON. The job runs in `play-production` (required reviewer) for every action,
+# including halt. A dry run has no environment.
 # Setup and the dispatch table: docs/PLAY_RELEASE_BUILD.md ("Promote a release").
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'What to do. promote-beta: internal -> beta. promote-production: beta -> production (staged or full). rollout-raise / rollout-complete / rollout-halt: change the production rollout (also how to resume a halted rollout).'
+        description: 'What to do. promote-production: internal -> production (staged or full). rollout-raise / rollout-complete / rollout-halt: change the production rollout (also how to resume a halted rollout).'
         type: choice
         required: true
-        default: promote-beta
+        default: promote-production
         options:
-          - promote-beta
           - promote-production
           - rollout-raise
           - rollout-complete
@@ -117,7 +117,7 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
           ROLLOUT: ${{ inputs.rollout }}
           USER_FRACTION: ${{ inputs.user_fraction }}
-          EXPECTED_ENV: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+          EXPECTED_ENV: play-production
         run: |
           set -euo pipefail
           ARGS=("$ACTION" "$VERSION_CODE" "$USER_FRACTION")
@@ -141,7 +141,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
-          ENVIRONMENT_NAME: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+          ENVIRONMENT_NAME: play-production
         run: bash scripts/release/play_environment_check.sh "$ENVIRONMENT_NAME"
 
       - name: Summary
@@ -182,7 +182,7 @@ jobs:
     needs: plan
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.action == 'promote-beta' && 'play-release' || 'play-production' }}
+    environment: play-production
     # Shares the release group with play-release.yml, so a promotion never overlaps an upload.
     # cancel-in-progress is false: a run that is already promoting is never cut short. Cancel stale runs
     # waiting for approval by hand; an urgent halt can always be done in Play Console.

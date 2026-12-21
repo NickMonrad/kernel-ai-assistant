@@ -76,7 +76,7 @@ def fail(msg):
 src = load(from_path)
 prod = load(prod_path)
 
-if action in ("promote-beta", "promote-production"):
+if action == "promote-production":
     top = highest(src)
     if top != vc:
         fail(f"versionCode {vc} is not the highest on the source track (highest is {top}). Refusing to promote.")

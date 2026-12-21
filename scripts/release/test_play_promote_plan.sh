@@ -32,21 +32,21 @@ expect_refused() {
   echo "ok: refused $label"
 }
 
-expect_ok "promote-beta maps internal to beta" "promote_track=beta" promote-beta 42
-expect_ok "promote-beta is full release" "release_status=completed" promote-beta 42
+expect_ok "internal to production is allowed" "from_track=internal" promote-production 42 0.1
+expect_ok "internal to production targets production" "promote_track=production" promote-production 42 0.1
+expect_refused "internal to beta is refused (promote-beta retired)" promote-beta 42
 expect_ok "promote-production starts at fraction" "release_status=inProgress" promote-production 42 0.1
-expect_ok "promote-production from beta" "from_track=beta" promote-production 42 0.1
 expect_ok "rollout-raise keeps production" "promote_track=production" rollout-raise 42 0.5
 expect_ok "rollout-complete is completed" "release_status=completed" rollout-complete 42
 expect_ok "rollout-halt is halted" "release_status=halted" rollout-halt 42
 expect_ok "production steps use play-production" "environment=play-production" rollout-halt 42
-expect_ok "beta step uses play-release" "environment=play-release" promote-beta 42
+expect_ok "production promotion uses play-production" "environment=play-production" promote-production 42 0.1
 
 # Step-order guard: skips and the retired alpha track are refused.
-expect_refused "internal to production (skip beta)" promote-production-from-internal 42 0.1
+expect_refused "unknown action name" promote-production-from-beta 42 0.1
 expect_refused "internal to alpha (retired path)" promote-alpha 42
 expect_refused "unknown action" upload 42
-expect_refused "beta to beta" promote-beta-again 42
+expect_refused "beta to beta (no such action)" promote-beta-again 42
 expect_refused "promote-beta with a fraction" promote-beta 42 0.1
 expect_refused "rollout-complete with a fraction" rollout-complete 42 0.5
 expect_refused "rollout-halt with a fraction" rollout-halt 42 0.5
@@ -58,7 +58,7 @@ expect_ok "promote-production full goes to 100%" "release_status=completed" prom
 expect_ok "promote-production full is production track" "promote_track=production" promote-production 42 "" full
 expect_refused "promote-production full with a fraction" promote-production 42 0.1 full
 expect_refused "promote-production unknown rollout" promote-production 42 0.1 half
-expect_refused "rollout given to promote-beta" promote-beta 42 "" full
+expect_refused "rollout given to retired promote-beta" promote-beta 42 "" full
 expect_refused "promote-production fraction 0" promote-production 42 0
 expect_refused "promote-production fraction 1" promote-production 42 1
 expect_refused "rollout-raise fraction above 1" rollout-raise 42 1.5
@@ -66,12 +66,12 @@ expect_refused "fraction without leading 0" rollout-raise 42 .5
 expect_refused "fraction not a number" rollout-raise 42 abc
 
 # versionCode guard.
-expect_refused "versionCode missing" promote-beta
-expect_refused "versionCode zero" promote-beta 0
-expect_refused "versionCode with letters" promote-beta 12a
-expect_refused "versionCode with leading zero" promote-beta 012
-expect_refused "versionCode above Play limit" promote-beta 2100000001
-expect_refused "too many arguments" promote-beta 42 0.1 extra
+expect_refused "versionCode missing" promote-production
+expect_refused "versionCode zero" promote-production 0
+expect_refused "versionCode with letters" promote-production 12a
+expect_refused "versionCode with leading zero" promote-production 012
+expect_refused "versionCode above Play limit" promote-production 2100000001
+expect_refused "too many arguments" promote-production 42 0.1 extra
 
 # ── Read-only pre-check (play_promote_precheck.sh): fixture JSON, no network ──
 precheck="$here/play_promote_precheck.sh"
@@ -121,13 +121,13 @@ expect_check() {
   echo "ok: precheck $want $label"
 }
 
-expect_check ok "promote-beta when the source track's highest code matches" promote-beta 42 "" "$fx/internal.json"
-expect_check refused "promote-beta when the code is not the highest on internal" promote-beta 41 "" "$fx/internal.json"
-expect_check refused "promote-beta when the code is absent from internal" promote-beta 99 "" "$fx/internal.json"
-expect_check ok "promote-beta with two codes in one release (highest is the top code)" promote-beta 44 "" "$fx/internal_mixed.json"
-expect_check ok "promote-production from beta, nothing running" promote-production 40 0.1 "$fx/beta.json" "$fx/prod_empty.json"
-expect_check refused "promote-production while a production rollout is inProgress" promote-production 40 0.1 "$fx/beta.json" "$fx/prod_running.json"
-expect_check refused "promote-production when the code is not the highest on beta" promote-production 40 0.1 "$fx/beta_two.json" "$fx/prod_empty.json"
+expect_check ok "promote-production when the source track's highest code matches" promote-production 42 0.1 "$fx/internal.json" "$fx/prod_empty.json"
+expect_check refused "promote-production when the code is not the highest on internal" promote-production 41 0.1 "$fx/internal.json" "$fx/prod_empty.json"
+expect_check refused "promote-production when the code is absent from internal" promote-production 99 0.1 "$fx/internal.json" "$fx/prod_empty.json"
+expect_check ok "promote-production with two codes in one release (highest is the top code)" promote-production 44 0.1 "$fx/internal_mixed.json" "$fx/prod_empty.json"
+expect_check refused "promote-production with a code only on beta (not on internal)" promote-production 40 0.1 "$fx/internal.json" "$fx/prod_empty.json"
+expect_check refused "promote-production while a production rollout is inProgress" promote-production 42 0.1 "$fx/internal.json" "$fx/prod_running.json"
+expect_check refused "retired promote-beta from internal" promote-beta 42 "" "$fx/internal.json"
 expect_check ok "rollout-raise 0.1 to 0.5 on the inProgress release" rollout-raise 40 0.5 "$fx/prod_rollout.json"
 expect_check ok "rollout-raise to the same fraction" rollout-raise 40 0.1 "$fx/prod_rollout.json"
 expect_check refused "rollout-raise lowering the fraction" rollout-raise 40 0.05 "$fx/prod_rollout.json"
@@ -135,10 +135,10 @@ expect_check refused "rollout-raise for a code not on production" rollout-raise 
 expect_check ok "rollout-raise resumes a halted release at or above its fraction" rollout-raise 40 0.5 "$fx/prod_halted.json"
 expect_check ok "rollout-complete on an inProgress release" rollout-complete 40 "" "$fx/prod_rollout.json"
 expect_check ok "rollout-complete resumes a halted release" rollout-complete 40 "" "$fx/prod_halted.json"
-expect_check refused "full rollout when production already has a release" promote-production 40 "" "$fx/beta.json" "$fx/prod_completed.json" full
-expect_check refused "full rollout when production has a running rollout" promote-production 40 "" "$fx/beta.json" "$fx/prod_running.json" full
-expect_check ok "full rollout allowed on an empty production track (first release)" promote-production 40 "" "$fx/beta.json" "$fx/prod_empty.json" full
-expect_check refused "full rollout when the code is not the highest on beta" promote-production 40 "" "$fx/beta_two.json" "$fx/prod_empty.json" full
+expect_check refused "full rollout when production already has a release" promote-production 42 "" "$fx/internal.json" "$fx/prod_completed.json" full
+expect_check refused "full rollout when production has a running rollout" promote-production 42 "" "$fx/internal.json" "$fx/prod_running.json" full
+expect_check ok "full rollout allowed on an empty production track (first release)" promote-production 42 "" "$fx/internal.json" "$fx/prod_empty.json" full
+expect_check refused "full rollout when the code is not the highest on internal" promote-production 41 "" "$fx/internal.json" "$fx/prod_empty.json" full
 expect_check refused "rollout-complete on an already completed release" rollout-complete 40 "" "$fx/prod_completed.json"
 expect_check ok "rollout-halt on an inProgress release" rollout-halt 40 "" "$fx/prod_rollout.json"
 expect_check refused "rollout-halt on a halted release" rollout-halt 40 "" "$fx/prod_halted.json"
@@ -191,14 +191,14 @@ run_main() { # <label> <want ok|refused> <env...> -- <args...>
 }
 
 precheck_script="$precheck"
-run_main "promote-beta, highest code, opens and deletes the edit" ok \
-  PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 42
-run_main "promote-beta, not highest, edit still deleted" refused \
-  PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 41
+run_main "promote-production, highest on internal, opens and deletes the edit" ok \
+  PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-production 42
+run_main "promote-production, not highest, edit still deleted" refused \
+  PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-production 41
 run_main "no access token: refused before any call" refused \
-  env -u PLAY_ACCESS_TOKEN bash "$precheck_script" promote-beta 42
+  env -u PLAY_ACCESS_TOKEN bash "$precheck_script" promote-production 42
 run_main "HTTP 500 reading a track: refused with ::error::" refused \
-  FAKE_HTTP_FAIL=tracks PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-beta 42
+  FAKE_HTTP_FAIL=tracks PLAY_ACCESS_TOKEN=t bash "$precheck_script" promote-production 42
 
 # ── Approval-environment check (play_environment_check.sh): fixture JSON and a stub API ──
 envcheck="$here/play_environment_check.sh"

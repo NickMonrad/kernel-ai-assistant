@@ -322,7 +322,7 @@ Owner setup, in Google Cloud project `jandal-play` (project number `784055224291
      --project=jandal-play --role=roles/iam.workloadIdentityUser \
      --member="principalSet://iam.googleapis.com/projects/784055224291/locations/global/workloadIdentityPools/github/attribute.repository/NickMonrad/kernel-ai-assistant"
    ```
-4. In **Play Console › Users and permissions**, invite `play-promote@jandal-play.iam.gserviceaccount.com` and grant it access to **Jandal AI** only, with the release permissions the promotions need: testing-track release for `promote-beta`, and production release for the production actions. Use the exact labels Play Console shows. Do not grant account-wide admin rights.
+4. In **Play Console › Users and permissions**, invite `play-promote@jandal-play.iam.gserviceaccount.com` and grant it access to **Jandal AI** only, with the release permissions the promotions need: read access to the internal track for the pre-check, and release to production for the production actions. Use the exact labels Play Console shows. Do not grant account-wide admin rights.
 5. Set the two repository variables (**Settings › Secrets and variables › Actions › Variables**):
 
    ```bash

@@ -69,7 +69,7 @@ Commands (dispatch from `main`, with the owner approving in `play-production`):
 ```bash
 # Start an update at 10%
 gh workflow run play-promote.yml --ref main \
-  -f action=promote-production -f version_code=<beta versionCode> \
+  -f action=promote-production -f version_code=<internal versionCode> \
   -f rollout=staged -f user_fraction= -f dry_run=false
 
 # Raise 10% -> 50%
