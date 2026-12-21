@@ -334,7 +334,7 @@ Owner setup, in Google Cloud project `jandal-play` (project number `784055224291
 
 Limits to know about:
 
-- The provider condition checks the repository, `main` and the workflow file. It does not name the GitHub environment. The `play-release` and `play-production` reviewer gates are enforced by GitHub before the promote job starts, not by Google.
+- The provider condition checks the repository, `main` and the workflow file. It does not name the GitHub environment. The `play-production` reviewer gate is enforced by GitHub before the promote job starts, not by Google.
 - The first live run is the first real test of the auth action's credentials file and of ADC in Gradle-play-publisher. Neither is exercised in CI without credentials. Check the **Authenticate to Google** and **Promote the release** steps on the first run.
 
 **Revoking access:** disable the provider (`gcloud iam workload-identity-pools providers update-oidc github-actions --project=jandal-play --location=global --workload-identity-pool=github --disabled`). Every promote sign-in stops at once. Re-enable with `--no-disabled`. For a permanent stop, also remove the `roles/iam.workloadIdentityUser` binding, and remove the user from Play Console.
