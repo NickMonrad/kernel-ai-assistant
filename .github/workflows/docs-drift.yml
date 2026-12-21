@@ -2,7 +2,7 @@ name: Docs Drift Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, main]
     types: [opened, synchronize, reopened, edited]
 
 jobs:
