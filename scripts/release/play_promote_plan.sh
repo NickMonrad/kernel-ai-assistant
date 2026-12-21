@@ -3,9 +3,8 @@
 #
 # Usage: play_promote_plan.sh <action> <version_code> [user_fraction] [rollout]
 #
-# Actions (the only legal steps on the release path internal -> beta -> production):
-#   promote-beta        internal -> beta, full release            (environment play-release)
-#   promote-production  beta -> production                         (environment play-production)
+# Actions (the only legal steps on the release path internal -> production, owner decision 21 Dec 2026):
+#   promote-production  internal -> production                     (environment play-production)
 #                         rollout=staged (default): staged rollout, user_fraction defaults to 0.1
 #                         rollout=full: first production release straight to 100%
 #   rollout-raise       production: raise an in-progress rollout   (environment play-production)
@@ -17,7 +16,7 @@
 set -euo pipefail
 
 usage() {
-  echo "::error::usage: $0 <promote-beta|promote-production|rollout-raise|rollout-complete|rollout-halt> <version_code> [user_fraction] [rollout]" >&2
+  echo "::error::usage: $0 <promote-production|rollout-raise|rollout-complete|rollout-halt> <version_code> [user_fraction] [rollout]" >&2
 }
 
 fail() {
@@ -61,9 +60,8 @@ forbid_rollout() {
 
 case "$action" in
   promote-beta)
-    forbid_fraction; forbid_rollout
-    from_track=internal; promote_track=beta; release_status=completed
-    environment=play-release
+    # Retired (owner decision, 21 Dec 2026): the release path is internal -> production.
+    fail "promote-beta is retired. The release path is internal -> production. Use promote-production from the internal track."
     ;;
   promote-production)
     case "$rollout" in
@@ -80,7 +78,7 @@ case "$action" in
         ;;
       *) fail "rollout must be 'staged' or 'full' (got '$rollout')" ;;
     esac
-    from_track=beta; promote_track=production
+    from_track=internal; promote_track=production
     environment=play-production
     ;;
   rollout-raise)
@@ -100,8 +98,8 @@ case "$action" in
     environment=play-production
     ;;
   *)
-    # Anything else, including skips such as internal -> production or alpha, is refused.
-    fail "unknown or disallowed action '$action'. Allowed: promote-beta, promote-production, rollout-raise, rollout-complete, rollout-halt. The path is internal -> beta -> production; no other step is allowed."
+    # Anything else, including alpha and beta, is refused.
+    fail "unknown or disallowed action '$action'. Allowed: promote-production, rollout-raise, rollout-complete, rollout-halt. The path is internal -> production; closed (alpha) and open (beta) testing are not sources or targets."
     ;;
 esac
 
