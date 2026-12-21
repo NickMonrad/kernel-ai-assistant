@@ -154,7 +154,7 @@ The local command above remains the alternative to publishing from GitHub.
 
 ### Publish from GitHub
 
-`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option. Moving a built release along the path (internal → beta → production) and controlling the production rollout is a separate workflow, **Play promote** (`.github/workflows/play-promote.yml`), described in [Promote a release](#promote-a-release-play-promoteyml). The release path no longer includes closed testing (`alpha`): the `alpha` upload above is kept for compatibility only and is not part of the release path.
+`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option. Moving a built release along the path (internal → production) and controlling the production rollout is a separate workflow, **Play promote** (`.github/workflows/play-promote.yml`), described in [Promote a release](#promote-a-release-play-promoteyml). The release path no longer includes closed testing (`alpha`): the `alpha` upload above is kept for compatibility only and is not part of the release path.
 
 #### One-time setup
 
@@ -238,7 +238,7 @@ The workflow decodes the keystore and writes the signing properties file and ser
 
 The step-by-step production runbook (staged rollout, halt criteria, hotfixes, release notes and declaration checks) is in [docs/play-store/production-runbook.md](play-store/production-runbook.md). Start with its **First live use** checklist.
 
-**Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches beta and production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow.
+**Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow.
 
 The only allowed path is **internal → production** (owner decision, 21 Dec 2026). Each step is a separate dispatch with its own approval. No step uses closed testing (`alpha`) or open testing (`beta`).
 
@@ -277,8 +277,8 @@ Gradle also refuses the task unless `GITHUB_WORKFLOW_REF` names `play-promote.ym
 
 The promote job runs one Gradle task, `:app:promoteReleaseArtifact`, with these flags (names checked against the plugin's 4.1.1 classes and its `--help` output):
 
-- `--from-track` (`internal`, `beta` or `production`)
-- `--promote-track` (`beta`, `production`, or the same track for a rollout change)
+- `--from-track` (`internal` or `production`)
+- `--promote-track` (`production` only, the same track for a rollout change)
 - `--release-status` (`completed`, `inProgress` or `halted`)
 - `--user-fraction` (only with `inProgress`)
 - `--version-code`
@@ -410,7 +410,7 @@ Obtainium cannot install over a Play-installed copy (different signature), so us
 - Keep the locally generated upload keystore outside the checkout; retain encrypted backups, including one offline, and store passwords separately in a password manager.
 - Never pass passwords in command-line arguments or Gradle `-P`/`-D` properties. Gradle reads them only from a signing properties file: the ignored local `keystore.properties` (owner read/write only), or the owner-only temporary file the Play release workflow writes and deletes.
 - Play Console credentials and service-account keys remain outside the repository. The promote workflow holds no key: it signs in with Workload Identity Federation (see [Keyless sign-in](#keyless-sign-in-workload-identity-federation)).
-- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow stores no key: it signs in with Workload Identity Federation, and runs through `play-release` for internal → beta and `play-production` (required reviewer) for every production action, including halt.
+- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal. The Play promote workflow stores no key: it signs in with Workload Identity Federation, and runs through `play-production` (required reviewer) for every action, including halt.
 
 ## Versioning Convention
 

@@ -80,12 +80,14 @@ if action == "promote-production":
     top = highest(src)
     if top != vc:
         fail(f"versionCode {vc} is not the highest on the source track (highest is {top}). Refusing to promote.")
-    if action == "promote-production":
-        if rollout == "full" and highest(prod) is not None:
-            fail("A full rollout is only for the first production release. Production already has a release; use a staged rollout.")
-        running = [r for r in releases(prod) if r.get("status") == "inProgress"]
-        if running:
-            fail("A production rollout is already in progress. Finish it (rollout-complete) or halt it before starting another.")
+    if rollout == "full" and highest(prod) is not None:
+        fail("A full rollout is only for the first production release. Production already has a release; use a staged rollout.")
+    ptop = highest(prod)
+    if ptop is not None and vc <= ptop:
+        fail(f"versionCode {vc} is not above production's highest ({ptop}). Refusing to promote it again.")
+    running = [r for r in releases(prod) if r.get("status") == "inProgress"]
+    if running:
+        fail("A production rollout is already in progress. Finish it (rollout-complete) or halt it before starting another.")
     print(f"precheck ok: {action} of versionCode {vc} ({rollout}) matches the source track")
     sys.exit(0)
 

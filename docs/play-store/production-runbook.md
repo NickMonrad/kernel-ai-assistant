@@ -4,7 +4,7 @@ This runbook covers the first production release of Jandal AI and every update a
 workflows described in [Play Store Release Build Guide](../PLAY_RELEASE_BUILD.md). Read that guide
 first for building, uploading and the `play-release` and `play-promote` workflows.
 
-Owner decisions (17 Dec 2026) are fixed. This runbook records them. Change them only with the owner.
+Owner decisions (17 and 21 Dec 2026) are fixed. This runbook records them. Change them only with the owner.
 
 ## 1. Promotion path
 
@@ -38,13 +38,13 @@ Do these in order. Do not skip a step.
 2. **Dry run of play-promote.yml.** Dispatch with `dry_run=true` (the default). Check that the plan in the
    run summary is what you expect. Then rerun with `dry_run=false` only for the step you mean to take.
 3. **Owner smoke test first.** Do not start a promote step until the owner's smoke test of the internal build passes.
+4. **promote-production, first release only.** Run `action=promote-production`, `rollout=full`, with the
+   internal build's versionCode. The `full` option is accepted only while production has no release. After
+   that it is refused.
    A 403 on the branch-policy read during this step means the job token lacks permission, not that the
    environment is set up wrong. The check fails closed, so nothing is approved. The plan job already has
    `actions: read`, the scope GitHub documents for the environment endpoints. Check that block before
    changing the environment.
-4. **promote-production, first release only.** Run `action=promote-production`, `rollout=full`, with the
-   internal build's versionCode. The `full` option is accepted only while production has no release. After
-   that it is refused.
 
 Before step 4, confirm the **Keyless sign-in** steps in the first run (see
 [Keyless sign-in](../PLAY_RELEASE_BUILD.md#keyless-sign-in-workload-identity-federation)). The first live

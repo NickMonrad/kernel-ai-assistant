@@ -144,6 +144,14 @@ expect_check ok "rollout-halt on an inProgress release" rollout-halt 40 "" "$fx/
 expect_check refused "rollout-halt on a halted release" rollout-halt 40 "" "$fx/prod_halted.json"
 expect_check refused "rollout-halt on a completed release" rollout-halt 40 "" "$fx/prod_completed.json"
 
+cat > "$fx/prod_same.json" <<'JSON'
+{"releases":[{"status":"completed","versionCodes":["42"]}]}
+JSON
+
+expect_check refused "promote-production when production already has the same code" promote-production 42 0.1 "$fx/internal.json" "$fx/prod_same.json"
+expect_check ok "promote-production when production has only a lower code" promote-production 42 0.1 "$fx/internal.json" "$fx/prod_completed.json"
+expect_check ok "rollout-raise of the production code is not blocked by the same-code guard" rollout-raise 40 0.5 "$fx/prod_rollout.json"
+
 # ── Pre-check main(): HTTP flow against a stub curl (no network) ──
 stub="$fx/bin"; mkdir -p "$stub"
 cat > "$stub/curl" <<'STUB'
