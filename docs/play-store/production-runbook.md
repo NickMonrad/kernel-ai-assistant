@@ -200,24 +200,30 @@ For urgent hotfixes, halt first, then ship the fix (section 6). For anything els
 
 ## Branches: dev, main and hotfixes
 
+Run `bash` first. Every command block in this section is bash; zsh and fish read comments and `<(...)` differently.
+
+**Live** means the release is rolling out to any fraction of production users, including a staged rollout at 1%.
+
 Owner decision (22 Dec 2026, Option A). `main` must match the release users run, so a hotfix cut from `main` never carries next-build code.
 
 - `dev` holds the next build. Branch from `origin/dev` and PR into `dev`.
 - Candidates are built from `dev` and uploaded to internal. Nothing else is uploaded from `dev`.
 - `main` holds what production runs. A candidate's exact commit reaches `main` only after Google has approved it and it is live. Hotfixes go to `main`. Site and privacy-policy changes go to `main` between releases (they deploy from `main`), followed by a merge back.
-- Freeze: from a candidate's upload until its promotion, `dev` takes only fixes for the current build.
+- Freeze: from a candidate's upload until the candidate reaches `main`, `dev` takes only fixes for the current build.
 - Both branches are protected. Direct pushes are blocked, so every change goes through a PR with green CI. Promotion and merge-back PRs use a **merge commit**, never squash or rebase, so the candidate commit stays in `main`'s history unchanged.
 - Do not cut a hotfix while a promotion PR is open. Merge the promotion PR first, so a hotfix branch carries the released code.
 
-Closing keywords: GitHub closes issues from a PR only when it merges into the default branch. `dev` becomes the default branch (repository settings, step 4), so `Closes #N` in a merge-back PR into `dev` closes the issue. A hotfix PR into `main` does not close it. Close those issues by hand, or put `Closes #N` in the merge-back PR.
+Closing keywords: GitHub closes issues from a PR only when it merges into the default branch. `dev` becomes the default branch (the owner's repository settings steps in the PR body), so `Closes #N` in a merge-back PR into `dev` closes the issue. A hotfix PR into `main` does not close it. Close those issues by hand, or put `Closes #N` in the merge-back PR.
 
 ### 1. Build and upload a candidate
 
 ```bash
 git fetch origin
-C=$(git rev-parse origin/dev)                 # the candidate commit; keep it
+# the candidate commit; keep it
+C=$(git rev-parse origin/dev)
 echo "candidate: $C"
-git show "$C:app/src/main/play/release-notes/en-AU/default.txt"   # check the notes on dev before the run
+# check the notes on dev before the run
+git show "${C}:app/src/main/play/release-notes/en-AU/default.txt"
 gh workflow run play-release.yml --ref dev -f track=internal -f github_release=true
 ```
 
@@ -225,7 +231,7 @@ Confirm the run built `C`: `gh run list --workflow play-release.yml --limit 1 --
 
 ### 2. Smoke test, then Play promote, then Google
 
-1. The owner smoke-tests the internal build (see section 6 for a hotfix; the Room check there applies to a candidate too).
+1. The owner smoke-tests the internal build. Install a candidate over the previous build without uninstalling, so the migration is tested. For a hotfix, see section 5, including its Room check.
 2. **Play promote** moves the build to production (`promote-production`, runbook sections 2 and 3).
 3. Google approves and the release is live. Only now go to step 3.
 
@@ -237,17 +243,20 @@ Do not touch `main` before this. If Google rejects the build, `main` stays as it
 C=<candidate commit from step 1>
 VC=<versionCode>
 git fetch origin
-git merge-base --is-ancestor origin/main "$C" \
-  || { echo "main has commits C lacks: use 'A hotfix lands while a candidate is in internal'"; exit 1; }
-git branch "release/v0.1.$VC" "$C"
-git push origin "release/v0.1.$VC"
+# If this prints STOP, do not run the blocks below.
+if git merge-base --is-ancestor origin/main "$C"; then
+  git branch "release/v0.1.$VC" "$C"
+  git push origin "release/v0.1.$VC"
+else
+  echo "STOP: main has commits C lacks. Do not run the blocks below. Use 'A hotfix lands while a candidate is in internal' instead."
+fi
 ```
 
 Build the PR body. The router golden gate compares `main` with the candidate and refuses any changed golden row that the body does not name, so list them first:
 
 ```bash
 G=core/skills/src/sharedTest/resources/router/golden.jsonl
-ROWS=$(python3 scripts/router_golden_gate.py --base <(git show "origin/main:$G") --head <(git show "$C:$G") --pr-body /dev/null \
+ROWS=$(python3 scripts/router_golden_gate.py --base <(git show "origin/main:${G}") --head <(git show "${C}:${G}") --pr-body /dev/null \
   | sed -n 's/.*name these changes there: //p' | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' || true)
 BODY=$(mktemp -d)/promote-body.md
 {
@@ -284,25 +293,23 @@ git merge --no-ff origin/main -m "chore: merge main into dev after release 0.1.$
 If git reports a conflict, expect it only in `app/src/main/play/release-notes/en-AU/default.txt`. It happens when both `dev` (the next build's notes) and `main` (the hotfix's notes) changed that file since the last merge back. A promotion merge never conflicts, and a hotfix merge back is clean when only `main` changed the notes. Keep dev's side:
 
 ```bash
-git checkout --ours app/src/main/play/release-notes/en-AU/default.txt
-git add app/src/main/play/release-notes/en-AU/default.txt
-git commit --no-edit
+# Runs only when the notes file is in conflict; otherwise it does nothing.
+if git ls-files -u app/src/main/play/release-notes/en-AU/default.txt | grep -q .; then
+  git checkout --ours app/src/main/play/release-notes/en-AU/default.txt
+  git add app/src/main/play/release-notes/en-AU/default.txt
+  git commit --no-edit
+else
+  echo "No notes conflict: nothing to resolve."
+fi
 ```
 
-During a merge, `--ours` is `dev`. Any other conflicted file: resolve it by hand and say so in the PR. Then:
+During a merge, `--ours` is `dev`. Any other conflicted file: resolve it by hand and say so in the PR.
 
-```bash
-git push -u origin "chore/merge-main-into-dev-0.1.$VC"
-gh pr create --base dev --head "chore/merge-main-into-dev-0.1.$VC" --title "chore: merge main into dev after 0.1.$VC" --body-file "$BODY"
-gh pr checks <PR-number> --watch
-gh pr merge <PR-number> --merge --delete-branch
-```
-
-The golden gate also runs on this PR. If main changed any golden row that dev has not got, name those rows in the body, with the same command as section 3 but against `dev`:
+The golden gate also runs on this PR. If main changed any golden row that dev has not got, name those rows in the body. Build the body before the push. The command is the same as section 3, but it compares with `dev`:
 
 ```bash
 G=core/skills/src/sharedTest/resources/router/golden.jsonl
-ROWS=$(python3 scripts/router_golden_gate.py --base <(git show "origin/dev:$G") --head <(git show "HEAD:$G") --pr-body /dev/null \
+ROWS=$(python3 scripts/router_golden_gate.py --base <(git show "origin/dev:${G}") --head <(git show "HEAD:${G}") --pr-body /dev/null \
   | sed -n 's/.*name these changes there: //p' | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' || true)
 BODY=$(mktemp -d)/merge-back-body.md
 {
@@ -316,29 +323,40 @@ BODY=$(mktemp -d)/merge-back-body.md
 
 A hotfix merge back must carry `Closes #<issue>` (see the closing-keywords note above). A candidate merge back does not need it.
 
+Then push, open, check and merge:
+
+```bash
+git push -u origin "chore/merge-main-into-dev-0.1.$VC"
+gh pr create --base dev --head "chore/merge-main-into-dev-0.1.$VC" --title "chore: merge main into dev after 0.1.$VC" --body-file "$BODY"
+gh pr checks <PR-number> --watch
+gh pr merge <PR-number> --merge --delete-branch
+```
+
 ### 5. Hotfix (a fix for production, from main)
 
 1. Branch from `main`: `git fetch origin && git switch -c fix/<issue>-<short-name> origin/main`. Commit, then `gh pr create --base main` with `Closes #<issue>` in the body (it will not close the issue; see the note above). Review and CI as usual. Merge with a merge commit or squash, after `gh pr checks <PR-number> --watch`.
 2. Release from `main`: `gh workflow run play-release.yml --ref main -f track=internal -f github_release=true`.
-3. Smoke test. **Room check first:** if `dev` has a higher database version than `main`, a phone that has the candidate installed will crash on the hotfix, because installing an older schema is a downgrade. Check:
+3. Smoke test. **Room check first** (it applies only to a hotfix installed over a newer candidate): if `dev` has a higher database version than `main`, a phone that has the candidate installed will crash on the hotfix, because installing an older schema is a downgrade. Check:
    ```bash
    git show origin/main:core/memory/src/main/java/com/kernel/ai/core/memory/KernelDatabase.kt | grep -m1 "version = "
    git show origin/dev:core/memory/src/main/java/com/kernel/ai/core/memory/KernelDatabase.kt | grep -m1 "version = "
    ```
    If the numbers differ, the owner must **uninstall the internal build first. This deletes its local Jandal data** (chats, memories, downloaded models). Better: smoke-test the hotfix on a second phone, or move the data off first. Then continue.
-4. Promote with **Play promote**, staged as usual (runbook section 6). After Google approves and it is live, run "Merge main back into dev" (section 4) with the hotfix's versionCode. Put `Closes #<issue>` in that PR.
+4. Promote with **Play promote**, staged as usual (section 2). After Google approves and it is live, run "Merge main back into dev" (section 4) with the hotfix's versionCode. Put `Closes #<issue>` in that PR.
 
-### A hotfix lands while a candidate is in internal
+### A hotfix lands while a candidate is in internal or in Google review
+
+If the candidate is already submitted to production (in Google review or rolling out), halt or withdraw it first. The pre-check refuses a new production promotion while a rollout is in progress. The hotfix replaces the candidate.
 
 `C` cannot move to `main` by section 3, because `main` now has a commit `C` lacks. Promoting `C` by PR would put the hotfix into production untested with `C`. Do this instead:
 
 1. Ship the hotfix alone (section 5), through internal, the smoke test, production, and the merge back (section 4). `dev` then contains the hotfix.
-2. Cut a new candidate `C2` from `dev` with its own versionCode. Smoke test it, including the Room check for `C2`.
+2. Cut a new candidate `C2` from `dev` with its own versionCode. Smoke test it. Install `C2` over the previous build without uninstalling, so the migration is tested.
 3. Promote `C2` with section 3, using `C2` in place of `C`. `C` is discarded; its internal build is never promoted.
 
 ### Site and privacy-policy changes
 
-`site/` and `PRIVACY.md` deploy from `main` (publish-test-dashboard runs on a push to `main`). Between releases, open the change as a PR into `main` (docs only, no candidate needed), wait for CI, merge with a merge commit, then run the merge back (section 4). Do this for each such merge, so `dev` does not drift from `main`.
+`site/` and `PRIVACY.md` deploy from `main` (publish-test-dashboard runs on a push to `main`). Between releases, open the change as a PR into `main` (docs only, no candidate needed), wait for CI, merge with a merge commit, then run the merge back (section 4). Do this for each such merge, so `dev` does not drift from `main`. A site change has no versionCode: in section 4, use the branch `chore/merge-main-into-dev-site-<PR-number>` in place of `chore/merge-main-into-dev-0.1.$VC`, and title the PR "chore: merge main into dev after site change <PR-number>". The rest of section 4 is the same.
 
 ## Open items to check in Play Console
 
