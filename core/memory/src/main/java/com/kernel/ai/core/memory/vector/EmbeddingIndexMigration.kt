@@ -287,12 +287,14 @@ class EmbeddingIndexMigration @Inject constructor(
             rowTables.any { it.unvectorizedRowIds().isNotEmpty() }
         if (needsEmbedding && !embeddingReady()) return false
 
+        // A stray is removed only if its row is still absent now: the probe and the repairs can take minutes, and a row
+        // may have appeared at that id meanwhile (#2940 round 6).
         for ((access, drift) in memoryDrift) {
             if (drift.lost.isNotEmpty()) drift.lost.chunked(IN_LIST_CHUNK).forEach { access.markUnvectorized(it) }
-            drift.strays.forEach { dropVector(access.table, it) }
+            drift.strays.forEach { if (access.contentOf(it) == null) dropVector(access.table, it) }
         }
+        messageDrift.strays.forEach { if (messageEmbeddingDao.getByRowId(it) == null) dropVector(MESSAGE_TABLE, it) }
         failedMessageIds = repairMessageRows(messageDrift)
-        messageDrift.strays.forEach { dropVector(MESSAGE_TABLE, it) }
         repairUnvectorizedRows()
         integrityDone.set(true)
         Log.i(TAG, "Vector index integrity check finished")

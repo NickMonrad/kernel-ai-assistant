@@ -813,6 +813,27 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
+    fun `a row that appears during the probe at a stray's id keeps its vector`() = runTest {
+        // Regression for #2940 round 6: strays are re-checked just before removal, after a slow probe.
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).remove(2L)
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).add(88L)
+        vectors.getValue(EmbeddingIndexMigration.CORE_TABLE).add(77L)
+        onEmbed = { text ->
+            if (text == probeText) {
+                messageRowIds["message-88"] = 88L
+                coreRows = coreRows + CoreMemoryEntity(rowId = 77L, id = "core-77", content = "appeared", createdAt = 1L, lastAccessedAt = 1L, source = "user")
+            }
+        }
+
+        assertTrue(migration.awaitIntegrity())
+
+        assertTrue(88L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+        assertTrue(77L in vectors.getValue(EmbeddingIndexMigration.CORE_TABLE))
+        verify(exactly = 0) { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, 88L) }
+        verify(exactly = 0) { vectorStore.delete(EmbeddingIndexMigration.CORE_TABLE, 77L) }
+    }
+
+    @Test
     fun `a stray vector is removed without loading the model`() = runTest {
         // Regression for #2940 round 5: removing a stray needs no model, so no probe runs for it.
         vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).add(88L)
