@@ -1,3 +1,4 @@
+#include <string>
 #include <jni.h>
 #include <android/log.h>
 #include "sqlite3.h"
@@ -76,6 +77,9 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_exec(
 // ── upsert ───────────────────────────────────────────────────────────────────
 // sqlite-vec vec0 virtual tables do not support conflict-resolution clauses
 // (INSERT OR REPLACE), so we use DELETE + INSERT inside a savepoint instead.
+// Every path ends with the savepoint released: a failed write is rolled back to it and then released, so the outer
+// transaction is never left open (#2963). The error text is copied before any rollback, because the rollback changes
+// what sqlite3_errmsg reports. The connection is shared across threads only under the Kotlin lock (#2963).
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_kernel_ai_core_memory_vector_VectorStoreJni_upsert(
         JNIEnv* env, jobject, jlong handle, jstring jtable, jlong rowId, jfloatArray jembedding) {
@@ -85,42 +89,60 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_upsert(
     jsize dims = env->GetArrayLength(jembedding);
     jfloat* floats = env->GetFloatArrayElements(jembedding, nullptr);
 
-    sqlite3_exec(db, "SAVEPOINT vec_upsert", nullptr, nullptr, nullptr);
-
-    // Delete any existing row first (no-op if absent)
-    char del_sql[256];
-    snprintf(del_sql, sizeof(del_sql), "DELETE FROM %s WHERE rowid = ?", table);
-    sqlite3_stmt* del_stmt = nullptr;
-    if (sqlite3_prepare_v2(db, del_sql, -1, &del_stmt, nullptr) == SQLITE_OK) {
-        sqlite3_bind_int64(del_stmt, 1, rowId);
-        sqlite3_step(del_stmt);
-        sqlite3_finalize(del_stmt);
-    }
-
-    // Insert the new vector
-    char ins_sql[256];
-    snprintf(ins_sql, sizeof(ins_sql),
-             "INSERT INTO %s(rowid, embedding) VALUES (?, ?)", table);
-    sqlite3_stmt* stmt = nullptr;
-    int rc = sqlite3_prepare_v2(db, ins_sql, -1, &stmt, nullptr);
-    if (rc == SQLITE_OK) {
-        sqlite3_bind_int64(stmt, 1, rowId);
-        sqlite3_bind_blob(stmt, 2, floats, dims * sizeof(float), SQLITE_STATIC);
-        rc = sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
-    }
-
-    if (rc == SQLITE_DONE) {
-        sqlite3_exec(db, "RELEASE vec_upsert", nullptr, nullptr, nullptr);
+    std::string error;
+    int sp_rc = sqlite3_exec(db, "SAVEPOINT vec_upsert", nullptr, nullptr, nullptr);
+    if (sp_rc != SQLITE_OK) {
+        error = sqlite3_errmsg(db);
     } else {
-        sqlite3_exec(db, "ROLLBACK TO vec_upsert", nullptr, nullptr, nullptr);
+        // Delete any existing row first (no-op if absent)
+        char del_sql[256];
+        snprintf(del_sql, sizeof(del_sql), "DELETE FROM %s WHERE rowid = ?", table);
+        sqlite3_stmt* del_stmt = nullptr;
+        if (sqlite3_prepare_v2(db, del_sql, -1, &del_stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_int64(del_stmt, 1, rowId);
+            sqlite3_step(del_stmt);
+            sqlite3_finalize(del_stmt);
+        }
+
+        // Insert the new vector
+        char ins_sql[256];
+        snprintf(ins_sql, sizeof(ins_sql),
+                 "INSERT INTO %s(rowid, embedding) VALUES (?, ?)", table);
+        sqlite3_stmt* stmt = nullptr;
+        int rc = sqlite3_prepare_v2(db, ins_sql, -1, &stmt, nullptr);
+        if (rc == SQLITE_OK) {
+            sqlite3_bind_int64(stmt, 1, rowId);
+            sqlite3_bind_blob(stmt, 2, floats, dims * sizeof(float), SQLITE_STATIC);
+            rc = sqlite3_step(stmt);
+            sqlite3_finalize(stmt);
+        }
+
+        if (rc == SQLITE_DONE) {
+            int rel_rc = sqlite3_exec(db, "RELEASE vec_upsert", nullptr, nullptr, nullptr);
+            if (rel_rc != SQLITE_OK) {
+                error = sqlite3_errmsg(db);
+                // Release failed: undo the write and drop the savepoint so nothing is left open.
+                sqlite3_exec(db, "ROLLBACK TO vec_upsert", nullptr, nullptr, nullptr);
+                sqlite3_exec(db, "RELEASE vec_upsert", nullptr, nullptr, nullptr);
+            }
+        } else {
+            error = sqlite3_errmsg(db); // copied before the rollback
+            int back_rc = sqlite3_exec(db, "ROLLBACK TO vec_upsert", nullptr, nullptr, nullptr);
+            int rel_rc = sqlite3_exec(db, "RELEASE vec_upsert", nullptr, nullptr, nullptr);
+            if (error.empty()) error = "upsert failed";
+            if (back_rc != SQLITE_OK || rel_rc != SQLITE_OK) {
+                error += " (savepoint cleanup: ";
+                error += sqlite3_errmsg(db);
+                error += ")";
+            }
+        }
     }
 
     env->ReleaseFloatArrayElements(jembedding, floats, JNI_ABORT);
     env->ReleaseStringUTFChars(jtable, table);
 
-    if (rc != SQLITE_DONE) {
-        return env->NewStringUTF(sqlite3_errmsg(db));
+    if (!error.empty()) {
+        return env->NewStringUTF(error.c_str());
     }
     return nullptr;
 }
