@@ -737,5 +737,53 @@ class BatteryAndAppTest(unittest.TestCase):
         self.assertEqual(driver.read_app_version(""), {"version_code": None, "version_name": None})
 
 
+
+class RecallArgumentsTest(unittest.TestCase):
+    """Recall mode is started through the real parser. The phone call is faked, so nothing runs on a device."""
+
+    class _Reached(Exception):
+        pass
+
+    def _run_main(self, argv):
+        import unittest.mock as mock
+        with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
+                mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE-SERIAL"}), \
+                mock.patch.object(driver, "adb", side_effect=self._Reached()):
+            return driver.main()
+
+    def test_recall_mode_gets_past_argument_handling_with_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"),
+                    "--csv", os.path.join(tmp, "run.csv"), "--run-seed", "3001", "--end-turn", "3"]
+            with self.assertRaises(self._Reached):  # an AttributeError here is the bug this test guards against
+                self._run_main(argv)
+            self.assertTrue(os.path.isdir(os.path.join(tmp, "state")))
+
+    def test_state_dir_option_is_used_for_the_start_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = os.path.join(tmp, "elsewhere")
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"),
+                    "--csv", os.path.join(tmp, "run.csv"), "--run-seed", "3001", "--state-dir", state]
+            with self.assertRaises(self._Reached):
+                self._run_main(argv)
+            self.assertTrue(os.path.isdir(state))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "state")))
+
+    def test_every_args_attribute_used_is_defined_by_the_parser(self) -> None:
+        import ast
+        source = Path(driver.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        used = {n.attr for n in ast.walk(tree)
+                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "args"}
+        defined = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "add_argument":
+                for a in n.args:
+                    if isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value.startswith("--"):
+                        defined.add(a.value[2:].replace("-", "_"))
+                        break
+        self.assertEqual(sorted(used - defined), [], "args.X used but not defined by add_argument")
+
+
 if __name__ == "__main__":
     unittest.main()

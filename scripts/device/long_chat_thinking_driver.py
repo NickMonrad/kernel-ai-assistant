@@ -988,6 +988,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--mode", choices=("digits", "recall"), default="digits")
     ap.add_argument("--csv", help="recall mode: per-turn CSV (a score JSON is written next to it)")
+    ap.add_argument("--state-dir", default=None, help="recall mode: where start_state.json is kept (default: state/ next to --csv)")
     ap.add_argument("--recall-variant", choices=("prose", "digits"), default="prose")
     ap.add_argument("--model-label", default=None, help="recall mode: model name written to each row (not parsed from logs)")
     ap.add_argument("--start-turn", type=int, default=1, help="recall mode: first turn of this chunk (>1 types into the open chat)")
