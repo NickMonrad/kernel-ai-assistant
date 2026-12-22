@@ -56,6 +56,7 @@ class EmbeddingIndexMigration @Inject constructor(
     private val repairLock = Mutex()
     private val repairScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val repairRunning = AtomicBoolean(false)
+    @Volatile private var integrityJob: Job? = null
     @Volatile private var repairJob: Job? = null
     @Volatile private var retryNotBeforeMs = 0L
 
@@ -89,6 +90,18 @@ class EmbeddingIndexMigration @Inject constructor(
         }
         return finished && inspect() == State.CURRENT
     }
+
+    /** Waits for background work to finish. Tests and the startup worker use it; the chat path never does. */
+    internal suspend fun joinBackground() {
+        repairJob?.join()
+        integrityJob?.join()
+    }
+
+    /** Clock for the back-off, in elapsed-realtime milliseconds. Replaced in tests. */
+    internal var elapsedMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+    /** Placeholder for the once-per-process index integrity check (#2940). */
+    suspend fun awaitIntegrity(): Boolean = true
 
     private suspend fun inspect(): State = try {
         if (modelPreferences.getEmbeddingIndexIdentity() != INDEX_IDENTITY) return State.REBUILD

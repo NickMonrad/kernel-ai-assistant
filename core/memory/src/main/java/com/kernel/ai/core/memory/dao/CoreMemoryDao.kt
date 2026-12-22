@@ -58,23 +58,6 @@ interface CoreMemoryDao {
     @Query("SELECT COUNT(*) FROM core_memories")
     suspend fun count(): Int
 
-    @Query("SELECT rowId FROM core_memories ORDER BY lastAccessedAt ASC, accessCount ASC LIMIT :count")
-    suspend fun getOldestRowIds(count: Int): List<Long>
-
-    @Query("DELETE FROM core_memories WHERE rowId IN (:rowIds)")
-    suspend fun deleteByRowIds(rowIds: List<Long>)
-
-    /**
-     * Select the [count] oldest rowIds and delete those rows in one Room transaction, so the
-     * returned rowIds are exactly the rows removed. Callers use them to delete the vectors.
-     */
-    @Transaction
-    suspend fun getOldestRowIdsAndDelete(count: Int): List<Long> {
-        val rowIds = getOldestRowIds(count)
-        if (rowIds.isNotEmpty()) deleteByRowIds(rowIds)
-        return rowIds
-    }
-
     @Query("UPDATE core_memories SET accessCount = :accessCount, lastAccessedAt = :lastAccessedAt WHERE id = :id")
     suspend fun updateAccess(id: String, accessCount: Int, lastAccessedAt: Long)
 
@@ -122,4 +105,23 @@ interface CoreMemoryDao {
     /** True when at least one core memory row has a vector (#2940: tells a lost index from a fresh one). */
     @Query("SELECT EXISTS(SELECT 1 FROM core_memories WHERE vectorized = 1)")
     suspend fun hasVectorized(): Boolean
+
+    /** Every rowId in the table, whether or not it has a vector (#2940 integrity check). */
+    @Query("SELECT rowId FROM core_memories")
+    suspend fun getAllRowIds(): List<Long>
+
+    /** rowIds of the rows Room says have a vector (#2940 integrity check). */
+    @Query("SELECT rowId FROM core_memories WHERE vectorized = 1")
+    suspend fun getVectorizedRowIds(): List<Long>
+
+    @Query("UPDATE core_memories SET vectorized = 0 WHERE rowId IN (:rowIds)")
+    suspend fun markUnvectorizedByRowIds(rowIds: List<Long>)
+
+    /** Marks the row vectorized only if its text is still the text the vector was made from (#2940). Returns rows updated. */
+    @Query("UPDATE core_memories SET vectorized = 1 WHERE rowId = :rowId AND content = :content")
+    suspend fun markVectorizedIfContent(rowId: Long, content: String): Int
+
+    /** The row's current text, or null when the row is gone (#2940). */
+    @Query("SELECT content FROM core_memories WHERE rowId = :rowId")
+    suspend fun getContentByRowId(rowId: Long): String?
 }

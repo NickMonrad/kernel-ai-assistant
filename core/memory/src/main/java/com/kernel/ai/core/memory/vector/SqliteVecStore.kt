@@ -72,6 +72,12 @@ class SqliteVecStore @Inject constructor(
         return answer == 1
     }
 
+    override fun rowIds(tableName: String): Set<Long> {
+        val ids = synchronized(nativeLock) { VectorStoreJni.rowIds(handle, tableName) }
+        checkNotNull(ids) { "VectorStore rowid scan failed for $tableName" }
+        return ids.toHashSet()
+    }
+
     private fun execOrThrow(sql: String) {
         val failure = synchronized(nativeLock) { VectorStoreJni.exec(handle, sql) }
         failure?.let { error("VectorStore exec failed: $it\nSQL: $sql") }

@@ -192,7 +192,9 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_deleteRow(
 // Returns a flat double[] of [rowId0, dist0, rowId1, dist1, ...] pairs.
 extern "C" JNIEXPORT jdoubleArray JNICALL
 Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
-        JNIEnv* env, jobject, jlong handle, jstring jtable, jfloatArray jquery, jint k) {
+        JNIEnv* env, jobject, jlong handle, jstring jtable, jfloatArray jquery, jint requestedK) {
+    // Clamped: the result buffer is sized from k, and no caller asks for more than a few dozen (#2940).
+    const jint k = requestedK > 4096 ? 4096 : requestedK;
     auto* db = reinterpret_cast<sqlite3*>(handle);
     const char* table = env->GetStringUTFChars(jtable, nullptr);
 
@@ -253,5 +255,37 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_tableExists(
         sqlite3_finalize(stmt);
     }
     env->ReleaseStringUTFChars(jtable, table);
+    return result;
+}
+
+// ── rowids ───────────────────────────────────────────────────────────────────
+// Every rowid in a vec table, from a full scan (#2940 integrity check). Null when SQLite cannot read the table.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_kernel_ai_core_memory_vector_VectorStoreJni_rowIds(
+        JNIEnv* env, jobject, jlong handle, jstring jtable) {
+    auto* db = reinterpret_cast<sqlite3*>(handle);
+    if (!db) return nullptr;
+    const char* table = env->GetStringUTFChars(jtable, nullptr);
+
+    char sql[256];
+    snprintf(sql, sizeof(sql), "SELECT rowid FROM %s", table);
+    env->ReleaseStringUTFChars(jtable, table);
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return nullptr;
+    }
+    std::vector<jlong> ids;
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        ids.push_back(static_cast<jlong>(sqlite3_column_int64(stmt, 0)));
+    }
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) return nullptr;
+
+    jlongArray result = env->NewLongArray(static_cast<jsize>(ids.size()));
+    if (!ids.empty()) {
+        env->SetLongArrayRegion(result, 0, static_cast<jsize>(ids.size()), ids.data());
+    }
     return result;
 }

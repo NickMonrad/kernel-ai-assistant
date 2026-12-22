@@ -52,4 +52,11 @@ interface MessageEmbeddingDao {
     /** True when any message has an indexed vector row (#2940: tells a lost message index from a fresh one). */
     @Query("SELECT EXISTS(SELECT 1 FROM message_embeddings)")
     suspend fun hasAny(): Boolean
+
+    /** Every rowId in the message index (#2940 integrity check). */
+    @Query("SELECT rowId FROM message_embeddings")
+    suspend fun getAllRowIds(): List<Long>
+
+    @Query("DELETE FROM message_embeddings WHERE rowId IN (:rowIds)")
+    suspend fun deleteByRowIds(rowIds: List<Long>)
 }

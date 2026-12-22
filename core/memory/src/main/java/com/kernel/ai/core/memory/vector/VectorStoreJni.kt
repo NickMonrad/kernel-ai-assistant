@@ -34,6 +34,9 @@ internal object VectorStoreJni {
      */
     external fun tableExists(handle: Long, table: String): Int
 
+    /** Every rowid in [table], or null when SQLite cannot read it. */
+    external fun rowIds(handle: Long, table: String): LongArray?
+
     /**
      * Returns the k nearest neighbours as a flat [rowId0, dist0, rowId1, dist1, ...] DoubleArray.
      */
