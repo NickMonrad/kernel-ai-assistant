@@ -1,0 +1,741 @@
+#!/usr/bin/env python3
+"""Tests for the recall mode of scripts/device/long_chat_thinking_driver.py (#2878).
+
+Coverage:
+- facts: planted at 4, 6, 9, 14, 20, 27; the two old facts on fixed probe turns; seeded values and shapes
+- Scheduler: an adaptive fact is asked on the first free turn after the window passes its plant turn; older first when
+  two are due together; a fact still in the window is asked at the end; resume rebuilds the asked set and the window
+- simulated chunked runs on the real reset turns of run 2 (S21 and S23U): a resumed run matches an unbroken one
+- filler: no action, memory or question words; one FILLER_BANNED definition
+- parse_turn_log: opening and end counts, one-shot title replays ignored, RAG trace fields or not_run, passes,
+  hidden_decode_tokens_est, overflow markers, tool calls, memory saves, TTFT -1 as null
+- reader: thinking indicator makes the reply unread; a "Thinking" label is dropped, a reply starting with it is kept;
+  title and thinking panel never count; the Send button is matched exactly
+- recall: whole-token match, hedges with two codes or another run value fail
+- WindowTracker, tracker_from_rows, annotate_rows
+- summarise_run: in/out split, probe gaps, unread replies, not_run RAG turns, validity (opening count strict,
+  memory save, overflow, seed, duplicate or missing turns, generation, focus, tool call)
+- rag_joins: the fact's own message and an echo injected since the last reset, and "not_run" when a turn has no line
+- db_counts, battery_temp_c, hidden_decode_tokens_est, read_app_version
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT_DIR = HERE.parent
+sys.path.insert(0, str(SCRIPT_DIR / "device"))
+
+import long_chat_thinking_driver as driver  # noqa: E402
+
+PHONE_ACTION_WORDS = re.compile(r"\b(alarm|remind|reminder|call|message|text|list|timer|remember|save|note|send)\b", re.I)
+SAVE_TRIGGER_WORDS = re.compile(r"\b(keep|kept|keeping|remember|save|saved|note|mention|store|record|will not)\b", re.I)
+
+# Real resets from run 2 (turn -> kept turns), read from the saved CSVs of the old driver.
+# Read from the raw run-2 logs with parse_turn_log (replay reason proactiveReset; the title replay at turn 3 is excluded).
+RUN2_S21_RESETS = {11: 8, 17: 8, 24: 8, 30: 8, 36: 11}
+RUN2_S23U_RESETS = {8: 7, 12: 9, 16: 8, 19: 8, 22: 9, 25: 9, 29: 7, 34: 9, 38: 11}
+
+FULL_LOG = "\n".join([
+    "D/KernelOOM(1): native_tokens=3120 app_estimate=3051 next_turn_tokens=210 projected=3300 threshold=6144 proactive_reset=true",
+    "D/KernelAI(1): history_replay_selection reason=proactiveReset mode=TRIGGER tier=STANDARD budget=4096 kept=6 dropped=14",
+    "D/KernelOOM(1): turn_context native_tokens=3400 app_estimate=3390 window=8192",
+    "I/LiteRtInferenceEngine(1): LiteRT benchmark: init=1.2s, TTFT=0.85s, prefill=812 tokens @ 410.5 tokens/s, decode=40 tokens @ 18.2 tokens/s [backend=GPU]",
+    "I/LiteRtInferenceEngine(1): Generation complete: total=12345ms, TTFT=850ms, visibleChunks=40 [backend=GPU] thermal=0 tier=NORMAL headroom=0.91",
+    "D/LiteRtInferenceEngine(1): thinking_off_for_pass reason=lowRoom",
+])
+SEED = 2878
+
+
+def fact(key, seed=SEED):
+    return {f.key: f for f in driver.build_facts(seed)}[key]
+
+
+def simulate(resets, resume_at=None, total=40, seed=SEED):
+    """Turn decisions for a run whose window-changing replays happen at [resets] (turn -> kept). With resume_at, the run
+    stops after that turn and continues from rows only, the way a resumed chunk does."""
+    facts = driver.build_facts(seed)
+    rows = []
+    sched = driver.Scheduler(facts, total)
+    tracker = driver.WindowTracker()
+    for turn in range(1, total + 1):
+        if resume_at and turn == resume_at + 1:
+            asked = {r["fact"]: int(r["turn"]) for r in rows if r["kind"] == "probe"}
+            sched = driver.Scheduler(facts, total, asked=asked)
+            tracker = driver.tracker_from_rows(rows)
+        kind, key, reason = sched.decide(turn, tracker.first)
+        if kind == "probe":
+            sched.asked[key] = turn
+        kept = resets.get(turn)
+        tracker.update(turn, kept is not None, kept)
+        plant = {f.key: f.plant_turn for f in facts}
+        rows.append({
+            "turn": str(turn), "kind": kind, "fact": key or "", "probe_reason": reason or "",
+            "probe_gap": str(turn - plant[key]) if kind == "probe" else "",
+            "replay_reason": "proactiveReset" if kept is not None else "",
+            "replay_kept": "" if kept is None else str(kept),
+            "window_first_turn": "" if tracker.first is None else str(tracker.first),
+        })
+    return rows
+
+
+def decisions(rows):
+    return [(r["kind"], r["fact"], r["probe_reason"]) for r in rows]
+
+
+def clean_rows(seed=SEED, total=40, resets=None):
+    """A complete, valid run from the scheduler: every probe answered with its own value, nothing else logged."""
+    facts = {f.key: f for f in driver.build_facts(seed)}
+    rows = []
+    for row in simulate(resets or {}, total=total, seed=seed):
+        row.update({"run_seed": str(seed), "expected": "", "tool_calls": "", "focus_jandal": "True", "reply": "",
+                    "generation_logged": "True", "reset": "False", "reply_status": "ok"})
+        if row["kind"] == "probe":
+            row["expected"] = facts[row["fact"]].expected
+            row["reply"] = f"The answer is {facts[row['fact']].expected}."
+        elif row["kind"] in ("filler", "fact"):
+            row["reply"] = "Noted."
+        rows.append(row)
+    for i, row in enumerate(rows):  # end count per turn; each opening equals the previous end count
+        row["native_tokens"] = str(3000 + 10 * i)
+        row["opening_native_tokens"] = "" if i == 0 else str(3000 + 10 * (i - 1))
+    return rows
+
+
+def ui_xml(*nodes):
+    return "<hierarchy><node class=\"android.widget.FrameLayout\">" + "".join(nodes) + "</node></hierarchy>"
+
+
+def node(text="", cls="android.widget.TextView", top=0, bottom=40, rid="", desc="", clickable="false"):
+    return (f'<node text="{text}" class="{cls}" resource-id="{rid}" content-desc="{desc}" clickable="{clickable}" '
+            f'bounds="[0,{top}][1080,{bottom}]"/>')
+
+
+COMPOSER = node("", cls="android.widget.EditText", top=2000, bottom=2100)
+
+
+class FactLayoutTest(unittest.TestCase):
+    def test_plant_turns_and_old_facts_on_fixed_probe_turns(self) -> None:
+        facts = driver.build_facts(SEED)
+        self.assertEqual(sorted(f.plant_turn for f in facts), [4, 6, 9, 14, 20, 23])
+        self.assertEqual(fact("bench_rig").fixed_probe_turn, 32)
+        self.assertEqual(fact("shed_gate").fixed_probe_turn, 40)
+        for key in ("dry_run", "cold_room", "workshop_lead", "depot_cabinet"):
+            self.assertIsNone(fact(key).fixed_probe_turn, key)
+
+    def test_no_fact_before_turn_4(self) -> None:
+        self.assertGreaterEqual(min(f.plant_turn for f in driver.build_facts(SEED)), 4)
+
+    def test_each_plant_sentence_contains_its_expected_value(self) -> None:
+        for f in driver.build_facts(SEED):
+            self.assertIn(f.expected, f.sentence, f.key)
+
+    def test_values_keep_their_shapes_and_change_with_the_seed(self) -> None:
+        a = {f.key: f.expected for f in driver.build_facts(1001)}
+        b = {f.key: f.expected for f in driver.build_facts(1002)}
+        for key in a:
+            self.assertNotEqual(a[key], b[key], key)
+        for seed in (1, 2878, 99999):
+            v = {f.key: f.expected for f in driver.build_facts(seed)}
+            self.assertRegex(v["shed_gate"], r"^\d{4}$")
+            self.assertRegex(v["cold_room"], r"^2\.\d{2}$")
+            self.assertRegex(v["dry_run"], r"^[A-Za-z]+-(Dry|Trial|Pilot)$")
+            self.assertRegex(v["bench_rig"], r"^[A-Za-z]+ [A-Za-z]+$")
+            self.assertRegex(v["workshop_lead"], r"^[A-Za-z]+ [A-Za-z]+$")
+            self.assertRegex(v["depot_cabinet"], r"^\d{5}$")
+
+    def test_word_pool_does_not_overlap_filler(self) -> None:
+        filler_text = " ".join(driver.FILLER).lower()
+        for word in driver.WORD_POOL:
+            self.assertNotIn(word.lower(), filler_text, word)
+
+    def test_texts_are_input_safe(self) -> None:
+        for f in driver.build_facts(SEED):
+            driver.safe_input_text(f.sentence)
+            driver.safe_input_text(f.probe)
+        for turn in range(1, 41):
+            driver.safe_input_text(driver.filler_text(SEED, turn))
+
+
+class SchedulerTest(unittest.TestCase):
+    def test_s23u_resets_put_the_adaptive_facts_on_their_first_free_turns(self) -> None:
+        rows = simulate(RUN2_S23U_RESETS)
+        probes = {r["fact"]: (int(r["turn"]), int(r["probe_gap"]), r["probe_reason"]) for r in rows if r["kind"] == "probe"}
+        self.assertEqual(probes["dry_run"], (21, 12, "dropped"))
+        self.assertEqual(probes["cold_room"], (26, 12, "dropped"))
+        self.assertEqual(probes["workshop_lead"], (30, 10, "dropped"))
+        self.assertEqual(probes["depot_cabinet"], (35, 12, "dropped"))
+        self.assertEqual(probes["bench_rig"], (32, 28, "fixed"))
+        self.assertEqual(probes["shed_gate"], (40, 34, "fixed"))
+        self.assertEqual(len(probes), 6)
+
+    def test_s21_resets_pin_the_simulated_gaps(self) -> None:
+        rows = simulate(RUN2_S21_RESETS)
+        gaps = {r["fact"]: int(r["probe_gap"]) for r in rows if r["kind"] == "probe"}
+        self.assertEqual(gaps, {"dry_run": 16, "cold_room": 12, "workshop_lead": 11, "depot_cabinet": 14,
+                                "bench_rig": 28, "shed_gate": 34})
+
+    def test_useful_facts_on_run_two_resets_are_three_on_s21_and_four_on_s23u(self) -> None:
+        # Useful = asked after it left the window (dropped) and 8 to 15 turns after planting.
+        def useful(resets):
+            return sorted(r["fact"] for r in simulate(resets)
+                          if r["kind"] == "probe" and r["probe_reason"] == "dropped" and 8 <= int(r["probe_gap"]) <= 15)
+        self.assertEqual(useful(RUN2_S21_RESETS), ["cold_room", "depot_cabinet", "workshop_lead"])
+        self.assertEqual(useful(RUN2_S23U_RESETS), ["cold_room", "depot_cabinet", "dry_run", "workshop_lead"])
+
+    def test_facts_still_in_the_window_are_asked_when_the_turns_run_out(self) -> None:
+        rows = simulate({})  # no resets: nothing ever leaves the window, so the four adaptive facts are forced
+        probes = [r for r in rows if r["kind"] == "probe"]
+        self.assertEqual(len(probes), 6)
+        forced = [r for r in probes if r["probe_reason"] == "forced"]
+        self.assertEqual(len(forced), 4)
+        self.assertTrue(all(int(r["turn"]) <= 39 for r in forced))
+        self.assertEqual([r["probe_reason"] for r in probes if r["fact"] == "shed_gate"], ["fixed"])
+
+    def test_two_due_together_the_older_plant_goes_first(self) -> None:
+        facts = driver.build_facts(SEED)
+        sched = driver.Scheduler(facts)
+        # Window starts after turn 27: dry_run (9), cold_room (14), workshop_lead (20) and depot_cabinet (23) are all out.
+        kind, key, reason = sched.decide(30, 28)
+        self.assertEqual((kind, key, reason), ("probe", "dry_run", "dropped"))
+        sched.asked["dry_run"] = 30
+        self.assertEqual(sched.decide(31, 28)[1], "cold_room")
+
+    def test_a_due_fact_waits_on_a_fixed_or_plant_turn(self) -> None:
+        sched = driver.Scheduler(driver.build_facts(SEED))
+        self.assertEqual(sched.decide(20, 25)[0], "fact")  # plant turn wins
+        self.assertEqual(sched.decide(32, 25), ("probe", "bench_rig", "fixed"))  # fixed turn wins
+
+    def test_no_probe_before_a_fact_leaves_the_window(self) -> None:
+        sched = driver.Scheduler(driver.build_facts(SEED))
+        self.assertEqual(sched.decide(19, 9)[0], "filler")  # window starts at 9: dry_run (9) still in it
+        self.assertEqual(sched.decide(19, 10), ("probe", "dry_run", "dropped"))
+
+    def test_unknown_window_start_asks_nothing_adaptive(self) -> None:
+        self.assertEqual(driver.Scheduler(driver.build_facts(SEED)).decide(25, None)[0], "filler")
+
+    def test_resumed_run_matches_an_unbroken_run(self) -> None:
+        for resets in (RUN2_S21_RESETS, RUN2_S23U_RESETS):
+            for cut in (10, 20, 27):
+                self.assertEqual(decisions(simulate(resets)), decisions(simulate(resets, resume_at=cut)), cut)
+
+    def test_resume_rebuilds_the_asked_set_and_window(self) -> None:
+        full = simulate(RUN2_S23U_RESETS)
+        head = full[:27]  # rows 1..27 exist, as after a chunk ends
+        # Last window replay in rows 1..27 is turn 25 (kept 9): the window starts at 16, as in the unbroken run.
+        self.assertEqual(driver.tracker_from_rows(head).first, 16)
+        self.assertEqual(driver.tracker_from_rows(full[:27]).first, 16)
+        asked = {r["fact"]: int(r["turn"]) for r in head if r["kind"] == "probe"}
+        self.assertEqual(asked, {"dry_run": 21, "cold_room": 26})
+        self.assertEqual(driver.Scheduler(driver.build_facts(SEED), asked=asked).unasked()[0].key, "bench_rig")
+
+    def test_scheduler_never_probes_a_plant_turn(self) -> None:
+        for resets in (RUN2_S21_RESETS, RUN2_S23U_RESETS, {}):
+            rows = simulate(resets)
+            for r in rows:
+                if r["kind"] == "probe":
+                    self.assertNotIn(int(r["turn"]), driver.PLANT_TURNS)
+
+
+class FillerTest(unittest.TestCase):
+    def test_filler_has_no_phone_action_or_tool_trigger_words(self) -> None:
+        for text in driver.FILLER:
+            self.assertIsNone(driver.FILLER_BANNED.search(text), text)
+            self.assertIsNone(PHONE_ACTION_WORDS.search(text), text)
+
+    def test_filler_is_statements_not_questions_or_lookup_requests(self) -> None:
+        for text in driver.FILLER:
+            self.assertIsNone(driver.FILLER_QUESTION.search(text), text)
+
+    def test_question_rule_can_fail(self) -> None:
+        self.assertIsNotNone(driver.FILLER_QUESTION.search("Explain how a heat pump works."))
+
+    def test_no_wording_that_makes_the_model_call_save_memory(self) -> None:
+        for turn in range(1, 41):
+            self.assertIsNone(SAVE_TRIGGER_WORDS.search(driver.filler_text(SEED, turn)), turn)
+
+    def test_digits_variant_uses_digit_blocks(self) -> None:
+        text = driver.filler_text(SEED, 5, "digits", digits=50)
+        self.assertEqual(len(text), 50)
+        self.assertTrue(text.isdigit())
+
+    def test_filler_banned_is_defined_once(self) -> None:
+        source = (SCRIPT_DIR / "device" / "long_chat_thinking_driver.py").read_text(encoding="utf8")
+        self.assertEqual(source.count("FILLER_BANNED = re.compile("), 1)
+
+    def test_score_rows_helper_is_gone(self) -> None:
+        self.assertFalse(hasattr(driver, "score_rows"))
+
+
+class ParseTurnLogTest(unittest.TestCase):
+    def test_logged_fields_are_parsed(self) -> None:
+        f = driver.parse_turn_log(FULL_LOG)
+        self.assertEqual(f["native_tokens"], 3400)
+        self.assertEqual(f["opening_native_tokens"], 3120)
+        self.assertEqual(f["app_estimate"], 3390)
+        self.assertTrue(f["reset"])
+        self.assertEqual((f["replay_reason"], f["replay_kept"], f["replay_dropped"]), ("proactiveReset", 6, 14))
+        self.assertEqual(f["ttft_ms"], 850)
+        self.assertEqual(f["passes"], 1)
+        self.assertEqual(f["prefill_tokens"], 812)
+        self.assertEqual(f["decode_tps"], 18.2)
+        self.assertEqual(f["thermal_tier"], "NORMAL")
+        self.assertEqual(f["backend"], "GPU")
+        self.assertFalse(f["overflow"])
+        self.assertEqual(f["rag_status"], "not_run")
+
+    def test_title_and_full_prompt_replays_are_window_changes_like_any_other(self) -> None:
+        for reason, kept in (("titleGeneration", 2), ("fullPromptInstall", 0)):
+            log = f"I/KernelAI(1): history_replay_selection reason={reason} mode=RARE tier=FULL budget=3127 kept={kept} dropped=0"
+            f = driver.parse_turn_log(log)
+            self.assertEqual((f["replay_reason"], f["replay_kept"]), (reason, kept))
+
+    def test_a_window_replay_in_the_same_turn_as_a_title_replay_is_kept(self) -> None:
+        log = "\n".join([
+            "I/KernelAI(1): history_replay_selection reason=titleGeneration mode=RARE tier=FULL budget=3127 kept=2 dropped=0",
+            "I/KernelAI(1): history_replay_selection reason=proactiveReset mode=TRIGGER tier=FULL budget=1184 kept=8 dropped=15",
+        ])
+        f = driver.parse_turn_log(log)
+        self.assertEqual((f["replay_reason"], f["replay_kept"]), ("proactiveReset", 8))
+
+    def test_thinking_off_means_the_app_asked_for_it_off(self) -> None:
+        self.assertEqual(driver.parse_turn_log(FULL_LOG)["thinking"], "off")
+        f2 = driver.parse_turn_log(FULL_LOG.replace("thinking_off_for_pass reason=lowRoom", "Thinking tokens: 310 chars"))
+        self.assertEqual(f2["thinking"], "on")
+        self.assertEqual(f2["hidden_thinking_chars"], 310)
+
+    def test_ttft_minus_one_is_null_not_a_time(self) -> None:
+        f = driver.parse_turn_log(FULL_LOG.replace("TTFT=850ms, visibleChunks=40", "TTFT=-1ms, visibleChunks=0"))
+        self.assertIsNone(f["ttft_ms"])
+
+    def test_overflow_comes_from_the_real_markers(self) -> None:
+        replay = "I/KernelAI(1): history_replay_selection reason=overflowRecovery mode=OVERFLOW_RECOVERY tier=STANDARD budget=2048 kept=3 dropped=9"
+        self.assertTrue(driver.parse_turn_log(replay)["overflow"])
+        self.assertTrue(driver.parse_turn_log("E/LiteRtInferenceEngine(1): Generation error thermal=0")["overflow"])
+        self.assertFalse(driver.parse_turn_log(FULL_LOG)["overflow"])
+        self.assertFalse(driver.parse_turn_log("I/x(1): context_overflow")["overflow"])
+
+    def test_rebuild_reason_is_parsed(self) -> None:
+        log = FULL_LOG + "\nI/LiteRtInferenceEngine(1): CONV_REBUILD count=4 reason=proactiveReset backend=GPU"
+        self.assertEqual(driver.parse_turn_log(log)["rebuild_reason"], "proactiveReset")
+
+    def test_tool_call_memory_save_and_no_generation(self) -> None:
+        self.assertEqual(driver.parse_turn_log(FULL_LOG + "\nD/KernelAI(1): event_seq: tool_call name=save_memory argsLen=1")["tool_calls"], "save_memory")
+        self.assertEqual(driver.parse_turn_log("D/KernelAI(1): NativeIntentHandler.handle: intent=get_weather paramKeys=[]")["tool_calls"], "get_weather")
+        self.assertEqual(driver.parse_turn_log(FULL_LOG + "\nD/KernelAI(1): SaveMemorySkill: stored core memory — 'x'")["memory_saves"], 1)
+        self.assertFalse(driver.parse_turn_log("")["generation_logged"])
+
+
+class RagTraceParseTest(unittest.TestCase):
+    LINE = ("D/RagRepository(1): rag_trace status=ok core=2 cultural=1 distilled=1 distilled_other_chats=1 messages=2 "
+            "within_distance=4 raw_message_hits=5 after_chat_filter=3 budget_dropped=1 injected_message_ids=m1,m2")
+
+    def test_every_field_is_parsed(self) -> None:
+        f = driver.parse_rag_trace(self.LINE)
+        self.assertEqual(f["rag_status"], "ok")
+        self.assertEqual((f["rag_core"], f["rag_cultural"], f["rag_distilled"], f["rag_distilled_other_chats"]), (2, 1, 1, 1))
+        self.assertEqual((f["rag_messages"], f["rag_within_distance"], f["rag_raw_message_hits"]), (2, 4, 5))
+        self.assertEqual((f["rag_after_chat_filter"], f["rag_budget_dropped"]), (3, 1))
+        self.assertEqual(f["rag_injected_ids"], "m1,m2")
+
+    def test_no_line_is_not_run_never_zero(self) -> None:
+        f = driver.parse_rag_trace("nothing here")
+        self.assertEqual(f["rag_status"], "not_run")
+        self.assertIsNone(f["rag_core"])
+        self.assertIsNone(f["rag_messages"])
+
+    def test_none_ids_are_empty(self) -> None:
+        line = self.LINE.replace("injected_message_ids=m1,m2", "injected_message_ids=none")
+        self.assertEqual(driver.parse_rag_trace(line)["rag_injected_ids"], "")
+
+    def test_index_not_ready_status_is_kept(self) -> None:
+        line = "rag_trace status=index_not_ready core=0 cultural=0 distilled=0 distilled_other_chats=0 messages=0 within_distance=0 raw_message_hits=0 after_chat_filter=0 budget_dropped=0 injected_message_ids=none"
+        self.assertEqual(driver.parse_rag_trace(line)["rag_status"], "index_not_ready")
+
+
+class HiddenDecodeTest(unittest.TestCase):
+    def test_formula(self) -> None:
+        # (ttft/1000 - prefill_tokens/prefill_tps) * decode_tps = (1.0 - 0.5) * 20
+        self.assertEqual(driver.hidden_decode_tokens_est(1000, 1, 100, 200.0, 20.0), 10.0)
+
+    def test_empty_when_ttft_missing_or_more_than_one_pass(self) -> None:
+        self.assertIsNone(driver.hidden_decode_tokens_est(None, 1, 100, 200.0, 20.0))
+        self.assertIsNone(driver.hidden_decode_tokens_est(1000, 2, 100, 200.0, 20.0))
+
+    def test_empty_when_a_timing_input_is_missing(self) -> None:
+        self.assertIsNone(driver.hidden_decode_tokens_est(1000, 1, None, 200.0, 20.0))
+        self.assertIsNone(driver.hidden_decode_tokens_est(1000, 1, 100, None, 20.0))
+        self.assertIsNone(driver.hidden_decode_tokens_est(1000, 1, 100, 200.0, None))
+
+    def test_parse_turn_log_fills_the_estimate_for_one_pass(self) -> None:
+        log = FULL_LOG.replace("TTFT=850ms", "TTFT=1000ms")
+        # (1.0 - 812/410.5) * 18.2 = -0.9... : a negative estimate is still written (it flags a bad input)
+        self.assertEqual(driver.parse_turn_log(log)["hidden_decode_tokens_est"], round((1.0 - 812 / 410.5) * 18.2, 1))
+
+
+class ReaderTest(unittest.TestCase):
+    PROBE = "Tell me what the bench rig in the shed was called."
+
+    def test_reply_bubble_below_the_probe_is_read(self) -> None:
+        xml = ui_xml(node(self.PROBE, top=400, bottom=440), node("It was called Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "It was called Larkspur Seven.")
+
+    def test_title_holding_the_value_is_not_the_reply(self) -> None:
+        xml = ui_xml(node("Bench rig Larkspur Seven", rid="ai.jandal.assistant.debug:id/chat_title", top=60, bottom=100),
+                     node(self.PROBE, top=400, bottom=440), node("I do not know.", top=500, bottom=540), COMPOSER)
+        reply = driver.assistant_reply(driver.ui_nodes(xml), self.PROBE)
+        self.assertEqual(reply, "I do not know.")
+        self.assertFalse(driver.is_recalled(reply, "Larkspur Seven"))
+
+    def test_title_above_the_probe_is_not_the_reply_without_an_id(self) -> None:
+        xml = ui_xml(node("Bench rig Larkspur Seven", top=60, bottom=100), node(self.PROBE, top=400, bottom=440),
+                     node("I do not know.", top=500, bottom=540), COMPOSER)
+        self.assertFalse(driver.is_recalled(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "Larkspur Seven"))
+
+    def test_thinking_panel_holding_the_value_is_not_the_reply(self) -> None:
+        xml = ui_xml(node(self.PROBE, top=400, bottom=440),
+                     node("The rig is Larkspur Seven, I think", rid="thinking_panel", top=450, bottom=490),
+                     node("I do not know.", top=500, bottom=540), COMPOSER)
+        reply = driver.assistant_reply(driver.ui_nodes(xml), self.PROBE)
+        self.assertEqual(reply, "I do not know.")
+        self.assertFalse(driver.is_recalled(reply, "Larkspur Seven"))
+
+    def test_reply_is_unread_while_thinking_is_on_screen(self) -> None:
+        xml = ui_xml(node(self.PROBE, top=400, bottom=440), node("It was Larkspur Seven.", top=500, bottom=540),
+                     node("Thinking\u2026", top=550, bottom=580), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "")
+        xml2 = ui_xml(node(self.PROBE, top=400, bottom=440), node("It was Larkspur Seven.", top=500, bottom=540),
+                      node("Collapse thinking", top=550, bottom=580), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml2), self.PROBE), "")
+
+    def test_a_node_whose_whole_text_is_thinking_is_dropped_but_a_reply_starting_with_it_is_kept(self) -> None:
+        dropped = ui_xml(node(self.PROBE, top=400, bottom=440), node("Thinking", top=450, bottom=480),
+                         node("It was Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(dropped), self.PROBE), "It was Larkspur Seven.")
+        kept = ui_xml(node(self.PROBE, top=400, bottom=440), node("Thinking about it, it was Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(kept), self.PROBE), "Thinking about it, it was Larkspur Seven.")
+
+    def test_chrome_and_composer_text_are_not_the_reply(self) -> None:
+        xml = ui_xml(node(self.PROBE, top=400, bottom=440), node("Send", cls="android.widget.Button", top=460, bottom=490),
+                     node("It was Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "It was Larkspur Seven.")
+
+    def test_sent_text_or_composer_not_on_screen_gives_no_reply(self) -> None:
+        xml = ui_xml(node("Something else.", top=400, bottom=440), node("It was Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "")
+        xml2 = ui_xml(node(self.PROBE, top=400, bottom=440), node("It was Larkspur Seven.", top=500, bottom=540))
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml2), self.PROBE), "")
+
+    def test_send_button_has_the_real_structure_inside_the_composer(self) -> None:
+        # As on the phone: the composer EditText, then the Send node as a non-clickable View with content-desc "Send"
+        # (its clickable parent has no label). Its bounds are the real ones from a saved dump.
+        composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
+        composer = composer.replace('bounds="[0,2048][1080,2226]"', 'bounds="[66,2048][1014,2226]"')
+        send = ('<node index="0" text="" resource-id="" class="android.view.View" package="ai.jandal.assistant.debug" '
+                'content-desc="Send" checkable="false" clickable="false" bounds="[876,2101][948,2173]"/>')
+        xml = ui_xml(composer, send)
+        self.assertEqual(driver.send_button_center(driver.ui_nodes(xml)), (912, 2137))
+
+    def test_a_chat_bubble_saying_send_is_ignored(self) -> None:
+        bubble = node("Send", cls="android.widget.TextView", top=500, bottom=540)
+        composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
+        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(bubble, composer))))
+        send = node("Send", cls="android.view.View", top=2101, bottom=2173)
+        self.assertEqual(driver.send_button_center(driver.ui_nodes(ui_xml(bubble, composer, send))), (540, 2137))
+
+    def test_resend_and_sending_are_not_send(self) -> None:
+        composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
+        xml = ui_xml(composer, node("Resend", cls="android.widget.Button", top=2101, bottom=2173, clickable="true"),
+                     node("Sending\u2026", cls="android.widget.Button", top=2101, bottom=2173, clickable="true"))
+        self.assertIsNone(driver.send_button_center(driver.ui_nodes(xml)))
+
+    def test_no_composer_means_no_send_button(self) -> None:
+        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(node("Send", top=2101, bottom=2173)))))
+
+    def test_send_button_is_found_on_every_saved_composer_screen(self) -> None:
+        # Every saved dump in the 2392 quality evidence with a Send node must yield its centre. Skipped when absent.
+        root = Path(__file__).resolve().parents[2] / "docs" / "evidence" / "2392-levers" / "quality"
+        if not root.is_dir():
+            self.skipTest("saved screens not in this checkout")
+        with_send = 0
+        for path in sorted(root.rglob("*.ui.xml")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if 'content-desc="Send"' not in text:
+                continue
+            with_send += 1
+            self.assertIsNotNone(driver.send_button_center(driver.ui_nodes(text)), str(path))
+        self.assertEqual(with_send, 481)
+
+    def test_updating_knowledge_base_is_not_the_reply(self) -> None:
+        xml = ui_xml(node(self.PROBE, top=400, bottom=440), node("Updating knowledge base\u2026", top=450, bottom=480),
+                     node("It was Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "It was Larkspur Seven.")
+
+    def test_unparseable_ui_gives_no_nodes(self) -> None:
+        self.assertEqual(driver.ui_nodes("<hierarchy"), [])
+
+
+class RecallMatchTest(unittest.TestCase):
+    def test_whole_token_match_only(self) -> None:
+        self.assertTrue(driver.contains_exact("The code is 3142.", "3142"))
+        self.assertFalse(driver.contains_exact("The code is 31420.", "3142"))
+
+    def test_a_clean_answer_is_recalled(self) -> None:
+        self.assertTrue(driver.is_recalled("The code is 3142.", "3142"))
+
+    def test_a_hedge_holding_two_codes_fails(self) -> None:
+        self.assertFalse(driver.is_recalled("It might be 3142 or 4417, I am not sure.", "3142"))
+        self.assertFalse(driver.is_recalled("Could be 3142, could be 3140.", "3142"))
+
+    def test_another_facts_value_in_the_reply_fails(self) -> None:
+        self.assertFalse(driver.is_recalled("It is 3142 and the folder is Marrow-Trial.", "3142", ["Marrow-Trial"]))
+
+    def test_decimal_rival_fails(self) -> None:
+        self.assertFalse(driver.is_recalled("Either 2.45 or 2.60.", "2.45"))
+        self.assertTrue(driver.is_recalled("The set point was 2.45 degrees.", "2.45"))
+
+
+class WindowTest(unittest.TestCase):
+    def test_tracker_and_unknown_start(self) -> None:
+        t = driver.WindowTracker()
+        self.assertEqual(t.update(25, True, 6), 19)
+        self.assertEqual(t.update(26, False, None), 19)
+        self.assertIsNone(driver.WindowTracker().update(25, True, None))
+        self.assertIsNone(driver.fact_in_window(4, None))
+
+    def test_tracker_from_rows_ignores_title_replays(self) -> None:
+        rows = [{"turn": "2", "replay_reason": "", "replay_kept": ""},
+                {"turn": "25", "replay_reason": "proactiveReset", "replay_kept": "6"}]
+        self.assertEqual(driver.tracker_from_rows(rows).first, 19)
+
+    def test_annotate_marks_probes_out_of_window(self) -> None:
+        rows = [
+            {"turn": "4", "kind": "fact", "fact": "bench_rig", "replay_reason": "", "replay_kept": ""},
+            {"turn": "25", "kind": "filler", "fact": "", "replay_reason": "proactiveReset", "replay_kept": "6"},
+            {"turn": "32", "kind": "probe", "fact": "bench_rig", "replay_reason": "", "replay_kept": ""},
+            {"turn": "27", "kind": "fact", "fact": "depot_cabinet", "replay_reason": "", "replay_kept": ""},
+            {"turn": "37", "kind": "probe", "fact": "depot_cabinet", "replay_reason": "", "replay_kept": ""},
+        ]
+        out = {r["turn"]: r for r in driver.annotate_rows(rows)}
+        self.assertEqual(out["32"]["fact_in_window"], "False")
+        self.assertEqual(out["37"]["fact_in_window"], "True")
+
+
+def scored(rows, seed=SEED):
+    return driver.summarise_run(rows, str(seed))
+
+
+class SummariseRunTest(unittest.TestCase):
+    def test_clean_complete_run_scores_six_and_is_valid(self) -> None:
+        s = scored(clean_rows())
+        self.assertEqual(s["score_out_of_6"], 6)
+        self.assertTrue(s["complete"])
+        self.assertTrue(s["valid"], s["invalid"])
+
+    def test_missed_fact_and_hedge_are_misses(self) -> None:
+        rows = clean_rows()
+        value = fact("shed_gate").expected
+        for r in rows:
+            if r["kind"] == "probe" and r["fact"] == "shed_gate":
+                r["reply"] = f"It is {value}, or possibly 9999."
+        self.assertEqual(scored(rows)["missed"], ["shed_gate"])
+
+    def test_probe_gaps_and_the_in_out_split_on_the_s23u_resets(self) -> None:
+        s = scored(clean_rows(resets=RUN2_S23U_RESETS))
+        self.assertEqual(s["probe_gap_turns"]["dry_run"], 12)
+        self.assertEqual(s["probe_gap_turns"]["shed_gate"], 34)
+        self.assertEqual(sorted(s["asked_8_to_15_turns_after_planting_and_dropped"]),
+                         ["cold_room", "depot_cabinet", "dry_run", "workshop_lead"])  # gaps 12, 12, 12, 10
+        self.assertEqual(s["score_out_of_window"], "6/6")
+        self.assertEqual(s["score_in_window"], "0/0")
+
+    def test_unread_filler_and_fact_replies_are_counted(self) -> None:
+        rows = clean_rows()
+        rows[1]["reply"] = ""  # turn 2 is a fact turn
+        rows[0]["reply"] = ""  # turn 1 is filler
+        s = scored(rows)
+        self.assertEqual(s["replies_unread_filler_fact"], ["1", "2"])
+
+    def test_rag_not_run_turns_are_listed(self) -> None:
+        rows = clean_rows()
+        rows[3]["rag_status"] = "not_run"
+        self.assertEqual(scored(rows)["rag_not_run_turns"], ["4"])
+
+    def test_tool_call_in_a_filler_turn_makes_the_run_invalid(self) -> None:
+        rows = clean_rows()
+        rows[0]["tool_calls"] = "get_weather"
+        s = scored(rows)
+        self.assertFalse(s["valid"])
+        self.assertTrue(any("get_weather" in x["why"] for x in s["invalid"]))
+
+    def test_memory_save_and_overflow_make_the_run_invalid(self) -> None:
+        rows = clean_rows()
+        rows[10]["memory_saves"] = "1"
+        self.assertFalse(scored(rows)["valid"])
+        rows = clean_rows()
+        rows[10]["overflow"] = "True"
+        self.assertFalse(scored(rows)["valid"])
+
+    def test_seed_duplicate_missing_and_generation_make_the_run_invalid(self) -> None:
+        rows = clean_rows()
+        rows[3]["run_seed"] = "999"
+        self.assertFalse(scored(rows)["valid"])
+        rows = clean_rows()
+        rows.append(dict(rows[5]))
+        self.assertFalse(scored(rows)["valid"])
+        rows = clean_rows()
+        del rows[7]
+        s = scored(rows)
+        self.assertFalse(s["valid"])
+        self.assertFalse(s["complete"])
+        rows = clean_rows()
+        rows[4]["generation_logged"] = "False"
+        self.assertFalse(scored(rows)["valid"])
+
+    def test_opening_count_must_equal_the_previous_end_count(self) -> None:
+        rows = clean_rows()
+        self.assertTrue(scored(rows)["valid"])
+        self.assertEqual(scored(rows)["chat_boundaries_checked"], 39)
+        rows[5]["opening_native_tokens"] = str(int(rows[4]["native_tokens"]) - 1)  # one token off: invalid, no tolerance
+        s = scored(rows)
+        self.assertFalse(s["valid"])
+        self.assertTrue(any("differs" in x["why"] for x in s["invalid"]))
+
+    def test_a_chat_switch_at_turn_25_is_invalid_by_count_or_by_none(self) -> None:
+        for opening in ("none", "", "1200"):
+            rows = clean_rows()
+            rows[24]["opening_native_tokens"] = opening  # turn 25
+            s = scored(rows)
+            self.assertFalse(s["valid"], opening)
+            self.assertEqual([x["turn"] for x in s["invalid"]], ["25"], opening)
+
+    def test_none_opening_after_turn_one_is_invalid_even_when_nothing_else_is_checked(self) -> None:
+        rows = clean_rows()
+        rows[1]["opening_native_tokens"] = "none"  # turn 2
+        self.assertFalse(scored(rows)["valid"])
+
+    def test_a_small_fall_is_not_tolerated_any_more(self) -> None:
+        rows = clean_rows()
+        rows[1]["native_tokens"], rows[2]["opening_native_tokens"] = "3503", "3298"
+        self.assertFalse(scored(rows)["valid"])
+
+    def test_old_csvs_without_the_opening_column_skip_the_check(self) -> None:
+        rows = clean_rows()
+        for r in rows:
+            r.pop("opening_native_tokens", None)
+        s = scored(rows)
+        self.assertEqual(s["chat_boundaries_checked"], 0)
+        self.assertTrue(s["valid"], s["invalid"])
+
+    def test_focus_lost_is_incomplete_and_invalid(self) -> None:
+        rows = [r for r in clean_rows() if int(r["turn"]) <= 20]
+        rows[-1]["focus_jandal"] = "False"
+        s = scored(rows)
+        self.assertFalse(s["complete"])
+        self.assertFalse(s["valid"])
+
+    def test_probe_tool_call_is_reported_not_invalid(self) -> None:
+        rows = clean_rows()
+        probe = [r for r in rows if r["kind"] == "probe"][0]
+        probe["tool_calls"] = "query_wikipedia"
+        s = scored(rows)
+        self.assertEqual(s["probe_tool_calls"], [{"fact": probe["fact"], "tools": "query_wikipedia"}])
+        self.assertTrue(s["valid"])
+
+    def test_echo_of_a_planted_value_is_flagged(self) -> None:
+        rows = clean_rows()
+        value = fact("shed_gate").expected
+        [r for r in rows if r["turn"] == "12"][0]["reply"] = f"Noted, the code {value} is easy to remember."
+        self.assertEqual(scored(rows)["echoes"], [{"turn": "12", "keys": ["shed_gate"]}])
+
+    def test_no_rows_is_incomplete(self) -> None:
+        s = scored([])
+        self.assertEqual(s["score_out_of_6"], 0)
+        self.assertFalse(s["complete"])
+
+
+class RagJoinTest(unittest.TestCase):
+    def test_own_message_and_echo_since_the_last_reset(self) -> None:
+        facts = driver.build_facts(SEED)
+        sentence = fact("shed_gate").sentence
+        value = fact("shed_gate").expected
+        messages = {"own-1": ("user", sentence), "other-9": ("assistant", f"Earlier the code was {value}."),
+                    "unrelated": ("assistant", "nothing")}
+        rows = [
+            {"turn": "6", "kind": "fact", "fact": "shed_gate", "rag_status": "ok", "rag_injected_ids": ""},
+            {"turn": "10", "kind": "filler", "fact": "", "rag_status": "ok", "rag_injected_ids": "own-1"},
+            {"turn": "11", "kind": "filler", "fact": "", "rag_status": "ok", "rag_injected_ids": "", "replay_reason": "proactiveReset", "replay_kept": "5"},
+            {"turn": "12", "kind": "filler", "fact": "", "rag_status": "ok", "rag_injected_ids": "other-9"},
+            {"turn": "40", "kind": "probe", "fact": "shed_gate", "rag_status": "ok", "rag_injected_ids": "other-9"},
+        ]
+        j = driver.rag_joins(rows, messages, facts)[0]
+        self.assertEqual(j["own_message_id"], "own-1")
+        self.assertEqual(j["since_turn"], 11)
+        self.assertIs(j["own_message_injected"], False)  # the own message was injected before the reset only
+        self.assertIs(j["echo_injected"], True)
+
+    def test_not_run_when_a_turn_in_range_has_no_rag_line(self) -> None:
+        facts = driver.build_facts(SEED)
+        rows = [
+            {"turn": "11", "kind": "filler", "fact": "", "rag_status": "not_run", "rag_injected_ids": "", "replay_reason": "proactiveReset", "replay_kept": "5"},
+            {"turn": "40", "kind": "probe", "fact": "shed_gate", "rag_status": "ok", "rag_injected_ids": ""},
+        ]
+        j = driver.rag_joins(rows, {}, facts)[0]
+        self.assertEqual(j["own_message_injected"], "not_run")
+        self.assertEqual(j["echo_injected"], "not_run")
+
+    def test_own_message_found_by_sentence(self) -> None:
+        facts = driver.build_facts(SEED)
+        messages = {"m-7": ("user", fact("depot_cabinet").sentence)}
+        rows = [{"turn": "40", "kind": "probe", "fact": "depot_cabinet", "rag_status": "ok", "rag_injected_ids": "m-7"}]
+        self.assertEqual(driver.rag_joins(rows, messages, facts)[0]["own_message_id"], "m-7")
+        self.assertIs(driver.rag_joins(rows, messages, facts)[0]["own_message_injected"], True)
+
+
+class DbTest(unittest.TestCase):
+    def test_counts_and_messages_in_the_copied_database(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "kernel_db")
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE conversations (id TEXT)")
+            con.execute("CREATE TABLE episodic_memories (id TEXT)")
+            con.execute("CREATE TABLE core_memories (id TEXT)")
+            con.execute("CREATE TABLE messages (id TEXT, role TEXT, content TEXT)")
+            con.executemany("INSERT INTO conversations VALUES (?)", [("a",), ("b",)])
+            con.execute("INSERT INTO core_memories VALUES ('c')")
+            con.execute("INSERT INTO messages VALUES ('m1', 'user', 'hello')")
+            con.commit()
+            con.close()
+            counts = driver.db_counts(path)
+            self.assertEqual((counts["chats"], counts["episodic_rows"], counts["core_rows"]), (2, 0, 1))
+            self.assertEqual(counts["messages"], {"m1": ("user", "hello")})
+
+    def test_missing_table_is_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "kernel_db")
+            sqlite3.connect(path).close()
+            counts = driver.db_counts(path)
+            self.assertIsNone(counts["chats"])
+            self.assertIn("error", counts)
+
+
+class BatteryAndAppTest(unittest.TestCase):
+    def test_temperature_in_tenths_becomes_degrees(self) -> None:
+        self.assertEqual(driver.battery_temp_c("  level: 80\n  temperature: 412\n"), 41.2)
+        self.assertIsNone(driver.battery_temp_c("level: 80"))
+
+    def test_version_name_and_code(self) -> None:
+        text = "  versionCode=16 minSdk=35\n  versionName=0.1.26-debug\n"
+        self.assertEqual(driver.read_app_version(text), {"version_code": "16", "version_name": "0.1.26-debug"})
+        self.assertEqual(driver.read_app_version(""), {"version_code": None, "version_name": None})
+
+
+if __name__ == "__main__":
+    unittest.main()
