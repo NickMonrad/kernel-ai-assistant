@@ -30,6 +30,31 @@ class RouterRememberWithStatementTest {
         assertEquals(content, saveContent(result), input)
     }
 
+    /** #2956: the save runs at once and the rest goes to the model in the same turn: [save, one FallThrough]. */
+    private fun assertSaveAndAnswer(input: String, content: String) {
+        val result = router.route(input)
+        assertInstanceOf(RouteResult.Clauses::class.java, result, input)
+        val clauses = (result as RouteResult.Clauses).clauses
+        assertEquals(content, saveContent(clauses[0].result), input)
+        assertInstanceOf(RouteResult.FallThrough::class.java, clauses[1].result, input)
+    }
+
+    /** The saved content, whether the save is one route (a fact before or after it) or a save with a rest (#2956). */
+    private fun assertSavedContent(input: String, content: String) {
+        val result = router.route(input)
+        val save = (result as? RouteResult.Clauses)?.clauses?.first()?.result ?: result
+        assertEquals(content, saveContent(save), input)
+    }
+
+    /** #2956: a save with a rest that the model answers. The rest is framed, so the model reads it, never runs it. */
+    private fun assertSaveThenModel(input: String) {
+        val result = router.route(input)
+        assertInstanceOf(RouteResult.Clauses::class.java, result, input)
+        val clauses = (result as RouteResult.Clauses).clauses
+        assertEquals("save_memory", (clauses[0].result as? RouteResult.RegexMatch)?.intent?.intentName, input)
+        assertInstanceOf(RouteResult.FallThrough::class.java, clauses[1].result, input)
+    }
+
     private fun assertRefused(input: String) {
         val result = router.route(input)
         assertEquals(FallThroughFrame.UnsafeClauses, (result as? RouteResult.FallThrough)?.frame, input)
@@ -56,7 +81,7 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `fact about a person after a remember request stays in the saved text`() {
-        assertSingleSave(
+        assertSaveAndAnswer(
             "Please remember my shed code is 4417. She has an EpiPen in her bag.",
             "my shed code is 4417. She has an EpiPen in her bag",
         )
@@ -64,10 +89,10 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `ordinary statements after a remember request stay in the saved text`() {
-        assertSingleSave("Please remember my shed code is 4417. Sarah is coming over.", "my shed code is 4417. Sarah is coming over")
-        assertSingleSave("Please remember my shed code is 4417. I changed it yesterday.", "my shed code is 4417. I changed it yesterday")
+        assertSaveAndAnswer("Please remember my shed code is 4417. Sarah is coming over.", "my shed code is 4417. Sarah is coming over")
+        assertSaveAndAnswer("Please remember my shed code is 4417. I changed it yesterday.", "my shed code is 4417. I changed it yesterday")
         // "It opens the blue shed." has an -s verb, which the narrow form no longer accepts: dev's refusal stays.
-        assertRefused("Please remember my shed code is 4417. It opens the blue shed.")
+        assertSaveThenModel("Please remember my shed code is 4417. It opens the blue shed.")
     }
 
     @Test
@@ -89,11 +114,11 @@ class RouterRememberWithStatementTest {
             "It is only a test fact. Please remember my shed padlock code is 4417.",
             "My shed padlock code is 4417. It is only a test fact",
         )
-        assertSingleSave(
+        assertSaveAndAnswer(
             "I bought a new padlock for the boat. Remember the code is 4417.",
             "I bought a new padlock for the boat. The code is 4417",
         )
-        assertSingleSave(
+        assertSaveAndAnswer(
             "The book is on the shelf. Remember my shed code is 4417.",
             "The book is on the shelf. My shed code is 4417",
         )
@@ -113,13 +138,13 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `the join keeps the case of a capital after the second letter, and adds no capital after a semicolon`() {
-        assertSingleSave("I bought iPads for the boat. Remember the code is 4417.", "I bought iPads for the boat. The code is 4417")
-        assertSingleSave("The lock is stiff; remember the code is 4417.", "The lock is stiff; the code is 4417")
+        assertSaveAndAnswer("I bought iPads for the boat. Remember the code is 4417.", "I bought iPads for the boat. The code is 4417")
+        assertSaveAndAnswer("The lock is stiff; remember the code is 4417.", "The lock is stiff; the code is 4417")
     }
 
     @Test
     fun `statement before and after a remember request stay in the saved text`() {
-        assertSingleSave(
+        assertSaveAndAnswer(
             "Sarah is coming over. Please remember my shed code is 4417. It is only a test fact.",
             "Sarah is coming over. My shed code is 4417. It is only a test fact",
         )
@@ -129,7 +154,7 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `a noun that is also a command verb, after a determiner, is a statement`() {
-        assertSingleSave("The lock is stiff. Remember my shed code is 4417.", "The lock is stiff. My shed code is 4417")
+        assertSaveAndAnswer("The lock is stiff. Remember my shed code is 4417.", "The lock is stiff. My shed code is 4417")
     }
 
     @Test
@@ -231,32 +256,32 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `a request to text someone beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. I want you to text Sarah.")
+        assertSaveThenModel("Please remember my code is 4417. I want you to text Sarah.")
     }
 
     @Test
     fun `a command after a conjunction beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. The lounge is dark so switch the lamp on.")
+        assertSaveThenModel("Please remember my code is 4417. The lounge is dark so switch the lamp on.")
     }
 
     @Test
     fun `a put-it command beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. The meeting is at 3, put it in my calendar.")
+        assertSaveThenModel("Please remember my code is 4417. The meeting is at 3, put it in my calendar.")
     }
 
     @Test
     fun `a yes or no question beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. Is it a test?")
+        assertSaveThenModel("Please remember my code is 4417. Is it a test?")
     }
 
     @Test
     fun `a conditional command beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. If Sarah calls, cancel the alarm.")
+        assertSaveThenModel("Please remember my code is 4417. If Sarah calls, cancel the alarm.")
     }
 
     @Test
     fun `a statement joined to another command does not run it`() {
-        assertRefused("Please remember my shed code is 4417. It is a test. Turn on the torch.")
+        assertSaveThenModel("Please remember my shed code is 4417. It is a test. Turn on the torch.")
     }
 
     // Mentions, negations and reports never save beside a statement.
@@ -321,7 +346,7 @@ class RouterRememberWithStatementTest {
             "The book is on the shelf. Remember my shed code is 4417." to "The book is on the shelf. My shed code is 4417",
         )
         phrases.forEach { (input, content) ->
-            assertSingleSave(input, content)
+            assertSavedContent(input, content)
             assertNull(clarificationPromptForSaveMemory(content, "Nick"), input)
         }
         assertNotNull(clarificationPromptForSaveMemory("It is on the shelf. That is where I left it.", "Nick"))

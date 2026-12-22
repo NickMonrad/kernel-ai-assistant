@@ -151,7 +151,10 @@ internal object RouterClauses {
         !DETERMINER_BEFORE_RE.containsMatchIn(text.substring(0, match.range.first))
     }
 
-    private val DETERMINER_BEFORE_RE = Regex("(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+$", RegexOption.IGNORE_CASE)
+    private val DETERMINER_BEFORE_RE = Regex(
+        "(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+(?:[a-z'\u2019-]+\\s+){0,2}$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** "I need …", "I want …", "I'd like …", "I'd love …", "we need …" (a request about what the speaker wants). */
     private val WANT_CUE_RE = Regex(
@@ -288,5 +291,92 @@ internal object RouterClauses {
         }
         out += s.substring(start).trim()
         return out.filter { it.isNotEmpty() }
+    }
+
+    /** An explicit save head for the save-and-answer step (#2956): remember (that / to), save, don't forget, note that, keep in mind. */
+    private val SAVE_HEAD_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:remember\\s+(?:that|to)\\b|remember\\b|save\\b|(?:don['\u2019]t|do\\s+not)\\s+forget\\b|note\\s+that\\b|keep\\s+in\\s+mind\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A take-back of the save in the same message: "don't save that", "scrap that", "never mind", "I'm kidding, forget it". */
+    private val TAKE_BACK_RE = Regex(
+        "^(?:(?:no|sorry|wait|actually|oh|and|ok|okay)\\s*,?\\s+|please\\s+)*(?:" +
+            "(?:don['\u2019]t|do\\s+not)(?:\\s+(?:save|remember|store|keep|note)(?:\\s+(?:that|it|this))?)?" +
+            "|(?:scrap|ignore|cancel|delete|forget|undo)\\s+(?:that|it|this)" +
+            "|never\\s*mind|leave\\s+it" +
+            "|(?:that|this|it)\\s+was\\s+(?:a\\s+)?joke" +
+            "|i['\u2019]?m\\s+(?:just\\s+)?(?:joking|kidding)|i\\s+was\\s+joking|i\\s+made\\s+that\\s+up|i\\s+changed\\s+my\\s+mind" +
+            ")(?:\\s*,?\\s*(?:forget\\s+(?:it|that)|never\\s*mind|please|sorry|leave\\s+it))?\\s*[.!]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A comma before a take-back or a first-person sentence: "Remember my code is 4417, I've fallen." */
+    private val COMMA_CUT_RE = Regex(
+        ",\\s+(?=(?:actually\\s+|please\\s+)*(?:don['\u2019]t\\s+(?:save|remember)|scrap\\s+(?:that|it)|never\\s*mind|i['\u2019](?:m|ve)\\s|i\\s+(?:was|am)\\s+joking|help\\b))",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A sentence stop or a semicolon followed by a space. */
+    private val SAVE_STOP_RE = Regex("[.?!;]+\\s+")
+
+    /** "it / this / that / these / those" first, after an optional lead: the sentence refers back to the fact. */
+    private val REFERS_BACK_RE = Regex("^(?:(?:sorry|no|well|actually)\\s*,?\\s+)?(?:it|this|that|these|those)\\b", RegexOption.IGNORE_CASE)
+
+    /** A subject first, and no question, request, want, command or modal: a plain statement that the save keeps (#2956). */
+    private val DECLARATIVE_SUBJECT_RE = Regex(
+        "^(?:(?:sorry|no|well|actually)\\s*,?\\s+)?(?:i|we|he|she|it|they|that|this|these|those|my|our|his|her|their|the)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DECLARATIVE_VETO_RE = Regex("\\b(?:you|please|need|want|looking|after|wondering|hoping|should|would|could|will|can(?!['\u2019]t))\\b|\\?", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2956: splits a message into sentences, and at a comma before a take-back or a first-person sentence. A paste or a
+     * conditional is one piece. A stop after an abbreviation never splits. No lookbehind (Android ICU).
+     */
+    fun saveSentences(text: String): List<String> {
+        val s = text.trim()
+        if (s.isEmpty() || s.length > PASTE_CHARS || CONDITIONAL_START_RE.containsMatchIn(s)) return listOf(s)
+        val cuts = mutableListOf<IntRange>()
+        for (m in SAVE_STOP_RE.findAll(s)) {
+            if (m.value.first() == '.' && isAbbreviation(s, m.range.first)) continue
+            cuts += m.range
+        }
+        for (m in COMMA_CUT_RE.findAll(s)) cuts += m.range
+        cuts.sortBy { it.first }
+        val kept = mutableListOf<IntRange>()
+        for (c in cuts) if (kept.isEmpty() || c.first > kept.last().last) kept += c
+        return segments(s, kept).filter { it.isNotEmpty() }
+    }
+
+    /** A save head: one explicit save, not recall and not a take-back. */
+    fun isSaveHead(clause: String): Boolean {
+        val t = clause.trim()
+        return SAVE_HEAD_RE.containsMatchIn(t) && !RECALL_RE.containsMatchIn(t) && !TAKE_BACK_RE.containsMatchIn(t)
+    }
+
+    /** A save head with nothing after it ("remember;", "remember that."): no fact to save. */
+    fun saveHeadHasNoContent(clause: String): Boolean {
+        val rest = SAVE_HEAD_RE.find(clause.trim())?.let { clause.trim().substring(it.range.last + 1) } ?: return true
+        return rest.none { it.isLetterOrDigit() }
+    }
+
+    fun isNoteHead(clause: String): Boolean = Regex("^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:note\\s+that|keep\\s+in\\s+mind)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clause.trim())
+
+    fun isTakeBack(clause: String): Boolean = TAKE_BACK_RE.containsMatchIn(clause.trim())
+
+    /** A sentence that refers back to the fact ("It is only a test fact.") and is a statement. */
+    fun refersBack(clause: String): Boolean = REFERS_BACK_RE.containsMatchIn(clause.trim()) && isStatement(clause)
+
+    /** A sentence that opens with a subject ("I'm looking for …", "My mate had …") is not a command, whatever words it holds. */
+    fun startsWithSubject(clause: String): Boolean = DECLARATIVE_SUBJECT_RE.containsMatchIn(clause.trim())
+
+    /** A plain statement with a subject and no question, request, want, command or modal: the save keeps it. */
+    fun isDeclarative(clause: String): Boolean {
+        val t = clause.trim()
+        // A comma joins a request to the statement ("It's freezing, warm the house up."): the whole sentence is not a statement.
+        if (t.contains(',') && !isStatement(t)) return false
+        return isStatement(t) || (DECLARATIVE_SUBJECT_RE.containsMatchIn(t) && !DECLARATIVE_VETO_RE.containsMatchIn(t) &&
+            !hasHead(t) && !commandVerbUsed(t))
     }
 }

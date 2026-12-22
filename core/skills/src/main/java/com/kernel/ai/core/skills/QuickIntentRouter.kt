@@ -217,7 +217,7 @@ class QuickIntentRouter(
             data class Clause(val text: String, val result: RouteResult)
 
             init {
-                require(clauses.size in 1..MAX_CLAUSES) { "a joined request has 1 to $MAX_CLAUSES clauses" }
+                require(clauses.size in 0..MAX_CLAUSES) { "a joined request has 0 to $MAX_CLAUSES clauses" }
                 require(clauses.size >= 2 || skipped.isNotEmpty()) { "one clause is a joined request only with a skipped part" }
                 require(clauses.none { it.result is Clauses }) { "clauses never nest" }
                 require(handOff == null || handOff.bestGuess == null) { "a hand-off has no best guess" }
@@ -6195,9 +6195,75 @@ class QuickIntentRouter(
      * each with its own confirmation.
      */
     private fun routeClauses(input: String): RouteResult? = try {
-        routeClausesUnchecked(input, allowStatementJoin = true)
+        routeSaveAndAnswer(input) ?: routeClausesUnchecked(input, allowStatementJoin = true)
     } catch (_: StackOverflowError) {
         null
+    }
+
+    /** The save heads that a save-and-answer turn may save with (#2956). */
+    private val SAVE_AND_ANSWER_INTENTS = setOf("save_memory", "save_important_date", "add_to_list", "add_reminder")
+
+    /**
+     * #2956: one explicit remember request in a message with other sentences. The request is saved at once, and the model
+     * answers the rest. Only a clear take-back stops the save.
+     * - A take-back ("don't save that", "I'm kidding, forget it"): nothing is saved; the rest, if any, goes to the model.
+     * - Every other sentence refers back to the fact ("It is only a test fact."): today's route, which saves it.
+     * - Every other sentence is a command that routes: each runs as its own clause, with the save.
+     * - Any other negation: today's route (refused, as on dev).
+     * - Anything else: the save, then one model turn with the rest in order. A plain statement is also kept in the saved text.
+     * A turn with no save head, two save heads, recall or a head with no content is not this step.
+     */
+    private fun routeSaveAndAnswer(input: String): RouteResult? {
+        if (frameBypass()) return null
+        val text = RouterLeads.strip(input).text.trim()
+        val parts = RouterClauses.saveSentences(text)
+        if (parts.size < 2) return null
+        val at = parts.indices.filter { RouterClauses.isSaveHead(parts[it]) }.singleOrNull() ?: return null
+        val head = parts[at]
+        if (RouterClauses.saveHeadHasNoContent(head)) return null
+        val save = withoutSlotPunctuation(routeSingle(head), head) as? RouteResult.RegexMatch ?: return null
+        if (save.intent.intentName !in SAVE_AND_ANSWER_INTENTS) return null
+        val rest = parts.filterIndexed { i, _ -> i != at }
+        fun handOff(texts: List<String>): RouteResult.Clauses.Clause {
+            // A request or question with no frame of its own is read-only: the model sees it as an unframed request (UnsafeClauses).
+            val frame = texts.firstNotNullOfOrNull {
+                if (RouterClauses.hasNegation(it)) FallThroughFrame.Negation else (routeSingle(it) as? RouteResult.FallThrough)?.frame
+            } ?: if (texts.all { RouterClauses.isDeclarative(it) }) null else FallThroughFrame.UnsafeClauses
+            val joined = texts.joinToString(" ")
+            return RouteResult.Clauses.Clause(joined, RouteResult.FallThrough(input = joined, frame = frame))
+        }
+        if (rest.any { RouterClauses.isTakeBack(it) }) {
+            val others = rest.filterNot { RouterClauses.isTakeBack(it) }
+            return RouteResult.Clauses(text, if (others.isEmpty()) emptyList() else listOf(handOff(others)), null, listOf("don't save that"))
+        }
+        // A note ("Note that …", "Keep in mind …") beside a fact keeps today's route after a take-back check: the golden gate
+        // pins its single save (#2956 review). A take-back of a note is still handled above.
+        if (RouterClauses.isNoteHead(head)) return null
+        if (rest.all { RouterClauses.refersBack(it) }) return null
+        if (rest.all { RouterClauses.hasNegation(it) }) return null
+        val commands = rest.map { c -> if (RouterClauses.hasNegation(c)) null else withoutSlotPunctuation(routeSingle(c), c) }
+        val allCommands = rest.none { RouterClauses.startsWithSubject(it) } && commands.all { r ->
+            r is RouteResult.RegexMatch && r.intent.intentName !in setOf("save_memory", "forget_memory")
+        }
+        if (allCommands) {
+            val clauses = listOf(RouteResult.Clauses.Clause(head, save)) +
+                rest.zip(commands).map { (c, r) -> RouteResult.Clauses.Clause(c, r!!) }
+            return if (clauses.size <= RouteResult.Clauses.MAX_CLAUSES) RouteResult.Clauses(text, clauses, null) else null
+        }
+        var route: RouteResult.RegexMatch = save
+        if (save.intent.intentName == "save_memory") {
+            // Plain statements beside the fact stay in the saved text, in their order, as before (#2951).
+            // The statements before the fact keep their own punctuation ("The lock is stiff; remember …" joins with a semicolon).
+            val headAt = text.indexOf(head).coerceAtLeast(0)
+            val before = if (parts.take(at).all { RouterClauses.isDeclarative(it) }) text.substring(0, headAt).trim()
+            else parts.take(at).filter { RouterClauses.isDeclarative(it) }.joinToString(" ") { it.trim().trimEnd('.', '!', '?') + "." }
+            val after = parts.drop(at + 1).filter { RouterClauses.isDeclarative(it) }.joinToString(" ") { it.trim().trimEnd('.', '!', '?') }
+            var content = save.intent.params["content"].orEmpty()
+            if (after.isNotEmpty()) content = "${content.trimEnd('.', '!', '?')}. $after"
+            if (before.isNotEmpty()) content = joinStatement(before, content)
+            route = RouteResult.RegexMatch(save.intent.copy(params = save.intent.params + ("content" to content)))
+        }
+        return RouteResult.Clauses(text, listOf(RouteResult.Clauses.Clause(head, route), handOff(rest)), null)
     }
 
     private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
