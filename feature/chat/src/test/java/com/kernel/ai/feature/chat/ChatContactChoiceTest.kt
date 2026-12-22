@@ -1,0 +1,421 @@
+package com.kernel.ai.feature.chat
+
+import android.util.Log
+import androidx.lifecycle.SavedStateHandle
+import com.google.ai.edge.litertlm.ToolProvider
+import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.JandalPersona
+import com.kernel.ai.core.inference.PersonaMode
+import com.kernel.ai.core.inference.download.DownloadState
+import com.kernel.ai.core.inference.download.KernelModel
+import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.memory.entity.ConversationEntity
+import com.kernel.ai.core.memory.prefs.ChatPreferences
+import com.kernel.ai.core.memory.rag.RagRepository
+import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
+import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.ModelSettingsRepository
+import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
+import com.kernel.ai.core.model.availability.GatedModelStatusRepository
+import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
+import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
+import com.kernel.ai.core.skills.intent.PlaceSuggestion
+import com.kernel.ai.core.skills.intent.lookupMissQuestion
+import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.skills.slot.SlotFillerManager
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
+import com.kernel.ai.core.skills.slot.SlotValidationResult
+import com.kernel.ai.core.voice.SpeechStopCoordinator
+import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.VoiceInputController
+import com.kernel.ai.core.voice.VoiceOutputController
+import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import com.kernel.ai.core.voice.VoiceOutputEvent
+import com.kernel.ai.core.voice.VoiceOutputResult
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.runs
+import io.mockk.slot
+import io.mockk.spyk
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * #2079 typed chat path for the "Did you mean <place>?" question. The suggester is mocked: these tests
+ * cover the ViewModel's ask, yes, no, drop and fall-through logic. Matcher behaviour is in core/skills.
+ *
+ * The matcher runs on Dispatchers.Default (real time), so the helpers pump the test scheduler without
+ * advancing virtual time; the question's bound is virtual and only the fall-through tests advance it.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatContactChoiceTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    private val inferenceEngine: InferenceEngine = mockk(relaxed = true)
+    private val downloadManager: ModelDownloadManager = mockk(relaxed = true)
+    private val conversationRepository: ConversationRepository = mockk<ConversationRepository>(relaxed = true)
+        .routeUserMessagesThroughAddMessage()
+    private val ragRepository: RagRepository = mockk(relaxed = true)
+    private val userProfileRepository: UserProfileRepository = mockk(relaxed = true)
+    private val memoryRepository: MemoryRepository = mockk(relaxed = true)
+    private val mealPlanSessionRepository: MealPlanSessionRepository = mockk(relaxed = true)
+    private val episodicDistillationUseCase: EpisodicDistillationUseCase = mockk(relaxed = true)
+    private val modelSettingsRepository: ModelSettingsRepository = mockk(relaxed = true)
+    private val mealPlannerCoordinator: MealPlannerCoordinator = mockk(relaxed = true)
+    private val skillRegistry: SkillRegistry = mockk(relaxed = true)
+    private val skillExecutor: SkillExecutor = mockk(relaxed = true)
+    private val slotFillerManager: SlotFillerManager = SlotFillerManager(IntentContractRegistry())
+    private val slotValidationRegistry: SlotValidationRegistry = SlotValidationRegistry()
+    private val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
+    private val toolProvider: ToolProvider = mockk(relaxed = true)
+    private val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
+    private val voiceInputController: VoiceInputController = mockk(relaxed = true)
+    private val voiceOutputController: VoiceOutputController = mockk(relaxed = true)
+    private val voiceOutputPreferences: VoiceOutputPreferences = mockk(relaxed = true)
+    private val jandalPersona: JandalPersona = mockk(relaxed = true)
+    private val nzTruthSeedingService: NzTruthSeedingService = mockk(relaxed = true)
+    private val verboseLoggingPreferenceUseCase: VerboseLoggingPreferenceUseCase = mockk(relaxed = true)
+    private val gatedModelStatusRepository: GatedModelStatusRepository = mockk(relaxed = true)
+    private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
+    private val chatPreferences: ChatPreferences = mockk(relaxed = true)
+    private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
+    private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
+    private val suggester: PlaceDidYouMeanSuggester = mockk()
+    private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
+    private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
+    private val placeDidYouMeanOn = MutableStateFlow(true)
+
+    private val navigateRuns = mutableListOf<SkillCall>()
+    private val navigateSkill = object : Skill {
+        override val name = "navigate_to"
+        override val description = "Navigate"
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            navigateRuns += call
+            return SkillResult.DirectReply("Navigating.")
+        }
+    }
+
+    private val offers = PlaceQuestionOffers()
+
+    /** The router under test. A test swaps in a spy to give a classifier offer that needs a yes. */
+    private var router: QuickIntentRouter = QuickIntentRouter()
+
+    private val runIntentCalls = mutableListOf<SkillCall>()
+    private val runIntentSkill = object : Skill {
+        override val name = "run_intent"
+        override val description = "Run intent"
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            runIntentCalls += call
+            return SkillResult.DirectReply("Done.")
+        }
+    }
+
+    @BeforeEach
+    fun setUp() {
+        // Thinking-off sends (#2419) share the scripted generate() queue.
+        every { inferenceEngine.generateWithoutThinking(any(), any(), any()) } answers {
+            val traceId = secondArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
+        Dispatchers.setMain(dispatcher)
+        navigateRuns.clear()
+        runIntentCalls.clear()
+        router = QuickIntentRouter()
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
+
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(null)
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(0)
+        every { inferenceEngine.evictionEvents } returns emptyFlow()
+        every { inferenceEngine.conversationEpoch } returns MutableStateFlow(0L)
+        every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
+            inferenceEngine.generate(firstArg())
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.resetConversation() } just runs
+
+        every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())
+        every { downloadManager.downloadSources } returns MutableStateFlow(emptyMap())
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { downloadManager.deviceTier } returns HardwareTier.FLAGSHIP
+
+        coEvery { conversationRepository.getConversation(any()) } answers {
+            ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
+        }
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        every { conversationRepository.observeConversationById(any()) } answers {
+            flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
+        }
+
+        every { chatPreferences.fontSize } returns flowOf(1)
+        every { chatPreferences.bubbleTheme } returns flowOf("system")
+        every { chatPreferences.userFontColor } returns flowOf(null)
+        every { chatPreferences.assistantFontColor } returns flowOf(null)
+        every { chatPreferences.wallpaperType } returns flowOf("none")
+        every { chatPreferences.wallpaperColor } returns flowOf(null)
+        every { chatPreferences.wallpaperImageUri } returns flowOf(null)
+        every { chatPreferences.copyToolCalls } returns flowOf(false)
+        every { chatPreferences.copyThinking } returns flowOf(false)
+
+        every { jandalPersona.personaMode } returns MutableStateFlow(PersonaMode.FULL)
+        every { jandalPersona.currentPersonaMode } returns PersonaMode.FULL
+
+
+        every { skillRegistry.get("navigate_to") } returns navigateSkill
+        every { skillRegistry.get("run_intent") } returns runIntentSkill
+
+        every { nzTruthSeedingService.isSeeding } returns MutableStateFlow(false)
+        every { nzTruthSeedingService.seedIfNeeded() } just runs
+        coEvery { verboseLoggingPreferenceUseCase.loadAndApplyVerboseLoggingPreference() } just runs
+
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(false)
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(false)
+        every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
+        every { voiceOutputPreferences.placeDidYouMeanEnabled } returns placeDidYouMeanOn
+        every { voiceInputController.events } returns voiceInputEvents
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        every { voiceOutputController.events } returns voiceOutputEvents
+        coEvery { voiceOutputController.warmUp() } returns VoiceOutputResult.Spoken
+        // #2241: a re-prompt reports its own start and stop, so the mic reopens only after it has played.
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            }
+            VoiceOutputResult.Spoken
+        }
+
+        // Only "Porirwa" is a near miss; everything else gets no question.
+        every { suggester.suggest(any()) } returns null
+        every { suggester.suggest("Porirwa") } returns PlaceSuggestion("Porirua", 0..6)
+    }
+
+    @AfterEach
+    fun tearDown() {
+        Dispatchers.resetMain()
+        unmockkStatic(Log::class)
+    }
+
+    private fun createViewModel(): ChatViewModel = ChatViewModel(
+        savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
+        speechStopCoordinator = SpeechStopCoordinator(mockk(relaxed = true)),
+        chatPreferences = chatPreferences,
+        voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+        inferenceEngine = inferenceEngine,
+        downloadManager = downloadManager,
+        conversationRepository = conversationRepository,
+        ragRepository = ragRepository,
+        userProfileRepository = userProfileRepository,
+        memoryRepository = memoryRepository,
+        episodicDistillationUseCase = episodicDistillationUseCase,
+        modelSettingsRepository = modelSettingsRepository,
+        skillRegistry = skillRegistry,
+        skillExecutor = skillExecutor,
+        quickIntentRouter = router,
+        intentRecoveryOrchestrator = intentRecoveryOrchestrator,
+        intentContractRegistry = IntentContractRegistry(),
+        slotFillerManager = slotFillerManager,
+        slotValidationRegistry = slotValidationRegistry,
+        kernelAIToolSet = kernelAIToolSet,
+        toolProvider = toolProvider,
+        embeddingEngine = embeddingEngine,
+        voiceInputController = voiceInputController,
+        voiceOutputController = voiceOutputController,
+        voiceOutputPreferences = voiceOutputPreferences,
+        jandalPersona = jandalPersona,
+        nzTruthSeedingService = nzTruthSeedingService,
+        verboseLoggingPreferenceUseCase = verboseLoggingPreferenceUseCase,
+        gatedModelStatusRepository = gatedModelStatusRepository,
+        startListeningCuePlayer = startListeningCuePlayer,
+        mealPlanSessionRepository = mealPlanSessionRepository,
+        mealPlannerCoordinator = mealPlannerCoordinator,
+        placeDidYouMeanSuggester = suggester,
+        placeQuestionOffers = offers,
+    )
+
+    /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */
+    private fun TestScope.send(vm: ChatViewModel, text: String) {
+        vm.onInputChanged(text)
+        vm.sendMessage()
+        runCurrent()
+    }
+
+    /** Waits for the matcher's real-time work to deliver [expected] into the conversation, up to [timeoutMs]. */
+    private fun TestScope.awaitConversation(vm: ChatViewModel, expected: String, timeoutMs: Long = 5_000) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        while (System.nanoTime() < deadline) {
+            runCurrent()
+            if (vm.getConversationAsText().contains(expected)) return
+            Thread.sleep(5)
+        }
+        fail<Unit>("no reply containing '$expected'; conversation: ${vm.getConversationAsText()}")
+    }
+
+    private fun destinations() = navigateRuns.map { it.arguments["destination"] }
+
+    private fun runIntentNames() = runIntentCalls.map { it.arguments["intent_name"] }
+
+    // ── #2980: "Did you mean Mary Smith?" in chat. Made-up names; no call is placed. ──
+
+    private val smsRuns = mutableListOf<SkillCall>()
+    private val smsSkill = object : Skill {
+        override val name = "send_sms"
+        override val description = "Send SMS"
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult {
+            smsRuns += call
+            return if (call.arguments[CONTACT_CHOICE_ID] == null && call.arguments["contact"] == "Mark Smith") {
+                SkillResult.SlotQuestion(
+                    PendingSlotRequest(
+                        intentName = "send_sms",
+                        existingParams = call.arguments + mapOf(
+                            CONTACT_CHOICE_ID to "7",
+                            CONTACT_CHOICE_NAME to "Mary Smith",
+                            CONTACT_CHOICE_ASKED_AT to java.time.LocalDateTime.now().toString(),
+                        ),
+                        missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "Did you mean {contact_choice_name}?"),
+                    ),
+                )
+            } else {
+                SkillResult.DirectReply("SMS composer opened.")
+            }
+        }
+    }
+
+    private fun stubSmsRoute() {
+        router = spyk(QuickIntentRouter())
+        every { skillRegistry.get("send_sms") } returns smsSkill
+        every { router.route("text Mark Smith hi") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(
+                intentName = "send_sms",
+                params = mapOf("contact" to "Mark Smith", "message" to "hi"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a close match asks in chat and sends nothing`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        assertTrue(vm.getConversationAsText().contains("Did you mean Mary Smith?"), vm.getConversationAsText())
+        assertEquals(1, smsRuns.size)
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `yes in chat sends once, to the bound contact id`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertEquals(listOf<Any?>("7"), smsRuns.drop(1).map { it.arguments[CONTACT_CHOICE_ID] })
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `no in chat sends nothing`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        send(vm, "no")
+        advanceUntilIdle()
+
+        assertEquals(1, smsRuns.size)
+    }
+
+    @Test
+    fun `a new name in chat runs again with that name and no bound id`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        send(vm, "Tom Hale")
+        advanceUntilIdle()
+
+        val last = smsRuns.last()
+        assertEquals("Tom Hale", last.arguments["contact"])
+        assertNull(last.arguments[CONTACT_CHOICE_ID])
+    }
+}

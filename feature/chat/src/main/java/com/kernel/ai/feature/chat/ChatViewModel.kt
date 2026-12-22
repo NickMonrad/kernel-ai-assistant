@@ -503,6 +503,7 @@ class ChatViewModel @Inject constructor(
                         Log.d("KernelAI", "RecoveryConfirmation: dispatching ${pendingConfirmation.intentName}")
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> openSkillQuestion(convId, pendingConfirmation.intentName, callParams, skillResult.request)
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -565,6 +566,7 @@ class ChatViewModel @Inject constructor(
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
                         if (pendingConfirmation.intentName == "confirm_forget_memory") rearmForgetQuestion()
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> openSkillQuestion(convId, pendingConfirmation.intentName, callParams, skillResult.request)
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -2634,6 +2636,7 @@ class ChatViewModel @Inject constructor(
         }
 
         when (val result = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)) {
+            is SkillResult.SlotQuestion -> openSkillQuestion(convId, pending.intentName, callParams, result.request)
             is SkillResult.DirectReply -> appendAssistantMessageWithToolCall(
                 convId = convId,
                 content = result.content,
@@ -3832,6 +3835,7 @@ class ChatViewModel @Inject constructor(
                         if (skill != null) {
                             val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL)
                             when (skillResult) {
+                                is SkillResult.SlotQuestion -> openSkillQuestion(convId, fillResult.intentName, callParams, skillResult.request)
                                 is SkillResult.DirectReply -> {
                                     appendAssistantMessageWithToolCall(
                                         convId = convId,
@@ -4175,6 +4179,7 @@ class ChatViewModel @Inject constructor(
                                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
                                     val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY)
                                     when (skillResult) {
+                                        is SkillResult.SlotQuestion -> openSkillQuestion(convId, recovery.intentName, callParams, skillResult.request)
                                         is SkillResult.DirectReply -> {
                                             appendAssistantMessageWithToolCall(
                                                 convId = convId,
@@ -4351,15 +4356,7 @@ class ChatViewModel @Inject constructor(
                                 // #2789 — the skill paused to ask which candidate to act on: open a slot so the answer
                                 // is resolved against the candidates instead of falling through to the model. The slot
                                 // is registered before the reply is spoken, so a one-shot voice turn reopens the mic.
-                                slotFillerManager.startSlotFill(convId, skillResult.request)
-                                appendAssistantMessageWithToolCall(
-                                    convId = convId,
-                                    content = skillResult.request.promptMessage,
-                                    skillName = matchedIntent.intentName,
-                                    requestJson = callParams.toString(),
-                                    isSuccess = true,
-                                    spokenSummary = skillResult.request.promptMessage,
-                                )
+                                openSkillQuestion(convId, matchedIntent.intentName, callParams, skillResult.request)
                                 Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=slot_question")
                                 return true
                             }
@@ -4545,6 +4542,7 @@ class ChatViewModel @Inject constructor(
                         }
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> openSkillQuestion(convId, anaphoricIntent.intentName, callParams, skillResult.request)
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -7199,8 +7197,38 @@ class ChatViewModel @Inject constructor(
 
     private fun askClauseSlot(convId: String, request: PendingSlotRequest): ClauseOutcome {
         reaskEchoPrompt = null
+        clearPendingStatesForSkillQuestion()
         slotFillerManager.startSlotFill(convId, request)
         return ClauseOutcome.AskSlot(request)
+    }
+
+    /** Opening a skill's question replaces the other open questions: a yes no longer means the older one (#2980). */
+    private fun clearPendingStatesForSkillQuestion() {
+        pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
+        pendingPlaceDidYouMean = null
+    }
+
+    /**
+     * A skill's SlotQuestion, from any chat dispatch (#2980): the question waits in a slot for the reply, and its prompt
+     * is the assistant's message. Used by every dispatch site, so each one opens a question the same way.
+     */
+    private suspend fun openSkillQuestion(
+        convId: String,
+        skillName: String,
+        callParams: Map<String, String>,
+        request: PendingSlotRequest,
+    ) {
+        clearPendingStatesForSkillQuestion()
+        slotFillerManager.startSlotFill(convId, request)
+        appendAssistantMessageWithToolCall(
+            convId = convId,
+            content = request.promptMessage,
+            skillName = skillName,
+            requestJson = callParams.toString(),
+            isSuccess = true,
+            spokenSummary = request.promptMessage,
+        )
     }
 
     private suspend fun executeRegexClause(
@@ -7572,6 +7600,7 @@ class ChatViewModel @Inject constructor(
 
                 Log.d("KernelAI", "AnaphoricListAdd: resolved item_count=${resolution.items.size}")
                 when (val result = SkillOutcomeEvents.execute(runIntent, intentParams, IntentRoute.OTHER)) {
+                    is SkillResult.SlotQuestion -> openSkillQuestion(convId, intentName, intentParams, result.request)
                     is SkillResult.DirectReply -> appendAssistantMessageWithToolCall(
                         convId = convId,
                         content = result.content,
