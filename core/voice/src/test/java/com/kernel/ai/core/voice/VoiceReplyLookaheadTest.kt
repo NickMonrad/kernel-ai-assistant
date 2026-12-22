@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -24,10 +25,13 @@ class VoiceReplyLookaheadTest {
     /** Holds the first write until released; records the marker (synthesis index + 1) of every chunk written. */
     private class GatedSink(private val firstWriteGate: CountDownLatch, private val failFirstWrite: Boolean) : VoicePcmSink {
         val written = CopyOnWriteArrayList<Float>()
+        /** Counted down when the first write reaches the track, i.e. the first chunk is held in the track. */
+        val firstWriteStarted = CountDownLatch(1)
 
         override fun open(sampleRate: Int, pitch: Float): VoicePcmTrack = object : VoicePcmTrack {
             override fun write(samples: FloatArray, gain: Float, isCurrent: () -> Boolean) {
                 if (written.isEmpty()) {
+                    firstWriteStarted.countDown()
                     // The gate holds the first write in both modes, so a failure lands only after the producer is parked.
                     firstWriteGate.await(5, TimeUnit.SECONDS)
                     if (failFirstWrite) throw IllegalStateException("device lost")
@@ -128,7 +132,9 @@ class VoiceReplyLookaheadTest {
         try {
             rig.startReply()
             withTimeout(5_000L) { while (rig.synthesized.size < 4) delay(5L) }
-            // Chunks 1-3 are queued behind the held chunk 0 when the user stops.
+            // Chunks 1-3 are queued behind the held chunk 0 when the user stops. Wait until chunk 0 is in the track: a
+            // stop that lands before playback dequeues it drops it too, which the assertion below would not expect.
+            assertTrue(rig.sink.firstWriteStarted.await(5, TimeUnit.SECONDS), "first chunk never reached the track")
             rig.stream.abort()
             rig.gate.countDown()
             rig.stream.awaitPlayback()
