@@ -64,7 +64,7 @@ class ActionsContactChoiceTest {
 
     private val dispatcher = StandardTestDispatcher()
 
-    private val quickIntentRouter: QuickIntentRouter = mockk()
+    private val quickIntentRouter: QuickIntentRouter = mockk(relaxed = true)
     private val skillRegistry: SkillRegistry = mockk()
     private val quickActionDao: QuickActionDao = mockk()
     private val voiceInputController: VoiceInputController = mockk(relaxed = true)

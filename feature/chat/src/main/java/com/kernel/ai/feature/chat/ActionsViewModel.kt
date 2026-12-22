@@ -2122,6 +2122,12 @@ class ActionsViewModel @Inject constructor(
     private fun handleContactChoiceReply(pending: PendingSlotState, text: String) {
         val request = pending.request
         val voice = pending.inputMode == InputMode.Voice
+        // Review r2 rule 3: a command the router recognises ends the question and runs, as in chat (shared rule).
+        if (ContactChoiceResolver.isCommandRoute(quickIntentRouter.route(text))) {
+            _pendingSlot.value = null
+            executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+            return
+        }
         when (val step = ContactChoiceResolver.step(request, text, slotValidationRegistry, LocalDateTime.now())) {
             is ContactChoiceStep.Reask -> primePendingSlot(
                 intentName = request.intentName,
@@ -2154,6 +2160,11 @@ class ActionsViewModel @Inject constructor(
                 }
             }
             ContactChoiceStep.End -> endOpenQuestion(text, SLOT_CANCELLED_REPLY, pending.inputMode)
+            // Another action's words (review r2 rule 3): the question ends and the reply runs as a new command.
+            ContactChoiceStep.NewCommand -> {
+                _pendingSlot.value = null
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+            }
             ContactChoiceStep.Miss -> {
                 val reask = request.withMiss()
                 if (reask == null) {

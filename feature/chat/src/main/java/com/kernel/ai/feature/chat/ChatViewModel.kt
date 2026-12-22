@@ -102,6 +102,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
@@ -3747,7 +3748,7 @@ class ChatViewModel @Inject constructor(
             logTurnStage("route_done")
             // Review r1 M1 / H3: a command the router recognises ends an open did-you-mean contact question, so the
             // command runs and a later yes cannot dial the bound contact. Only one "Did you mean" question is open.
-            if (!safeRunIntentTest && routerRoute is QuickIntentRouter.RouteResult.RegexMatch &&
+            if (!safeRunIntentTest && ContactChoiceResolver.isCommandRoute(routerRoute) &&
                 slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name == CONTACT_CHOICE_SLOT
             ) {
                 slotFillerManager.dropPendingFor(convId)

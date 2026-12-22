@@ -58,6 +58,7 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_NANOS
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
@@ -482,6 +483,9 @@ class NativeIntentHandler @Inject constructor(
                 ?: return SkillResult.Failure("send_email", "I can't find that contact's email now. Say the name again.")
             else -> resolveContactEmailMatch(contact)
         }
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && emailMatch != null && emailMatch.contactId.isNotEmpty()) {
+            return confirmedNameReply("send_email", contact, params, emailMatch.contactId, emailMatch.displayName)
+        }
         if (choiceId == null && emailMatch?.strength == ContactMatchStrength.CLOSE && emailMatch.contactId.isNotEmpty()) {
             closeMatchRefusal("send_email", contact, params, emailMatch.displayName, route)?.let { return it }
             return contactChoiceQuestionFor(
@@ -498,7 +502,7 @@ class NativeIntentHandler @Inject constructor(
             else -> emailMatch?.address ?: if (contactMatchExists(contact)) {
                 ""
             } else {
-                return contactNotFound("send_email", contact)
+                return contactNotFound("send_email", contact, route = route)
             }
         }
 
@@ -566,6 +570,7 @@ class NativeIntentHandler @Inject constructor(
         contactId: String,
         displayName: String,
         fromModel: Boolean,
+        questionTemplate: String? = null,
     ): SkillResult.SlotQuestion = SkillResult.SlotQuestion(
         PendingSlotRequest(
             intentName = intentName,
@@ -577,10 +582,35 @@ class NativeIntentHandler @Inject constructor(
             ),
             missingSlot = SlotSpec(
                 name = CONTACT_CHOICE_SLOT,
-                promptTemplate = if (fromModel) "Did you mean the contact you named?" else "Did you mean {$CONTACT_CHOICE_NAME}?",
+                promptTemplate = questionTemplate
+                    ?: if (fromModel) "Did you mean the contact you named?" else "Did you mean {$CONTACT_CHOICE_NAME}?",
             ),
         ),
     )
+
+    /**
+     * A name the user gave in a did-you-mean reply (review r2, rule 4): asked for with the action's own wording, never
+     * dialled at once, even on an exact match. A name refused earlier is "couldn't find" (review r1 M2).
+     */
+    private fun confirmedNameReply(
+        skillName: String,
+        said: String,
+        params: Map<String, String>,
+        contactId: String,
+        displayName: String,
+    ): SkillResult {
+        if (params[CONTACT_CHOICE_REFUSED]?.equals(displayName, ignoreCase = true) == true) {
+            return SkillResult.Failure(skillName, "I couldn't find $said.")
+        }
+        val template = when (skillName) {
+            "send_sms" -> "Text {$CONTACT_CHOICE_NAME}?"
+            "send_email" -> "Email {$CONTACT_CHOICE_NAME}?"
+            else -> "Call {$CONTACT_CHOICE_NAME}?"
+        }
+        return contactChoiceQuestionFor(
+            skillName, params - CONTACT_CHOICE_CONFIRM, contactId, displayName, fromModel = false, questionTemplate = template,
+        )
+    }
 
     /**
      * The contact the user confirmed, re-read by id (#2980). Null when it is gone or its name has changed, so a yes
@@ -651,13 +681,16 @@ class NativeIntentHandler @Inject constructor(
                 ?: return SkillResult.Failure("send_sms", "I can't find that contact now. Say the name again.")
         }
         val match = byChoice ?: contact?.takeIf { choiceId == null }?.let { resolveContactMatch(it) }
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match != null && match.contactId.isNotEmpty()) {
+            return confirmedNameReply("send_sms", contact.orEmpty(), params, match.contactId, match.displayName)
+        }
         if (choiceId == null && match?.strength == ContactMatchStrength.CLOSE && match.contactId.isNotEmpty()) {
             closeMatchRefusal("send_sms", contact.orEmpty(), params, match.displayName, route)?.let { return it }
             return contactChoiceQuestion("send_sms", params, match, fromModel = route == IntentRoute.LLM_TOOL)
         }
         val resolved = match?.phoneNumber
         if (contact != null && resolved == null && isNamedContactLookup(contact) && !contactMatchExists(contact)) {
-            return contactNotFound("send_sms", contact)
+            return contactNotFound("send_sms", contact, route = route)
         }
         val number = resolved ?: contact?.takeIf { it.none { c -> c.isLetter() } }  // keep raw numeric strings
         val smsUri = if (!number.isNullOrBlank()) "smsto:${Uri.encode(number)}" else "smsto:"
@@ -1794,6 +1827,9 @@ class NativeIntentHandler @Inject constructor(
         } else {
             resolveContactMatch(contact)
         }
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match != null && match.contactId.isNotEmpty()) {
+            return confirmedNameReply("make_call", contact, params, match.contactId, match.displayName)
+        }
         if (choiceId == null && !looksLikeNumber && match?.strength == ContactMatchStrength.CLOSE && match.contactId.isNotEmpty()) {
             closeMatchRefusal("make_call", contact, params, match.displayName, route)?.let { return it }
             return contactChoiceQuestion("make_call", params, match, fromModel = route == IntentRoute.LLM_TOOL)
@@ -1801,7 +1837,7 @@ class NativeIntentHandler @Inject constructor(
         val phoneNumber = match?.phoneNumber
             ?: if (looksLikeNumber) contact
             else return if (isNamedContactLookup(contact)) {
-                contactNotFound("make_call", contact, callRequested = true)
+                contactNotFound("make_call", contact, callRequested = true, route = route)
             } else {
                 SkillResult.Failure(
                     skillName = "make_call",
@@ -1939,7 +1975,19 @@ class NativeIntentHandler @Inject constructor(
         }.orEmpty()
 
     /** Recovery result for a named contact that could not be resolved. */
-    private suspend fun contactNotFound(skillName: String, contact: String, callRequested: Boolean = false): SkillResult.Failure =
+    private suspend fun contactNotFound(
+        skillName: String,
+        contact: String,
+        callRequested: Boolean = false,
+        route: IntentRoute = IntentRoute.OTHER,
+    ): SkillResult.Failure = if (route == IntentRoute.LLM_TOOL) {
+        // Review r2 R2-H3: a model call gets no suggested names, and is told not to try the same lookup again.
+        SkillResult.Failure(
+            skillName,
+            "I couldn't find that contact.",
+            technicalDetail = "Ask the user for the name. Do not try again.",
+        )
+    } else {
         ContactLookupRecovery.notFoundResult(
             skillName = skillName,
             query = contact,
@@ -1950,6 +1998,7 @@ class NativeIntentHandler @Inject constructor(
             },
             callRequested = callRequested,
         )
+    }
 
     /**
      * Sound-alike contact names for [query]. Empty without READ_CONTACTS or when the query fails.
@@ -2011,7 +2060,6 @@ class NativeIntentHandler @Inject constructor(
     @SuppressLint("MissingPermission")
     private fun resolveContactNumber(name: String): String? = resolveContactMatch(name)?.phoneNumber
 
-    @SuppressLint("MissingPermission")
     /** Only the EXACT candidates when there are any: a CLOSE one never outranks an exact name (review r1 L2). */
     private fun <T> List<Pair<T, ScoredContactName>>.preferExact(): List<Pair<T, ScoredContactName>> =
         if (any { it.second.strength == ContactMatchStrength.EXACT }) {
@@ -2020,6 +2068,7 @@ class NativeIntentHandler @Inject constructor(
             this
         }
 
+    @SuppressLint("MissingPermission")
     private fun resolveContactMatch(name: String): ContactMatch? {
         // 0. Self-referential aliases — resolve to device's own phone number
         val normalised0 = name.trim().lowercase()

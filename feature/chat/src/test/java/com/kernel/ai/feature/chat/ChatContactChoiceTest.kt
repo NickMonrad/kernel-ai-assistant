@@ -755,4 +755,43 @@ class ChatContactChoiceTest {
         assertEquals(1, Regex("Did you mean Mary Smith\\?").findAll(text).count(), text)
         coVerify(exactly = 0) { inferenceEngine.generate(any()) }
     }
+
+    // Review r2: the email path through the same four lock cases.
+    @Test fun `H2 email locked all the way asks about Mary before sending`() = runLockScenario(
+        "email Mark Smith hi", "send_email", mapOf("body" to "hi", "subject" to "hi"), lockedAtStart = true,
+        between = { _ -> }, steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 email unlocked before the first yes asks Did you mean Mary`() = runLockScenario(
+        "email Mark Smith hi", "send_email", mapOf("body" to "hi", "subject" to "hi"), lockedAtStart = true,
+        between = { i -> if (i == 0) phoneLocked = false }, steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 email unlocked between the yeses dials Mary`() = runLockScenario(
+        "email Mark Smith hi", "send_email", mapOf("body" to "hi", "subject" to "hi"), lockedAtStart = true,
+        between = { i -> if (i == 1) phoneLocked = false }, steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 email locked again before the last yes is held for Mary`() = runLockScenario(
+        "email Mark Smith hi", "send_email", mapOf("body" to "hi", "subject" to "hi"), lockedAtStart = false,
+        between = { i -> if (i == 0) phoneLocked = true }, steps = listOf("yes", "yes"),
+    )
+
+    /** Review r2 rule 3: another action's verb ends an open call question and never reaches Mary by her id. */
+    @Test
+    fun `text Tom Hale with a call open dials nobody through Mary's id`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        val calls = mutableListOf<Map<String, String>>()
+        h2Phrase = "call Mark Smith"; h2Intent = "make_call"; h2Extra = emptyMap()
+        stubRealRunIntentOverHandler(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "call Mark Smith")
+        advanceUntilIdle()
+        assertTrue(vm.getConversationAsText().contains("Did you mean Mary Smith?"), vm.getConversationAsText())
+
+        send(vm, "text Tom Hale")
+        advanceUntilIdle()
+        send(vm, "yes")
+        advanceUntilIdle()
+        assertTrue(calls.none { it[CONTACT_CHOICE_ID] == "7" }, "Mary's id was used")
+        assertFalse(vm.getConversationAsText().contains("Done for Mary Smith."), vm.getConversationAsText())
+    }
 }

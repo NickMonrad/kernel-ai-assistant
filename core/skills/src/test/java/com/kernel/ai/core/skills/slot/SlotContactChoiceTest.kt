@@ -122,26 +122,26 @@ class SlotContactChoiceTest {
     )
 
     @Test
-    fun `a wall clock set back does not end a question still inside two minutes (review r2 M5)`() {
+    fun `a wall clock set back expires the question, even when the monotonic clock is fresh (review r2 M1)`() {
         val saved = ContactChoiceResolver.monotonicNanos
         try {
             ContactChoiceResolver.monotonicNanos = { 60_000_000_000L }
             val pending = monotonicPending(asked, askedNanos = 0L)
             val step = ContactChoiceResolver.step(pending, "yes", SlotValidationRegistry(), asked.minusHours(1))
-            assertInstanceOf(ContactChoiceStep.Dial::class.java, step)
+            assertInstanceOf(ContactChoiceStep.Reask::class.java, step)
         } finally {
             ContactChoiceResolver.monotonicNanos = saved
         }
     }
 
     @Test
-    fun `a wall clock jumped forward does not end a question still inside two minutes (review r2 M5)`() {
+    fun `a wall clock jumped forward expires the question, even when the monotonic clock is fresh (review r2 M1)`() {
         val saved = ContactChoiceResolver.monotonicNanos
         try {
             ContactChoiceResolver.monotonicNanos = { 60_000_000_000L }
             val pending = monotonicPending(asked, askedNanos = 0L)
             val step = ContactChoiceResolver.step(pending, "yes", SlotValidationRegistry(), asked.plusMinutes(10))
-            assertInstanceOf(ContactChoiceStep.Dial::class.java, step)
+            assertInstanceOf(ContactChoiceStep.Reask::class.java, step)
         } finally {
             ContactChoiceResolver.monotonicNanos = saved
         }
@@ -158,5 +158,51 @@ class SlotContactChoiceTest {
         } finally {
             ContactChoiceResolver.monotonicNanos = saved
         }
+    }
+
+    @Test
+    fun `a wall clock that ran ten minutes on expires the question, though the monotonic clock says ten seconds (review r2 M1)`() {
+        val saved = ContactChoiceResolver.monotonicNanos
+        try {
+            // The phone slept: the wall clock moved 10 minutes, the monotonic clock only 10 seconds.
+            ContactChoiceResolver.monotonicNanos = { 10_000_000_000L }
+            val pending = monotonicPending(asked, askedNanos = 0L)
+            val step = ContactChoiceResolver.step(pending, "yes", SlotValidationRegistry(), asked.plusMinutes(10))
+            assertInstanceOf(ContactChoiceStep.Reask::class.java, step)
+        } finally {
+            ContactChoiceResolver.monotonicNanos = saved
+        }
+    }
+
+    /** Review r2 L3: a silent re-ask while locked with personal reads off says no name, on the silence path too. */
+    @Test
+    fun `a silent re-ask while locked with the setting off says no name (review r2 L3)`() {
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { true }, optIn = { false })
+        try {
+            start("n4")
+            val again = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onMissedReply("n4"))
+            assertFalse(again.request.promptMessage.contains("Mary"), again.request.promptMessage)
+        } finally {
+            com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
+
+    /** Review r2 rule 4: a different name is asked for, never dialled. The confirm flag rides on the new contact. */
+    @Test
+    fun `a new name is asked for with the confirm flag, not dialled at once (review r2 rule 4)`() {
+        start("n5")
+        val done = manager.onUserReply("n5", "no, Tom Hale", registry, asked)
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, done)
+        assertEquals("true", completed.params["contact_choice_confirm"])
+        assertEquals("Tom Hale", completed.params["contact"])
+    }
+
+    /** Review r2 rule 3: another action's verb ends the question as a new command. */
+    @Test
+    fun `another action's verb ends the question and returns Abandoned (review r2 rule 3)`() {
+        start("n6")
+        val result = manager.onUserReply("n6", "text Tom Hale", registry, asked)
+        assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
+        assertNull(manager.pendingRequestFor("n6"))
     }
 }

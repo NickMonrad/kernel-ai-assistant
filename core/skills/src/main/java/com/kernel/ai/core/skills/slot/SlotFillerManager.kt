@@ -238,6 +238,11 @@ class SlotFillerManager @Inject constructor(
             dropPending(conversationId)
             SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
+        // Another action's words (review r2 rule 3): the question ends, and the message runs as a normal turn.
+        ContactChoiceStep.NewCommand -> {
+            dropPending(conversationId)
+            SlotFillResult.Abandoned
+        }
         // Not an answer: ask again, and after the cap the question ends with nothing called or sent.
         ContactChoiceStep.Miss -> {
             val reask = pending.withMiss()?.let(::quietIfLocked)
@@ -319,8 +324,10 @@ class SlotFillerManager @Inject constructor(
      */
     fun onMissedReply(conversationId: String): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
-        val reask = countMiss(conversationId, pending, pending.missingSlot)
+        // Review r2 L3: a silent re-ask of the did-you-mean question says no name while the phone is locked.
+        val reask = countMiss(conversationId, pending, pending.missingSlot)?.let(::quietIfLocked)
             ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+        pendingRequests[conversationId] = reask
         return SlotFillResult.NeedsMore(reask)
     }
 

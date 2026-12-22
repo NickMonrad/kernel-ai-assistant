@@ -19,7 +19,9 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -528,5 +530,36 @@ class ContactWordStartMatchTest {
         val match = resolveMatch(f, "Mary")!!
         assertEquals("Mary Smith", match.displayName)
         assertEquals(exact, match.strength)
+    }
+
+    /** Review r2 R2-H3: a model call that is not found gets no names, and is told not to try again. */
+    @Test
+    fun `a model call not found gets the plain reply with no names and a do-not-retry detail (review r2 H3)`() {
+        val f = fixture(listOf("Mary Smith", "Stephen Hale"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Zed Quinn"), IntentRoute.LLM_TOOL) }
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertEquals("I couldn't find that contact.", failure.error)
+        assertEquals("Ask the user for the name. Do not try again.", failure.technicalDetail)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    /** Review r2 rule 4: a name given in a reply is asked for with the confirm flag, and never dialled, even exact. */
+    @Test
+    fun `a confirmed name is asked for and never dialled, even on an exact match (review r2 rule 4)`() {
+        val f = fixture(listOf("Tom Hale"))
+        val params = mapOf("contact" to "Tom Hale", "message" to "hi", CONTACT_CHOICE_CONFIRM to "true")
+        val result = runBlocking { f.handler.handle("send_sms", params) }
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("Text Tom Hale?", question.request.promptMessage)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `a confirmed name that was refused is couldn't find, not asked again (review r1 M2)`() {
+        val f = fixture(listOf("Tom Hale"))
+        val params = mapOf("contact" to "Tom Hale", CONTACT_CHOICE_CONFIRM to "true", CONTACT_CHOICE_REFUSED to "Tom Hale")
+        val result = runBlocking { f.handler.handle("make_call", params) }
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertTrue(failure.error.startsWith("I couldn't find Tom Hale"), failure.error)
     }
 }
