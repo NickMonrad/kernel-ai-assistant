@@ -70,6 +70,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
 import com.kernel.ai.core.voice.slotSkipsEchoGuard
@@ -2996,10 +2997,20 @@ class ActionsViewModel @Inject constructor(
         actionsVoiceAwaitingFinal = false
         _voiceCaptureState.value = VoiceCaptureState.Preparing(mode)
         val controllerMode = if (mode == VoiceCaptureMode.SlotReply) slotReplyControllerMode() else mode
+        // #2944: a re-listen is the request's retry, so a stall in it ends with the error and never hands off. Command
+        // retries are counted before the restart; a slot or place re-ask follows a miss (misses > 0).
+        val isRetry = when (mode) {
+            VoiceCaptureMode.Command -> commandVoiceRetryCount > 0
+            VoiceCaptureMode.SlotReply ->
+                (_pendingSlot.value?.request?.misses ?: 0) > 0 || (pendingPlaceQuestion?.misses ?: 0) > 0
+            else -> false
+        }
         actionsVoiceStartJob = viewModelScope.launch {
             when (
-                val result = voiceInputController.startListening(controllerMode) { sessionId ->
-                    bindActionsVoiceSession(sessionId, mode, attemptId)
+                val result = withVoiceRetryAttempt(isRetry) {
+                    voiceInputController.startListening(controllerMode) { sessionId ->
+                        bindActionsVoiceSession(sessionId, mode, attemptId)
+                    }
                 }
             ) {
                 is VoiceInputStartResult.Started -> {

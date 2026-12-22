@@ -4485,6 +4485,114 @@ class ActionsViewModelVoiceTest {
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
     }
 
+    // #2944: a re-listen is the request's retry. Its start is marked, so a stall in it never hands off (one retry only).
+    @Test
+    fun `command retry start is marked as the retry, a stall in it gives the normal error and no third listen (#2944)`() =
+        runTest(dispatcher) {
+            val retryFlags = mutableListOf<Boolean>()
+            coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } coAnswers {
+                retryFlags += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.VoiceRetryAttempt] != null
+                VoiceInputStartResult.Started(1L)
+            }
+
+            viewModel.startVoiceCommand()
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+            runCurrent()
+            voiceInputEvents.emit(
+                VoiceInputEvent.Error(
+                    mode = VoiceCaptureMode.Command,
+                    message = "No speech heard. Try again.",
+                    captureSessionId = 1L,
+                    category = NO_SPEECH_WINDOW_EXHAUSTED,
+                ),
+            )
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+            assertEquals(listOf(false, true), retryFlags)
+
+            // The retry stalls after speech: the budget is spent, so the normal error shows and nothing restarts.
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+            runCurrent()
+            voiceInputEvents.emit(
+                VoiceInputEvent.Error(
+                    mode = VoiceCaptureMode.Command,
+                    message = "Android speech recognition stopped responding before it returned a result.",
+                    captureSessionId = 1L,
+                    category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                ),
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                "Android speech recognition stopped responding before it returned a result.",
+                viewModel.error.value,
+            )
+            assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+            assertEquals(listOf(false, true), retryFlags)
+            coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        }
+
+    @Test
+    fun `first command capture is not a retry, so a stall in it may hand off (#2944)`() = runTest(dispatcher) {
+        val retryFlags = mutableListOf<Boolean>()
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } coAnswers {
+            retryFlags += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.VoiceRetryAttempt] != null
+            VoiceInputStartResult.Started(1L)
+        }
+
+        viewModel.startVoiceCommand()
+        runCurrent()
+
+        assertEquals(listOf(false), retryFlags)
+    }
+
+    @Test
+    fun `slot silence re-ask start is marked as the retry, the first slot start is not (#2944)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message to Bob") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(
+                    intentName = "send_sms",
+                    params = mapOf("contact" to "Bob"),
+                ),
+                missingSlot = SlotSpec(
+                    name = "message",
+                    promptTemplate = "What would you like to say to {contact}?",
+                ),
+            )
+        val retryFlags = mutableListOf<Boolean>()
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+            retryFlags += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.VoiceRetryAttempt] != null
+            VoiceInputStartResult.Started(1L)
+        }
+
+        viewModel.executeAction("send a message to Bob", InputMode.Voice)
+        advanceTimeBy(200)
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+        assertEquals(listOf(false), retryFlags)
+
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.SlotReply,
+                "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceTimeBy(200)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. What would you like to say to Bob?"))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, true), retryFlags)
+    }
+
     /**
      * #2241: Android TTS returns from speak() once the re-prompt is queued, while it is still playing. The
      * retry mic must open only on the prompt's own SpeakingStopped, not on speak()'s return.

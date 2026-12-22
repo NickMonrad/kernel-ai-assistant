@@ -74,6 +74,7 @@ import com.kernel.ai.core.ui.voice.VoiceErrorAction
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.prefs.USE_SYSTEM_COLORS_DEFAULT
 import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
@@ -675,11 +676,14 @@ class VoiceCommandActivity : ComponentActivity() {
                         return@launch
                     }
                     if (retryAttempt != voiceStartAttemptId) return@launch
-                    when (val result = voiceInputController.startListening(
-                        mode = VoiceCaptureMode.AlertCommand,
-                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
-                        shortAnswer = lockedAnswer,
-                    )) {
+                    // #2944: the re-ask is the request's second listen; a stall in it ends with the error.
+                    when (val result = withVoiceRetryAttempt(retry = true) {
+                        voiceInputController.startListening(
+                            mode = VoiceCaptureMode.AlertCommand,
+                            onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                            shortAnswer = lockedAnswer,
+                        )
+                    }) {
                         is VoiceInputStartResult.Started -> Unit
                         is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                             showUnavailableAndFinish(result.message, result.recovery)
@@ -726,11 +730,14 @@ class VoiceCommandActivity : ComponentActivity() {
                                 phase = VoiceCommandPhase.Starting
                                 Log.d(TAG, "VoiceCommandActivity: blank transcript — retrying")
                                 val retryAttempt = attemptId
-                                when (val result = voiceInputController.startListening(
-                                    mode = VoiceCaptureMode.AlertCommand,
-                                    onSessionAdmitted = { bindCapture(it, retryAttempt) },
-                                    shortAnswer = lockedAnswer,
-                                )) {
+                                // #2944: the blank-transcript retry is the request's second listen.
+                                when (val result = withVoiceRetryAttempt(retry = true) {
+                                    voiceInputController.startListening(
+                                        mode = VoiceCaptureMode.AlertCommand,
+                                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                                        shortAnswer = lockedAnswer,
+                                    )
+                                }) {
                                     is VoiceInputStartResult.Started -> Unit
                                     is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                                         showUnavailableAndFinish(result.message, result.recovery)
