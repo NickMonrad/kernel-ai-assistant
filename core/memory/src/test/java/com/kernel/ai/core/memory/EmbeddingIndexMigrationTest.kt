@@ -74,6 +74,15 @@ class EmbeddingIndexMigrationTest {
 
     /** Message ids that have a message_embeddings row, as the real table would hold them. */
     private val indexedMessageIds = mutableSetOf<String>()
+    private var nextMessageRowId = 0L
+
+    /** The vec tables that exist, as the native store would hold them. */
+    private val tables = mutableSetOf(
+        EmbeddingIndexMigration.MESSAGE_TABLE,
+        EmbeddingIndexMigration.CORE_TABLE,
+        EmbeddingIndexMigration.EPISODIC_TABLE,
+        EmbeddingIndexMigration.KIWI_TABLE,
+    )
 
     private val probeText = "semantic index migration probe"
     private val messages = listOf(
@@ -119,9 +128,9 @@ class EmbeddingIndexMigrationTest {
         coreVectorized += coreRows.map { it.rowId }
         episodicVectorized += episodicRows.map { it.rowId }
         kiwiVectorized += kiwiRows.map { it.rowId }
-        every { vectorStore.hasTable(any()) } returns true
-        every { vectorStore.dropTable(any()) } just Runs
-        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.hasTable(any()) } answers { firstArg<String>() in tables }
+        every { vectorStore.dropTable(any()) } answers { tables.remove(firstArg<String>()); Unit }
+        every { vectorStore.createTable(any(), any()) } answers { tables.add(firstArg<String>()); Unit }
         every { vectorStore.upsert(any(), any(), any()) } just Runs
 
         coEvery { messageDao.getAllForEmbedding() } returns messages
@@ -132,7 +141,7 @@ class EmbeddingIndexMigrationTest {
         }
         coEvery { messageEmbeddingDao.insert(any()) } answers {
             indexedMessageIds += firstArg<MessageEmbeddingEntity>().messageId
-            1L
+            ++nextMessageRowId
         }
 
         coEvery { coreMemoryDao.getAll() } answers { coreRows }
@@ -202,6 +211,7 @@ class EmbeddingIndexMigrationTest {
         verify(exactly = 4) { vectorStore.dropTable(any()) }
         verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, 1L, any()) }
+        verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, 2L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.CORE_TABLE, 11L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.EPISODIC_TABLE, 12L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.KIWI_TABLE, 13L, any()) }
@@ -243,7 +253,7 @@ class EmbeddingIndexMigrationTest {
 
     @Test
     fun `a vec table lost while rows still claim vectors is rebuilt`() = runTest {
-        every { vectorStore.hasTable(EmbeddingIndexMigration.CORE_TABLE) } returns false
+        tables.remove(EmbeddingIndexMigration.CORE_TABLE)
 
         assertFalse(migration.ensureCurrent())
         assertTrue(migration.awaitRepair())
@@ -254,7 +264,17 @@ class EmbeddingIndexMigrationTest {
 
     @Test
     fun `a vec table whose check fails is treated as damaged and rebuilt`() = runTest {
-        every { vectorStore.hasTable(any()) } throws IllegalStateException("sqlite error")
+        // The store cannot answer until the rebuild has dropped it, as a damaged database would behave.
+        var damaged = true
+        every { vectorStore.hasTable(any()) } answers {
+            if (damaged) throw IllegalStateException("sqlite error")
+            firstArg<String>() in tables
+        }
+        every { vectorStore.dropTable(any()) } answers {
+            damaged = false
+            tables.remove(firstArg<String>())
+            Unit
+        }
 
         assertFalse(migration.ensureCurrent())
         assertTrue(migration.awaitRepair())
@@ -265,13 +285,14 @@ class EmbeddingIndexMigrationTest {
 
     @Test
     fun `a missing vec table with no claimed vectors is created without re-embedding`() = runTest {
-        every { vectorStore.hasTable(EmbeddingIndexMigration.CORE_TABLE) } returns false
+        tables.remove(EmbeddingIndexMigration.CORE_TABLE)
         coreVectorized.clear()
 
         assertTrue(settle())
 
         verify(exactly = 0) { vectorStore.dropTable(any()) }
         verify(exactly = 1) { vectorStore.createTable(EmbeddingIndexMigration.CORE_TABLE, EmbeddingIndexMigration.DIMENSIONS) }
+        assertTrue(EmbeddingIndexMigration.CORE_TABLE in tables)
         assertEquals(listOf("canonical core"), embeddedDocuments())
     }
 
@@ -359,7 +380,7 @@ class EmbeddingIndexMigrationTest {
         assertFalse(settle())
         assertFalse(storedIdentity == EmbeddingIndexMigration.INDEX_IDENTITY)
 
-        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.createTable(any(), any()) } answers { tables.add(firstArg<String>()); Unit }
         assertTrue(settle())
         assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }

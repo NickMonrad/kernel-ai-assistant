@@ -33,7 +33,6 @@ class MemoryRepositoryImpl @Inject constructor(
         private const val CORE_VEC_TABLE = "core_memories_vec"
         private const val KIWI_VEC_TABLE = "kiwi_memories_vec"
         private const val EPISODIC_MAX = 500
-        private const val CORE_MAX = 200
         private const val EPISODIC_TTL_MS = 30L * 24 * 60 * 60 * 1000  // 30 days
         // Phase B cutoffs are fit per consumer on calibration queries and checked on held-out queries.
         private const val CORE_MAX_DISTANCE = 0.789f
@@ -335,7 +334,7 @@ class MemoryRepositoryImpl @Inject constructor(
         }.onFailure { Log.w(TAG, "recordCoreMemoryAccess failed: ${it.message}") }
     }
 
-    // Delete vec entries for pruned rows to prevent orphan accumulation
+    // Delete vec entries for pruned rows to prevent orphan accumulation. Core memories are not pruned (#2940).
     override suspend fun prune() {
         val indexCurrent = indexMigration.ensureCurrent()
         val now = System.currentTimeMillis()
@@ -358,15 +357,7 @@ class MemoryRepositoryImpl @Inject constructor(
             if (indexCurrent) overflowRowIds.forEach { vectorStore.delete(EPISODIC_VEC_TABLE, it) }
         }
 
-        val coreCount = coreDao.count()
-        if (coreCount > CORE_MAX) {
-            val overflow = coreCount - CORE_MAX
-            val overflowRowIds = coreDao.getOldestRowIdsAndDelete(overflow)
-            if (indexCurrent) overflowRowIds.forEach { rowId ->
-                runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
-                    .onFailure { Log.w(TAG, "core vec prune delete failed rowId=$rowId: ${it.message}") }
-            }
-        }
+        // Core memories are never pruned: the user saved them, so only the user deletes them (#2940, #1828).
     }
 
     private suspend fun ensureEpisodicVecTable(dimensions: Int) {
