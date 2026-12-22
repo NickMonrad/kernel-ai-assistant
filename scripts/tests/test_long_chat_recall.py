@@ -873,5 +873,76 @@ class SendTurnTest(unittest.TestCase):
         self.assertEqual(driver.send_state(driver.ui_nodes(self.screen("", bubble=self.TYPED)), self.TYPED), "accepted")
 
 
+
+class AppRestartTest(unittest.TestCase):
+    """Each run starts from a fresh app process: force-stop, start, wait for the engine, then turn 1. Phone calls faked."""
+
+    def fake_adb(self, logcat_replies):
+        calls = []
+        replies = list(logcat_replies)
+
+        def adb(serial, *args, timeout=60):
+            calls.append(args)
+            if args[:2] == ("logcat", "-d"):
+                return replies.pop(0) if len(replies) > 1 else replies[0]
+            return ""
+        return adb, calls
+
+    def test_force_stop_then_start_then_wait_for_the_engine(self) -> None:
+        import unittest.mock as mock
+        adb, calls = self.fake_adb(["", "some other line", "LiteRtInferenceEngine: Engine ready — backend: GPU"])
+        with mock.patch.object(driver, "adb", side_effect=adb):
+            waited = driver.restart_app_for_run("FAKE", sleep=lambda _s: None, log=lambda _m: None)
+        self.assertEqual(calls[0], ("shell", "am", "force-stop", driver.PACKAGE))
+        self.assertEqual(calls[1], ("logcat", "-c"))
+        self.assertEqual(calls[2], ("shell", "am", "start", "-n", driver.ACTIVITY))
+        self.assertEqual(sum(1 for c in calls if c[:2] == ("logcat", "-d")), 3)
+        self.assertIsInstance(waited, int)
+
+    def test_nothing_is_sent_before_the_engine_is_ready(self) -> None:
+        import unittest.mock as mock
+        adb, calls = self.fake_adb([""])
+        with mock.patch.object(driver, "adb", side_effect=adb), self.assertRaises(RuntimeError):
+            driver.restart_app_for_run("FAKE", sleep=lambda _s: None, timeout=30, log=lambda _m: None)
+        self.assertFalse(any("input" in c or "text" in c for c in calls))
+
+    def test_clears_no_data_and_never_uninstalls(self) -> None:
+        import unittest.mock as mock
+        adb, calls = self.fake_adb(["Engine ready"])
+        with mock.patch.object(driver, "adb", side_effect=adb):
+            driver.restart_app_for_run("FAKE", sleep=lambda _s: None, log=lambda _m: None)
+        flat = [" ".join(c) for c in calls]
+        self.assertFalse(any("pm clear" in f or "uninstall" in f or "pm uninstall" in f for f in flat))
+
+    def test_recall_run_from_turn_one_restarts_before_anything_else(self) -> None:
+        import unittest.mock as mock
+
+        class Reached(Exception):
+            pass
+
+        calls = []
+
+        def adb(serial, *args, timeout=60):
+            calls.append(args)
+            if args[:2] == ("logcat", "-d"):
+                return "Engine ready"
+            if args[:3] == ("shell", "dumpsys", "package"):
+                raise Reached()  # the first call after the restart
+            return ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"),
+                    "--csv", os.path.join(tmp, "run.csv"), "--run-seed", "3001", "--end-turn", "3"]
+            with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
+                    mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
+                    mock.patch.object(driver, "adb", side_effect=adb), mock.patch.object(driver.time, "sleep"), \
+                    self.assertRaises(Reached):
+                driver.main()
+        self.assertEqual(calls[0], ("shell", "am", "force-stop", driver.PACKAGE))
+        self.assertIn(("shell", "am", "start", "-n", driver.ACTIVITY), calls)
+        self.assertLess(calls.index(("shell", "am", "start", "-n", driver.ACTIVITY)),
+                        calls.index(("shell", "dumpsys", "package", driver.PACKAGE)))
+
+
 if __name__ == "__main__":
     unittest.main()

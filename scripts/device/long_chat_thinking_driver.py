@@ -96,6 +96,32 @@ def new_chat(serial):
     return False
 
 
+ENGINE_READY = "Engine ready"
+RESTART_READY_TIMEOUT = 300
+
+
+def restart_app_for_run(serial, sleep=None, timeout=RESTART_READY_TIMEOUT, log=print):
+    """Stops the app process, starts it, and waits until the engine reports ready. Clears no data.
+
+    Run 3 showed that the app ignores a chat_input intent whose text is the same as the last one it took in the same
+    process (MainActivity keeps the value and the nav host reacts only to a change). Every run's turn 1 is the same text
+    for the same seed, so each run starts from a fresh process. Returns the seconds waited for the engine.
+    """
+    sleep = sleep or time.sleep
+    adb(serial, "shell", "am", "force-stop", PACKAGE)
+    sleep(2)
+    adb(serial, "logcat", "-c")
+    adb(serial, "shell", "am", "start", "-n", ACTIVITY)
+    start = time.time()
+    while time.time() - start < timeout:
+        sleep(10)
+        if ENGINE_READY in adb(serial, "logcat", "-d", "-s", "LiteRtInferenceEngine:*", timeout=120):
+            waited = round(time.time() - start)
+            log(f"app restarted; engine ready after {waited} s")
+            return waited
+    raise RuntimeError(f"engine not ready within {timeout} s after the app restart; nothing sent")
+
+
 def send_text(serial, text):
     require_focus(serial, "send")
     script = f"mkdir -p files && printf %s {TOKEN} > files/adb_harness_token"
@@ -963,6 +989,8 @@ def run_recall(args, serial):
     scheduler = Scheduler(facts, args.total_turns, asked={r["fact"]: int(r["turn"]) for r in prior if r.get("kind") == "probe"})
     tracker = tracker_from_rows(prior)
     csv_has_rows = os.path.exists(args.csv) and os.path.getsize(args.csv) > 0
+    if args.start_turn == 1:
+        restart_app_for_run(serial, log=lambda m: print(m, flush=True))
     app = read_app_version(adb(serial, "shell", "dumpsys", "package", PACKAGE))
     app_label = (app["version_name"] + "/" + app["version_code"]) if app["version_name"] and app["version_code"] else None
     start_path = os.path.join(state_dir, "start_state.json")
