@@ -110,3 +110,7 @@ Ready to run a recall test only when the done line says `complete=true` AND `see
 - SEED refuses with `seeded_chats_exist` when seeded chats already exist. Run CLEAR first.
 - SEED and CLEAR share one lock: a SEED or CLEAR sent while another is running replies `busy`. STATUS can run at any time, but counts taken mid-seed are partial.
 - STATUS counts "with embedding" as a `message_embeddings` Room row existing for the message. The vectors themselves live in the separate sqlite-vec database (`kernel_vectors.db`, written through JNI), and STATUS does not count them. A row without a vector would not show here. The done line uses the same Room-row check.
+
+### Judging a #2875 fix with the seeder
+
+Run the recall driver at the same driver seed in three conditions: `competing` seeded with 40 chats, `competing` with 200 chats, and no seeded chats. A fixed over-fetch should pass at 40 and fail at 200 (rank 1 needs more candidates than the fix fetches). Judge retrieval first, from the `rag_trace` lines: `own_message_injected` and `rag_after_chat_filter`. Judge recall second, from the answers. If a probe used `search_memory`, score it separately: that tool searches all chats by design, so its hits say nothing about same-chat retrieval.

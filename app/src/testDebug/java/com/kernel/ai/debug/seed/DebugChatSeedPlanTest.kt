@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class DebugChatSeedPlanTest {
@@ -216,6 +215,23 @@ class DebugChatSeedPlanTest {
         assertTrue(DriverValueGuard.collides("the codename is larkspur seven"))
         assertTrue(DriverValueGuard.collides("folder LARKSPUR-DRY"))
         assertTrue(DriverValueGuard.collides("a name: tobias QUILLFEATHER"))
+    }
+
+    @Test
+    fun `guard mirrors the driver's value pools (drift fails)`() {
+        val driver = java.io.File("../scripts/device/long_chat_thinking_driver.py")
+        org.junit.jupiter.api.Assumptions.assumeTrue(driver.isFile, "driver not in this checkout")
+        val text = driver.readText()
+        fun pool(name: String): List<String> {
+            val match = Regex("(?m)^$name\\s*=\\s*\\((.*?)\\)", RegexOption.DOT_MATCHES_ALL).find(text)
+            org.junit.jupiter.api.Assumptions.assumeTrue(match != null, "driver has no $name (recall mode not on this branch)")
+            return Regex("\"([^\"]*)\"").findAll(match!!.groupValues[1]).map { it.groupValues[1] }.toList()
+        }
+        assertEquals(DriverValueGuard.DRIVER_WORDS, pool("WORD_POOL"))
+        assertEquals(DriverValueGuard.DRIVER_NUMBER_WORDS, pool("NUMBER_WORDS"))
+        assertEquals(DriverValueGuard.DRIVER_FIRST_NAMES, pool("FIRST_NAMES"))
+        assertEquals(DriverValueGuard.DRIVER_LAST_NAMES, pool("LAST_NAMES"))
+        assertEquals(DriverValueGuard.DRIVER_DRY_SUFFIXES, pool("DRY_SUFFIXES"))
     }
 
     private companion object {

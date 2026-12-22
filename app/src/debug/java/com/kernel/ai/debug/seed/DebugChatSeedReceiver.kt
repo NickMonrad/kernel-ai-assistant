@@ -50,7 +50,7 @@ class DebugChatSeedReceiver : BroadcastReceiver() {
 
     private fun startSeed(app: Context, intent: Intent, pending: PendingResult) {
         val request = try {
-            SeedArgs.parse { key -> intent.extras?.get(key) }
+            SeedArgs.parse { key -> readExtra(intent, key) }
         } catch (error: IllegalArgumentException) {
             finish(pending, RESULT_ERROR, "invalid: ${error.message}")
             return
@@ -137,6 +137,10 @@ class DebugChatSeedReceiver : BroadcastReceiver() {
             ),
         )
     }
+
+    /** Raw extra for [key]: Int for --ei, Long for --el, String for --es. Typed so SeedArgs can reject a wrong type. */
+    @Suppress("DEPRECATION") // Bundle.get(key) is the only way to read an extra's runtime type; SeedArgs checks it.
+    private fun readExtra(intent: Intent, key: String): Any? = intent.extras?.get(key)
 
     private fun finish(pending: PendingResult, code: Int, data: String) {
         pending.setResultCode(code)

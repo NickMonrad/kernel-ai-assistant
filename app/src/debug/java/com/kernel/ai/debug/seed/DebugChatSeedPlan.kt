@@ -326,9 +326,10 @@ object SeedCorpus {
 }
 
 /**
- * Keeps seeded values away from the recall driver's value space. Mirrors the pools in
- * `scripts/device/long_chat_thinking_driver.py` (branch `test/2878-long-chat-recall`, `build_facts`): WORD_POOL,
- * NUMBER_WORDS, FIRST_NAMES, LAST_NAMES, DRY_SUFFIXES. Update this mirror if those pools change.
+ * Keeps seeded values away from the recall driver's value space. Mirrors the pools in the recall driver
+ * (`scripts/device/long_chat_thinking_driver.py`, `build_facts`, recall mode: PR #2933, branch
+ * `test/2878-long-chat-recall`): WORD_POOL, NUMBER_WORDS, FIRST_NAMES, LAST_NAMES, DRY_SUFFIXES.
+ * Update this mirror if those pools change; the drift test in DebugChatSeedPlanTest reads the driver file and fails on a mismatch.
  * The driver's shapes are a two-word codename, a 4-digit gate code, a Word-Suffix folder, a 2.dd set point,
  * a first and last name, and a 5-digit cabinet code. Any text that matches one of them is a collision.
  * Matching ignores case, so `larkspur` collides as well.
