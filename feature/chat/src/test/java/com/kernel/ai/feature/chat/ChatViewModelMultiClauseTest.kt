@@ -762,4 +762,52 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         assertEquals(1, vm.cards().size)
         assertTrue(vm.cards().single().contains(mapOf("message" to "I'm running late", "contact" to "mum").toString()))
     }
+
+    /** A save skill that records the content each save is asked to store (#2951). */
+    private class RecordingSaveSkill : Skill {
+        override val name = "save_memory"
+        override val description = name
+        override val schema = SkillSchema()
+        val contents = mutableListOf<String>()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            val content = call.arguments["content"].orEmpty()
+            contents += content
+            return SkillResult.Success("\u2713 Saved: \"$content\".")
+        }
+    }
+
+    /**
+     * #2951: a remember request with a statement in the same message. The router's own result is sent through the chat, so
+     * the test covers the real routing. One save runs with [expectedContent], one confirmation is shown, nothing is refused,
+     * and the model is not asked to answer.
+     */
+    private fun TestScope.assertRememberSavesOnce(text: String, expectedContent: String) {
+        val save = RecordingSaveSkill()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+
+        val vm = sendTurn(realRouter.route(text), listOf(save), text = text, modelReply = true)
+
+        assertEquals(listOf(expectedContent), save.contents, text)
+        assertEquals(1, vm.assistantTexts().size, vm.assistantTexts().toString())
+        assertFalse(vm.assistantTexts().any { it.contains("I can't do that in this reply") }, text)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a remember request with a statement after it saves the whole text once, with one confirmation and no model turn`() =
+        runTest(dispatcher) {
+            assertRememberSavesOnce(
+                "Please remember my shed code is 4417. It is only a test fact.",
+                "my shed code is 4417. It is only a test fact",
+            )
+        }
+
+    @Test
+    fun `a statement before a remember request is dropped, and the save is routed from its head`() = runTest(dispatcher) {
+        assertRememberSavesOnce(
+            "It is only a test fact. Please remember my shed padlock code is 4417.",
+            "my shed padlock code is 4417",
+        )
+    }
 }
