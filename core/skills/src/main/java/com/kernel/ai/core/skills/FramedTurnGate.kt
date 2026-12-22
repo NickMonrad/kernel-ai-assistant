@@ -38,6 +38,8 @@ class FramedTurnGate(
      */
     fun refusalForSkill(skillName: String, intentName: String? = null): String? = when {
         skillName == RUN_INTENT_SKILL -> refusalForIntent(intentName)
+        // #2956: a repeat save this turn is told it is already saved, and the turn goes on; it is not the read-only refusal.
+        skillName in SAVE_SKILLS && skillName in ranIntents -> ALREADY_SAVED
         !readOnly ->
             if (skillName in ranIntents || skillName in failedIntents || skillName in framedIntents) refusalFor(skillName) else null
         skillName in READ_ONLY_SKILLS -> null
@@ -62,6 +64,11 @@ class FramedTurnGate(
 
         /** Shown when a joined request's clause already ran and the model tries it again. */
         const val ALREADY_DONE = "I've already done that."
+
+        /** Shown to the model when it saves again after the save already ran this turn (#2956). */
+        const val ALREADY_SAVED = "That's already saved. Answer what the user asked next."
+
+        private val SAVE_SKILLS = setOf("save_memory", "save_important_date")
 
         private const val RUN_INTENT_SKILL = "run_intent"
 

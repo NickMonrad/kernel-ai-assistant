@@ -795,13 +795,84 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a request beside a remember request is not saved and reaches the model`() = runTest(dispatcher) {
+    fun `a request beside a remember request is saved at once and the model answers the request`() = runTest(dispatcher) {
         val save = RecordingSaveSkill()
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         val text = "Please remember my shed code is 4417. Search for plumbers in Napier."
         val vm = sendTurn(realRouter.route(text), listOf(save), text = text, modelReply = true)
+        assertEquals(listOf("my shed code is 4417"), save.contents, text)
+        assertTrue(vm.assistantTexts().size >= 2, vm.assistantTexts().toString())
+    }
+
+    // #2956 (save and answer). The save runs at once; the model answers the rest in the same turn.
+
+    /** The model's reply to the hand-off. Returns the prompts it was given. */
+    private fun TestScope.modelSays(reply: String): MutableList<String> {
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        // The fixture's mock hides the tool confirmation check, so no tool is the terminal one.
+        every { kernelAIToolSet.terminalToolName() } returns null
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns flowOf(
+            GenerationResult.Token(reply),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+        return prompts
+    }
+
+    private class FailingSaveSkill : Skill {
+        override val name = "save_memory"
+        override val description = name
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult =
+            SkillResult.Failure(skillName = name, error = "The memory store is full.")
+    }
+
+    @Test
+    fun `a call for help beside a real save shows the model's reply unchanged, whatever it says about the save`() = runTest(dispatcher) {
+        val text = "Remember my gate code is 7719. I've fallen."
+        listOf(
+            "I've saved your gate code. Stay still and call 111 if you can't get up.",
+            "Noted. Stay still and call 111 if you can't get up.",
+            "Stay still and call 111 if you can't get up.",
+        ).forEach { reply ->
+            val save = RecordingSaveSkill()
+            val prompts = modelSays(reply)
+            val vm = sendTurn(realRouter.route(text), listOf(save), text = text)
+            assertEquals(listOf("my gate code is 7719. I've fallen"), save.contents, reply)
+            assertEquals(reply, vm.assistantTexts().last(), reply)
+            assertTrue(vm.assistantTexts().none { it.contains("haven't saved") }, reply)
+            assertTrue(prompts.any { it.contains("Do not save it again") }, "the hand-off note says the save is done: $reply")
+        }
+    }
+
+    @Test
+    fun `a failed save is never called saved`() = runTest(dispatcher) {
+        val text = "Remember my gate code is 7719. I've fallen."
+        modelSays("I've saved your gate code. Stay still and call 111 if you can't get up.")
+        val vm = sendTurn(realRouter.route(text), listOf(FailingSaveSkill()), text = text)
+        assertTrue(vm.assistantTexts().none { it.contains("I've saved your gate code") }, vm.assistantTexts().toString())
+    }
+
+    @Test
+    fun `a false claim of another action is still caught when a save really ran`() = runTest(dispatcher) {
+        val text = "Remember my gate code is 7719. It's freezing, warm the house up."
+        val save = RecordingSaveSkill()
+        modelSays("I've turned on the heater.")
+        val vm = sendTurn(realRouter.route(text), listOf(save), text = text)
+        assertEquals(listOf("my gate code is 7719"), save.contents, text)
+        assertTrue(vm.assistantTexts().none { it.contains("I've turned on the heater") }, vm.assistantTexts().toString())
+    }
+
+    @Test
+    fun `a take-back of a remember request saves nothing and gives exactly one reply with no model call`() = runTest(dispatcher) {
+        val text = "Remember my gate code is 7719. Don't save that."
+        val save = RecordingSaveSkill()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        val vm = sendTurn(realRouter.route(text), listOf(save), text = text)
         assertEquals(emptyList<String>(), save.contents, text)
-        assertEquals(1, vm.assistantTexts().size)
+        assertEquals(1, vm.assistantTexts().size, vm.assistantTexts().toString())
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     @Test

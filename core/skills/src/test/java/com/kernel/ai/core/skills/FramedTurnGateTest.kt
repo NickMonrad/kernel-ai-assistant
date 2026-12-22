@@ -380,4 +380,21 @@ class FramedTurnGateTest {
             assertEquals(FramedTurnGate.REFUSAL, gate.refusalForSkill("run_intent", null))
         }
     }
+
+    /** #2956: a save that already ran this turn is answered "already saved", not refused as read-only. */
+    @Nested
+    inner class RepeatSave {
+
+        @Test
+        fun `a second save_memory after a save that ran is told it is already saved`() {
+            val gate = FramedTurnGate(contracts, ranIntents = setOf("save_memory"), readOnly = true)
+            assertEquals(FramedTurnGate.ALREADY_SAVED, gate.refusalForSkill("save_memory"))
+        }
+
+        @Test
+        fun `a save_memory with no save this turn keeps the read-only refusal`() {
+            val gate = FramedTurnGate(contracts, readOnly = true)
+            assertEquals(FramedTurnGate.REFUSAL, gate.refusalForSkill("save_memory"))
+        }
+    }
 }

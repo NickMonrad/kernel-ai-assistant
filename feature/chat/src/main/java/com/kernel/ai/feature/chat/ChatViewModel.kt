@@ -3543,6 +3543,9 @@ class ChatViewModel @Inject constructor(
         // This turn's framed gate (ADR 0023 PR 2a). Captured by the launch, so the field it mirrors can be reset by a later send.
         var turnGate: FramedTurnGate? = null
 
+        // #2956: read by the reply checks after the send's turn logic (set where the hand-off is known).
+        var handOffQueryText: String = text
+        var saveRanThisTurn = false
         viewModelScope.launch {
             logTurnStage("coroutine_started")
             // Hoisted so the streaming section (outside the try/finally) can read them.
@@ -3923,6 +3926,14 @@ class ChatViewModel @Inject constructor(
             }
             // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
             // and the engine history keeps the hand-off text and note, not the full message.
+            // #2956: a joined turn's tool and data-change checks read its hand-off text, not the whole message (the save already ran).
+            // A save that really ran this turn makes its own save claim true in the reply checks (#2956).
+            handOffQueryText = if (joinedTurn) {
+                (routeResult as? QuickIntentRouter.RouteResult.FallThrough)?.let { it.handOff ?: it.input } ?: text
+            } else {
+                text
+            }
+            saveRanThisTurn = ranIntents.any { it in SAVE_INTENT_NAMES }
             val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
                 ?.takeIf { it.frame != null && !safeRunIntentTest }
             // A joined request's unframed hand-off is armed as well, read-only off, so the model cannot run a clause twice.
@@ -4657,7 +4668,7 @@ class ChatViewModel @Inject constructor(
                     (!isCurrentConversationRecall &&
                         (isPersonalMemoryRecall ||
                             (routeResult is QuickIntentRouter.RouteResult.FallThrough && routeResult.bestGuess != null) ||
-                            looksLikeToolQuery(text) ||
+                            looksLikeToolQuery(handOffQueryText) ||
                             isToolFollowUp))))
             isToolQueryForTurn = isToolQuery
             val preferImmediateContext =
@@ -5132,10 +5143,10 @@ class ChatViewModel @Inject constructor(
                 kernelAIToolSet.resetTurnState(userMessage = text)
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val dataChangeTurn = userAskedForDataChange(
-                    text,
+                    handOffQueryText,
                     _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
                 )
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn)
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, saveRanThisTurn = saveRanThisTurn)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5650,6 +5661,7 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                        saveRanThisTurn = saveRanThisTurn,
                                     )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -5733,7 +5745,7 @@ class ChatViewModel @Inject constructor(
                                 // native tool calls and forcing a replay drops prior turns from the
                                 // tight history budget, causing context amnesia (#446).
                             } else {
-                                val isHallucination = looksLikeToolConfirmation(fullContent)
+                                val isHallucination = looksLikeToolConfirmation(fullContent, saveRanThisTurn)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
                                 val isRawToolCall = if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
@@ -5838,6 +5850,7 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                        saveRanThisTurn = saveRanThisTurn,
                                     )
                                 }
                                 _messages.update { msgs ->
@@ -5998,8 +6011,8 @@ class ChatViewModel @Inject constructor(
                             if (viewModelScope.isActive) {
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
-                                val unsafe = looksLikeToolConfirmation(fullContent) ||
-                                    (unexecutedDataChange(fullContent, dataChangeTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
+                                val unsafe = looksLikeToolConfirmation(fullContent, saveRanThisTurn) ||
+                                    (unexecutedDataChange(fullContent, dataChangeTurn, saveRanThisTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {
@@ -7081,6 +7094,10 @@ class ChatViewModel @Inject constructor(
                             speak = false,
                         )
                         spoken += (outcome.spoken ?: outcome.reply)
+                        // #2956: the model is told what already ran and is shown, so it never claims or repeats it.
+                        if (outcome.intentName in SAVE_INTENT_NAMES) {
+                            notes += "Already saved and shown to the user: \"${outcome.reply.take(240)}\". Do not save it again; answer only what follows."
+                        }
                     }
                     is ClauseOutcome.LeftApp -> {
                         // The draft or call is open in its own app, so its card says what was opened and nothing more.
@@ -7312,8 +7329,8 @@ class ChatViewModel @Inject constructor(
         previousAssistant: String?,
     ): Boolean = com.kernel.ai.feature.chat.looksLikeToolFollowUp(text, previousUser, previousAssistant)
 
-    private fun looksLikeToolConfirmation(response: String): Boolean =
-        com.kernel.ai.feature.chat.looksLikeToolConfirmation(response)
+    private fun looksLikeToolConfirmation(response: String, saveRanThisTurn: Boolean = false): Boolean =
+        com.kernel.ai.feature.chat.looksLikeToolConfirmation(response, saveRanThisTurn)
 
     private fun looksLikeRawToolCall(response: String): Boolean =
         com.kernel.ai.feature.chat.looksLikeRawToolCall(response)
@@ -7872,3 +7889,6 @@ internal fun missingListReplyFor(intentName: String, params: Map<String, String>
     }
     return displayName?.let { "You don't have a $it list yet." }
 }
+
+/** The intents that save a memory or a date. A save that ran this turn is shown to the user (#2956). */
+private val SAVE_INTENT_NAMES = setOf("save_memory", "save_important_date")

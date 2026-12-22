@@ -749,7 +749,7 @@ internal fun nonToolTurnInstruction(): String =
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
  */
-internal fun looksLikeToolConfirmation(response: String): Boolean {
+internal fun looksLikeToolConfirmation(response: String, saveRanThisTurn: Boolean = false): Boolean {
     val lower = response.lowercase()
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
@@ -774,8 +774,15 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
         "i've lit", "i have lit",
         "done!", "all done", "got it, i've", "sure thing",
     )
-    return actionPhrases.any { lower.contains(it) }
+    // #2956: a save that really ran this turn makes its own save claim true. Every other claim is still checked.
+    return actionPhrases.any { phrase -> lower.contains(phrase) && !(saveRanThisTurn && phrase in SAVE_CLAIM_PHRASES) }
 }
+
+/** The claims that a memory save is done (#2956). A save that really ran this turn makes them true. */
+private val SAVE_CLAIM_PHRASES = setOf(
+    "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
+    "memory saved", "noted that", "i'll remember", "i've noted",
+)
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
@@ -911,7 +918,11 @@ private val QUOTED_TEXT = Regex("[\"“”]")
  * The kind of data change [response] claims as done, or null (#2864). Returns null unless [userAskedForDataChange].
  * Questions, offers, negations and quoted text are skipped.
  */
-internal fun unexecutedDataChange(response: String, userAskedForDataChange: Boolean): UnexecutedDataChange? {
+internal fun unexecutedDataChange(
+    response: String,
+    userAskedForDataChange: Boolean,
+    saveRanThisTurn: Boolean = false,
+): UnexecutedDataChange? {
     if (!userAskedForDataChange) return null
     val text = response.lowercase().replace('’', '\'')
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
@@ -920,7 +931,10 @@ internal fun unexecutedDataChange(response: String, userAskedForDataChange: Bool
         if (UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(chunk)) continue
         // Quoted text is the user's or another party's words, not the model's own claim.
         if (QUOTED_TEXT.containsMatchIn(chunk)) continue
-        UNEXECUTED_CHANGE_CLAIMS.firstOrNull { (_, pattern) -> pattern.containsMatchIn(chunk) }?.let { return it.first }
+        // #2956: a save that really ran this turn makes a save claim true; the other kinds are still checked.
+        UNEXECUTED_CHANGE_CLAIMS.firstOrNull { (kind, pattern) ->
+            !(saveRanThisTurn && kind == UnexecutedDataChange.SAVE) && pattern.containsMatchIn(chunk)
+        }?.let { return it.first }
     }
     // A readback ("X is on your shopping list") is a claim only when the reply does not ask or offer anything, and says done or now.
     val asksOrOffers = chunks.filterNot { CLOSING_ANYTHING_ELSE.containsMatchIn(it) }
@@ -939,9 +953,10 @@ internal fun replyWithoutUnexecutedChange(
     response: String,
     userAskedForDataChange: Boolean,
     toolRanThisTurn: Boolean,
+    saveRanThisTurn: Boolean = false,
 ): String {
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response, userAskedForDataChange)?.honestReply ?: response
+    return unexecutedDataChange(response, userAskedForDataChange, saveRanThisTurn)?.honestReply ?: response
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */
