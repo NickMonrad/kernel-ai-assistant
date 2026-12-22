@@ -33,6 +33,12 @@ class SpokenHalfAndBareHourAnswerTest {
     }
 
     @Test
+    fun `a typed half 5 reminder answer with a day is that day at 17 30 (#2997)`() {
+        assertEquals("T=17:30 D=tomorrow", outcome("add_reminder", "half 5 tomorrow"))
+        assertEquals("T=17:30 D=today", outcome("add_reminder", "half 5 tonight"))
+    }
+
+    @Test
     fun `an alarm answer of 20 or at 20 is 20 00`() {
         assertEquals("T=20:00 D=today", outcome("set_alarm", "20"))
         assertEquals("T=20:00 D=today", outcome("set_alarm", "at 20"))

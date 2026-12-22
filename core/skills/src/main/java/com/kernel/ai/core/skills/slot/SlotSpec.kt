@@ -296,12 +296,13 @@ fun scheduleSlotReply(
         null
     }
 
+/** A bare 24-hour alarm answer, "20" or "at 20" (#2993): 13 to 23, read as that clock on the hour. */
+private val BARE_24_HOUR_ALARM_RE = Regex("""(?:at\s+)?(1[3-9]|2[0-3])""")
+
 /**
  * A set_alarm `time` reply that is a bare hour (#2229): the schedule params that ask morning or evening. Null when the reply
  * is an explicit time or the slot is not set_alarm's `time`. Shared by the chat slot filler and the Actions screen (#2234).
  */
-private val BARE_24_HOUR_ALARM_RE = Regex("""(?:at\s+)?(1[3-9]|2[0-3])""")
-
 fun bareAlarmTimeSchedule(
     intentName: String,
     missingSlot: String,
