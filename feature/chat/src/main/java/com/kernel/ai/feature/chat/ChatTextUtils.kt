@@ -804,8 +804,19 @@ private val SAVED_PLACE = Regex(
 )
 private val KEPT_ELSEWHERE_WORD = Regex("\\b(calendar|appointment|event|reminder|alarm|timer|list|contact|note)s?\\b", RegexOption.IGNORE_CASE)
 
-/** Where the claim ends: what follows a comma, a dash or "and" is about something else. */
+/** Where the claim ends: what follows a comma, a dash or "and" is about something else, except a [SAVED_THING_TOO]. */
 private val CLAIM_END = Regex("[.!?](?=\\s|$)|\\n|[,;:](?=\\s)|\\s-+\\s|[\\u2013\\u2014]|\\sand\\b", RegexOption.IGNORE_CASE)
+
+/**
+ * "and a reminder for 5pm", ", your 5 p.m. appointment.": a second saved thing straight after the claim. The words after it
+ * must fit an object, so "and your list of medicines will help the paramedics" is not one. A contact is left out: it can help.
+ */
+private val SAVED_THING_TOO = Regex(
+    "^(?:,|\\s+and\\b)(?:\\s+and\\b)?\\s+(?:also\\s+)?(?:an?|the|your|that)\\s+(?:(?!$NOT_IN_A_NAME)\\S+\\s+){0,2}?" +
+        "(?:reminder|alarm|timer|event|appointment|calendar\\s+entry|list|note)s?" +
+        "(?=\\s*(?:[.!?,;]|$)|\\s+(?:for|at|to|on|in|about|and|too|as\\s+well)\\b)",
+    RegexOption.IGNORE_CASE,
+)
 private val AM_PM = Regex("\\b([ap])\\.m\\.", RegexOption.IGNORE_CASE)
 
 /**
@@ -821,8 +832,9 @@ private fun withoutMemoryClaims(response: String, savedMemory: String): String {
     return MEMORY_CLAIM.replace(text) { claim ->
         // The claim's own "that", "it" or "your" is read again, because it may start the name of the saved thing.
         val from = claim.range.first + maxOf(claim.value.lastIndexOf("saved", ignoreCase = true), claim.value.lastIndexOf("noted", ignoreCase = true)) + "saved".length
-        val said = text.substring(from, CLAIM_END.find(text, from)?.range?.first ?: text.length)
-        val things = listOfNotNull(SAVED_THING.find(said)) + SAVED_PLACE.findAll(said)
+        val end = CLAIM_END.find(text, from)?.range?.first ?: text.length
+        val said = text.substring(from, end)
+        val things = listOfNotNull(SAVED_THING.find(said), SAVED_THING_TOO.find(text.substring(end))) + SAVED_PLACE.findAll(said)
         if (things.any { !named.containsAll(keptElsewhere(it.value)) }) "i've saved" else " "
     }
 }
