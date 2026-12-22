@@ -97,26 +97,85 @@ class RouterRememberAndAnswerTest {
         }
     }
 
-    /** A take-back ends the turn's actions: whatever follows, nothing runs, nothing is saved, and the model hears all of it. */
+    /** Who acts on a turn: what runs, what is saved, and whether the model may only read. */
+    private fun outcome(result: RouteResult): String = when (result) {
+        is RouteResult.RegexMatch ->
+            if (result.intent.intentName == "save_memory") "saves ${result.intent.params["content"]}" else "runs ${result.intent.intentName}"
+        is RouteResult.NeedsSlot -> "asks ${result.intent.intentName}"
+        is RouteResult.ClassifierMatch -> "model"
+        is RouteResult.FallThrough -> if (result.frame == null) "model" else "model read-only"
+        is RouteResult.Clauses -> (result.clauses.map { it.result } + listOfNotNull(result.handOff)).joinToString(" + ") { outcome(it) }.ifEmpty { "nothing" }
+    }
+
+    /** Each take-back with each later request, with and without a second take-back: before this change, and now. */
     @Test
-    fun `after a take-back nothing runs or is saved, and the model gets all the later text read-only`() {
-        val later = listOf(
-            "Call 111.", "Call Mum.", "Cancel all my alarms.", "Delete all my alarms.", "Text Sarah I'm late.", "Turn on the torch.",
-            "Turn off the heater.", "Set a timer for 5 minutes.", "Set a timer.", "Remember my shed code is 3302.", "My shed code is 3302.",
-            "I've fallen.", "It's 4418.", "Turn on the torch. Set a timer for 5 minutes.",
+    fun `after a take-back a command that ran before still runs, and a second take-back stops it`() {
+        val saved = "saves my gate code is 7719"
+        val sms = "$saved + runs send_sms"
+        val rows = listOf(
+            // said, before after "Don't save that.", now after "Don't save that."
+            Triple("Call 111.", "$saved + runs make_call", "runs make_call"),
+            Triple("Set a timer for 5 minutes.", "$saved + runs set_timer", "runs set_timer"),
+            Triple("Set a timer.", "$saved + asks set_timer", "asks set_timer"),
+            Triple("Delete all my alarms.", "$saved + runs cancel_alarm", "runs cancel_alarm"),
+            Triple("Text Sarah I'm late.", sms, "runs send_sms"),
+            Triple("Remember my shed code is 3302.", "$saved + saves my shed code is 3302", "saves my shed code is 3302"),
         )
-        for (first in listOf("Scrap that.", "Never mind.", "Don't save that.", "Actually, don't save that.")) {
-            for (said in later) for (second in listOf("", " Never mind.", " Scrap that.", " Don't save that.", " No, don't.")) {
-                val input = "$gate $first $said$second"
-                val result = router.route(input) as RouteResult.Clauses
-                assertEquals(emptyList<RouteResult.Clauses.Clause>(), result.clauses, input)
-                assertEquals("$said$second", result.handOff?.handOff, input)
-                assertNotNull(result.handOff?.frame, input)
+        for ((said, before, now) in rows) {
+            val explicit = "$gate Don't save that. $said"
+            assertEquals(before, outcome(router.routeTurn(explicit)), explicit)
+            assertEquals(now, outcome(router.route(explicit)), explicit)
+            assertEquals(now, outcome(router.route("$explicit Thanks.")), explicit)
+
+            val other = "$gate Never mind. $said"
+            assertEquals("model read-only", outcome(router.routeTurn(other)), other)
+            assertEquals("model read-only", outcome(router.route(other)), other)
+            assertEquals(said, handOff(other), other)
+
+            for (second in listOf("Never mind.", "Scrap that.", "Actually no.", "Actually.", "No, don't.", "Don't save that.")) {
+                for (input in listOf("$explicit $second", "$other $second")) {
+                    // Before: the model, read-only, except that the text message took the second take-back in as its words.
+                    val dev = if ("Text Sarah" in said && input.startsWith(explicit) && second != "No, don't.") sms else "model read-only"
+                    assertEquals(dev, outcome(router.routeTurn(input)), input)
+                    assertEquals("model read-only", outcome(router.route(input)), input)
+                    assertEquals("$said $second", handOff(input), input)
+                }
             }
         }
+    }
+
+    @Test
+    fun `what else is said beside a take-back reaches the model`() {
         assertEquals("I've fallen.", handOff("$gate Actually, don't save that, I've fallen."))
         assertEquals("I've fallen.", handOff("$gate I've fallen. Don't save that."))
         assertEquals("I've fallen.", handOff("$gate Scrap that. Thanks. I've fallen. Cheers."))
+        assertEquals("saves My baby is choking. + model", outcome(router.route("$gate Don't save that. My baby is choking.")))
+        assertEquals("model read-only", outcome(router.route("$gate Scrap that. My baby is choking.")))
+        val help = router.route("$gate Don't save that, I've fallen. Call 111.")
+        assertTrue(outcome(help).startsWith("model") || "runs make_call" in outcome(help), outcome(help))
+        assertEquals(true, "I've fallen." in (help as RouteResult.Clauses).handOff?.handOff.orEmpty())
+        val dropped = router.route("$gate Don't save that. Text Sarah I'm late. See you soon.") as RouteResult.Clauses
+        assertEquals("runs send_sms", outcome(dropped))
+    }
+
+    @Test
+    fun `take-backs and nothing else need no model`() {
+        listOf("Never mind. Never mind.", "Scrap that. Actually no.", "Don't save that. Don't save that. Thanks.", "Never mind. Actually.").forEach {
+            assertEquals("nothing", outcome(router.route("$gate $it")), it)
+        }
+    }
+
+    @Test
+    fun `a request the classifier matched beside a take-back keeps its route, and carries what may not be saved`() {
+        val classified = QuickIntentRouter(classifier = object : QuickIntentRouter.IntentClassifier {
+            override fun classify(input: String) =
+                if ("brighter" in input) QuickIntentRouter.IntentClassifier.Classification("set_brightness", 0.99f) else null
+        })
+        val input = "$gate Don't save that. Can you make it brighter in here?"
+        val before = outcome(classified.routeTurn(input))
+        val now = classified.route(input) as RouteResult.Clauses
+        assertEquals(before.removePrefix("saves my gate code is 7719 + "), outcome(now), before)
+        assertEquals("my gate code is 7719", now.takenBack)
     }
 
     @Test

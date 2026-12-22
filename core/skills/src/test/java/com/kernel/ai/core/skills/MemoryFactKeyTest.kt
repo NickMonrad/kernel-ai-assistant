@@ -56,4 +56,19 @@ class MemoryFactKeyTest {
         assertFalse(gate().memorySaved)
         assertFalse(gate().isRepeatSave("my gate code is 7719"))
     }
+
+    @Test
+    fun `a memory that was taken back may not be saved, and any other may`() {
+        val gate = FramedTurnGate(
+            com.kernel.ai.core.skills.intent.IntentContractRegistry(),
+            readOnly = false,
+            userName = "Kiri",
+            takenBack = "my gate code is 7719",
+        )
+        assertEquals(FramedTurnGate.NOT_SAVED, gate.quietSaveAnswer("Kiri's gate code is 7719."))
+        assertEquals(FramedTurnGate.NOT_SAVED, gate.quietSaveAnswer("I've fallen. My gate code is 7719."))
+        assertEquals(null, gate.quietSaveAnswer("my shed code is 3302"))
+        assertEquals(null, gate.refusalForSkill("save_memory"))
+        assertFalse(gate.memorySaved)
+    }
 }

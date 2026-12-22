@@ -2035,6 +2035,7 @@ class ChatViewModel @Inject constructor(
         ranIntents: Set<String> = emptySet(),
         failedIntents: Set<String> = emptySet(),
         savedMemories: List<String> = emptyList(),
+        takenBack: String? = null,
     ): FramedTurnGate? {
         val gate = framedFallThrough?.let {
             FramedTurnGate(
@@ -2046,7 +2047,8 @@ class ChatViewModel @Inject constructor(
                 ranIntents = ranIntents,
                 failedIntents = failedIntents,
                 savedMemories = savedMemories,
-                userName = if (savedMemories.isEmpty()) null else runCatching { userProfileRepository.getName() }.getOrNull(),
+                userName = if (savedMemories.isEmpty() && takenBack == null) null else runCatching { userProfileRepository.getName() }.getOrNull(),
+                takenBack = takenBack,
             )
         }
         framedFallThrough?.let { fallThrough ->
@@ -3939,9 +3941,9 @@ class ChatViewModel @Inject constructor(
                 ?.takeIf { it.frame != null && !safeRunIntentTest }
             // A joined request's unframed hand-off is armed as well, read-only off, so the model cannot run a clause twice.
             val handOffTurn = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
-                ?.takeIf { framedFallThrough != null || ranIntents.isNotEmpty() || failedIntents.isNotEmpty() || joinedRoute?.handOff != null }
+                ?.takeIf { framedFallThrough != null || ranIntents.isNotEmpty() || failedIntents.isNotEmpty() || joinedRoute?.handOff != null || joinedRoute?.takenBack != null }
             // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
-            turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents, failedIntents, savedMemories)
+            turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents, failedIntents, savedMemories, joinedRoute?.takenBack)
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -7092,7 +7094,7 @@ class ChatViewModel @Inject constructor(
         // What the model is told about a failed part, so its reply can say so. Parts that ran are not repeated to it, except a
         // memory save, which the model would otherwise make again (#2956).
         val notes = mutableListOf<String>()
-        clauses.handOff?.handOffNote?.let { notes += it }
+        clauses.takenBack?.let { notes += "The user took back a request to remember \"${it.take(SAVED_MEMORY_NOTE_CHARS)}\". It was not saved. Do not save it." }
         val handOff = report.handOff
         val stopSpeech = mutableListOf<String>()
         return withContext(NonCancellable) {
@@ -7221,13 +7223,13 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * [reply] without a text-form save_memory call that repeats what this turn already stored (#2956). The words around the call
+     * [reply] without a text-form save_memory call for what this turn already stored, or the user took back (#2956). The words around the call
      * are the answer. With no words left, the blank-reply retry asks the model again.
      */
     private fun withoutRepeatedSave(reply: String, gate: FramedTurnGate?): String {
-        if (gate?.memorySaved != true) return reply
+        if (gate == null) return reply
         val call = ToolCallExtractor.saveMemoryCall(reply) ?: return reply
-        return if (gate.isRepeatSave(call.content)) reply.removeRange(call.range).trim() else reply
+        return if (gate.quietSaveAnswer(call.content) != null) reply.removeRange(call.range).trim() else reply
     }
 
     private fun speakClauseLine(line: String) {

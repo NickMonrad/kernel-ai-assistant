@@ -35,9 +35,23 @@ class FramedTurnGate(
     savedMemories: List<String> = emptyList(),
     /** The user's own name: "I'm allergic to nuts" and "Nick is allergic to nuts" are one fact (#2956). */
     private val userName: String? = null,
+    /** The memory the user took back this turn (#2956). */
+    takenBack: String? = null,
 ) {
     // Per turn, not on the KernelAIToolSet singleton: resetTurnState runs after the clauses and would clear it there.
     private val savedFacts = savedMemories.flatMapTo(mutableSetOf()) { MemoryFactKey.sentenceKeys(it, userName) }
+
+    private val takenBackFacts = takenBack?.let { MemoryFactKey.sentenceKeys(it, userName) }.orEmpty()
+
+    /**
+     * What the model is told, and the user is not, when a save of [content] must not run: the fact is stored already, or the
+     * user took it back. Null when the save may go on to the usual checks.
+     */
+    fun quietSaveAnswer(content: String): String? = when {
+        isRepeatSave(content) -> ALREADY_SAVED
+        MemoryFactKey.sentenceKeys(content, userName).any { it in takenBackFacts } -> NOT_SAVED
+        else -> null
+    }
 
     /** True when a memory was really stored this turn, by a clause or by the model (#2956). */
     val memorySaved: Boolean get() = savedFacts.isNotEmpty()
@@ -91,6 +105,9 @@ class FramedTurnGate(
 
         /** The tool result for a memory that is already stored this turn. The model reads it; the user does not (#2956). */
         const val ALREADY_SAVED = "That's already saved. Answer what the user asked next."
+
+        /** The tool result for a memory the user took back this turn (#2956). */
+        const val NOT_SAVED = "The user does not want that saved. Answer what the user asked next."
 
         const val SAVE_MEMORY_SKILL = "save_memory"
         private const val RUN_INTENT_SKILL = "run_intent"

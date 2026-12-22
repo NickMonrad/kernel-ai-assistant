@@ -265,7 +265,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf(advice), spoken)
     }
 
-    /** The router is real, so this is the whole way: an alarm delete between two take-backs must reach no skill. */
+    /** The turn's model may answer but not act or save, and no skill runs: as before for "Never mind.", and after a second take-back. */
     @Test
     fun `a command after a take-back runs no skill and the model may not run or save anything`() = runTest(dispatcher) {
         model("Okay.") { kernelAIToolSet.saveMemory("my shed code is 3302") }
@@ -275,6 +275,43 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<String>(), contents)
         assertEquals(4, prompts.size)
         verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    @Test
+    fun `a command that ran beside a taken-back save still runs once, and nothing is stored`() = runTest(dispatcher) {
+        val ran = mutableListOf<String>()
+        every { skillRegistry.get("set_timer") } returns object : Skill {
+            override val name = "set_timer"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                ran += name
+                return SkillResult.Success("Timer set.")
+            }
+        }
+        model(advice)
+        send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes.")
+        assertEquals(listOf("set_timer"), ran)
+        assertEquals(emptyList<String>(), contents)
+        assertTrue(shown.any { "I won't save that." in it }, "$shown")
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes. Scrap that.")
+        assertEquals(listOf("set_timer"), ran)
+        assertEquals(emptyList<String>(), contents)
+    }
+
+    @Test
+    fun `a model that may save cannot save what was taken back, on either tool path`() = runTest(dispatcher) {
+        val input = "Remember my gate code is 7719. Don't save that. My baby is choking."
+        for (text in listOf(advice, "$advice\n" + """{"name":"save_memory","arguments":{"content":"my gate code is 7719"}}""")) {
+            contents.clear()
+            shown.clear()
+            model(text) { kernelAIToolSet.saveMemory("Kiri's gate code is 7719") }
+            send(input)
+            assertEquals(listOf("My baby is choking."), contents, text)
+            assertEquals(advice, shown.last(), text)
+        }
     }
 
     private val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")

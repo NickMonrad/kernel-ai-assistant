@@ -26,7 +26,11 @@ class SkillExecutor @Inject constructor(
         val memory = call.arguments["content"].orEmpty().takeIf { call.skillName == FramedTurnGate.SAVE_MEMORY_SKILL }
         framedTurn?.let { gate ->
             // #2956: the chat removes a repeat from the reply before it gets here; this keeps a missed one from being stored twice.
-            if (memory != null && gate.isRepeatSave(memory)) return SkillResult.Success("That's already saved.")
+            when (memory?.let(gate::quietSaveAnswer)) {
+                null -> Unit
+                FramedTurnGate.ALREADY_SAVED -> return SkillResult.Success("That's already saved.")
+                else -> return SkillResult.Success("I won't save that.")
+            }
             // run_intent is checked under the name KernelAIToolSet would run, so an alias cannot slip past the gate.
             val intentName = call.arguments["intent_name"]?.let { KernelAIToolSet.resolveRunIntentName(it) }
             gate.refusalForSkill(call.skillName, intentName)?.let { refusal ->

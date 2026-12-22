@@ -1197,12 +1197,12 @@ class KernelAIToolSet @Inject constructor(
             return denyInSafeModelTest("save_memory", request, arguments)
         }
         val gate = framedTurnGate
-        // #2956: a repeat is answered to the model only. It records no terminal tool, so the reply the user sees is kept.
-        if (gate?.isRepeatSave(content) == true) {
+        // #2956: a repeat, or a memory the user took back, is answered to the model only. It records no terminal tool, so the reply the user sees is kept.
+        gate?.quietSaveAnswer(content)?.let { answer ->
             // The repeat also ends a load_skill chain, so the reply is not failed as a chain with no tool.
             attemptLoadSkillCalled = false
             attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
-            return mapOf("result" to FramedTurnGate.ALREADY_SAVED)
+            return mapOf("result" to answer)
         }
         gate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)

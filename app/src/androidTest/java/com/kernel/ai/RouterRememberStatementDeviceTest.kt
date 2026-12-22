@@ -62,10 +62,13 @@ class RouterRememberStatementDeviceTest {
     }
 
     @Test
-    fun nothingRunsOrIsSavedAfterATakeBack() {
+    fun aCommandBesideATakenBackSaveStillRunsAndASecondTakeBackStopsIt() {
+        val runs = router.route("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes.") as RouteResult.Clauses
+        assertEquals("set_timer", (runs.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
         listOf(
             "Scrap that. Cancel all my alarms. Scrap that.", "Never mind. Call 111. Never mind.", "Scrap that. Text Sarah I'm late.",
             "Scrap that. Turn on the torch. Never mind.", "Scrap that. Remember my shed code is 3302.",
+            "Don't save that. Set a timer for 5 minutes. Actually no.",
         ).forEach { said ->
             val result = router.route("Remember my gate code is 7719. $said") as RouteResult.Clauses
             assertTrue(said, result.clauses.isEmpty() && result.handOff?.frame != null)

@@ -216,6 +216,8 @@ class QuickIntentRouter(
             val clauses: List<Clause>,
             val handOff: FallThrough?,
             val skipped: List<String> = emptyList(),
+            /** The memory the user took back in this turn (#2956). It is not saved, and the model may not save it either. */
+            val takenBack: String? = null,
         ) : RouteResult() {
             data class Clause(val text: String, val result: RouteResult)
 
@@ -6093,7 +6095,7 @@ class QuickIntentRouter(
         if (frameBypass()) return route
         val sentences = RememberTurn.sentences(input)
         if (sentences.size < 2 || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text)) return route
-        takenBack(input, sentences)?.let { return it }
+        takenBack(input, sentences, route)?.let { return it }
         // Thanks are left out only when the rest still saves whole. Otherwise the route stands.
         val thanked = sentences.drop(1).filter { RememberTurn.isThanks(it.text) }
         val withoutThanks = thanked.takeIf { it.isNotEmpty() }
@@ -6121,32 +6123,65 @@ class QuickIntentRouter(
     }
 
     /**
-     * "remember X. Don't save that.": nothing is saved and the reply says so. Nothing after a take-back runs or is saved
-     * either: a second take-back may mean that part. The model hears all of it, read-only, and only thanks are left out.
+     * "remember X. Don't save that.": X is not saved and the reply says so. What is said after it:
+     * - A command that [route] already ran beside the save ("Don't save that. Call 111.") still runs. See [besideTakeBack].
+     * - Anything else goes to the model, read-only: that is the frame [route] gives these turns too.
+     * - After a second take-back or a lead word nothing runs, because it may mean the command.
+     * Thanks are left out, and take-backs alone need no model.
      */
-    private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>): RouteResult? {
+    private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult? {
         // A lead word ("Actually.") says nothing, so it is not a sentence in between.
         val firstOther = sentences.indices.drop(1).firstOrNull { !RememberTurn.isLeadWord(sentences[it].text) } ?: return null
         val at = (firstOther..sentences.lastIndex).firstOrNull {
             // With a sentence in between, "Never mind." may be about that one. Only "don't save that" is clearly about the save.
             RememberTurn.takeBack(sentences[it].text) != null && (it == firstOther || RememberTurn.isExplicitTakeBack(sentences[it].text))
         } ?: return null
-        if (!isMemorySave(routeTurn(sentences.first().text))) return null
+        val head = routeTurn(sentences.first().text)
+        if (!isMemorySave(head)) return null
         // A command or a second remember request in between may be what is taken back, so the route stands.
         val between = sentences.subList(1, at).map { it.text }
         if (between.any { RouterClauses.isExplicitSave(it) || routeSingle(it).let { r -> r !is RouteResult.FallThrough && !isMemorySave(r) } }) return null
-        val left = between.filter { RememberTurn.needsAnswer(it) } +
-            listOfNotNull(RememberTurn.takeBack(sentences[at].text)?.takeIf { it.isNotBlank() }) +
-            sentences.drop(at + 1).map { it.text }.filterNot { RememberTurn.isThanks(it) }
+        val sameSentence = RememberTurn.takeBack(sentences[at].text)?.takeIf { it.isNotBlank() }
+        val later = sentences.drop(at + 1).map { it.text }.filterNot { RememberTurn.isThanks(it) }
+        val left = between.filter { RememberTurn.needsAnswer(it) } + listOfNotNull(sameSentence) + later
+        val content = (head as RouteResult.RegexMatch).intent.params["content"].orEmpty()
+
+        val beside = if (at == 1 && later.none(::isSpent)) besideTakeBack(input, sentences, route) else null
+        if (beside != null) {
+            val clause = beside.clauses.last()
+            // "My baby is choking." is a save of its own on this route, and the model answers it too.
+            val ownSave = clause.text.takeIf { isMemorySave(clause.result) && !RouterClauses.isExplicitSave(it) && RememberTurn.needsAnswer(it) }
+            val answer = listOfNotNull(sameSentence, ownSave)
+            return RouteResult.Clauses(
+                input = input.trim(),
+                clauses = listOf(clause),
+                handOff = if (answer.isEmpty()) null else modelHandOff(answer, input),
+                skipped = listOf(TAKEN_BACK) + beside.skipped.drop(1),
+                takenBack = content,
+            )
+        }
         val text = left.joinToString(" ")
-        val note = "The user took back a request to remember \"${sentences.first().text.take(TAKEN_BACK_NOTE_CHARS)}\". It was not saved."
         return RouteResult.Clauses(
             input = input.trim(),
             clauses = emptyList(),
-            handOff = if (left.isEmpty()) null else RouteResult.FallThrough(text, frame = FallThroughFrame.UnsafeClauses, handOff = text, handOffNote = note),
+            handOff = if (left.all(::isSpent)) null else RouteResult.FallThrough(text, frame = FallThroughFrame.UnsafeClauses, handOff = text),
             skipped = listOf(TAKEN_BACK),
+            takenBack = content,
         )
     }
+
+    /** The turn without this step, when it is the save and exactly one more clause that acts. Thanks at the end do not change that. */
+    private fun besideTakeBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult.Clauses? {
+        fun RouteResult.saveAndOne() = (this as? RouteResult.Clauses)?.takeIf {
+            it.clauses.size == 2 && isMemorySave(it.clauses.first().result) && it.clauses.last().result !is RouteResult.FallThrough
+        }
+        route.saveAndOne()?.let { return it }
+        val end = sentences.indexOfLast { !RememberTurn.isThanks(it.text) }
+        return if (end == sentences.lastIndex) null else routeTurn(input.substring(0, sentences[end].range.last + 1).trim()).saveAndOne()
+    }
+
+    /** True for a sentence that may take back the one before it, or that says nothing yet ("Never mind.", "Actually."). */
+    private fun isSpent(sentence: String): Boolean = RememberTurn.takeBack(sentence) == "" || RememberTurn.isLeadWord(sentence)
 
     private fun isMemorySave(result: RouteResult?): Boolean =
         (result as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
@@ -6177,8 +6212,8 @@ class QuickIntentRouter(
         )
     }
 
-    /** The route of a whole turn, before the #2956 step. */
-    private fun routeTurn(input: String): RouteResult {
+    /** The route of a whole turn, before the #2956 step. Internal for the test that compares the two. */
+    internal fun routeTurn(input: String): RouteResult {
         // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
             return RouteResult.FallThrough(input = input)
@@ -7892,7 +7927,6 @@ class QuickIntentRouter(
 
         /** The dropped part of a turn that took its save back (#2956). [wontLine] makes it "I won't save that." */
         private const val TAKEN_BACK = "don't save that"
-        private const val TAKEN_BACK_NOTE_CHARS = 200
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""
