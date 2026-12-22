@@ -189,6 +189,27 @@ class NativeAndroidVoiceInputControllerTest {
     }
 
 
+    // #2944: a stall after speech is its own category, so the selectable controller can hand it to the offline model.
+    @Test
+    fun `nativeStallCategory labels a stall after speech, and keeps the pre-speech and window categories`() {
+        assertEquals(
+            NATIVE_STALLED_AFTER_SPEECH,
+            nativeStallCategory(VoiceCaptureMode.Command, heardSpeech = true, sawPartialTranscript = false, isRefreshed = false),
+        )
+        assertEquals(
+            NATIVE_STALLED_AFTER_SPEECH,
+            nativeStallCategory(VoiceCaptureMode.AlertCommand, heardSpeech = false, sawPartialTranscript = true, isRefreshed = true),
+        )
+        assertEquals(
+            NATIVE_STALLED,
+            nativeStallCategory(VoiceCaptureMode.Command, heardSpeech = false, sawPartialTranscript = false, isRefreshed = false),
+        )
+        assertEquals(
+            NO_SPEECH_WINDOW_EXHAUSTED,
+            nativeStallCategory(VoiceCaptureMode.AlertCommand, heardSpeech = false, sawPartialTranscript = false, isRefreshed = true),
+        )
+    }
+
     @Test
     fun `shouldForceRecognizerLanguage only forces verified locale`() {
         val unknownAvailability = createRecognitionAvailability(

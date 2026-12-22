@@ -217,6 +217,14 @@ private val NO_RETRY_ERROR_CATEGORIES = setOf(
 )
 
 /**
+ * #2944: whether a wake attempt that ended in a recognition error skips the bounded second attempt. A capture that
+ * was handed to the offline model ([handedOff]) never starts another attempt. A stall after speech keeps the retry
+ * when no hand-off happened, which is today's behaviour. The total attempts never exceed the bounded two.
+ */
+internal fun wakeSkipsRetryAfterError(category: String?, handedOff: Boolean): Boolean =
+    handedOff || category in NO_RETRY_ERROR_CATEGORIES
+
+/**
  * #2944: asks the controller to refresh the on-device language answer that an Automatic wake command reads.
  * Cancellation is rethrown; any other failure is logged, so it never reaches the service scope unhandled.
  */
@@ -385,7 +393,7 @@ internal suspend fun runWakeAttempt(
                 // Genuine failures (any other error) still use the bounded retry.
                 WakeAttemptOutcome.NoTranscript(
                     "stt_recognition_failed",
-                    skipRetry = handedOff || terminalEvent.category in NO_RETRY_ERROR_CATEGORIES,
+                    skipRetry = wakeSkipsRetryAfterError(terminalEvent.category, handedOff),
                     errorMessage = terminalEvent.message.takeIf { it.isNotBlank() },
                 )
             } else {

@@ -255,9 +255,37 @@ class SelectableVoiceInputHandoffTest {
         coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
     }
 
+    /** Stall after speech: the user spoke and no result came (#2944). Category set by the native controller. */
+    private fun afterSpeechStall(id: Long) =
+        VoiceInputEvent.Error(
+            mode,
+            "Android speech recognition stopped responding before it returned a result.",
+            captureSessionId = id,
+            category = NATIVE_STALLED_AFTER_SPEECH,
+        )
+
+    // #2944 owner decision: release builds also hand a pre-speech stall to the offline model when it is ready.
     @Test
-    fun `release native failure is surfaced without an asr4all hand-off`() = runTest(dispatcher) {
+    fun `release stall before speech hands off to the offline model when it is ready (#2944)`() = runTest(dispatcher) {
         every { voiceInputPreferences.allowsSherpaRuntime() } returns false
+        asr4allStartsAs(2L)
+        val c = controller()
+        val seen = eventsOf(c)
+        val notices = noticesOf(c)
+
+        c.startListening(mode)
+        nativeEvents.emit(stalled(1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { asr4all.startListening(mode, any(), any()) }
+        assertEquals(listOf(VoiceNotice(1L, ASR4ALL_STALL_NOTICE)), notices)
+        assertFalse(seen.contains(stalled(1L)))
+    }
+
+    @Test
+    fun `release stall before speech is surfaced when the offline model is not ready (#2944)`() = runTest(dispatcher) {
+        every { voiceInputPreferences.allowsSherpaRuntime() } returns false
+        coEvery { asr4all.isAvailable() } returns false
         val c = controller()
         val seen = eventsOf(c)
 
@@ -266,21 +294,120 @@ class SelectableVoiceInputHandoffTest {
         advanceUntilIdle()
 
         assertTrue(seen.contains(stalled(1L)))
-        coVerify(exactly = 0) { asr4all.isAvailable() }
         coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
     }
 
+    // #2944 owner decision: a stall after speech hands off to the offline model when it is ready, with "Please say that again".
     @Test
-    fun `speech progress blocks hand-off so the native error is surfaced`() = runTest(dispatcher) {
+    fun `stall after speech hands off to the offline model and asks the user to repeat (#2944)`() = runTest(dispatcher) {
+        asr4allStartsAs(2L)
+        val c = controller()
+        val seen = eventsOf(c)
+        val notices = noticesOf(c)
+
+        c.startListening(mode)
+        nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+        nativeEvents.emit(afterSpeechStall(1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { asr4all.startListening(mode, any(), any()) }
+        assertEquals(listOf(VoiceNotice(1L, ASR4ALL_STALL_NOTICE)), notices)
+        assertFalse(seen.contains(afterSpeechStall(1L)))
+    }
+
+    @Test
+    fun `stall after speech with the offline model not ready is surfaced with no offline start (#2944)`() =
+        runTest(dispatcher) {
+            coEvery { asr4all.isAvailable() } returns false
+            val c = controller()
+            val seen = eventsOf(c)
+            val notices = noticesOf(c)
+
+            c.startListening(mode)
+            nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+            nativeEvents.emit(afterSpeechStall(1L))
+            advanceUntilIdle()
+
+            assertTrue(seen.contains(afterSpeechStall(1L)))
+            assertEquals(emptyList<VoiceNotice>(), notices)
+            coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
+        }
+
+    @Test
+    fun `pre-speech stall after speech progress keeps the pre-speech rule and is surfaced (#2944)`() =
+        runTest(dispatcher) {
+            val c = controller()
+            val seen = eventsOf(c)
+
+            c.startListening(mode)
+            nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+            nativeEvents.emit(stalled(1L))
+            advanceUntilIdle()
+
+            assertTrue(seen.contains(stalled(1L)))
+            coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
+        }
+
+    @Test
+    fun `a recognizer-reported error after speech is never handed off (#2944)`() = runTest(dispatcher) {
+        asr4allStartsAs(2L)
         val c = controller()
         val seen = eventsOf(c)
 
         c.startListening(mode)
         nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
-        nativeEvents.emit(stalled(1L))
+        val noMatch = VoiceInputEvent.Error(mode, "No match", captureSessionId = 1L, category = null)
+        nativeEvents.emit(noMatch)
         advanceUntilIdle()
 
-        assertTrue(seen.contains(stalled(1L)))
+        assertTrue(seen.contains(noMatch))
+        coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
+    }
+
+    @Test
+    fun `the offline model's own stall is surfaced and never handed back to native (#2944)`() = runTest(dispatcher) {
+        asr4allStartsAs(2L)
+        val c = controller()
+        val seen = eventsOf(c)
+
+        c.startListening(mode)
+        nativeEvents.emit(afterSpeechStall(1L))
+        advanceUntilIdle()
+        val offlineStall = VoiceInputEvent.Error(mode, "offline stalled", captureSessionId = 2L, category = NATIVE_STALLED)
+        asr4allEvents.emit(offlineStall)
+        advanceUntilIdle()
+
+        assertTrue(seen.contains(VoiceInputEvent.Error(mode, "offline stalled", captureSessionId = 1L, category = NATIVE_STALLED)))
+        coVerify(exactly = 1) { asr4all.startListening(any(), any(), any()) }
+        coVerify(exactly = 1) { native.startListening(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a late native result after the hand-off is ignored so no command runs twice (#2944)`() = runTest(dispatcher) {
+        asr4allStartsAs(2L)
+        val c = controller()
+        val seen = eventsOf(c)
+
+        c.startListening(mode)
+        nativeEvents.emit(afterSpeechStall(1L))
+        advanceUntilIdle()
+        nativeEvents.emit(VoiceInputEvent.Transcript(mode, "late native text", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertFalse(seen.any { it is VoiceInputEvent.Transcript && it.text == "late native text" })
+    }
+
+    @Test
+    fun `cancel during a stall after speech starts no offline model (#2944)`() = runTest(dispatcher) {
+        asr4allStartsAs(2L)
+        val c = controller()
+
+        c.startListening(mode)
+        nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+        c.stopListening()
+        nativeEvents.emit(afterSpeechStall(1L))
+        advanceUntilIdle()
+
         coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
     }
 

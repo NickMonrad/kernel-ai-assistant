@@ -242,12 +242,35 @@ const val NO_SPEECH_WINDOW_EXHAUSTED = "no_speech_window_exhausted"
 /**
  * Stable categories for Android-native failures that the controller can hand to another recognizer
  * (asr4all) without user action: the on-device recognizer never became ready ([NATIVE_NOT_READY]), or
- * a recognizer's watchdog expired before any speech progress ([NATIVE_STALLED]). Recognizer-reported
- * errors (no match, speech timeout, network) and stalls after speech keep a null category and
- * are surfaced as-is.
+ * a recognizer's watchdog expired before any speech progress ([NATIVE_STALLED]). A stall after speech
+ * is [NATIVE_STALLED_AFTER_SPEECH]. Recognizer-reported errors (no match, speech timeout, network)
+ * keep a null category and are surfaced as-is.
  */
 const val NATIVE_NOT_READY = "native_not_ready"
 const val NATIVE_STALLED = "native_stalled"
+
+/**
+ * #2944: the native recognizer stopped responding after the user spoke (speech detected, or a partial seen) and no
+ * result came. The selectable controller may hand it to asr4all, which asks the user to repeat (no audio is kept on
+ * the native route, so the offline model cannot re-run the words).
+ */
+const val NATIVE_STALLED_AFTER_SPEECH = "native_stalled_after_speech"
+
+/**
+ * The category for a native stall with no result (#1433, #1853, #2944). Speech or a partial seen gives
+ * [NATIVE_STALLED_AFTER_SPEECH]. A refreshed alert session with no speech gives [NO_SPEECH_WINDOW_EXHAUSTED], because
+ * the command window has closed. Any other stall before speech gives [NATIVE_STALLED].
+ */
+internal fun nativeStallCategory(
+    mode: VoiceCaptureMode,
+    heardSpeech: Boolean,
+    sawPartialTranscript: Boolean,
+    isRefreshed: Boolean,
+): String = when {
+    heardSpeech || sawPartialTranscript -> NATIVE_STALLED_AFTER_SPEECH
+    isRefreshed && mode == VoiceCaptureMode.AlertCommand -> NO_SPEECH_WINDOW_EXHAUSTED
+    else -> NATIVE_STALLED
+}
 
 /**
  * #2030: the platform (online) recognizer never became ready. It has no fallback recognizer, the wake session does
@@ -991,13 +1014,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
                         // as NO_SPEECH_WINDOW_EXHAUSTED so the wake session skips the
                         // pointless attempt-2 and re-arms.  #1853: any other stall before
                         // speech progress is NATIVE_STALLED, which the selectable controller
-                        // may hand to asr4all.  Stalls after speech progress stay generic.
-                        category = when {
-                            heardSpeech || sawPartialTranscript -> null
-                            isRefreshed && mode == VoiceCaptureMode.AlertCommand ->
-                                NO_SPEECH_WINDOW_EXHAUSTED
-                            else -> NATIVE_STALLED
-                        },
+                        // may hand to asr4all.  #2944: a stall after speech progress is
+                        // NATIVE_STALLED_AFTER_SPEECH, with its own hand-off rule.
+                        category = nativeStallCategory(mode, heardSpeech, sawPartialTranscript, isRefreshed),
                     ),
                 )
                 _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
