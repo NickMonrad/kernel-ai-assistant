@@ -62,6 +62,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1056,9 +1057,14 @@ internal fun ScrollToTopWhenFirstRowMoves(
     dragInProgress: Boolean,
 ) {
     val firstRowId = rowIds?.firstOrNull()
-    // Saved, not remembered: leaving for a chat disposes this composable, and the return must still see the old row.
+    // Saved so the id survives a trip to a chat. A return is handled without it too; the saved id only covers a row
+    // that changed while the screen was away.
     var knownFirstRowId by rememberSaveable { mutableStateOf<String?>(null) }
-    val wasAtTop = lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+    val atTopState by remember(lazyListState) {
+        derivedStateOf { lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0 }
+    }
+    // Copied to a plain value so the effect uses the top position of the composition that saw the change.
+    val wasAtTop = atTopState
     LaunchedEffect(firstRowId) {
         val current = firstRowId ?: return@LaunchedEffect
         val previous = knownFirstRowId
