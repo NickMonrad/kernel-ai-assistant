@@ -6213,58 +6213,137 @@ class QuickIntentRouter(
      * - Anything else: the save, then one model turn with the rest in order. A plain statement is also kept in the saved text.
      * A turn with no save head, two save heads, recall or a head with no content is not this step.
      */
+    /** One sentence beside the fact, and what becomes of it (#2956 review). */
+    private sealed interface Leftover {
+        val text: String
+        /** Kept in the saved text, in its order. */
+        data class Keep(override val text: String) : Leftover
+        /** Runs as its own clause, with the save. */
+        data class Command(override val text: String, val route: RouteResult) : Leftover
+        /** An instruction not to do something: skipped, never run. */
+        data class Drop(override val text: String) : Leftover
+        /** A question, request or help call: the model answers it, read-only. */
+        data class Model(override val text: String) : Leftover
+        /** A take-back: stops the save. Only one after the request counts. */
+        data class TakeBack(override val text: String) : Leftover
+    }
+
+    private fun classifyLeftover(sentence: String): Leftover {
+        val s = sentence.trim()
+        if (RouterClauses.isTakeBack(s)) return Leftover.TakeBack(s)
+        if (RouterClauses.hasNegation(s)) return Leftover.Drop(s)
+        if (RouterClauses.isHelpOrUrgent(s)) return Leftover.Model(s)
+        if (RouterClauses.isCorrection(s)) return Leftover.Keep(s)
+        if (RouterClauses.isQuestionOrRequest(s)) return Leftover.Model(s)
+        if (!RouterClauses.startsWithSubject(s)) {
+            when (val routed = route(s)) {
+                is RouteResult.RegexMatch ->
+                    if (routed.intent.intentName !in setOf("save_memory", "forget_memory")) return Leftover.Command(s, routed)
+                is RouteResult.NeedsSlot -> return Leftover.Command(s, routed)
+                else -> Unit
+            }
+        }
+        if (RouterClauses.isImperative(s)) return Leftover.Model(s)
+        // A pronoun-led statement is kept ("It opens the blue shed."); a command head with no subject is a request.
+        // A comma that joins a request to a statement ("It's freezing, warm the house up.") is a request, not a fact.
+        val commaRequest = s.contains(',') && !RouterClauses.isStatement(s)
+        if (RouterClauses.startsWithPronoun(s) && !commaRequest) return Leftover.Keep(s)
+        val commandish = RouterClauses.hasHead(s) || RouterClauses.commandVerbUsed(s)
+        if (commandish && !RouterClauses.isDeclarative(s)) return Leftover.Model(s)
+        if (!commaRequest && (RouterClauses.startsWithSubject(s) || RouterClauses.isStatement(s) || RouterClauses.isContinuation(s))) {
+            return Leftover.Keep(s)
+        }
+        // No subject, no statement shape, no connector: a request the model answers, not a fact (review item 4).
+        return Leftover.Model(s)
+    }
+
+    /**
+     * #2956: one explicit remember request in a message with other sentences. The request is saved at once; a take-back
+     * after it (only after) stops the save; commands run as their own clauses; questions, requests and help calls go to
+     * the model read-only; statements and corrections stay in the saved text. A turn with no save head, two save heads,
+     * recall or a head with no content is not this step.
+     */
     private fun routeSaveAndAnswer(input: String): RouteResult? {
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
         val parts = RouterClauses.saveSentences(text)
-        if (parts.size < 2) return null
+        // One sentence is this step only when its fact has words the save would cut: a semicolon or "never mind".
+        val oneSentenceKept = parts.size == 1 && (text.contains(';') || NEVER_MIND_RE.containsMatchIn(text))
+        if (parts.size < 2 && !oneSentenceKept) return null
         val at = parts.indices.filter { RouterClauses.isSaveHead(parts[it]) }.singleOrNull() ?: return null
         val head = parts[at]
         if (RouterClauses.saveHeadHasNoContent(head)) return null
         val save = withoutSlotPunctuation(routeSingle(head), head) as? RouteResult.RegexMatch ?: return null
         if (save.intent.intentName !in SAVE_AND_ANSWER_INTENTS) return null
-        val rest = parts.filterIndexed { i, _ -> i != at }
-        fun handOff(texts: List<String>): RouteResult.Clauses.Clause {
+        val isMemory = save.intent.intentName == "save_memory"
+        // A take-back before the request is the sentence's own business, not the fact's: it is not kept and not run.
+        val before = parts.take(at).map { classifyLeftover(it) }.filter { it !is Leftover.TakeBack }
+        val after = parts.drop(at + 1).map { classifyLeftover(it) }
+        val leftovers = before + after
+        fun clauseFor(models: List<Leftover>): RouteResult.Clauses.Clause {
             // A request or question with no frame of its own is read-only: the model sees it as an unframed request (UnsafeClauses).
-            val frame = texts.firstNotNullOfOrNull {
-                if (RouterClauses.hasNegation(it)) FallThroughFrame.Negation else (routeSingle(it) as? RouteResult.FallThrough)?.frame
-            } ?: if (texts.all { RouterClauses.isDeclarative(it) }) null else FallThroughFrame.UnsafeClauses
-            val joined = texts.joinToString(" ")
+            val joined = models.joinToString(" ") { it.text }
+            val frame = models.firstNotNullOfOrNull {
+                if (RouterClauses.hasNegation(it.text)) FallThroughFrame.Negation else (routeSingle(it.text) as? RouteResult.FallThrough)?.frame
+            } ?: if (models.all { RouterClauses.isDeclarative(it.text) }) null else FallThroughFrame.UnsafeClauses
             return RouteResult.Clauses.Clause(joined, RouteResult.FallThrough(input = joined, frame = frame))
         }
-        if (rest.any { RouterClauses.isTakeBack(it) }) {
-            val others = rest.filterNot { RouterClauses.isTakeBack(it) }
-            return RouteResult.Clauses(text, if (others.isEmpty()) emptyList() else listOf(handOff(others)), null, listOf("don't save that"))
+        val drops = leftovers.filterIsInstance<Leftover.Drop>().map { it.text }
+        val commands = leftovers.filterIsInstance<Leftover.Command>().map { RouteResult.Clauses.Clause(it.text, it.route) }
+        if (after.any { it is Leftover.TakeBack }) {
+            // A clear take-back saves nothing. Commands still run; the rest goes to the model.
+            val rest = leftovers.filter { it is Leftover.Model || it is Leftover.Keep }
+            val clauses = commands + if (rest.isEmpty()) emptyList() else listOf(clauseFor(rest))
+            return RouteResult.Clauses(text, clauses, null, listOf("don't save that") + drops)
         }
-        // A note ("Note that …", "Keep in mind …") beside a fact keeps today's route after a take-back check: the golden gate
-        // pins its single save (#2956 review). A take-back of a note is still handled above.
+        // A note ("Note that …", "Keep in mind …") beside a fact keeps today's route: the golden gate pins its single save (#2956).
         if (RouterClauses.isNoteHead(head)) return null
-        if (rest.all { RouterClauses.refersBack(it) }) return null
-        if (rest.all { RouterClauses.hasNegation(it) }) return null
-        val commands = rest.map { c -> if (RouterClauses.hasNegation(c)) null else withoutSlotPunctuation(routeSingle(c), c) }
-        val allCommands = rest.none { RouterClauses.startsWithSubject(it) } && commands.all { r ->
-            r is RouteResult.RegexMatch && r.intent.intentName !in setOf("save_memory", "forget_memory")
-        }
-        if (allCommands) {
-            val clauses = listOf(RouteResult.Clauses.Clause(head, save)) +
-                rest.zip(commands).map { (c, r) -> RouteResult.Clauses.Clause(c, r!!) }
-            return if (clauses.size <= RouteResult.Clauses.MAX_CLAUSES) RouteResult.Clauses(text, clauses, null) else null
+        // Only a clear thing or value, said as a plain sentence after the fact, is the instant save of today.
+        if (leftovers.isNotEmpty() && leftovers.all { it is Leftover.Keep && RouterClauses.isInstantFact(it.text) }) return null
+        if (leftovers.isNotEmpty() && leftovers.all { it is Leftover.Drop }) return null
+        val keeps = if (isMemory) leftovers.filterIsInstance<Leftover.Keep>() else emptyList()
+        // A command beside a statement kept in the fact is not run (dev: "a statement joined to another command does not run it").
+        val commandsRun = keeps.isEmpty()
+        val runCommands = if (commandsRun) commands else emptyList()
+        val models = leftovers.filter {
+            it is Leftover.Model || (it is Leftover.Keep && it !in keeps) || (it is Leftover.Command && !commandsRun)
         }
         var route: RouteResult.RegexMatch = save
-        if (save.intent.intentName == "save_memory") {
-            // Plain statements beside the fact stay in the saved text, in their order, as before (#2951).
-            // The statements before the fact keep their own punctuation ("The lock is stiff; remember …" joins with a semicolon).
-            val headAt = text.indexOf(head).coerceAtLeast(0)
-            val before = if (parts.take(at).all { RouterClauses.isDeclarative(it) }) text.substring(0, headAt).trim()
-            else parts.take(at).filter { RouterClauses.isDeclarative(it) }.joinToString(" ") { it.trim().trimEnd('.', '!', '?') + "." }
-            val after = parts.drop(at + 1).filter { RouterClauses.isDeclarative(it) }.joinToString(" ") { it.trim().trimEnd('.', '!', '?') }
-            var content = save.intent.params["content"].orEmpty()
-            if (after.isNotEmpty()) content = "${content.trimEnd('.', '!', '?')}. $after"
-            if (before.isNotEmpty()) content = joinStatement(before, content)
+        if (isMemory && (head.contains(';') || NEVER_MIND_RE.containsMatchIn(head))) {
+            // The save's own content cuts at a semicolon or a comma; the fact keeps the words after it.
+            RouterClauses.saveRemainder(head).takeIf { it.isNotEmpty() }?.let { route = RouteResult.RegexMatch(save.intent.copy(params = save.intent.params + ("content" to it))) }
+        }
+        if (keeps.isEmpty() && models.isEmpty()) {
+            val clauses = listOf(RouteResult.Clauses.Clause(head, route)) + runCommands
+            if (clauses.size == 1 && drops.isEmpty()) return route
+            return if (clauses.size <= RouteResult.Clauses.MAX_CLAUSES) RouteResult.Clauses(text, clauses, null, drops) else null
+        }
+        if (isMemory) {
+            // The saved text: the statements before the fact (as typed), the fact, then the statements after it, in order.
+            // A semicolon in the fact keeps the words after it ("Wiremu takes warfarin; no aspirin").
+            var content = if (head.contains(';')) RouterClauses.saveRemainder(head).ifEmpty { save.intent.params["content"].orEmpty() }
+            else save.intent.params["content"].orEmpty()
+            val beforeKeeps = keeps.filter { k -> before.any { it === k } }
+            val afterKeeps = keeps.filter { k -> after.any { it === k } }
+            if (afterKeeps.isNotEmpty()) {
+                content = "${content.trimEnd('.', '!', '?')}. ${afterKeeps.joinToString(". ") { it.text.trimEnd('.', '!', '?') }}"
+            }
+            if (beforeKeeps.isNotEmpty()) {
+                val beforeText = if (before.size == beforeKeeps.size) {
+                    text.substring(0, text.indexOf(head).coerceAtLeast(0)).trim()
+                } else {
+                    beforeKeeps.joinToString(". ") { it.text.trimEnd('.', '!', '?') }
+                }
+                content = joinStatement(beforeText, content)
+            }
             route = RouteResult.RegexMatch(save.intent.copy(params = save.intent.params + ("content" to content)))
         }
-        return RouteResult.Clauses(text, listOf(RouteResult.Clauses.Clause(head, route), handOff(rest)), null)
+        val clauses = listOf(RouteResult.Clauses.Clause(head, route)) + runCommands + if (models.isEmpty()) emptyList() else listOf(clauseFor(models))
+        if (clauses.size == 1 && drops.isEmpty()) return route
+        return if (clauses.size <= RouteResult.Clauses.MAX_CLAUSES) RouteResult.Clauses(text, clauses, null, drops) else null
     }
+
+    private val NEVER_MIND_RE = Regex("\\bnever\\s*mind\\b", RegexOption.IGNORE_CASE)
 
     private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
         if (frameBypass()) return null

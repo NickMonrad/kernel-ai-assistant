@@ -126,7 +126,8 @@ class ClauseTurnRunner {
                             stopAt = index
                         }
                         is ClauseOutcome.Failed -> failedIntents += outcome.intentName
-                        is ClauseOutcome.Answered -> ranIntents += outcome.intentName
+                        // An answer that stored nothing (a save that asked a question) is not a run intent (#2956).
+                        is ClauseOutcome.Answered -> if (outcome.intentName !in STORE_INTENTS) ranIntents += outcome.intentName
                         ClauseOutcome.HandOff -> handIndexes += index
                         is ClauseOutcome.AskSlot, is ClauseOutcome.Held, is ClauseOutcome.NeedsCapability -> {
                             stop = outcome
@@ -139,16 +140,13 @@ class ClauseTurnRunner {
             }
             if (stop != null) break
         }
-        if (stop != null) {
-            // Nothing reaches the model after a stop, so the clauses that were to go there are named as not run too.
-            val notRun = list.indices.filter { it in handIndexes || it > stopAt }.map { list[it].text }
-            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, null)
-        }
-        val handTexts = handIndexes.map { list[it].text }
-        val fallThroughs = handIndexes.mapNotNull { list[it].result as? FallThrough }
-        val handOff = handTexts.takeIf { it.isNotEmpty() }?.let { texts ->
+        // The clauses that go to the model, as one hand-off (its note names what ran).
+        fun handOffFor(indexes: List<Int>): FallThrough? {
+            val texts = indexes.map { list[it].text }
+            if (texts.isEmpty()) return null
+            val fallThroughs = indexes.mapNotNull { list[it].result as? FallThrough }
             val said = ran.filterIsInstance<ClauseOutcome.Done>().mapNotNull { it.spoken ?: it.reply }
-            FallThrough(
+            return FallThrough(
                 input = texts.joinToString(". "),
                 handOff = texts.joinToString(". "),
                 frame = clauses.handOff?.frame ?: fallThroughs.firstNotNullOfOrNull { it.frame },
@@ -156,7 +154,17 @@ class ClauseTurnRunner {
                 handOffNote = said.takeIf { it.isNotEmpty() }?.joinToString(" "),
             )
         }
-        return ClauseReport(ran, ranIntents, failedIntents, null, emptyList(), handOff)
+        if (stop is ClauseOutcome.NeedsCapability) {
+            // #2956: the permission card stops the clauses that need it, but the rest that goes to the model still answers.
+            val notRun = list.indices.filter { it !in handIndexes && it > stopAt }.map { list[it].text }
+            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, handOffFor(handIndexes))
+        }
+        if (stop != null) {
+            // Nothing reaches the model after a stop, so the clauses that were to go there are named as not run too.
+            val notRun = list.indices.filter { it in handIndexes || it > stopAt }.map { list[it].text }
+            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, null)
+        }
+        return ClauseReport(ran, ranIntents, failedIntents, null, emptyList(), handOffFor(handIndexes))
     }
 
     /** A clause that throws is that clause's failure. Cancellation is not a failure: it still ends the turn. */
@@ -174,3 +182,6 @@ class ClauseTurnRunner {
             ClauseOutcome.Failed(name, e.message ?: "Sorry, that didn't work.")
         }
 }
+
+/** The intents that store something (#2956): an answer from one of these did not store, so it is not a run intent. */
+private val STORE_INTENTS = setOf("save_memory", "save_important_date", "add_to_list", "add_reminder")

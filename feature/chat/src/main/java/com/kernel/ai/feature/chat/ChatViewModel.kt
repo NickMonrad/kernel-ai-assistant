@@ -3542,6 +3542,8 @@ class ChatViewModel @Inject constructor(
         var turnInFlightUserMsgId = ""
         // This turn's framed gate (ADR 0023 PR 2a). Captured by the launch, so the field it mirrors can be reset by a later send.
         var turnGate: FramedTurnGate? = null
+        // #2956: the search index holds the hand-off text, not the note the model is given (the note has the saved text).
+        var turnIndexText: String? = null
 
         // #2956: read by the reply checks after the send's turn logic (set where the hand-off is known).
         var handOffQueryText: String = text
@@ -3941,6 +3943,7 @@ class ChatViewModel @Inject constructor(
                 ?.takeIf { framedFallThrough != null || ranIntents.isNotEmpty() || failedIntents.isNotEmpty() }
             // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
             turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents, failedIntents)
+            turnIndexText = handOffTurn?.let { FramedTurnGate.indexText(it) }
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -5527,7 +5530,7 @@ class ChatViewModel @Inject constructor(
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
+                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnIndexText ?: text))
                                     }
                                     finalizeVoicePlaybackForResponse(spokenFallback)
                                     // Clear streaming tracking — mirrors the normal Complete path.
@@ -5885,7 +5888,7 @@ class ChatViewModel @Inject constructor(
                                     !isLoadSkillAbortProbeFollowUp
                                 ) {
                                     if (savedUserMsgId.isNotBlank()) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
+                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnIndexText ?: text))
                                     }
                                     ragRepository.indexMessage(savedAssistantMsgId, convId, displayContent)
                                 }
@@ -7166,7 +7169,8 @@ class ChatViewModel @Inject constructor(
                         result = stop.result,
                         spokenPrefix = spoken.toList(),
                     )
-                    return@withContext null
+                    // #2956: a permission card hides nothing: the rest that goes to the model still answers (see ClauseTurnRunner).
+                    if (report.handOff == null) return@withContext null
                 }
                 is ClauseOutcome.LeftApp, is ClauseOutcome.Done, is ClauseOutcome.Failed, is ClauseOutcome.Answered,
                 ClauseOutcome.HandOff, null,
@@ -7290,6 +7294,8 @@ class ChatViewModel @Inject constructor(
         if (intentName in AppLaunchIntents.LEAVES_APP) {
             ClauseOutcome.LeftApp(intentName, reply, requestJson = callParams.toString())
         } else {
+            // #2956: a save that stored is registered, so the model's repeat of the same fact is answered as already saved.
+            if (intentName == "save_memory") kernelAIToolSet.noteTurnSave(intentName, callParams["content"].orEmpty())
             ClauseOutcome.Done(
                 intentName = intentName,
                 reply = reply,
@@ -7890,5 +7896,5 @@ internal fun missingListReplyFor(intentName: String, params: Map<String, String>
     return displayName?.let { "You don't have a $it list yet." }
 }
 
-/** The intents that save a memory or a date. A save that ran this turn is shown to the user (#2956). */
-private val SAVE_INTENT_NAMES = setOf("save_memory", "save_important_date")
+/** The intents that store something for the user. One that really stored this turn is shown, never called failed (#2956). */
+private val SAVE_INTENT_NAMES = setOf("save_memory", "save_important_date", "add_to_list", "add_reminder")

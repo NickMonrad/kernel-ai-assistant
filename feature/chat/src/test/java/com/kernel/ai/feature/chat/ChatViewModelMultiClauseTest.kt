@@ -835,11 +835,16 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
             "I've saved your gate code. Stay still and call 111 if you can't get up.",
             "Noted. Stay still and call 111 if you can't get up.",
             "Stay still and call 111 if you can't get up.",
+            "Got it, I've saved your gate code. Stay still and call 111 if you can't get up.",
+            "Done! Stay still and call 111 if you can't get up.",
+            "All done. Stay still and call 111 if you can't get up.",
+            "Sure thing. Stay still and call 111 if you can't get up.",
         ).forEach { reply ->
             val save = RecordingSaveSkill()
             val prompts = modelSays(reply)
             val vm = sendTurn(realRouter.route(text), listOf(save), text = text)
-            assertEquals(listOf("my gate code is 7719. I've fallen"), save.contents, reply)
+            // The help call is not kept as a fact (review item 4): the save holds the fact alone.
+            assertEquals(listOf("my gate code is 7719"), save.contents, reply)
             assertEquals(reply, vm.assistantTexts().last(), reply)
             assertTrue(vm.assistantTexts().none { it.contains("haven't saved") }, reply)
             assertTrue(prompts.any { it.contains("Do not save it again") }, "the hand-off note says the save is done: $reply")

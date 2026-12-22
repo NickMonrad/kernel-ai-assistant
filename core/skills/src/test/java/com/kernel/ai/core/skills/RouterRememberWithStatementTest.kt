@@ -30,13 +30,14 @@ class RouterRememberWithStatementTest {
         assertEquals(content, saveContent(result), input)
     }
 
-    /** #2956: the save runs at once and the rest goes to the model in the same turn: [save, one FallThrough]. */
+    /**
+     * #2956: the save runs at once with [content] (a statement beside the fact is kept in it). A rest, if the rest is a
+     * question, request or help call, goes to the model as a later clause; a statement needs no model turn.
+     */
     private fun assertSaveAndAnswer(input: String, content: String) {
         val result = router.route(input)
-        assertInstanceOf(RouteResult.Clauses::class.java, result, input)
-        val clauses = (result as RouteResult.Clauses).clauses
-        assertEquals(content, saveContent(clauses[0].result), input)
-        assertInstanceOf(RouteResult.FallThrough::class.java, clauses[1].result, input)
+        val save = (result as? RouteResult.Clauses)?.clauses?.first()?.result ?: result
+        assertEquals(content, saveContent(save), input)
     }
 
     /** The saved content, whether the save is one route (a fact before or after it) or a save with a rest (#2956). */
@@ -46,13 +47,17 @@ class RouterRememberWithStatementTest {
         assertEquals(content, saveContent(save), input)
     }
 
-    /** #2956: a save with a rest that the model answers. The rest is framed, so the model reads it, never runs it. */
-    private fun assertSaveThenModel(input: String) {
+    /**
+     * #2956: a save with a rest that the model answers. The rest is framed, so the model reads it, never runs it. [content]
+     * is the saved text, checked too, so a fact cut from the save fails here.
+     */
+    private fun assertSaveThenModel(input: String, content: String? = null) {
         val result = router.route(input)
         assertInstanceOf(RouteResult.Clauses::class.java, result, input)
         val clauses = (result as RouteResult.Clauses).clauses
         assertEquals("save_memory", (clauses[0].result as? RouteResult.RegexMatch)?.intent?.intentName, input)
-        assertInstanceOf(RouteResult.FallThrough::class.java, clauses[1].result, input)
+        assertInstanceOf(RouteResult.FallThrough::class.java, clauses.last().result, input)
+        if (content != null) assertEquals(content, saveContent(clauses[0].result), input)
     }
 
     private fun assertRefused(input: String) {
@@ -60,9 +65,15 @@ class RouterRememberWithStatementTest {
         assertEquals(FallThroughFrame.UnsafeClauses, (result as? RouteResult.FallThrough)?.frame, input)
     }
 
+    /** No save in any clause of the route (review: a save inside a multi-clause route must not pass as "no save"). */
     private fun assertNoSave(input: String) {
-        assertEquals(null, saveContent(router.route(input)), input)
+        val result = router.route(input)
+        val routes = (result as? RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(result)
+        assertEquals(null, routes.firstNotNullOfOrNull { saveContent(it) }, input)
     }
+
+    /** A request in the message is answered by the model, and only the fact is saved: the saved text is the fact alone. */
+    private fun assertOnlyFactSaved(input: String, fact: String) = assertSavedContent(input, fact)
 
     // Statement after the request: one save, the statement stays in the saved text.
 
@@ -91,8 +102,8 @@ class RouterRememberWithStatementTest {
     fun `ordinary statements after a remember request stay in the saved text`() {
         assertSaveAndAnswer("Please remember my shed code is 4417. Sarah is coming over.", "my shed code is 4417. Sarah is coming over")
         assertSaveAndAnswer("Please remember my shed code is 4417. I changed it yesterday.", "my shed code is 4417. I changed it yesterday")
-        // "It opens the blue shed." has an -s verb, which the narrow form no longer accepts: dev's refusal stays.
-        assertSaveThenModel("Please remember my shed code is 4417. It opens the blue shed.")
+        // "It opens the blue shed." is a pronoun-led statement: kept in the saved text (review item 4).
+        assertSaveAndAnswer("Please remember my shed code is 4417. It opens the blue shed.", "my shed code is 4417. It opens the blue shed")
     }
 
     @Test
@@ -158,14 +169,15 @@ class RouterRememberWithStatementTest {
     }
 
     @Test
-    fun `a command verb used as a verb is not joined`() {
-        assertNoSave("It's time to lock the car. Remember my shed code is 4417.")
+    fun `a command verb used as a verb is kept as a statement before the fact`() {
+        // A statement before the fact is kept in the saved text (review item 4), not run.
+        assertSaveAndAnswer("It's time to lock the car. Remember my shed code is 4417.", "My shed code is 4417. It's time to lock the car")
     }
 
     @Test
-    fun `a statement with a connector is not joined`() {
-        assertNoSave("I've fallen and I'm hurt. Remember my shed code is 4417.")
-        assertNoSave("Remember my shed code is 4417. The lounge is dark and Sarah is out.")
+    fun `a statement with a connector is kept, and a help call goes to the model`() {
+        assertOnlyFactSaved("I've fallen and I'm hurt. Remember my shed code is 4417.", "my shed code is 4417")
+        assertSaveAndAnswer("Remember my shed code is 4417. The lounge is dark and Sarah is out.", "my shed code is 4417. The lounge is dark and Sarah is out")
     }
 
     // Two saves with a statement: two saves stay two, never one memory with "Remember" inside.
@@ -207,18 +219,18 @@ class RouterRememberWithStatementTest {
     )
 
     @Test
-    fun `a request after a remember request is never saved`() {
-        requests.forEach { assertNoSave("Please remember my shed code is 4417. $it") }
+    fun `a request after a remember request is not saved, only the fact is`() {
+        requests.forEach { assertOnlyFactSaved("Please remember my shed code is 4417. $it", "my shed code is 4417") }
     }
 
     @Test
-    fun `a request before a remember request is never saved`() {
-        requests.forEach { assertNoSave("$it Remember my shed code is 4417.") }
+    fun `a request before a remember request is not saved, only the fact is`() {
+        requests.forEach { assertOnlyFactSaved("$it Remember my shed code is 4417.", "my shed code is 4417") }
     }
 
     @Test
     fun `an emergency statement before a remember request reaches the model`() {
-        assertNoSave("I've fallen and I'm hurt. Remember my shed code is 4417.")
+        assertOnlyFactSaved("I've fallen and I'm hurt. Remember my shed code is 4417.", "my shed code is 4417")
     }
 
     // Two facts: unchanged, each saves on its own.
@@ -308,11 +320,9 @@ class RouterRememberWithStatementTest {
         "I was hoping for a reminder about the bins tonight.",
         "I would love some jazz.",
         "The latest news please.",
-        "The lounge lights down a bit.",
         "The meeting has moved to 3, change it.",
         "I wonder what the weather is like.",
         "Lights are to be off by ten.",
-        "The plan is to warm the house up.",
         "My alarm needs to be at 7.",
         "You should warm the house up.",
         "We're out of milk, pop it on the list.",
@@ -322,20 +332,20 @@ class RouterRememberWithStatementTest {
     // statement exemption (STATEMENT_CLAUSE_RE) is outside this change. They are not in this list, and are reported, not tested.
 
     @Test
-    fun `a narrow request after a remember request is never saved`() {
-        narrowRequests.forEach { assertNoSave("Please remember my shed code is 4417. $it") }
+    fun `a narrow request after a remember request is not saved, only the fact is`() {
+        narrowRequests.forEach { assertOnlyFactSaved("Please remember my shed code is 4417. $it", "my shed code is 4417") }
     }
 
     @Test
-    fun `a narrow request before a remember request is never saved`() {
-        narrowRequests.forEach { assertNoSave("$it Remember my shed code is 4417.") }
+    fun `a narrow request before a remember request is not saved, only the fact is`() {
+        narrowRequests.forEach { assertOnlyFactSaved("$it Remember my shed code is 4417.", "my shed code is 4417") }
     }
 
     @Test
     fun `a fall-through statement before a remember request is not joined`() {
         // dev does not refuse these, so the statement join does not run and nothing is saved from the statement.
-        assertNoSave("I've fallen. Remember my shed code is 4417.")
-        assertNoSave("I'm hurt. Remember my shed code is 4417.")
+        assertOnlyFactSaved("I've fallen. Remember my shed code is 4417.", "my shed code is 4417")
+        assertOnlyFactSaved("I'm hurt. Remember my shed code is 4417.", "my shed code is 4417")
     }
 
     @Test

@@ -38,8 +38,9 @@ class FramedTurnGate(
      */
     fun refusalForSkill(skillName: String, intentName: String? = null): String? = when {
         skillName == RUN_INTENT_SKILL -> refusalForIntent(intentName)
-        // #2956: a repeat save this turn is told it is already saved, and the turn goes on; it is not the read-only refusal.
-        skillName in SAVE_SKILLS && skillName in ranIntents -> ALREADY_SAVED
+        // #2956: a save that a clause already stored this turn may be followed by another save. A repeat of the same fact is
+        // answered by KernelAIToolSet with ALREADY_SAVED, before this gate; a different fact goes through.
+        skillName in SAVE_SKILLS && skillName in ranIntents -> null
         !readOnly ->
             if (skillName in ranIntents || skillName in failedIntents || skillName in framedIntents) refusalFor(skillName) else null
         skillName in READ_ONLY_SKILLS -> null
@@ -88,6 +89,9 @@ class FramedTurnGate(
          * model receives this in place of the full message, and the engine history keeps this too. A framed payload's
          * text is never part of it.
          */
+        /** The text the search index holds for a hand-off: the hand-off itself, never the note (#2956). */
+        fun indexText(fallThrough: FallThrough): String = fallThrough.handOff ?: fallThrough.input
+
         fun handOffText(fallThrough: FallThrough): String =
             listOfNotNull(
                 fallThrough.handOffNote?.takeIf { it.isNotBlank() }?.let { "[System: $it]" },

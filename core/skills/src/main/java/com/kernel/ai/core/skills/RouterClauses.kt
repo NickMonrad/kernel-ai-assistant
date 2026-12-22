@@ -147,7 +147,7 @@ internal object RouterClauses {
      * A command verb used as a verb. "The lock is stiff" and "the book is on the shelf" use one as a noun, after a determiner, so
      * they do not count. Any other command verb in the clause does.
      */
-    private fun commandVerbUsed(text: String): Boolean = COMMAND_CUE_RE.findAll(text).any { match ->
+    fun commandVerbUsed(text: String): Boolean = COMMAND_CUE_RE.findAll(text).any { match ->
         !DETERMINER_BEFORE_RE.containsMatchIn(text.substring(0, match.range.first))
     }
 
@@ -307,18 +307,67 @@ internal object RouterClauses {
             "|never\\s*mind|leave\\s+it" +
             "|(?:that|this|it)\\s+was\\s+(?:a\\s+)?joke" +
             "|i['\u2019]?m\\s+(?:just\\s+)?(?:joking|kidding)|i\\s+was\\s+joking|i\\s+made\\s+that\\s+up|i\\s+changed\\s+my\\s+mind" +
+            "|i\\s+don['\u2019]t\\s+want\\s+you\\s+to\\s+(?:save|remember|store|keep|note)(?:\\s+(?:that|it|this))?" +
+            "|on\\s+second\\s+thought\\s*,?\\s*(?:don['\u2019]t|do\\s+not)(?:\\s+(?:save|remember|that|it))?" +
+            "|just\\s+kidding|forget\\s+i\\s+(?:said|mentioned)\\s+(?:that|it|this)" +
             ")(?:\\s*,?\\s*(?:forget\\s+(?:it|that)|never\\s*mind|please|sorry|leave\\s+it))?\\s*[.!]*$",
         RegexOption.IGNORE_CASE,
     )
 
     /** A comma before a take-back or a first-person sentence: "Remember my code is 4417, I've fallen." */
     private val COMMA_CUT_RE = Regex(
-        ",\\s+(?=(?:actually\\s+|please\\s+)*(?:don['\u2019]t\\s+(?:save|remember)|scrap\\s+(?:that|it)|never\\s*mind|i['\u2019](?:m|ve)\\s|i\\s+(?:was|am)\\s+joking|help\\b))",
+        ",\\s+(?=(?:actually\\s+|please\\s+)*(?:don['\u2019]t\\s+(?:save|remember)|scrap\\s+(?:that|it)|never\\s*mind(?=\\s*(?:[.!?]|$))|" +
+            "i['\u2019](?:m|ve)\\s|i\\s+(?:was|am)\\s+joking|i\\s+don['\u2019]t\\s+want\\s+you\\s+to\\s+(?:save|remember)|" +
+            "on\\s+second\\s+thought|just\\s+kidding|forget\\s+i\\s+(?:said|mentioned)|help\\b))",
         RegexOption.IGNORE_CASE,
     )
 
     /** A sentence stop or a semicolon followed by a space. */
-    private val SAVE_STOP_RE = Regex("[.?!;]+\\s+")
+    private val SAVE_STOP_RE = Regex("[.?!]+\\s+")
+
+    /** A help call or an urgent statement: never kept as a fact, always answered by the model (#2956 review). */
+    private val HELP_OR_URGENT_RE = Regex(
+        "\\b(?:i['\u2019]?ve\\s+fallen|i\\s+have\\s+fallen|i\\s+fell|i['\u2019]?m\\s+(?:hurt|bleeding|dizzy|in\\s+pain)|" +
+            "(?:is|am|are|was|were)\\s+(?:hurt|bleeding|choking|unconscious|injured|not\\s+breathing|dying|on\\s+the\\s+floor)|" +
+            "(?:can['\u2019]?t|cannot)\\s+(?:breathe|get\\s+up|move)|choking|(?:chest|heart)\\s+(?:is\\s+)?(?:sore|hurts?|tight)|" +
+            "help\\s+me|stay\\s+still|on\\s+fire|bleeding|emergency|" +
+            "lot\\s+of\\s+blood|blood\\s+everywhere|gas\\s+leak)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A correction of the fact: "Actually 4418", "Sorry, I meant 4418", "Wait, it's 4418", "Make that 4418". Always kept. */
+    private val CORRECTION_RE = Regex(
+        "^(?:(?:no|sorry|wait|oh|well|hang\\s+on|actually)\\s*,?\\s+)+|^(?:actually|i\\s+meant|i\\s+mean|make\\s+(?:that|it)|correction)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A question or a request: the model answers it, read-only. */
+    private val QUESTION_OR_REQUEST_RE = Regex(
+        "\\?\\s*$|^(?:(?:please|and|so|now|ok|okay)\\s+)*(?:can|could|would|will|do|does|did|is|are|was|were|what|when|where|who|how|why|which)\\b|" +
+            "\\b(?:i\\s+want\\s+you\\s+to|i\\s+need\\s+you\\s+to|i\\s+would\\s+like\\s+you\\s+to|tell\\s+me|look\\s+up|search\\s+for|find\\s+out|should|must|(?:has|have|needs|need)\\s+to|i\\s+(?:was\\s+|am\\s+)?(?:hoping|wondering|wishing)|i\\s+wonder|i(?:\\s+would|'d)\\s+(?:love|like)|i\\s+need|change\\s+(?:it|that|this)|(?:put|pop|add|stick|chuck)\\s+(?:it|that|this))\\b|\\bplease[.!?]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A sentence that continues the fact: "And dairy.", "Also the spare key." */
+    /** Opens with it / this / that / these / those: a statement about the fact, kept ("It's time to lock the car."). */
+    fun startsWithPronoun(clause: String): Boolean = REFERS_BACK_RE.containsMatchIn(clause.trim())
+
+    fun isContinuation(clause: String): Boolean = Regex("^(?:and|also|plus|or|but)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clause.trim())
+
+    /** An imperative with no command route ("Let Sarah know."): a request, answered by the model. */
+    private val IMPERATIVE_RE = Regex(
+        "^(?:(?:please|and|so|now|ok|okay|just)\\s+)*(?:let|tell|ask|remind|check|find|look|search|send|book|order|buy|add|remove|switch|open|play|stop|start|make|write|read|show|give|help|get|put|bring|take|go|come|pay|message|email|ring)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A modal request ("My list should have eggs on it."): the model answers it, not the memory. */
+    fun isImperative(clause: String): Boolean = IMPERATIVE_RE.containsMatchIn(clause.trim())
+
+    /** A fact that is just a thing or a value, as the instant save takes it: "It is only a test fact.", "It's 4418." */
+    private val INSTANT_FACT_RE = Regex(
+        "^(?:it|that|this)(?:\\s*['\u2019]s|\\s+is|\\s+was)?(?:\\s+(?:only|just))?\\s+(?:(?:a|an|the|my|our|your)\\s+[\\w'\u2019 -]+|\\d[\\w./ -]*)[.!]?$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** "it / this / that / these / those" first, after an optional lead: the sentence refers back to the fact. */
     private val REFERS_BACK_RE = Regex("^(?:(?:sorry|no|well|actually)\\s*,?\\s+)?(?:it|this|that|these|those)\\b", RegexOption.IGNORE_CASE)
@@ -364,6 +413,26 @@ internal object RouterClauses {
     fun isNoteHead(clause: String): Boolean = Regex("^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:note\\s+that|keep\\s+in\\s+mind)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clause.trim())
 
     fun isTakeBack(clause: String): Boolean = TAKE_BACK_RE.containsMatchIn(clause.trim())
+
+    /** A help call or urgent text ("I've fallen.", "It's on fire."): the model answers it, and it is never kept as a fact. */
+    fun isHelpOrUrgent(clause: String): Boolean = HELP_OR_URGENT_RE.containsMatchIn(clause.trim())
+
+    fun isCorrection(clause: String): Boolean = CORRECTION_RE.containsMatchIn(clause.trim())
+
+    fun isQuestionOrRequest(clause: String): Boolean = QUESTION_OR_REQUEST_RE.containsMatchIn(clause.trim())
+
+    /** The instant save takes only a clear thing or value, never urgent text (#2956 review). */
+    fun isInstantFact(clause: String): Boolean {
+        val t = clause.trim()
+        return refersBack(t) && INSTANT_FACT_RE.containsMatchIn(t) && !isHelpOrUrgent(t)
+    }
+
+    /** The text after the save's head, with its own semicolons and no closing stop. */
+    fun saveRemainder(clause: String): String {
+        val t = clause.trim()
+        val rest = SAVE_HEAD_RE.find(t)?.let { t.substring(it.range.last + 1) } ?: return ""
+        return rest.trim().trimEnd('.', '!', '?').trim()
+    }
 
     /** A sentence that refers back to the fact ("It is only a test fact.") and is a statement. */
     fun refersBack(clause: String): Boolean = REFERS_BACK_RE.containsMatchIn(clause.trim()) && isStatement(clause)

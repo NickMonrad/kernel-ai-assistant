@@ -21,7 +21,8 @@ class RouterSaveAndAnswerTest {
     }
 
     private fun saveContent(input: String): String? =
-        (clauses(input)[0].result as? RouteResult.RegexMatch)?.intent?.params?.get("content")
+        (router.route(input).let { (it as? RouteResult.Clauses)?.clauses?.first()?.result ?: it } as? RouteResult.RegexMatch)
+            ?.intent?.params?.get("content")
 
     /** The save, then one model turn for the rest. */
     private fun assertSaveAndModel(input: String) {
@@ -53,9 +54,9 @@ class RouterSaveAndAnswerTest {
     }
 
     @Test
-    fun `a statement beside the fact stays in the saved text and the model answers it`() {
+    fun `a statement beside the fact stays in the saved text`() {
+        // A fact needs no model turn: the save is the whole route (review item 4: the fact is kept, not cut).
         assertEquals("my locker code is 5521. She can't have dairy", saveContent("Remember my locker code is 5521. She can't have dairy."))
-        assertSaveAndModel("Remember my locker code is 5521. She can't have dairy.")
     }
 
     @Test
@@ -73,10 +74,9 @@ class RouterSaveAndAnswerTest {
     }
 
     @Test
-    fun `a take-back before a remember request is not saved`() {
+    fun `a take-back before a remember request does not cancel it (review item 5)`() {
         val result = router.route("Don't save that. Remember my locker code is 5521.")
-        assertEquals(true, (result as? RouteResult.RegexMatch)?.intent?.intentName != "save_memory")
-        assertEquals(true, (result as? RouteResult.Clauses)?.clauses?.none { (it.result as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory" } ?: true)
+        assertEquals("my locker code is 5521", (result as RouteResult.RegexMatch).intent.params["content"], result.toString())
     }
 
     @Test

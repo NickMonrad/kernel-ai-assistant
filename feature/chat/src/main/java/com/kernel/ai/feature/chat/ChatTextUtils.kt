@@ -778,10 +778,15 @@ internal fun looksLikeToolConfirmation(response: String, saveRanThisTurn: Boolea
     return actionPhrases.any { phrase -> lower.contains(phrase) && !(saveRanThisTurn && phrase in SAVE_CLAIM_PHRASES) }
 }
 
-/** The claims that a memory save is done (#2956). A save that really ran this turn makes them true. */
+/**
+ * The claims that a save is done (#2956): a memory or a to-do. A save that really stored this turn makes them true, so
+ * they are not checked. Openers like "Got it, I've saved" and "Done!" are in it too, so they do not wipe the help reply.
+ */
 private val SAVE_CLAIM_PHRASES = setOf(
     "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
     "memory saved", "noted that", "i'll remember", "i've noted",
+    "got it, i've", "done!", "all done", "sure thing",
+    "added to your", "added that to", "added it to", "i've added", "i have added", "item added",
 )
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
@@ -933,7 +938,7 @@ internal fun unexecutedDataChange(
         if (QUOTED_TEXT.containsMatchIn(chunk)) continue
         // #2956: a save that really ran this turn makes a save claim true; the other kinds are still checked.
         UNEXECUTED_CHANGE_CLAIMS.firstOrNull { (kind, pattern) ->
-            !(saveRanThisTurn && kind == UnexecutedDataChange.SAVE) && pattern.containsMatchIn(chunk)
+            !(saveRanThisTurn && (kind == UnexecutedDataChange.SAVE || kind == UnexecutedDataChange.ADD)) && pattern.containsMatchIn(chunk)
         }?.let { return it.first }
     }
     // A readback ("X is on your shopping list") is a claim only when the reply does not ask or offer anything, and says done or now.

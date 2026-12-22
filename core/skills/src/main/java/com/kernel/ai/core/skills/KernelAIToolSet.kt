@@ -476,8 +476,17 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
+    /** The saves that stored something this turn, as "intent content" keys (#2956): the same save again is answered, not run. */
+    private val turnSaveKeys = mutableSetOf<String>()
+
+    /** A save that a clause already stored this turn, so the model's repeat of it is answered as already saved (#2956). */
+    fun noteTurnSave(intentName: String, content: String) {
+        turnSaveKeys += "$intentName ${content.trim().lowercase()}"
+    }
+
     fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
+        turnSaveKeys.clear()
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -877,6 +886,19 @@ class KernelAIToolSet @Inject constructor(
         @ToolParam(description = "A valid JSON object encoded as a string; do not send CSV or separate fields. For get_date_diff: ${RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP}. For bulk_add_to_list, use items as one JSON array of strings and pass the requested list_name. For create_calendar_event use title, date (pass relative dates as-is like \"next friday\"), time (HH:MM 24h; a bare hour with no colon is 1 to 7 pm, 8 to 11 am, 12 noon, unless the user wrote am or pm after it), duration_minutes (integer minutes from start to end). For other intents, pass required fields directly.") parameters: String,
     ): Map<String, String> {
         val resolvedIntentName = resolveRunIntentName(intentName)
+        // #2956: a date save that already stored this turn is answered to the model only, with no terminal result.
+        val saveKey = if (resolvedIntentName == "save_important_date") "save_important_date ${parameters.trim().lowercase()}" else null
+        if (saveKey != null && saveKey in turnSaveKeys) return mapOf("result" to FramedTurnGate.ALREADY_SAVED)
+        val result = runIntentBody(intentName, parameters)
+        if (saveKey != null && result["error"] == null && terminalToolSucceeded()) turnSaveKeys += saveKey
+        return result
+    }
+
+    private fun runIntentBody(
+        intentName: String,
+        parameters: String,
+    ): Map<String, String> {
+        val resolvedIntentName = resolveRunIntentName(intentName)
         if (resolvedIntentName != intentName) {
             Log.i(TAG, "ToolSet: normalized run_intent '${UnknownIntentReplies.loggableName(intentName)}' to '${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) }}'")
         }
@@ -1196,11 +1218,15 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("save_memory", request, arguments)
         }
+        // #2956: the same fact again is answered to the model only, with no terminal result, so the reply the user sees is kept.
+        val saveKey = "save_memory ${content.trim().lowercase()}"
+        if (saveKey in turnSaveKeys) return mapOf("result" to FramedTurnGate.ALREADY_SAVED)
         framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
         lastToolResult = result["result"] ?: result["error"]
+        if (result["error"] == null) turnSaveKeys += saveKey
         captureTerminalResult("save_memory")
         return result
     }
