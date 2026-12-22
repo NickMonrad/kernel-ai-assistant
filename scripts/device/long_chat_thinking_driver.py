@@ -104,8 +104,84 @@ def send_text(serial, text):
         "--es", "adb_harness_token", TOKEN, "--es", "chat_input", shlex.quote(text))
 
 
+SEND_RETRY_POLLS = 8  # seconds to wait for the typed text to leave the composer before a tap counts as missed
+
+
+def send_button(nodes):
+    """The Send node inside the composer: {"center", "enabled"}, or None when there is no composer or no Send node."""
+    composers = [n["box"] for n in nodes if n["cls"] == "android.widget.EditText" and n["box"]]
+    for n in nodes:
+        if (n["text"] == "Send" or n["desc"] == "Send") and n["center"]:
+            x, y = n["center"]
+            if any(l <= x <= r and t <= y <= b for l, t, r, b in composers):
+                return {"center": n["center"], "enabled": n["enabled"]}
+    return None
+
+
+def composer_text(nodes):
+    for n in nodes:
+        if n["cls"] == "android.widget.EditText":
+            return _norm(n["text"])
+    return None
+
+
+def sent_in_chat(nodes, sent_text):
+    """True when [sent_text] is already a chat bubble above the composer (the message was sent)."""
+    target = _norm(sent_text)
+    composer_top = next((n["top"] for n in nodes if n["cls"] == "android.widget.EditText" and n["top"] is not None), None)
+    if composer_top is None:
+        return False
+    return any(n["cls"] != "android.widget.EditText" and n["top"] is not None and n["top"] < composer_top
+               and _norm(n["text"]) == target for n in nodes)
+
+
+def send_state(nodes, sent_text):
+    """'accepted' when the message is in the chat or has left the composer; 'pending' while it is still typed there."""
+    if sent_in_chat(nodes, sent_text):
+        return "accepted"
+    current = composer_text(nodes)
+    if current is None:
+        return "pending"  # no composer on screen yet: not known to be sent
+    return "pending" if current == _norm(sent_text) else "accepted"
+
+
+def send_turn(text, dump, tap, sleep=time.sleep, polls=SEND_RETRY_POLLS, log=print):
+    """Taps Send for the typed [text] and checks that the app took it. Returns the number of taps (1 or 2).
+
+    Each tap uses a fresh dump, so a moved button is found again. A tap is only made when Send is enabled. After a tap
+    the check polls until the text has left the composer or is in the chat. A missed tap is retried once, and never
+    when the message is already in the chat. A second miss, or a disabled Send, stops the run with an error.
+    """
+    taps = 0
+    for attempt in (1, 2):
+        nodes = dump()
+        if attempt == 2:
+            if sent_in_chat(nodes, text):
+                log(f"send attempt 2 skipped: the message is already in the chat")
+                return taps
+        button = None
+        for _ in range(5):  # Send may be disabled for a moment; poll before giving up
+            button = send_button(nodes)
+            if button and button["enabled"]:
+                break
+            sleep(1)
+            nodes = dump()
+        if not (button and button["enabled"]):
+            raise RuntimeError(f"Send is not enabled (attempt {attempt}); nothing sent")
+        log(f"send attempt {attempt}: tap at {button['center'][0]},{button['center'][1]}")
+        tap(button["center"])
+        taps += 1
+        for _ in range(polls):
+            sleep(1)
+            if send_state(dump(), text) == "accepted":
+                log(f"send attempt {attempt}: accepted")
+                return taps
+        log(f"send attempt {attempt}: no effect after {polls} s")
+    raise RuntimeError("Send did not take the message after two taps; stopping (possible app bug, see the dump)")
+
+
 def type_follow_up(serial, text):
-    """Types [text] into the open chat's composer and taps Send. Text must be ASCII without quotes."""
+    """Types [text] into the open chat's composer and taps Send. Text must be ASCII without quotes. Returns the taps."""
     require_focus(serial, "composer tap")
     adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
     root = ET.fromstring(adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml"))
@@ -118,11 +194,12 @@ def type_follow_up(serial, text):
     require_focus(serial, "typing")
     adb(serial, "shell", "input", "text", text.replace(" ", "%s"))
     time.sleep(1)
-    require_focus(serial, "send tap")
-    center = send_button_center(ui_nodes(dump_ui(serial)))
-    if center is None:
-        raise RuntimeError("no Send button; aborting")
-    adb(serial, "shell", "input", "tap", str(center[0]), str(center[1]))
+
+    def tap(center):
+        require_focus(serial, "send tap")
+        adb(serial, "shell", "input", "tap", str(center[0]), str(center[1]))
+
+    return send_turn(text, lambda: ui_nodes(dump_ui(serial)), tap, log=lambda m: print(f"  {m}", flush=True))
 
 
 def wait_turn(serial, timeout, no_generation_after=None):
@@ -254,7 +331,7 @@ THINKING_UI = ("thinking\u2026", "thinking...", "collapse thinking")
 CSV_FIELDS = [
     "run_seed", "turn", "kind", "fact", "expected", "plant_turn", "probe_turn", "probe_reason", "probe_gap",
     "window_first_turn", "fact_in_window", "replay_reason", "replay_kept", "replay_dropped", "native_tokens",
-    "opening_native_tokens", "app_estimate", "reset", "memory_saves", "tool_calls", "focus_jandal", "generation_logged",
+    "opening_native_tokens", "app_estimate", "reset", "memory_saves", "tool_calls", "focus_jandal", "generation_logged", "send_taps",
     "thinking", "hidden_thinking_chars", "hidden_decode_tokens_est", "ttft_ms", "visible_chunks", "passes",
     "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom",
     "battery_temp_c", "rebuild_reason", "rag_status", "rag_core", "rag_cultural", "rag_distilled",
@@ -485,6 +562,7 @@ def ui_nodes(xml_text):
             "rid": n.get("resource-id", ""),
             "cls": n.get("class", ""),
             "clickable": n.get("clickable", "false") == "true",
+            "enabled": n.get("enabled", "true") == "true",
             "center": ((nums[0] + nums[2]) // 2, (nums[1] + nums[3]) // 2) if len(nums) == 4 else None,
             "box": tuple(nums) if len(nums) == 4 else None,
             "top": top,
@@ -914,10 +992,11 @@ def run_recall(args, serial):
                     scheduler.asked[key] = turn
                 adb(serial, "logcat", "-c")
                 sent_at = time.time()
+                send_taps = 1
                 if turn == 1 and args.start_turn == 1:
                     send_text(serial, text)  # the intent opens the chat; later turns type into it
                 else:
-                    type_follow_up(serial, safe_input_text(text) if args.recall_variant != "digits" else text)
+                    send_taps = type_follow_up(serial, safe_input_text(text) if args.recall_variant != "digits" else text)
                 log = wait_turn(serial, args.turn_timeout, no_generation_after=args.no_generation_after)
                 f = parse_turn_log(log)
                 focus_ok = focused_is_jandal(serial)
@@ -953,7 +1032,7 @@ def run_recall(args, serial):
                     "fact_in_window": "" if in_window is None else in_window,
                     "battery_temp_c": battery_temp_c(battery),
                     "model": args.model_label, "app_version": app_label, "focus_jandal": focus_ok,
-                    "reply_status": reply_status, "reply": reply,
+                    "reply_status": reply_status, "send_taps": send_taps, "reply": reply,
                     "echo_keys": ";".join(echo_keys(reply, turn, fact_turns, key if kind == "probe" else None)),
                     "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
                 }

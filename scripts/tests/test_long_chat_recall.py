@@ -785,5 +785,93 @@ class RecallArgumentsTest(unittest.TestCase):
         self.assertEqual(sorted(used - defined), [], "args.X used but not defined by add_argument")
 
 
+
+class SendTurnTest(unittest.TestCase):
+    """The follow-up send with faked dumps: nothing touches a phone. Composer and Send bounds are the ones from a real
+    dump with the composer grown to four lines (the case that failed on the S21)."""
+
+    TYPED = "I went for a long walk along the harbour and watched the tide go out."
+
+    def screen(self, composer="", send_top=1257, enabled=True, bubble=None):
+        parts = []
+        if bubble:
+            parts.append(node(bubble, top=900, bottom=1100))
+        # The composer moves with the Send button, as on the phone (Send sits inside the composer at 1257 to 1329).
+        top = send_top - 132
+        parts.append(f'<node index="0" text="{composer}" class="android.widget.EditText" resource-id="" content-desc="" '
+                     f'clickable="true" bounds="[66,{top}][1014,{top + 336}]"/>')
+        off = "" if enabled else ' enabled="false"'
+        parts.append(f'<node index="0" text="" resource-id="" class="android.view.View" content-desc="Send" '
+                     f'clickable="false"{off} bounds="[876,{send_top}][948,{send_top + 72}]"/>')
+        return ui_xml(*parts)
+
+    def run_send(self, states):
+        """states: the dumps in order; the last one repeats. Returns (result or error, taps, log lines)."""
+        seq = list(states)
+        taps, log = [], []
+
+        def dump():
+            return driver.ui_nodes(seq.pop(0) if len(seq) > 1 else seq[0])
+
+        def tap(center):
+            taps.append(center)
+
+        try:
+            result = driver.send_turn(self.TYPED, dump, tap, sleep=lambda _s: None, polls=8, log=log.append)
+        except RuntimeError as e:
+            result = e
+        return result, taps, log
+
+    def test_happy_path_taps_once_and_is_accepted_when_the_composer_empties(self) -> None:
+        result, taps, _ = self.run_send([self.screen(self.TYPED), self.screen("")])
+        self.assertEqual((result, taps), (1, [(912, 1293)]))
+
+    def test_tap_goes_to_where_send_is_now(self) -> None:
+        result, taps, _ = self.run_send([self.screen(self.TYPED, send_top=1700), self.screen("")])
+        self.assertEqual(taps, [(912, 1736)])
+
+    def test_disabled_send_is_not_tapped_until_it_is_enabled(self) -> None:
+        states = [self.screen(self.TYPED, enabled=False), self.screen(self.TYPED, enabled=False),
+                  self.screen(self.TYPED), self.screen("")]
+        result, taps, _ = self.run_send(states)
+        self.assertEqual((result, taps), (1, [(912, 1293)]))
+
+    def test_send_that_stays_disabled_is_never_tapped(self) -> None:
+        result, taps, _ = self.run_send([self.screen(self.TYPED, enabled=False)])
+        self.assertIsInstance(result, RuntimeError)
+        self.assertEqual(taps, [])
+
+    def test_tap_missed_once_is_retried_once_with_fresh_bounds(self) -> None:
+        missed = [self.screen(self.TYPED)] * 9  # the first tap changes nothing (the first dump plus 8 polls)
+        states = missed + [self.screen(self.TYPED, send_top=1600), self.screen("")]
+        result, taps, log = self.run_send(states)
+        self.assertEqual(result, 2)
+        self.assertEqual(taps, [(912, 1293), (912, 1636)])
+        self.assertTrue(any("no effect" in line for line in log))
+
+    def test_tap_accepted_but_slow_is_not_retried(self) -> None:
+        slow = [self.screen(self.TYPED)] * 4  # still in the composer for four polls
+        states = [self.screen(self.TYPED)] + slow + [self.screen("", bubble=self.TYPED)]
+        result, taps, _ = self.run_send(states)
+        self.assertEqual((result, taps), (1, [(912, 1293)]))
+
+    def test_message_already_in_chat_is_never_sent_twice(self) -> None:
+        missed = [self.screen(self.TYPED)] * 9
+        states = missed + [self.screen("", bubble=self.TYPED)]
+        result, taps, log = self.run_send(states)
+        self.assertEqual((result, taps), (1, [(912, 1293)]))
+        self.assertTrue(any("already in the chat" in line for line in log))
+
+    def test_two_misses_stop_the_run(self) -> None:
+        result, taps, _ = self.run_send([self.screen(self.TYPED)])
+        self.assertIsInstance(result, RuntimeError)
+        self.assertEqual(len(taps), 2)
+
+    def test_send_state_reads_the_composer_and_the_chat(self) -> None:
+        self.assertEqual(driver.send_state(driver.ui_nodes(self.screen(self.TYPED)), self.TYPED), "pending")
+        self.assertEqual(driver.send_state(driver.ui_nodes(self.screen("")), self.TYPED), "accepted")
+        self.assertEqual(driver.send_state(driver.ui_nodes(self.screen("", bubble=self.TYPED)), self.TYPED), "accepted")
+
+
 if __name__ == "__main__":
     unittest.main()
