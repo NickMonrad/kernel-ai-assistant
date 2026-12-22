@@ -75,6 +75,7 @@ class EmbeddingIndexMigrationTest {
         coEvery { embeddingEngine.embedDocument(any()) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS) { 0.25f }
         coEvery { messageEmbeddingDao.deleteAll() } just Runs
         coEvery { messageEmbeddingDao.insert(any()) } returns 1L
+        coEvery { messageEmbeddingDao.insertIfModelFacing(any()) } returns 1L
         coEvery { messageDao.getAllForEmbedding() } returns listOf(
             MessageEntity("message-1", "conversation-1", "user", "canonical message", null, 1L),
             MessageEntity("message-blank", "conversation-1", "user", "   ", null, 2L),
@@ -136,8 +137,8 @@ class EmbeddingIndexMigrationTest {
         verify(exactly = 4) { vectorStore.dropTable(any()) }
         verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
         coVerify(exactly = 1) { messageEmbeddingDao.deleteAll() }
-        coVerify(exactly = 1) { messageEmbeddingDao.insert(MessageEmbeddingEntity(messageId = "message-1", conversationId = "conversation-1")) }
-        coVerify(exactly = 0) { messageEmbeddingDao.insert(match { it.messageId == "message-blank" }) }
+        coVerify(exactly = 1) { messageEmbeddingDao.insertIfModelFacing(MessageEmbeddingEntity(messageId = "message-1", conversationId = "conversation-1")) }
+        coVerify(exactly = 0) { messageEmbeddingDao.insertIfModelFacing(match { it.messageId == "message-blank" }) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, 1L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.CORE_TABLE, 11L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.EPISODIC_TABLE, 12L, any()) }

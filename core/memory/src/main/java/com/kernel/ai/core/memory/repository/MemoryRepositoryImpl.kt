@@ -55,8 +55,9 @@ class MemoryRepositoryImpl @Inject constructor(
         /** Minimum content length for an episodic entry to appear in search results.
          *  Guards against short model hallucinations ("Nick", "You: Here") polluting results. */
         private const val MIN_EPISODIC_CONTENT_LENGTH = 20
-        private const val FORGOTTEN_STATE = "forgotten"
     }
+
+    private val forgetEpochCounter = java.util.concurrent.atomic.AtomicLong(0L)
 
     // AtomicBoolean + Mutex for thread-safe lazy table creation
     private val episodicVecTableCreated = AtomicBoolean(false)
@@ -347,7 +348,27 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun messagesForForgetMatching(): List<ForgetMessageSource> = withContext(Dispatchers.IO) {
-        messageDao.getAllForEmbedding().map { ForgetMessageSource(it.id, it.conversationId, it.role, it.content) }
+        val request = messageDao.latestUserMessageId()
+        messageDao.getAllForEmbedding()
+            .filter { it.id != request }
+            .map { ForgetMessageSource(it.id, it.conversationId, it.role, it.content) }
+    }
+
+    override fun forgetEpoch(): Long = forgetEpochCounter.get()
+
+    override suspend fun storeDistillation(
+        conversationId: String,
+        sourceMessageIds: List<String>,
+        forgetEpochAtRead: Long,
+        store: suspend () -> Unit,
+    ): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            if (forgetEpochCounter.get() != forgetEpochAtRead) return@withTransaction false
+            val forgotten = messageDao.forgottenIdsInConversation(conversationId).toSet()
+            if (sourceMessageIds.any { it in forgotten }) return@withTransaction false
+            store()
+            true
+        }
     }
 
     override suspend fun forgetMemoriesAndMessages(
@@ -366,8 +387,10 @@ class MemoryRepositoryImpl @Inject constructor(
             if (ids.isNotEmpty()) {
                 messageRows += messageEmbeddingDao.getRowIdsForMessages(ids)
                 messageEmbeddingDao.deleteForMessages(ids)
-                messageDao.markForgetState(ids, FORGOTTEN_STATE)
+                messageDao.markForgetState(ids, ForgetState.FORGOTTEN)
             }
+            // Counted even when nothing was marked: a memory deleted alone also stops an in-flight distillation (#2939).
+            forgetEpochCounter.incrementAndGet()
         }
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
         coreRows.forEach { rowId -> runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) } }

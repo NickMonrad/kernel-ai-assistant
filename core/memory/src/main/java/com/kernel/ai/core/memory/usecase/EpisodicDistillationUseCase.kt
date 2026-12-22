@@ -226,6 +226,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?): Step {
         try {
+            // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
+            val forgetEpochAtRead = memoryRepository.forgetEpoch()
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
                 if (lastDistilledAt != null) {
@@ -314,12 +316,21 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 return Step.Settled(generated = true)
             }
 
-            sentences.forEach { sentence ->
-                val vector = embeddingEngine.embedDocument(sentence)
-                memoryRepository.addEpisodicMemory(conversationId, sentence, vector)
+            val vectors = sentences.map { embeddingEngine.embedDocument(it) }
+            // One transaction: a forget that marked a source message, or ran since the read, discards the whole run. The
+            // chat then stays eligible, so a later sweep can distil what is still unforgotten (#2939).
+            val stored = memoryRepository.storeDistillation(
+                conversationId = conversationId,
+                sourceMessageIds = messages.map { it.id },
+                forgetEpochAtRead = forgetEpochAtRead,
+            ) {
+                sentences.forEachIndexed { i, sentence -> memoryRepository.addEpisodicMemory(conversationId, sentence, vectors[i]) }
+                conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
             }
-
-            conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
+            if (!stored) {
+                Log.i(TAG, "Episodic distillation discarded for $conversationId: a forget ran during the run")
+                return Step.Settled(generated = false)
+            }
             Log.i(TAG, "Episodic distillation complete for $conversationId: ${sentences.size} memories stored")
             return Step.Settled(generated = true)
         } catch (e: CancellationException) {

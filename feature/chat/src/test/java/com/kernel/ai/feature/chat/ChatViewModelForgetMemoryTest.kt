@@ -13,6 +13,8 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
@@ -609,5 +611,77 @@ class ChatViewModelForgetMemoryTest {
         assertEquals(emptyList<Map<String, String>>(), confirmCalls())
         assertTrue(forgetPending.isAwaitingConfirmation())
         coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    /**
+     * Saved messages get ids "id-N" as the store would give them; marks and reads go through those ids (#2939). Returns
+     * the set of ids marked as forget commands or forgotten.
+     */
+    private fun trackSavedMessages(): MutableSet<String> {
+        val saved = mutableListOf<String>()
+        val marked = mutableSetOf<String>()
+        var next = 0
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } answers {
+            "id-${++next}".also { saved += it }
+        }
+        coEvery { conversationRepository.markForgetCommand(any()) } answers { marked += firstArg<List<String>>() }
+        coEvery { conversationRepository.getMessagesOnce(any()) } answers {
+            saved.map { savedId ->
+                mockk<MessageEntity>(relaxed = true) {
+                    every { id } returns savedId
+                    every { forgetState } returns if (savedId in marked) "command" else null
+                }
+            }
+        }
+        return marked
+    }
+
+    @Test
+    fun `a no to a forget question marks no message`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "no")
+
+        assertTrue(marked.isEmpty(), "a cancelled forget must leave the facts replayable: $marked")
+    }
+
+    @Test
+    fun `a forget that matched nothing marks no message`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I have a boat")
+
+        assertTrue(marked.isEmpty(), "an unmatched forget must mark nothing: $marked")
+    }
+
+    @Test
+    fun `a confirmed single-clause forget marks the request, the question, the yes and the reply`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+
+        assertEquals(4, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a confirmed forget is shown as forgotten on the chat's own messages, so replay drops it (#2939)`() = runTest(dispatcher) {
+        // The stored reply id must be the id on screen; otherwise the mark never reaches the message the chat replays.
+        trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+
+        val shown = vm.messagesSnapshot.filter { it.role == ChatMessage.Role.ASSISTANT && it.forgetState == "command" }
+        assertTrue(shown.isNotEmpty(), "no assistant reply on screen carries the forget mark")
     }
 }

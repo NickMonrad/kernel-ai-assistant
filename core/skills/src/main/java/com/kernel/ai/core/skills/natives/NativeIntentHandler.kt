@@ -3903,7 +3903,8 @@ class NativeIntentHandler @Inject constructor(
      * them for a yes. Deletes nothing (#2581, #2939).
      */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
-        val query = params["query"].orEmpty()
+        // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
+        val query = ForgetMemoryMatcher.clause(params["query"].orEmpty())
         if (ForgetMemoryMatcher.tokens(query).isEmpty()) {
             forgetMemoryPending.clear()
             return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
@@ -3915,9 +3916,14 @@ class NativeIntentHandler @Inject constructor(
                 .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) } +
                 memoryRepository.observeEpisodicMemories().first()
                     .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
-            val (matches, messages) = withContext(Dispatchers.Default) {
-                ForgetMemoryMatcher.matches(query, candidates) to
+            val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
+            // A one-word phrase with no memory matched hides nothing: it would hide every message with that word (#2939).
+            val messages = if (matches.isNotEmpty() || ForgetMemoryMatcher.isSpecificEnough(query)) {
+                withContext(Dispatchers.Default) {
                     ForgetMessageMatcher.matchingMessages(query, memoryRepository.messagesForForgetMatching())
+                }
+            } else {
+                emptyList()
             }
             if (matches.isEmpty() && messages.isEmpty()) {
                 forgetMemoryPending.clear()

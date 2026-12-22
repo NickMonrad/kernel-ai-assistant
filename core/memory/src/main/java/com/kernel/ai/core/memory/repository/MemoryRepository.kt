@@ -78,8 +78,25 @@ interface MemoryRepository {
     /** Return all kiwi memories as a snapshot list. */
     suspend fun getAllKiwiMemories(): List<KiwiMemoryEntity>
 
-    /** Messages the forget intent may match: not forgotten and not forget commands (#2939). */
+    /**
+     * Messages the forget intent may match: not forgotten and not forget commands (#2939). The newest user message is the
+     * forget request itself, so it is left out and cannot match its own request.
+     */
     suspend fun messagesForForgetMatching(): List<ForgetMessageSource>
+
+    /** Counts forgets run in this process. A distillation that read before a forget does not store (#2939). */
+    fun forgetEpoch(): Long
+
+    /**
+     * Runs [store] in one transaction, unless a forget ran since [forgetEpochAtRead] or marked one of [sourceMessageIds].
+     * Returns false, with [store] not run, when either holds: the distillation is discarded and its chat stays eligible.
+     */
+    suspend fun storeDistillation(
+        conversationId: String,
+        sourceMessageIds: List<String>,
+        forgetEpochAtRead: Long,
+        store: suspend () -> Unit,
+    ): Boolean
 
     /**
      * Forgets the given core and episodic memories and marks [messageIds] as forgotten, in one Room transaction, so a

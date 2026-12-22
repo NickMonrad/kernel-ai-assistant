@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.dao.NoteDao
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
+import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
@@ -104,7 +105,7 @@ class ForgetMemoryHandlerTest {
     fun severalSimilarMatchesAskWhichAndAPlainYesKeepsTheHold() {
         twoOf("Nick likes tea", "Nick likes coffee")
         val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("Nick likes"))
-        assertTrue(asked.content.contains("1. \"Nick likes tea\" (0 chat messages)."))
+        assertTrue(asked.content.contains("1. \"Nick likes tea\"."))
         assertTrue(asked.content.contains("Which one should I forget?"))
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
@@ -266,4 +267,63 @@ class ForgetMemoryHandlerTest {
         source = "user",
         category = category,
     )
+
+    private fun chatMessages(vararg texts: String) {
+        coEvery { memoryRepository.messagesForForgetMatching() } returns texts.mapIndexed { i, t ->
+            ForgetMessageSource(id = "m$i", conversationId = "chat", role = "user", content = t)
+        }
+    }
+
+    @Test
+    fun aForgetThatStatesANewFactMatchesOnlyTheForgetClause() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            coreMemory("addr", "User's old address is 1 Old Road"),
+        )
+        chatMessages("My old address was 1 Old Road.", "My new one is 5 Kea Street.")
+
+        val asked = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            forget("Forget my old address. My new one is 5 Kea Street."),
+        )
+
+        assertTrue(asked.content.contains("\"My old address was 1 Old Road\""), asked.content)
+        assertFalse(asked.content.contains("Kea"), "the new fact must not be matched or quoted: ${asked.content}")
+    }
+
+    @Test
+    fun aOneWordForgetWithNoMemoryHidesNothingAndSaysItCouldNotFindIt() {
+        chatMessages("My car is red.", "I bought a car in May.")
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, forget("forget my car"))
+
+        assertEquals(ForgetMemoryReplies.NO_MATCH, reply.content)
+        assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun aQuestionQuotesUpToThreeMessagesAndCountsTheRest() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages(
+            "Biscuit is my dog and he likes cheese.",
+            "Biscuit is a good dog for walks.",
+            "Biscuit the dog sleeps on the sofa most days.",
+            "Biscuit the dog barks at the postie every morning.",
+        )
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
+
+        assertTrue(asked.content.contains(" and 1 more"), asked.content)
+        assertTrue(asked.content.contains("mention it"), asked.content)
+        assertFalse(asked.content.contains("(0 chat messages)"), asked.content)
+    }
+
+    @Test
+    fun aSingleMessageQuestionReadsAsOneMessage() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("Biscuit is my dog and he likes cheese.")
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
+
+        assertTrue(asked.content.contains("1 chat message mentions it: \"Biscuit is my dog and he likes cheese\""), asked.content)
+    }
 }

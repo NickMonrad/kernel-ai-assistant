@@ -70,6 +70,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -450,8 +451,11 @@ class ChatViewModel @Inject constructor(
         if (forgetQuestion.intentName != "confirm_forget_memory" || !ForgetMemoryReplies.isNegation(text)) return false
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
-        val count = forgetQuestion.params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").count { it.isNotBlank() }
-        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(count), shouldIndex = false)
+        val memoryCount = forgetQuestion.params[ForgetMemoryPending.PARAM_MEMORY_COUNT]?.toIntOrNull() ?: 0
+        // #2939: a "no" marks nothing; the forget turn is dropped so no later yes can mark it.
+        forgetTurn = null
+        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(memoryCount), shouldIndex = false)
+        syncForgetStateInChat()
         return true
     }
 
@@ -676,6 +680,8 @@ class ChatViewModel @Inject constructor(
         navConversationId == null && !savedStateHandle.get<String>("initialQuery").isNullOrBlank()
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    /** The chat's messages as shown, for tests of the forget marks (#2939). */
+    internal val messagesSnapshot: List<ChatMessage> get() = _messages.value
     // Saved with the replacement so a restored composer and the ViewModel agree after process
     // death; otherwise the field would show restored text while sendMessage sees "" (#1747).
     private val _inputText = MutableStateFlow(savedStateHandle["inputText"] ?: "")
@@ -2431,6 +2437,7 @@ class ChatViewModel @Inject constructor(
         _messages.update { it + msg }
         if (persist) {
             val savedId = conversationRepository.addMessage(convId, "assistant", content)
+            adoptSavedId(msgId, savedId)
             if (shouldIndex) ragRepository.indexMessage(savedId, convId, content)
         }
         if (speak) {
@@ -2606,13 +2613,9 @@ class ChatViewModel @Inject constructor(
                 convId, "assistant", content,
                 toolCallJson = toolCall.toJsonString(),
             )
-            if (skillName in FORGET_INTENTS) {
-                // #2939: the forget flow handled this turn. Its request (or yes or choice) and this reply are commands:
-                // never indexed, distilled or replayed. Marked by the flow, never by the words.
-                conversationRepository.markForgetCommand(listOfNotNull(savedId, forgetTurnUserMessageId(_messages.value)))
-            }
+            adoptSavedId(msgId, savedId)
+            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, content, savedId)
             if (shouldIndexToolCallResult(skillName)) ragRepository.indexMessage(savedId, convId, content)
-            if (skillName == "confirm_forget_memory") refreshForgetStateInChat()
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
@@ -2620,15 +2623,58 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * #2939: after a forget, copies the stored forget state onto the chat's messages and asks for one history rebuild, so
-     * the live conversation drops the forgotten exchanges. The messages stay visible.
+     * #2939: the forget turn a question opened. Nothing is marked when a question is asked or answered "no"; the marks
+     * apply only when a forget is confirmed, so a cancelled, unmatched or failed forget leaves the chat's facts replayable.
      */
-    private suspend fun refreshForgetStateInChat() {
+    private data class ForgetTurn(val questionId: String?, val requestUserId: String?, val requestIsSingleClause: Boolean)
+
+    private var forgetTurn: ForgetTurn? = null
+
+    /** Records or applies the forget marks for one forget reply. A confirmed forget marks the turn and rebuilds the history. */
+    private suspend fun recordForgetTurn(skillName: String, content: String, savedId: String?) {
+        if (skillName == "forget_memory") {
+            forgetTurn = if (ForgetMemoryReplies.isQuestion(content)) {
+                val request = _messages.value.lastOrNull { it.role == ChatMessage.Role.USER }
+                ForgetTurn(
+                    questionId = savedId,
+                    requestUserId = request?.id,
+                    requestIsSingleClause = request?.content?.let { ForgetMemoryMatcher.isSingleClause(it) } ?: false,
+                )
+            } else {
+                null
+            }
+        } else if (skillName == "confirm_forget_memory" && ForgetMemoryReplies.isForgotten(content)) {
+            val turn = forgetTurn
+            forgetTurn = null
+            val ids = listOfNotNull(
+                turn?.questionId,
+                turn?.requestUserId?.takeIf { turn.requestIsSingleClause },
+                savedId,
+                forgetTurnUserMessageId(_messages.value),
+            )
+            conversationRepository.markForgetCommand(ids)
+            syncForgetStateInChat()
+            requestHistoryReplay("forgotten")
+        }
+        syncForgetStateInChat()
+    }
+
+    /** #2939: copies the stored forget state onto the chat's messages. No history rebuild; see [recordForgetTurn]. */
+    private suspend fun syncForgetStateInChat() {
         val convId = conversationId ?: return
         val stored = conversationRepository.getMessagesOnce(convId).associate { it.id to it.forgetState }
-        _messages.update { list -> list.map { it.copy(forgetState = stored[it.id]) } }
-        requestHistoryReplay("forgotten")
+        _messages.update { list -> list.map { if (stored[it.id] == it.forgetState) it else it.copy(forgetState = stored[it.id]) } }
     }
+
+    /**
+     * #2939: the chat shows a reply under the id the UI made, while the store keeps its own. Adopting the stored id keeps
+     * the two the same, so a forget mark on the store reaches the message on screen.
+     */
+    private fun adoptSavedId(uiId: String, savedId: String?) {
+        if (savedId == null || savedId == uiId) return
+        _messages.update { list -> list.map { if (it.id == uiId) it.copy(id = savedId) else it } }
+    }
+
     /**
      * Re-executes a QIR call (weather or calendar) after its permission is granted. The user message was
      * already persisted by [sendMessage], so this path appends only the resulting assistant message.
@@ -5879,6 +5925,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     conversationRepository.addMessage(convId, "assistant", displayContent, thinking)
                                 }
+                                adoptSavedId(assistantMsgId, savedAssistantMsgId)
                                 // Don't index hallucination error messages — they're noise (#614).
                                 // Don't index LLM wrappers around device actions — stale device state
                                 // ("The light's on!") poisons future RAG retrievals (#614).

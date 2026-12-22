@@ -67,6 +67,45 @@ class EpisodicDistillationUseCaseTest {
         coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
+        // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
+        every { memoryRepository.forgetEpoch() } returns 0L
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any()) } coAnswers {
+            val store = arg<suspend () -> Unit>(3)
+            store()
+            true
+        }
+    }
+
+    @Test
+    fun `a forget between the read and the store discards the run and leaves the chat eligible`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        // A forget runs while the summariser works: the epoch moves, so the store refuses and runs nothing.
+        var epoch = 0L
+        every { memoryRepository.forgetEpoch() } answers { epoch }
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any()) } coAnswers {
+            if (epoch != arg<Long>(2)) false else { arg<suspend () -> Unit>(3).invoke(); true }
+        }
+        coEvery { embeddingEngine.embedDocument(any()) } answers { epoch = 1L; floatArrayOf(0.1f) }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    @Test
+    fun `a source message forgotten during the run discards the whole run`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        val sources = slot<List<String>>()
+        coEvery { memoryRepository.storeDistillation(any(), capture(sources), any(), any()) } returns false
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(sources.captured.isNotEmpty(), "the store must be checked against the messages the run read")
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
     private fun msg(

@@ -153,12 +153,53 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
-    fun aCancelledForgetLeavesTheFactUnmarked() = runBlocking {
-        // A "no" to a forget question marks nothing: the fact the user stated stays model-facing.
-        val fact = conversations.addMessage("chat", "user", "my dog is called Biscuit")
+    fun theNewestUserMessageIsTheRequestAndNeverMatchesItself() = runBlocking {
+        conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val request = conversations.addMessage("chat", "user", "forget my dog's name")
 
-        assertNull(conversations.getMessagesOnce("chat").single { it.id == fact }.forgetState)
-        assertEquals(listOf(fact), database.messageDao().getModelFacingByConversation("chat").map { it.id })
+        val matchable = memory.messagesForForgetMatching().map { it.id }
+
+        assertFalse(request in matchable)
+        assertEquals(1, matchable.size)
+    }
+
+    @Test
+    fun aDistillationIsDiscardedWhenASourceMessageWasForgotten() = runBlocking {
+        val source = conversations.addMessage("chat", "user", "I'm allergic to nuts.")
+        val epoch = memory.forgetEpoch()
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf(source))
+        // The run read the message before the forget; its store must not run.
+        var stored = false
+
+        val ran = memory.storeDistillation("chat", listOf(source), epoch) { stored = true }
+
+        assertFalse(ran)
+        assertFalse(stored)
+    }
+
+    @Test
+    fun aDistillationIsDiscardedWhenAMemoryWasForgottenDuringTheRun() = runBlocking {
+        val source = conversations.addMessage("chat", "user", "I like tea.")
+        val epoch = memory.forgetEpoch()
+        // A forget that deletes a memory but marks no message still stops the run.
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), emptyList())
+        var stored = false
+
+        val ran = memory.storeDistillation("chat", listOf(source), epoch) { stored = true }
+
+        assertFalse(ran)
+        assertFalse(stored)
+    }
+
+    @Test
+    fun aDistillationStoresWhenNothingWasForgotten() = runBlocking {
+        val source = conversations.addMessage("chat", "user", "I like tea.")
+        var stored = false
+
+        val ran = memory.storeDistillation("chat", listOf(source), memory.forgetEpoch()) { stored = true }
+
+        assertTrue(ran)
+        assertTrue(stored)
     }
 
     @Test

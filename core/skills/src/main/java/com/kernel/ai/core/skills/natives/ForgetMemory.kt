@@ -43,7 +43,12 @@ class ForgetMemoryPending @Inject constructor() {
 
     /** The params the chat turn passes to confirm_forget_memory: the held ids (memories, then messages), or null. */
     fun pendingParams(): Map<String, String>? =
-        live()?.let { mapOf(PARAM_IDS to (it.candidates.map { c -> c.id } + it.messages.map { m -> m.id }).joinToString(",")) }
+        live()?.let {
+            mapOf(
+                PARAM_IDS to (it.candidates.map { c -> c.id } + it.messages.map { m -> m.id }).joinToString(","),
+                PARAM_MEMORY_COUNT to it.candidates.size.toString(),
+            )
+        }
 
     fun clear() = held.set(null)
 
@@ -77,6 +82,7 @@ class ForgetMemoryPending @Inject constructor() {
     companion object {
         const val TIMEOUT_MS = 120_000L
         const val PARAM_IDS = "memory_ids"
+        const val PARAM_MEMORY_COUNT = "memory_count"
         const val PARAM_CHOICE = "choice"
     }
 }
@@ -110,7 +116,7 @@ object ForgetMemoryMatcher {
         "a", "about", "am", "an", "and", "are", "as", "at", "be", "been", "by", "did", "do", "for", "from", "had", "has",
         "have", "he", "her", "his", "i", "im", "if", "in", "is", "it", "its", "just", "me", "my", "of", "on", "or",
         "our", "she", "so", "said", "that", "the", "their", "they", "this", "to", "us", "was", "we", "what", "with",
-        "you", "your", "please", "thanks", "thank", "ok", "okay", "now",
+        "you", "your", "please", "thanks", "thank", "ok", "okay", "now", "forget",
     ) + NEGATION
 
     private data class Scored(val candidate: ForgetMemoryCandidate, val queryCoverage: Double, val memoryCoverage: Double, val length: Int)
@@ -120,6 +126,17 @@ object ForgetMemoryMatcher {
 
     private fun words(text: String): List<String> =
         text.replace('’', '\'').lowercase().replace("'s", "").replace("'", "").split(NON_WORD).filter { it.isNotEmpty() }
+
+    private val CLAUSE_END = Regex("[.!?;,\\n]| but | and | also ", RegexOption.IGNORE_CASE)
+
+    /** The forget clause of [text]: the first clause before a stop, comma or joining word (#2939). */
+    fun clause(text: String): String = text.split(CLAUSE_END).map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
+    /** True when [text] is one clause: a forget request with a second sentence or clause is not one (#2939). */
+    fun isSingleClause(text: String): Boolean = text.split(CLAUSE_END).count { it.isNotBlank() } <= 1
+
+    /** A forget phrase needs two meaningful words to hide chat messages; one word ("my car") is too broad (#2939). */
+    fun isSpecificEnough(clause: String): Boolean = tokens(clause).size >= 2
 
     /** "Don't forget ..." is a reminder, not a negated fact (#2939), so "dont" before "forget" does not count. */
     private fun hasNegation(text: String): Boolean {
@@ -209,6 +226,8 @@ data class ForgetMessageCandidate(
     val id: String,
     val conversationId: String,
     val sentenceTokens: List<Set<String>>,
+    /** The sentence that matched, as written, shortened for a question (#2939). */
+    val quote: String = "",
 )
 
 /**
@@ -229,19 +248,33 @@ object ForgetMessageMatcher {
     fun sentences(content: String): List<String> =
         content.split(SENTENCE_END).map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** Messages with a sentence that matches [query]. Empty for a blank or all-common query. */
+    /** Messages with a sentence that matches [query]. Empty for a blank or all-common query. Sentences are split once. */
     fun matchingMessages(query: String, messages: List<ForgetMessageSource>): List<ForgetMessageCandidate> {
-        // Forget requests are marked as commands in the store, so they are not in [messages].
+        // The forget request itself is excluded by the caller (MemoryRepository.messagesForForgetMatching).
         val eligible = messages.filter { it.content.isNotBlank() }
-        val perMessage = eligible.map { m -> sentences(m.content).map { ForgetMemoryMatcher.tokens(it).toSet() } }
-        val corpus = eligible.indices.flatMap { i ->
-            perMessage[i].indices.map { j -> ForgetMemoryCandidate(id = "$i|$j", text = sentences(eligible[i].content)[j], isCore = false) }
+        val split = eligible.map { sentences(it.content) }
+        val corpus = split.flatMapIndexed { i, ss ->
+            ss.mapIndexed { j, sentence -> ForgetMemoryCandidate(id = "$i|$j", text = sentence, isCore = false) }
         }
-        val matchedKeys = ForgetMemoryMatcher.allMatches(query, corpus, commonMinDocuments = COMMON_MIN_SENTENCES).map { it.id.substringBefore('|').toInt() }.toSet()
-        return eligible.indices.filter { it in matchedKeys }.map { i ->
-            ForgetMessageCandidate(eligible[i].id, eligible[i].conversationId, perMessage[i].filter { it.isNotEmpty() })
+        // allMatches is best first, so the first sentence hit for a message is its best one: the one quoted.
+        val quotes = LinkedHashMap<Int, String>()
+        ForgetMemoryMatcher.allMatches(query, corpus, commonMinDocuments = COMMON_MIN_SENTENCES).forEach { hit ->
+            val (i, j) = hit.id.split('|').map { it.toInt() }
+            quotes.putIfAbsent(i, split[i][j])
+        }
+        return eligible.indices.filter { quotes.containsKey(it) }.map { i ->
+            ForgetMessageCandidate(
+                id = eligible[i].id,
+                conversationId = eligible[i].conversationId,
+                sentenceTokens = split[i].map { ForgetMemoryMatcher.tokens(it).toSet() }.filter { it.isNotEmpty() },
+                quote = shorten(quotes.getValue(i)),
+            )
         }
     }
+
+    private fun shorten(sentence: String): String = if (sentence.length <= QUOTE_MAX) sentence else sentence.take(QUOTE_MAX - 1).trimEnd() + "…"
+
+    private const val QUOTE_MAX = 60
 
     /** The held messages that state [memoryText]'s fact. */
     fun statingFact(messages: List<ForgetMessageCandidate>, memoryText: String): List<ForgetMessageCandidate> {
@@ -262,15 +295,18 @@ object ForgetMemoryReplies {
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
     /**
-     * The question before a yes (#2581, #2939). Says how many chat messages a yes will stop using, so the count is known
-     * before the user answers. Messages are counted per the rule in [ForgetMessageMatcher.statingFact].
+     * The question before a yes (#2581, #2939). Quotes up to three chat messages a yes will stop using, so the user sees
+     * what would be hidden. The wording is checked to read well aloud.
      */
     fun question(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate> = emptyList()): String {
         if (matches.isEmpty()) {
-            return "I found no saved memory about that, but ${chatMessages(messages.size)} say it. " +
-                "Shall I stop using them? Say yes."
+            val n = messages.size
+            return "I found no saved memory about that, but ${chatMessages(n)} ${mentionVerb(n)} it${mentionList(messages)}. " +
+                "Shall I stop using ${if (n == 1) "it" else "them"}? Say yes."
         }
-        val chatNote = " It also stops using ${chatMessages(statingAny(matches, messages).size)} that say it."
+        val chatNote = statingAny(matches, messages).let { shown ->
+            if (shown.isEmpty()) "" else " It also stops using ${chatMessages(shown.size)} that ${thatMention(shown.size)} it${mentionList(shown)}."
+        }
         return when {
             matches.size == 1 -> "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$chatNote"
             ForgetMemoryMatcher.nearDuplicates(matches) ->
@@ -285,7 +321,8 @@ object ForgetMemoryReplies {
     private fun numbered(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate>): String =
         matches.withIndex().joinToString(" ") {
             val count = ForgetMessageMatcher.statingFact(messages, it.value.text).size
-            "${it.index + 1}. \"${it.value.text}\" (${chatMessages(count)})."
+            val note = if (count == 0) "" else " (${chatMessages(count)})"
+            "${it.index + 1}. \"${it.value.text}\"$note."
         }
 
     /** The chat messages that state at least one of [matches]' facts. */
@@ -294,19 +331,46 @@ object ForgetMemoryReplies {
 
     /** The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. */
     fun forgotten(matches: List<ForgetMemoryCandidate>, markedCount: Int = 0): String {
-        if (matches.isEmpty()) return "Okay, I stopped using ${chatMessages(markedCount)} that say it; they stay visible in the chat."
+        if (matches.isEmpty()) {
+            return "Okay, I stopped using ${chatMessages(markedCount)} that ${thatMention(markedCount)} it; they stay visible in the chat."
+        }
         val head = when {
             matches.size == 1 -> "Forgotten: \"${matches[0].text}\"."
             else -> "Forgotten ${matches.size} memories."
         }
         if (markedCount == 0) return head
-        return "$head I also stopped using ${chatMessages(markedCount)} that say it; they stay visible in the chat."
+        return "$head I also stopped using ${chatMessages(markedCount)} that ${thatMention(markedCount)} it; they stay visible in the chat."
     }
+
+    /** True for the question a forget_memory turn returns when it holds memories or messages for a yes. */
+    fun isQuestion(reply: String): Boolean = reply.startsWith("I found ")
+
+    /** True for the reply a confirm_forget_memory turn returns when it forgot something. */
+    fun isForgotten(reply: String): Boolean = reply.startsWith("Forgotten") || reply.startsWith("Okay, I stopped")
 
     private fun chatMessages(count: Int): String = if (count == 1) "1 chat message" else "$count chat messages"
 
+    private fun mentionVerb(count: Int): String = if (count == 1) "mentions" else "mention"
+
+    private fun thatMention(count: Int): String = if (count == 1) "mentions" else "mention"
+
+    /** ": "x", "y" and 2 more", or an empty string when there is nothing to quote. */
+    private fun mentionList(messages: List<ForgetMessageCandidate>): String {
+        if (messages.isEmpty()) return ""
+        val shown = messages.take(MAX_QUOTES).map { "\"${it.quote}\"" }
+        val rest = messages.size - shown.size
+        val list = when {
+            rest > 0 -> shown.joinToString(", ") + " and $rest more"
+            shown.size == 1 -> shown[0]
+            else -> shown.dropLast(1).joinToString(", ") + " and " + shown.last()
+        }
+        return ": $list"
+    }
+
+    private const val MAX_QUOTES = 3
+
     /** The fixed reply to "no" on a forget question: the memories are kept and nothing goes to the model. */
-    fun keepReply(count: Int): String = if (count > 1) "Okay, I'll keep them." else "Okay, I'll keep it."
+    fun keepReply(memoryCount: Int): String = if (memoryCount > 1) "Okay, I'll keep them." else "Okay, I'll keep it."
 
     /** A yes to a forget question: "yes", "Yes.", "yes, delete it", "yes forget it". "forget it" alone is never a yes. */
     fun isYes(text: String): Boolean = normalised(text) in YES_PHRASES
