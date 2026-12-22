@@ -6676,6 +6676,19 @@ class NativeIntentHandlerTest {
         }
 
         @Test
+        fun `set_alarm tonight at a passed time fails visibly and sets nothing (#3003)`() {
+            // set_alarm reads the system clock, so a time that has passed today on any run is 00:01 tonight.
+            val result = handleIntent(
+                handlerAt(LocalDateTime.of(2026, 11, 27, 23, 50)),
+                "set_alarm",
+                mapOf("time" to "00:01", "day_cue" to "tonight"),
+            )
+            val failure = result as SkillResult.Failure
+            assertEquals("run_intent", failure.skillName)
+            assertTrue(failure.error.contains("has passed"), failure.error)
+        }
+
+        @Test
         fun `add_reminder with a weekday that contradicts its date asks and saves nothing`() {
             val now = LocalDateTime.of(2026, 12, 21, 10, 0)
             val result = handleIntent(

@@ -143,17 +143,45 @@ class RelativeTimeVoiceAnswerTest {
             "5" to "ASK(time_of_day)",
             "half 5" to "ASK(time_of_day)",
         )
+        // #3003 review: an answer that is not a whole clock phrase is refused, not stored (chat and Quick Actions alike).
+        val refused = listOf(
+            "cancel the 8pm one" to "Cancelled",
+            "stop, 8pm" to "Cancelled",
+            "not 20" to "INVALID",
+            "20 percent" to "INVALID",
+            "20 or 21" to "INVALID",
+            "8pm on the 3rd" to "INVALID",
+            "20 march at 5pm" to "INVALID",
+            "yesterday at 8pm" to "INVALID",
+            "every friday at 8pm" to "INVALID",
+            "call 0800 123 456" to "INVALID",
+        )
         val failures = mutableListOf<String>()
         val report = mutableListOf("answer\tclock\ttyped\tvoice\twant")
         for (clock in listOf("14:00", "23:30")) {
-            for ((answer, want) in changed + unchanged) {
+            for ((answer, want) in changed + unchanged + refused) {
                 val typed = alarmOutcome(answer, clock)
                 val voice = alarmOutcome(VoiceCommandNormalizer.normalize(answer), clock)
                 report += listOf(answer, clock, typed, voice, want).joinToString("\t")
                 if (typed != voice) failures += "'$answer' at $clock: typed $typed, voice $voice"
-                if (typed != want && want.startsWith("T=") && clock == "14:00") failures += "'$answer' at $clock: got $typed, want $want"
-                if (want.startsWith("ASK") && typed != want) failures += "'$answer' at $clock: got $typed, want $want"
+                if (typed != want && want.startsWith("T=")) failures += "'$answer' at $clock: got $typed, want $want"
+                if (!want.startsWith("T=") && typed != want) failures += "'$answer' at $clock: got $typed, want $want"
             }
+        }
+        // "20 tonight" completes here at both clocks; at 23:30 the set_alarm handler refuses the passed time (see
+        // NativeIntentHandlerTest, set_alarm tonight at a passed time). "tonight at 12" is midnight at the end of tonight,
+        // 00:00 tomorrow, at both clocks.
+        val perClock = listOf(
+            Triple("20 tonight", "14:00", "T=20:00 D=today"),
+            Triple("20 tonight", "23:30", "T=20:00 D=today"),
+            Triple("tonight at 12", "14:00", "T=00:00 D=tomorrow"),
+            Triple("tonight at 12", "23:30", "T=00:00 D=tomorrow"),
+        )
+        for ((answer, clock, want) in perClock) {
+            val typed = alarmOutcome(answer, clock)
+            val voice = alarmOutcome(VoiceCommandNormalizer.normalize(answer), clock)
+            report += listOf(answer, clock, typed, voice, want).joinToString("\t")
+            if (typed != want || voice != want) failures += "'$answer' at $clock: typed $typed, voice $voice, want $want"
         }
         java.io.File("build/reports").mkdirs()
         java.io.File("build/reports/alarm-answer-table.tsv").writeText(report.joinToString("\n") + "\n")
