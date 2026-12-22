@@ -2,10 +2,12 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
+import com.kernel.ai.core.skills.RouterFrames
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
+import com.kernel.ai.core.skills.alarmClockParams
 import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.dayAfterIso
 import com.kernel.ai.core.skills.hasEveningCue
@@ -83,6 +85,14 @@ fun normalizeSlotReply(text: String, slotName: String): String {
         else -> trimmed
     }
 }
+
+/**
+ * A relative time answer to a reminder, alarm or timer question (#2982): "in 20 minutes", "half an hour", "twenty minutes
+ * from now". It reads through [RouterFrames.relativeWhen], the parser a remind sentence uses, and gives the clock that many
+ * minutes after [now]. Null for any other reply, so a bare number stays a clock ("20" is 20:00).
+ */
+private fun relativeClockAnswer(text: String, now: LocalDateTime): RouterFrames.RelativeClock? =
+    RouterFrames.relativeClock(RouterFrames.relativeWhen(text.trim().trimEnd('.', '!', '?')), now)
 
 /** Schedule keys a reminder reply can fill. */
 private val REMINDER_SCHEDULE_KEYS = setOf("day", "time", BARE_TIME_PARAM, BARE_SPOKEN_PARAM, DAY_CUE_PARAM, DAY_PART_PARAM)
@@ -257,6 +267,9 @@ fun parseReminderSlotReply(
     // Spoken clock words become digits here, for every reminder reply path: typed, voice and the chat screen.
     val spoken = normalizeSpokenClock(trimmed)
     if (missingSlot in REMINDER_SCHEDULE_SLOTS) {
+        relativeClockAnswer(spoken, now)?.let { relative ->
+            return ReminderSlotReply(value = null, schedule = reminderScheduleParams(relative.clock, relative.day, false, now))
+        }
         val schedule = parseReminderPhraseSchedule(spoken, existingDay, now, existingParams[DAY_PART_PARAM])
         return ReminderSlotReply(value = if (schedule.isEmpty()) trimmed else null, schedule = schedule)
     }
@@ -306,6 +319,10 @@ fun bareAlarmTimeSchedule(
     now: LocalDateTime = LocalDateTime.now(),
 ): Map<String, String>? {
     if (intentName != "set_alarm" || missingSlot != "time") return null
+    // A relative time ("in 20 minutes", "half an hour") is the clock that many minutes after now, on its own day (#2982).
+    relativeClockAnswer(message, now)?.let { relative ->
+        return alarmClockParams(relative.clock, now) + ("day" to relative.day)
+    }
     // A lone "noon", "midday", "midnight" or "twelve" is the clock it means (#2523), so it is read as that clock.
     val trimmed = message.trim().trimEnd('.', '!', '?')
     val lone = loneNoonOrMidnightAsDigits(trimmed)
@@ -419,6 +436,8 @@ private val DURATION_RESTATED_COMMAND = Regex(
 private fun normalizeDurationSlotReply(trimmed: String): String {
     // A restated command ("set a time for five minutes") is stripped first; anything else still has to parse on its own.
     val input = trimmed.trim().replace(DURATION_RESTATED_COMMAND, "").lowercase()
+    // A relative or written duration ("half an hour", "an hour and a half", "in 20 minutes") is its minutes (#2982).
+    (RouterFrames.relativeWhen(input) as? RouterFrames.RelativeWhen.Minutes)?.let { return (it.minutes * 60).toString() }
 
     // Word-to-number mapping for simple English number words
     val wordNumbers = mapOf(

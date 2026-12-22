@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.provider.Settings
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
+import java.time.LocalDateTime
 
 /**
  * ADR-0023 frames 2 to 4 (#2634): negation, statement and question. A clause that a frame owns is talked about, not
@@ -1276,7 +1277,6 @@ internal object RouterFrames {
         object Unclear : RelativeWhen()
     }
 
-    private val REMIND_DURATION_RE = Regex("""^(\d{1,3})\s*(minutes?|mins?|hours?|hrs?)?$""", RegexOption.IGNORE_CASE)
     /** A leading relative time before the remind head: "in 20 minutes, remind me to X" (group 1 the time, group 2 the rest). */
     private val REMIND_LEADING_RELATIVE_RE = Regex(
         """^(in\s+$REMIND_DURATION)(?:,\s*|\s+)(.+)$""",
@@ -1287,27 +1287,74 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** The relative time of a remind "when" phrase, or null when [phrase] is not relative ("tomorrow", "for 5pm"). */
+    /**
+     * The relative time of a "when" phrase, or null when [phrase] is not relative ("tomorrow", "for 5pm", "half past 8").
+     * A relative time is "in <duration>", "<duration> from now", or a bare duration with a unit or a fraction ("half an
+     * hour", "an hour and a half"), so a bare number is a clock, never a relative time (#2982). The remind sentence and
+     * the reminder and alarm answers read a time through this one parser.
+     */
     fun relativeWhen(phrase: String?): RelativeWhen? {
-        val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase() ?: return null
+        // A polite ending is not part of the time: "in 20 minutes, please" is "in 20 minutes" (#2982).
+        val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase()
+            ?.replace(RELATIVE_POLITE_ENDING, "")?.trim() ?: return null
         if (text == "later") return RelativeWhen.Unclear
-        if (!text.startsWith("in ")) return null
-        val rest = text.removePrefix("in ").trim()
-        val minutes = when (rest) {
-            "half an hour" -> 30
-            "an hour", "a hour" -> 60
-            "a minute", "an minute" -> 1
-            else -> {
-                val match = REMIND_DURATION_RE.matchEntire(rest) ?: return null
-                val amount = match.groupValues[1].toInt()
-                val unit = match.groupValues[2]
-                // A bare number has no unit yet, so the reminder asks when.
-                if (unit.isEmpty() || amount == 0) return RelativeWhen.Unclear
-                if (unit.startsWith("h")) amount * 60 else amount
-            }
+        val fromNow = text.endsWith(" from now")
+        val withoutNow = if (fromNow) text.removeSuffix(" from now") else text
+        val hasIn = withoutNow.startsWith("in ")
+        val body = if (hasIn) withoutNow.removePrefix("in ").trim() else withoutNow
+        val minutes = relativeMinutes(body) ?: return when {
+            // A bare number has no unit yet, so the reminder asks when: "in 5".
+            hasIn && (amountOf(body) != null) -> RelativeWhen.Unclear
+            else -> null
         }
         // A day or more is not a relative reading: the reminder asks when.
         return if (minutes > 0 && minutes <= 24 * 60) RelativeWhen.Minutes(minutes) else RelativeWhen.Unclear
+    }
+
+    /** A trailing "please" or "thanks" with its comma, and any final punctuation: "in 20 minutes, please." (#2982). */
+    private val RELATIVE_POLITE_ENDING = Regex("""(?:[\s,]+(?:please|pls|thanks|thank you))?[\s,.!?]*$""")
+
+    /** "<amount> <unit>", with an optional "and a half" after hours: "twenty five minutes", "2 hours", "an hour and a half". */
+    private val REMIND_RELATIVE_DURATION_RE = Regex(
+        """^(.+?)\s*(minutes?|mins?|min|hours?|hrs?|hr)(\s+and\s+a\s+half)?$""",
+    )
+
+    /**
+     * The minutes a duration names, or null for any other text (#2982): "half an hour", "quarter of an hour", "an hour",
+     * "an hour and a half", "20 minutes", "twenty five minutes". The amount is digits or written-out words, read by
+     * [writtenQuantity], the same reader the timer sentence uses.
+     */
+    private fun relativeMinutes(body: String): Int? {
+        when (body) {
+            "half an hour" -> return 30
+            "quarter of an hour", "a quarter of an hour", "quarter hour", "a quarter hour" -> return 15
+        }
+        val match = REMIND_RELATIVE_DURATION_RE.matchEntire(body) ?: return null
+        val amount = amountOf(match.groupValues[1]) ?: return null
+        val isHour = match.groupValues[2].startsWith("h")
+        val half = match.groupValues[3].isNotEmpty()
+        // "and a half" is read for hours only: "an hour and a half" is 90 minutes; "a minute and a half" is not a time.
+        if (half && !isHour) return null
+        return amount * (if (isHour) 60 else 1) + (if (half) 30 else 0)
+    }
+
+    /** A count written as digits ("20") or words ("twenty five", "forty-five", "an"), or null for any other text. */
+    private fun amountOf(text: String): Int? = text.trim().toIntOrNull()?.takeIf { text.trim().all(Char::isDigit) }
+        ?: writtenQuantity(text.trim())
+
+    /**
+     * The day and am/pm clock a relative time reads from [now] (#2982): "today", or "tomorrow" when the time crosses
+     * midnight, and "2:20 pm". The clock is in the form a typed reply gives, so the reminder and alarm readers take it
+     * as they take a typed time.
+     */
+    data class RelativeClock(val day: String, val clock: String)
+
+    fun relativeClock(relative: RelativeWhen?, now: LocalDateTime): RelativeClock? {
+        if (relative !is RelativeWhen.Minutes) return null
+        val target = now.plusMinutes(relative.minutes.toLong())
+        val day = if (target.toLocalDate() == now.toLocalDate()) "today" else "tomorrow"
+        val hour12 = if (target.hour % 12 == 0) 12 else target.hour % 12
+        return RelativeClock(day, "%d:%02d %s".format(hour12, target.minute, if (target.hour < 12) "am" else "pm"))
     }
 
     /** "remind me in 10 minutes" with no task (#2694): the relative time of that clause, or null for any other clause. */
