@@ -1941,18 +1941,18 @@ class NativeIntentHandler @Inject constructor(
             try {
                 val exactNames = queryContactDisplayNames(
                     selection = requestedTokens.joinToString(" AND ") {
-                        "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} LIKE ?"
+                        "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} GLOB ?"
                     },
-                    selectionArgs = requestedTokens.map { "%$it%" }.toTypedArray(),
+                    selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
                 )
                 val names = if (exactNames.isNotEmpty() || requestedTokens.size <= 1) {
                     exactNames
                 } else {
                     queryContactDisplayNames(
                         selection = requestedTokens.joinToString(" OR ") {
-                            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} LIKE ?"
+                            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} GLOB ?"
                         },
-                        selectionArgs = requestedTokens.map { "%$it%" }.toTypedArray(),
+                        selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
                     )
                 }
                 names.any { scoreContactNameMatch(requestedKey, it) != null }
@@ -2116,18 +2116,18 @@ class NativeIntentHandler @Inject constructor(
         return try {
             val exactMatches = queryContactPhoneCandidates(
                 selection = requestedTokens.joinToString(" AND ") {
-                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} GLOB ?"
                 },
-                selectionArgs = requestedTokens.map { "%$it%" }.toTypedArray(),
+                selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
             )
             val matches = if (exactMatches.isNotEmpty() || requestedTokens.size <= 1) {
                 exactMatches
             } else {
                 queryContactPhoneCandidates(
                     selection = requestedTokens.joinToString(" OR ") {
-                        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+                        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} GLOB ?"
                     },
-                    selectionArgs = requestedTokens.map { "%$it%" }.toTypedArray(),
+                    selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
                 )
             }
             val rankedMatches = matches
@@ -2380,18 +2380,18 @@ class NativeIntentHandler @Inject constructor(
                 val lookupTokens = tokenizeContactLookupTerms(lookupName)
                 val exactMatches = queryContactEmailCandidates(
                     selection = lookupTokens.joinToString(" AND ") {
-                        "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} LIKE ?"
+                        "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} GLOB ?"
                     },
-                    selectionArgs = lookupTokens.map { "%$it%" }.toTypedArray(),
+                    selectionArgs = lookupTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
                 )
                 val matches = if (exactMatches.isNotEmpty() || lookupTokens.size <= 1) {
                     exactMatches
                 } else {
                     queryContactEmailCandidates(
                         selection = lookupTokens.joinToString(" OR ") {
-                            "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} LIKE ?"
+                            "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} GLOB ?"
                         },
-                        selectionArgs = lookupTokens.map { "%$it%" }.toTypedArray(),
+                        selectionArgs = lookupTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
                     )
                 }
                 matches

@@ -35,6 +35,8 @@ import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
@@ -100,7 +102,8 @@ class ContactWordStartMatchTest {
         NameCase("Mārama", listOf("Mārama Hill"), "Mārama Hill"),
         NameCase("Marama", listOf("Marama Hill"), "Marama Hill"),
         NameCase("Mārama", listOf("Marama Hill"), "Marama Hill"),
-        NameCase("Marama", listOf("Mārama Hill"), null),
+        // Review r5: an accent is no difference to the name, so the plain spelling finds the accented contact (#2980).
+        NameCase("Marama", listOf("Mārama Hill"), "Mārama Hill"),
         // Two or more matches at the same score still fail, as before.
         NameCase("Nic", listOf("Nicola", "Nicholas"), null),
         NameCase("Smith", listOf("Laurelle Smith", "Brooke Smith"), null),
@@ -199,14 +202,34 @@ class ContactWordStartMatchTest {
     private fun phoneNumberOf(index: Int) = "0211%04d".format(index + 1)
 
     /**
-     * The real prefilter: SQLite LIKE with '%term%' terms, joined with AND or OR as the lookup builds them.
-     * SQLite's LIKE is ASCII case-insensitive, and a macron is a different letter, so "Marama" never matches "Mārama".
+     * The real prefilter: SQLite GLOB patterns from [ContactNameGlob], joined with AND or OR as the lookup builds them.
+     * GLOB is case-sensitive; a character class in the pattern lists the accented forms, so "Marama" matches "Mārama".
      */
     private fun likeMatches(selection: String?, args: Array<String>?, name: String): Boolean {
-        val terms = args?.map { it.trim('%').lowercase() }.orEmpty()
-        if (terms.isEmpty()) return true
-        val hits = terms.map { name.lowercase().contains(it) }
+        val patterns = args?.toList().orEmpty()
+        if (patterns.isEmpty()) return true
+        val hits = patterns.map { globRegex(it).matches(name) }
         return if (selection?.contains(" OR ") == true) hits.any { it } else hits.all { it }
+    }
+
+    /** Converts the GLOB subset [ContactNameGlob] writes: `*`, `?`, and `[...]` character classes. */
+    private fun globRegex(glob: String): Regex {
+        val out = StringBuilder()
+        var i = 0
+        while (i < glob.length) {
+            when (val c = glob[i]) {
+                '*' -> { out.append(".*"); i++ }
+                '?' -> { out.append("."); i++ }
+                '[' -> {
+                    val end = glob.indexOf(']', i + 1)
+                    val members = glob.substring(i + 1, end).map { Regex.escape(it.toString()) }
+                    out.append("(?:").append(members.joinToString("|")).append(")")
+                    i = end + 1
+                }
+                else -> { out.append(Regex.escape(c.toString())); i++ }
+            }
+        }
+        return Regex(out.toString(), RegexOption.DOT_MATCHES_ALL)
     }
 
     private fun namesCursor(rows: List<Pair<Int, String>>): Cursor =
@@ -656,5 +679,68 @@ class ContactWordStartMatchTest {
         val result = runBlocking { f.handler.handle("make_call", forged, IntentRoute.LLM_TOOL) }
         assertFalse(result is SkillResult.SlotQuestion, result.toString())
         verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    /**
+     * Review r5: an accent or a macron is no difference to a name. The contacts provider's LIKE folds ASCII case only,
+     * so "Marama" never reached "Mārama" before the scorer could fold it. Each request must match exactly as its
+     * accented spelling does.
+     */
+    @Test
+    fun `a name typed without its accents or macrons matches as the accented spelling does (review r5)`() {
+        val cases = listOf(
+            Triple("Marama Hill", "Mārama Hill", "Mārama Hill"),
+            Triple("Marama", "Mārama", "Mārama Hill"),
+            Triple("Mārama Hill", "Marama Hill", "Marama Hill"),
+            Triple("Mārama", "Marama", "Marama Hill"),
+            Triple("Jose Ruiz", "José Ruiz", "José Ruiz"),
+            Triple("Jose", "José", "José Ruiz"),
+            Triple("José Ruiz", "Jose Ruiz", "Jose Ruiz"),
+            Triple("José", "Jose", "Jose Ruiz"),
+        )
+        for ((request, baseline, contact) in cases) {
+            val expected = resolveMatch(fixture(listOf(contact)), baseline)
+            val actual = resolveMatch(fixture(listOf(contact)), request)
+            assertNotNull(actual, request)
+            assertEquals(expected?.displayName, actual?.displayName, request)
+            assertEquals(expected?.strength, actual?.strength, request)
+        }
+    }
+
+    /** Review r5: "Rama" is still no match for "Mārama": the accent fold changes spelling, not word boundaries. */
+    @Test
+    fun `a fragment of an accented name still does not match it (review r5)`() {
+        assertNull(resolveMatch(fixture(listOf("Mārama Hill")), "Rama"))
+    }
+
+    /** Review r5: someone with "Marama" and "Mārama" in contacts is never given one of them silently. */
+    @Test
+    fun `a name that matches both a plain and an accented contact is never picked silently (review r5)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"))
+        assertNull(resolveMatch(f, "Marama Hill"))
+        assertNull(resolveMatch(f, "Mārama Hill"))
+    }
+
+    @Test
+    fun `a confirmed name matching a plain and an accented contact says which one (review r5)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Marama Hill", CONTACT_CHOICE_CONFIRM to "true")) }
+        assertEquals("I found more than one Marama Hill. Say which one.", assertInstanceOf(SkillResult.Failure::class.java, result).error)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    /**
+     * Review r5: the email path folds the same way. Before the fix the existence check saw the contact but the address
+     * lookup did not, so the composer opened with no recipient.
+     */
+    @Test
+    fun `an email to a name typed without its macron opens the composer to that contact's address (review r5)`() {
+        val f = fixture(listOf("Mārama Hill"))
+        val result = runBlocking {
+            f.handler.handle("send_email", mapOf("contact" to "Marama Hill", "subject" to "s", "body" to "b"))
+        }
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.contains("@"), success.content)
+        verify(exactly = 1) { f.context.startActivity(any()) }
     }
 }

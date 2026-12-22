@@ -1349,7 +1349,7 @@ class NativeIntentHandlerTest {
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
                 any(),
                 any(),
-                match<Array<String>> { it.contentEquals(arrayOf("%alice%", "%smith%")) },
+                match<Array<String>> { it.contentEquals(arrayOf(ContactNameGlob.pattern("alice"), ContactNameGlob.pattern("smith"))) },
                 null,
             )
         } returns emailCursor(
