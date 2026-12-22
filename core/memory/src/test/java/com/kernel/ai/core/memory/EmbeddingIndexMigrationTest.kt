@@ -90,6 +90,9 @@ class EmbeddingIndexMigrationTest {
     private val vectorValues = mutableMapOf<Pair<String, Long>, Float>()
     private var rowIdScans = 0
 
+    /** Messages forgotten (#2954): the guarded insert refuses them and their forget state says so. */
+    private val forgottenMessageIds = mutableSetOf<String>()
+
     /** message_embeddings: messageId to rowId. */
     private val messageRowIds = mutableMapOf("message-1" to 1L, "message-2" to 2L)
     private var nextMessageRowId = 2L
@@ -178,6 +181,18 @@ class EmbeddingIndexMigrationTest {
             nextMessageRowId = 0L
         }
         coEvery { messageEmbeddingDao.getRowIdForMessage(any()) } answers { messageRowIds[firstArg<String>()] }
+        coEvery { messageEmbeddingDao.insertIfModelFacing(any()) } answers {
+            val entity = firstArg<MessageEmbeddingEntity>()
+            if (entity.messageId in forgottenMessageIds) null else {
+                val rowId = ++nextMessageRowId
+                messageRowIds[entity.messageId] = rowId
+                rowId
+            }
+        }
+        coEvery { messageEmbeddingDao.messageForgetStateById(any()) } answers {
+            val id = firstArg<String>()
+            if (messages.none { it.id == id }) null else if (id in forgottenMessageIds) "forgotten" else ""
+        }
         coEvery { messageEmbeddingDao.insert(any()) } answers {
             val entity = firstArg<MessageEmbeddingEntity>()
             val rowId = ++nextMessageRowId
@@ -331,6 +346,9 @@ class EmbeddingIndexMigrationTest {
 
         verify(exactly = 4) { vectorStore.dropTable(any()) }
         verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
+        coVerify(exactly = 1) { messageEmbeddingDao.deleteAll() }
+        coVerify(exactly = 1) { messageEmbeddingDao.insertIfModelFacing(MessageEmbeddingEntity(messageId = "message-1", conversationId = "conversation-1")) }
+        coVerify(exactly = 0) { messageEmbeddingDao.insertIfModelFacing(match { it.messageId == "message-blank" }) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, 1L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, 2L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.CORE_TABLE, 11L, any()) }
@@ -721,15 +739,14 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
-    fun `integrity removes a message row whose message is gone, with its vector`() = runTest {
-        // Regression for #2940 round 4: a row whose message is gone is deleted and not retried.
+    fun `integrity removes a lost message row whose message is gone`() = runTest {
+        // Regression for #2940 round 4: a row is cleaned up only when it is among the lost ones.
         messageRowIds["message-gone"] = 77L
-        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).add(77L)
 
         assertTrue(migration.awaitIntegrity())
 
         assertFalse(messageRowIds.containsKey("message-gone"))
-        verify(exactly = 1) { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, 77L) }
+        verify(exactly = 0) { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, 77L) }
     }
 
     @Test
@@ -764,6 +781,70 @@ class EmbeddingIndexMigrationTest {
 
         assertEquals(setOf(1L, 2L, 3L), messageRowIds.values.toSet())
         assertEquals(setOf(1L, 2L, 3L), vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+    }
+
+    /** What the forget path does (#2954) at its commit: the message is marked, its row goes, and it leaves the reads. */
+    private fun forgetMessageNow(messageId: String) {
+        forgottenMessageIds += messageId
+        messages = messages.filter { it.id != messageId }
+        messageRowIds.remove(messageId)
+    }
+
+    @Test
+    fun `a healthy start reads no message text`() = runTest {
+        // Regression for #2940 round 4: the integrity pass reads message text only for a lost row.
+        assertTrue(migration.awaitIntegrity())
+
+        coVerify(exactly = 0) { messageDao.getAllForEmbedding() }
+    }
+
+    @Test
+    fun `a message forgotten while the rebuild embeds it ends with no row and no vector`() = runTest {
+        // Regression for #2939 round 4: the forget lands after the row is written and before the vector is.
+        storedIdentity = null
+        var forgotten = false
+        onEmbed = { text ->
+            if (text == "canonical message" && !forgotten) {
+                forgotten = true
+                forgetMessageNow("message-1")
+            }
+        }
+
+        assertTrue(settle())
+
+        assertFalse(messageRowIds.containsKey("message-1"))
+        assertFalse(1L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+    }
+
+    @Test
+    fun `a message forgotten while its lost row is repaired ends with no row and no vector`() = runTest {
+        // Regression for #2939 round 4: the forget lands during the in-place repair of a lost row.
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).remove(2L)
+        var forgotten = false
+        onEmbed = { text ->
+            if (text == "second message" && !forgotten) {
+                forgotten = true
+                forgetMessageNow("message-2")
+            }
+        }
+
+        assertTrue(migration.awaitIntegrity())
+
+        assertFalse(messageRowIds.containsKey("message-2"))
+        assertFalse(2L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+    }
+
+    @Test
+    fun `a full rebuild with a forgotten exchange gives it no row and no vector`() = runTest {
+        // Regression for #2939 round 4: a forgotten exchange is left out of the full rebuild, as the forget path leaves it.
+        storedIdentity = null
+        forgetMessageNow("message-2")
+
+        assertTrue(settle())
+
+        assertFalse(messageRowIds.containsKey("message-2"))
+        assertFalse(2L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+        assertFalse("second message" in embeddedDocuments())
     }
 
     @Test

@@ -1,16 +1,23 @@
 package com.kernel.ai.core.memory.repository
 
 import android.util.Log
+import androidx.room.withTransaction
+import com.kernel.ai.core.memory.KernelDatabase
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.KiwiMemoryDao
+import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,6 +32,9 @@ class MemoryRepositoryImpl @Inject constructor(
     private val kiwiMemoryDao: KiwiMemoryDao,
     private val indexMigration: EmbeddingIndexMigration,
     private val vectorStore: VectorStore,
+    private val db: KernelDatabase,
+    private val messageDao: MessageDao,
+    private val messageEmbeddingDao: MessageEmbeddingDao,
 ) : MemoryRepository {
 
     companion object {
@@ -45,6 +55,8 @@ class MemoryRepositoryImpl @Inject constructor(
          *  Guards against short model hallucinations ("Nick", "You: Here") polluting results. */
         private const val MIN_EPISODIC_CONTENT_LENGTH = 20
     }
+
+    private val forgetEpochCounter = java.util.concurrent.atomic.AtomicLong(0L)
 
     // AtomicBoolean + Mutex for thread-safe lazy table creation
     private val episodicVecTableCreated = AtomicBoolean(false)
@@ -78,6 +90,14 @@ class MemoryRepositoryImpl @Inject constructor(
             Log.i(TAG, "Episodic memory skipped: conversation no longer exists")
             return id
         }
+        writeEpisodicVector(id, rowId, embeddingVector, indexCurrent)
+        prune()
+        Log.d(TAG, "Added episodic memory id=$id rowId=$rowId")
+        return id
+    }
+
+    /** Writes the vector of an episodic row that is already stored (#2941 drops it again if the chat went meanwhile). */
+    private suspend fun writeEpisodicVector(id: String, rowId: Long, embeddingVector: FloatArray, indexCurrent: Boolean) {
         if (indexCurrent && rowId > 0 && embeddingVector.isNotEmpty()) {
             ensureEpisodicVecTable(embeddingVector.size)
             vectorStore.upsert(EPISODIC_VEC_TABLE, rowId, embeddingVector)
@@ -88,9 +108,6 @@ class MemoryRepositoryImpl @Inject constructor(
                     .onFailure { Log.w(TAG, "Failed to drop vector of deleted episodic rowId=$rowId: ${it.message}") }
             }
         }
-        prune()
-        Log.d(TAG, "Added episodic memory id=$id rowId=$rowId")
-        return id
     }
 
     override suspend fun hasEpisodicMemory(conversationId: String, content: String): Boolean =
@@ -330,6 +347,91 @@ class MemoryRepositoryImpl @Inject constructor(
             coreDao.incrementAccessStatsAndNotify(ids, now)
             Log.d(TAG, "Recorded access for ${ids.size} core memories")
         }.onFailure { Log.w(TAG, "recordCoreMemoryAccess failed: ${it.message}") }
+    }
+
+    override suspend fun messagesForForgetMatching(excludeMessageId: String?): List<ForgetMessageSource> =
+        withContext(Dispatchers.IO) {
+            // The request being handled is left out by id: a repeated request or another message cannot stand in for it.
+            messageDao.getAllForEmbedding()
+                .filter { it.id != excludeMessageId }
+                .map { ForgetMessageSource(it.id, it.conversationId, it.role, it.content) }
+        }
+
+    override fun forgetEpoch(): Long = forgetEpochCounter.get()
+
+    override fun forgetAsked() {
+        forgetEpochCounter.incrementAndGet()
+    }
+
+    override suspend fun storeDistillation(
+        conversationId: String,
+        sourceMessageIds: List<String>,
+        forgetEpochAtRead: Long,
+        memories: List<Pair<String, FloatArray>>,
+        distilledAtMs: Long,
+    ): Boolean {
+        // Brought current before the transaction: a rebuild holds the index lock and needs the database, so waiting for
+        // it inside a transaction could deadlock (#2939).
+        val indexCurrent = indexMigration.ensureCurrent()
+        val now = System.currentTimeMillis()
+        val written: List<Triple<String, Long?, FloatArray>> = withContext(Dispatchers.IO) {
+            db.withTransaction {
+                if (forgetEpochCounter.get() != forgetEpochAtRead) return@withTransaction null
+                val forgotten = messageDao.forgottenIdsInConversation(conversationId).toSet()
+                if (sourceMessageIds.any { it in forgotten }) return@withTransaction null
+                val rows = memories.map { (content, vector) ->
+                    val id = UUID.randomUUID().toString()
+                    val entity = EpisodicMemoryEntity(
+                        id = id,
+                        conversationId = conversationId,
+                        content = content,
+                        createdAt = now,
+                        vectorized = false,
+                    )
+                    Triple(id, episodicDao.insertIfConversationLive(entity), vector)
+                }
+                db.conversationDao().updateLastDistilledAt(conversationId, distilledAtMs)
+                rows
+            }
+        } ?: return false
+        // Vectors after the commit: only rows and the chat's stamp are in the transaction.
+        written.forEach { (id, rowId, vector) ->
+            if (rowId == null) Log.i(TAG, "Distilled memory skipped: conversation no longer exists")
+            else writeEpisodicVector(id, rowId, vector, indexCurrent)
+        }
+        prune()
+        return true
+    }
+
+    override suspend fun forgetMemoriesAndMessages(
+        coreIds: List<String>,
+        episodicIds: List<String>,
+        messageIds: List<String>,
+    ) = withContext<Unit>(NonCancellable) {
+        indexMigration.ensureCurrent()
+        val coreRows = mutableListOf<Long>()
+        val episodicRows = mutableListOf<Long>()
+        val messageRows = mutableListOf<Long>()
+        val ids = messageIds.distinct()
+        db.withTransaction {
+            coreIds.forEach { id -> coreDao.getRowIdAndDelete(id)?.let(coreRows::add) }
+            episodicIds.forEach { id -> episodicDao.getRowIdAndDelete(id)?.let(episodicRows::add) }
+            if (ids.isNotEmpty()) {
+                messageRows += messageEmbeddingDao.getRowIdsForMessages(ids)
+                messageEmbeddingDao.deleteForMessages(ids)
+                messageDao.markForgetState(ids, ForgetState.FORGOTTEN)
+            }
+            // Counted even when nothing was marked: a memory deleted alone also stops an in-flight distillation (#2939).
+            forgetEpochCounter.incrementAndGet()
+        }
+        // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
+        coreRows.forEach { rowId -> runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) } }
+        episodicRows.forEach { rowId -> runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, rowId) } }
+        messageRows.forEach { rowId ->
+            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
+        }
+        if (ids.isNotEmpty()) ForgetState.changed()
+        Log.i(TAG, "Forgot ${coreRows.size} core and ${episodicRows.size} episodic memories, ${ids.size} messages")
     }
 
     // Delete vec entries for pruned rows to prevent orphan accumulation. Core memories are not pruned (#2940).

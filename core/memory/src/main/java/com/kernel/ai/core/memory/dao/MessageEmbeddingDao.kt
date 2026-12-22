@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -27,6 +28,28 @@ interface MessageEmbeddingDao {
     @Query("SELECT * FROM message_embeddings WHERE rowId IN (:rowIds) AND conversationId = :conversationId")
     suspend fun getByRowIdsForConversation(rowIds: List<Long>, conversationId: String): List<MessageEmbeddingEntity>
 
+    /**
+     * Inserts the embedding row only while the message is still model-facing (#2939). The check and the insert share one
+     * transaction, so a forget that commits first leaves nothing behind. Null when the message is marked or missing.
+     */
+    @Transaction
+    suspend fun insertIfModelFacing(entity: MessageEmbeddingEntity): Long? {
+        val state = messageForgetStateById(entity.messageId) ?: return null
+        if (state.isNotEmpty()) return null
+        val rowId = insert(entity)
+        return rowId.takeIf { it > 0L }
+    }
+
+    @Query("SELECT CASE WHEN forget_state IS NULL THEN '' ELSE forget_state END FROM messages WHERE id = :messageId")
+    suspend fun messageForgetStateById(messageId: String): String?
+
+    /** rowIds of the embeddings of [messageIds] (used when those messages are forgotten, #2939). */
+    @Query("SELECT rowId FROM message_embeddings WHERE messageId IN (:messageIds)")
+    suspend fun getRowIdsForMessages(messageIds: List<String>): List<Long>
+
+    @Query("DELETE FROM message_embeddings WHERE messageId IN (:messageIds)")
+    suspend fun deleteForMessages(messageIds: List<String>)
+
     /** Check whether a message has already been indexed. */
     @Query("SELECT rowId FROM message_embeddings WHERE messageId = :messageId LIMIT 1")
     suspend fun getRowIdForMessage(messageId: String): Long?
@@ -45,11 +68,9 @@ interface MessageEmbeddingDao {
     @Query("SELECT COUNT(DISTINCT conversationId) FROM message_embeddings")
     fun observeDistinctConversationCount(): Flow<Int>
 
-
     /** True when any message has an indexed vector row (#2940: tells a lost message index from a fresh one). */
     @Query("SELECT EXISTS(SELECT 1 FROM message_embeddings)")
     suspend fun hasAny(): Boolean
-
 
     /** Every rowId in the message index (#2940 integrity check). */
     @Query("SELECT rowId FROM message_embeddings")

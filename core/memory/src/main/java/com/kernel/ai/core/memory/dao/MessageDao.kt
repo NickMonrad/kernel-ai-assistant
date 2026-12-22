@@ -18,11 +18,33 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestamp DESC, rowid DESC LIMIT 1")
     suspend fun getLatestByConversation(conversationId: String): MessageEntity?
-    @Query("SELECT * FROM messages ORDER BY timestamp ASC")
+    /** Messages the model may see or index: not forgotten and not a forget command (#2939). */
+    @Query("SELECT * FROM messages WHERE forget_state IS NULL ORDER BY timestamp ASC")
     suspend fun getAllForEmbedding(): List<MessageEntity>
+
+    /** Ids of the chat's forgotten or forget-command messages: a distillation checks its sources against these (#2939). */
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND forget_state IS NOT NULL")
+    suspend fun forgottenIdsInConversation(conversationId: String): List<String>
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND timestamp > :since ORDER BY timestamp ASC")
     suspend fun getByConversationSince(conversationId: String, since: Long): List<MessageEntity>
+
+    /** Model-facing reads (#2939): distillation uses these, so forgotten and command turns are never distilled. */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND timestamp > :since " +
+            "AND forget_state IS NULL ORDER BY timestamp ASC",
+    )
+    suspend fun getModelFacingByConversationSince(conversationId: String, since: Long): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND forget_state IS NULL ORDER BY timestamp ASC, rowid ASC")
+    suspend fun getModelFacingByConversation(conversationId: String): List<MessageEntity>
+
+    /** Model-facing lookup for recall (#2939): a marked message is never returned to the model. */
+    @Query("SELECT * FROM messages WHERE id IN (:ids) AND forget_state IS NULL")
+    suspend fun getModelFacingByIds(ids: List<String>): List<MessageEntity>
+
+    @Query("UPDATE messages SET forget_state = :state WHERE id IN (:ids) AND forget_state IS NULL")
+    suspend fun markForgetState(ids: List<String>, state: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity)

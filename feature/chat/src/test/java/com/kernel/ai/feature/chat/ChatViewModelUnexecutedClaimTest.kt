@@ -43,10 +43,10 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
         val honest = UnexecutedDataChange.FORGET.honestReply
         coVerify {
-            conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any(), any())
         }
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), eq("assistant"), eq("I've forgotten your test pet's name."), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), eq("I've forgotten your test pet's name."), any(), any(), any())
         }
     }
 
@@ -63,7 +63,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         coVerify {
-            conversationRepository.addMessage(any(), eq("assistant"), eq(reply), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), eq(reply), any(), any(), any())
         }
     }
 
@@ -85,10 +85,10 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
         val honest = UnexecutedDataChange.FORGET.honestReply
         coVerify(exactly = 2) {
-            conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any(), any())
         }
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), eq("assistant"), eq("Done, I've forgotten it."), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), eq("Done, I've forgotten it."), any(), any(), any())
         }
     }
 }

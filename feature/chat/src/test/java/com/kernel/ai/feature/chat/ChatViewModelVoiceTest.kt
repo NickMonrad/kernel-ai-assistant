@@ -208,7 +208,7 @@ class ChatViewModelVoiceTest {
             ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { conversationRepository.observeConversationById(any()) } answers {
             val id = firstArg<String>()
@@ -1534,7 +1534,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Remind me at nine")
 
         assertEquals(summary, spokenText(), "direct reply must speak the tool summary, as the bubble's card does")
-        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any(), any()) }
     }
 
     @Test
@@ -1549,7 +1549,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Remind me at nine")
 
         assertEquals(summary, spokenText())
-        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any(), any()) }
     }
 
     @Test
@@ -1566,7 +1566,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Weather in Apia")
 
         assertEquals(failure, spokenText(), "failure must speak what the bubble shows")
-        coVerify { conversationRepository.addMessage(any(), "assistant", failure, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", failure, any(), any(), any()) }
     }
 
     @Test
@@ -1584,7 +1584,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Weather in Apia")
 
         assertEquals(summary, spokenText(), "card reply must speak the card summary")
-        coVerify { conversationRepository.addMessage(any(), "assistant", card, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", card, any(), any(), any()) }
     }
 
     @Test
@@ -3511,7 +3511,7 @@ class ChatViewModelVoiceTest {
                 "assistant",
                 "I couldn't finish that in the background. Ask me again with Jandal open.",
                 any(),
-                any(),
+                any(), any()
             )
         }
         assertTrue(streamedChunks.joinToString(" ") { it.first }.contains("couldn't finish that in the background"))
@@ -3534,7 +3534,7 @@ class ChatViewModelVoiceTest {
             val state = viewModel.uiState.first { it is ChatUiState.Ready } as ChatUiState.Ready
             assertEquals("generate recipes", state.inputText)
             assertEquals(1L, state.inputTextReplacementRevision)
-            coVerify(exactly = 0) { conversationRepository.addMessage(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) }
         } finally {
             clearViewModel(viewModel)
         }
@@ -3905,7 +3905,7 @@ class ChatViewModelVoiceTest {
                 "assistant",
                 match { it.contains("Allow it when prompted") },
                 any(),
-                any(),
+                any(), any()
             )
         }
     }
@@ -4435,7 +4435,7 @@ class ChatViewModelVoiceTest {
             gate.await()
         }
         // The chunk ends while the notice is being saved: its stop must still reach the waiting notice.
-        coEvery { conversationRepository.addMessage(any(), "assistant", THERMAL_CRITICAL_NOTICE, any(), any()) } coAnswers {
+        coEvery { conversationRepository.addMessage(any(), "assistant", THERMAL_CRITICAL_NOTICE, any(), any(), any()) } coAnswers {
             voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
             "saved-notice"
         }

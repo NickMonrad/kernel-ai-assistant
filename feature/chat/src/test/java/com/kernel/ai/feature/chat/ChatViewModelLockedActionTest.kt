@@ -252,7 +252,7 @@ class ChatViewModelLockedActionTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -849,7 +849,7 @@ class ChatViewModelLockedActionTest {
             assertTrue(text.contains(LockedActionReplies.CANCELLED), text)
             assertTrue(prompts.isEmpty(), "a held no must not reach the model")
             assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
-            coVerify { conversationRepository.addMessage("conv-hold", "assistant", LockedActionReplies.CANCELLED, any(), any()) }
+            coVerify { conversationRepository.addMessage("conv-hold", "assistant", LockedActionReplies.CANCELLED, any(), any(), any()) }
         }
 
     @Test

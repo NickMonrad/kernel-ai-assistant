@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.dao.NoteDao
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
+import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
@@ -43,6 +44,8 @@ class ForgetMemoryHandlerTest {
 
     @BeforeEach
     fun setUp() {
+        // No chat message states a fact in these memory-only cases (#2939).
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns emptyList()
         handler = NativeIntentHandler(
             context = mockk<Context>(relaxed = true),
             clockRepository = mockk<ClockRepository>(relaxed = true),
@@ -88,7 +91,7 @@ class ForgetMemoryHandlerTest {
             runBlocking { handler.handle("confirm_forget_memory", ids) },
         )
         assertEquals(ForgetMemoryReplies.EXPIRED, result.content)
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     private fun twoOf(a: String, b: String) {
@@ -109,7 +112,7 @@ class ForgetMemoryHandlerTest {
 
         assertTrue(reply.content.contains("Which one should I forget?"))
         assertTrue(pending.isAwaitingConfirmation())
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     @Test
@@ -123,8 +126,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertEquals("Forgotten: \"Nick likes coffee\".", result.content)
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory("core-3") }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-4"), emptyList(), emptyList()) }
         assertFalse(pending.isAwaitingConfirmation())
     }
 
@@ -135,8 +137,7 @@ class ForgetMemoryHandlerTest {
 
         runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "all")) }
 
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-3") }
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3", "core-4"), emptyList(), emptyList()) }
     }
 
     @Test
@@ -147,8 +148,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
         assertEquals("Forgotten 2 memories.", result.content)
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-3") }
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3", "core-4"), emptyList(), emptyList()) }
     }
 
     @Test
@@ -162,7 +162,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertTrue(result.content.contains("Which one should I forget?"))
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     @Test
@@ -184,7 +184,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
         assertFalse(pending.isAwaitingConfirmation())
     }
 
@@ -195,8 +195,8 @@ class ForgetMemoryHandlerTest {
         assertTrue(result.content.contains("Nick is allergic to peanuts and tree nuts"))
         assertTrue(result.content.contains("Say yes to delete it"))
         assertTrue(pending.isAwaitingConfirmation())
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
-        coVerify(exactly = 0) { memoryRepository.deleteEpisodicMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     @Test
@@ -206,7 +206,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
         assertTrue(result.content.startsWith("Forgotten:"))
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-1") }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), emptyList()) }
         assertFalse(pending.isAwaitingConfirmation())
     }
 
@@ -223,8 +223,7 @@ class ForgetMemoryHandlerTest {
         forget("dentist visit Friday")
         confirm()
 
-        coVerify(exactly = 1) { memoryRepository.deleteEpisodicMemory("episodic-1") }
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("episodic-1"), emptyList()) }
     }
 
     @Test
@@ -241,7 +240,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("NZ snack"))
 
         assertEquals(ForgetMemoryReplies.NO_MATCH, result.content)
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     @Test
@@ -249,7 +248,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("the"))
 
         assertEquals(ForgetMemoryReplies.NO_QUERY, result.content)
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     @Test
@@ -257,7 +256,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
         assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
-        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
     }
 
     private fun coreMemory(id: String, content: String, category: String = "user") = CoreMemoryEntity(
@@ -268,4 +267,108 @@ class ForgetMemoryHandlerTest {
         source = "user",
         category = category,
     )
+
+    private fun chatMessages(vararg texts: String) {
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns texts.mapIndexed { i, t ->
+            ForgetMessageSource(id = "m$i", conversationId = "chat", role = "user", content = t)
+        }
+    }
+
+    @Test
+    fun aForgetThatStatesANewFactMatchesOnlyTheForgetClause() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            coreMemory("addr", "User's old address is 1 Old Road"),
+        )
+        chatMessages("My old address was 1 Old Road.", "My new one is 5 Kea Street.")
+
+        val asked = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            forget("Forget my old address. My new one is 5 Kea Street."),
+        )
+
+        assertTrue(asked.content.contains("\"My old address was 1 Old Road\""), asked.content)
+        assertFalse(asked.content.contains("Kea"), "the new fact must not be matched or quoted: ${asked.content}")
+    }
+
+    @Test
+    fun aOneWordForgetWithNoMemoryChecksNoMessagesAndAsksForTheWholeFact() {
+        chatMessages("My car is red.", "I bought a car in May.")
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, forget("forget my car"))
+
+        assertEquals(ForgetMemoryReplies.NEEDS_WHOLE_FACT, reply.content)
+        assertTrue(reply.content.contains("Tell me the whole thing"))
+        assertFalse(pending.isAwaitingConfirmation())
+        assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
+    }
+
+    @Test
+    fun aQuestionSetsTheOutcomeFlagAndTheRouterQuery() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("Biscuit is my dog and he likes cheese.")
+
+        forget("my dog Biscuit")
+
+        assertEquals(ForgetOutcome.QUESTION, pending.lastOutcome)
+        assertEquals("my dog Biscuit", pending.lastQuery)
+    }
+
+    @Test
+    fun aRequestForAOneWordMemoryStillChecksMessages() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(coreMemory("diab", "User is diabetic"))
+        chatMessages("I'm diabetic.")
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("diabetic"))
+
+        assertTrue(asked.content.contains("\"I'm diabetic\""), asked.content)
+    }
+
+    @Test
+    fun aStatementWithNoMemoryStillChecksTheMessages() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("I'm diabetic.")
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("I'm diabetic"))
+
+        assertTrue(asked.content.contains("I'm diabetic"), asked.content)
+        assertFalse(asked.content.contains("Tell me the whole thing"), asked.content)
+        assertEquals(ForgetOutcome.QUESTION, pending.lastOutcome)
+    }
+
+    @Test
+    fun aQuestionMarksTheEpochSoADistillationCannotStoreTheFactWhileTheUserDecides() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(coreMemory("diab", "User is diabetic"))
+        chatMessages()
+
+        forget("I'm diabetic")
+
+        io.mockk.verify(atLeast = 1) { memoryRepository.forgetAsked() }
+    }
+
+    @Test
+    fun aQuestionQuotesUpToThreeMessagesAndCountsTheRest() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages(
+            "Biscuit is my dog and he likes cheese.",
+            "Biscuit is a good dog for walks.",
+            "Biscuit the dog sleeps on the sofa most days.",
+            "Biscuit the dog barks at the postie every morning.",
+        )
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
+
+        assertTrue(asked.content.contains(" and 1 more"), asked.content)
+        assertTrue(asked.content.contains("mention it"), asked.content)
+        assertFalse(asked.content.contains("(0 chat messages)"), asked.content)
+    }
+
+    @Test
+    fun aSingleMessageQuestionReadsAsOneMessage() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("Biscuit is my dog and he likes cheese.")
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
+
+        assertTrue(asked.content.contains("1 chat message mentions it: \"Biscuit is my dog and he likes cheese\""), asked.content)
+    }
 }

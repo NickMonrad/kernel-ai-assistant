@@ -3898,9 +3898,16 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Forget memory (#2581) ─────────────────────────────────────────────
 
-    /** Finds the saved user memories that best match the phrase and holds them for a yes. Deletes nothing. */
+    /**
+     * Finds the saved user memories, and the chat messages that state the same fact, that match the phrase, and holds
+     * them for a yes. Deletes nothing (#2581, #2939).
+     */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
-        val query = params["query"].orEmpty()
+        val raw = params["query"].orEmpty()
+        forgetMemoryPending.lastQuery = raw
+        forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
+        // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
+        val query = ForgetMemoryMatcher.clause(raw)
         if (ForgetMemoryMatcher.tokens(query).isEmpty()) {
             forgetMemoryPending.clear()
             return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
@@ -3913,12 +3920,27 @@ class NativeIntentHandler @Inject constructor(
                 memoryRepository.observeEpisodicMemories().first()
                     .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
             val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
-            if (matches.isEmpty()) {
+            val specific = ForgetMemoryMatcher.isSpecificEnough(query)
+            if (matches.isEmpty() && !specific) {
+                // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
+                forgetMemoryPending.clear()
+                return SkillResult.DirectReply(ForgetMemoryReplies.NEEDS_WHOLE_FACT)
+            }
+            // The request itself is left out by id, so a repeated request or another message cannot match it (#2939).
+            val messages = withContext(Dispatchers.Default) {
+                ForgetMessageMatcher.matchingMessages(
+                    query,
+                    memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId),
+                )
+            }
+            if (matches.isEmpty() && messages.isEmpty()) {
                 forgetMemoryPending.clear()
                 SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
             } else {
-                forgetMemoryPending.offer(matches)
-                SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+                forgetMemoryPending.offer(matches, messages)
+                forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+                memoryRepository.forgetAsked()
+                SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
             }
         } catch (e: Exception) {
             forgetMemoryPending.clear()
@@ -3927,27 +3949,46 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Deletes the memories the last forget_memory question held. Only when the ids given are exactly those held and the
-     * hold is still live; a plain yes deletes only near-duplicates; otherwise the reply asks which one, keeping the hold.
+     * Forgets the memories the last forget_memory question held, and stops using the chat messages that state them, in
+     * one Room transaction. Only when the ids given are exactly those held and the hold is still live; a plain yes
+     * forgets only near-duplicates; otherwise the reply asks which one, keeping the hold.
      * Reached only through the user's reply in chat, never from the model.
      */
     private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
+        forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         val requested = params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val matches = when (val hold = forgetMemoryPending.peek(requested)) {
-            is ForgetMemoryPending.Hold.Held -> hold.candidates
+        val hold = when (val peeked = forgetMemoryPending.peek(requested)) {
+            is ForgetMemoryPending.Hold.Held -> peeked
             ForgetMemoryPending.Hold.Expired -> return SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
             ForgetMemoryPending.Hold.None -> return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
         }
+        val matches = hold.candidates
+        val messages = hold.messages
         val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
-            ?: return SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+            ?: run {
+                forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+                memoryRepository.forgetAsked()
+                return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
+            }
+        // Messages that state the chosen memories' facts; with no memory held, the messages the question found.
+        val markedMessages = if (chosen.isEmpty()) {
+            messages
+        } else {
+            messages.filter { m -> chosen.any { c -> ForgetMessageMatcher.statingFact(listOf(m), c.text).isNotEmpty() } }
+        }
         forgetMemoryPending.clear()
         try {
-            chosen.forEach { if (it.isCore) memoryRepository.deleteCoreMemory(it.id) else memoryRepository.deleteEpisodicMemory(it.id) }
+            memoryRepository.forgetMemoriesAndMessages(
+                coreIds = chosen.filter { it.isCore }.map { it.id },
+                episodicIds = chosen.filterNot { it.isCore }.map { it.id },
+                messageIds = markedMessages.map { it.id },
+            )
         } catch (e: Exception) {
             forgetMemoryPending.clear()
             throw e
         }
-        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
+        forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
+        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen, markedMessages.size))
     }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {

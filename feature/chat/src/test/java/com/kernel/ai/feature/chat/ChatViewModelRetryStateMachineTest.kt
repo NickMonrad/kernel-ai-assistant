@@ -187,7 +187,7 @@ class ChatViewModelRetryStateMachineTest {
         }
 
         // wire up addMessage to capture saved contents
-        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any(), any()) } returnsMany
             listOf("assistant-msg-1", "assistant-msg-2", "assistant-msg-3")
 
         every { chatPreferences.fontSize } returns flowOf(1)
@@ -311,7 +311,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("Alarm set for 7 AM"),
@@ -352,7 +352,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "Tell me a fun fact about kiwi birds.",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             chain = { realToolSet.getSystemInfo() },
         )
@@ -380,7 +380,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "look up Wellington on Wikipedia",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("query_wikipedia(query=\"Wellington\")"),
             chain = { realToolSet.queryWikipedia("Wellington") },
@@ -407,7 +407,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "look up Wellington on Wikipedia",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"),
             chain = { realToolSet.queryWikipedia("Wellington") },
@@ -446,7 +446,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "look up Wellington on Wikipedia",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"),
             chain = { realToolSet.queryWikipedia("Wellington") },
@@ -483,7 +483,7 @@ class ChatViewModelRetryStateMachineTest {
             every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
                 input = "what is the weather like in Wellington",
             )
-            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
             coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
                 flowOf(
                     GenerationResult.Token("query_wikipedia(query=\"Wellington weather\")"),
@@ -514,7 +514,7 @@ class ChatViewModelRetryStateMachineTest {
             every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
                 input = "tell me a fun fact about kiwi birds",
             )
-            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
             coEvery { inferenceEngine.generate(any()) } returns flow {
                 emit(GenerationResult.Thinking("considering kiwi facts"))
             }
@@ -534,7 +534,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "tell me a fun fact about kiwi birds",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Thinking("considering kiwi facts"))
             emit(GenerationResult.Token("Kiwis are flightless birds."))
@@ -555,7 +555,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7am",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Thinking("setting the alarm"))
             emit(GenerationResult.Token("I've set your alarm for 7am."))
@@ -574,7 +574,7 @@ class ChatViewModelRetryStateMachineTest {
     @Test
     fun `#2609 bare query_wikipedia call on a non-tool-query turn is never shown raw`() = runTest(dispatcher) {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(
                 GenerationResult.Token("query_wikipedia(query=\"Wellington\")"),
@@ -606,7 +606,7 @@ class ChatViewModelRetryStateMachineTest {
             "You can ask me to use the \"query_wikipedia\" skill for facts, or type `query_wikipedia(query=\"x\")`.\n\n" +
             "```python\nresult = search_memory(query)\n```"
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } returns flowOf(
             GenerationResult.Token(answer),
             GenerationResult.Complete(durationMs = 0),
@@ -626,7 +626,7 @@ class ChatViewModelRetryStateMachineTest {
     @Test
     fun `#2609 streamed bare call on a non-tool-query turn never reaches the bubble`() = runTest(dispatcher) {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         lateinit var viewModel: ChatViewModel
         val bubbleContents = mutableListOf<String>()
         // The assistant bubble is read from the message list while streaming (uiState is not Ready in this fixture).
@@ -666,7 +666,7 @@ class ChatViewModelRetryStateMachineTest {
                 "search_memory: nothing found.",
             )
             every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
-            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
             for (answer in answers) {
                 var generations = 0
                 coEvery { inferenceEngine.generate(any()) } answers {
@@ -690,7 +690,7 @@ class ChatViewModelRetryStateMachineTest {
         val prompts = mutableListOf<String>()
         val rawCall = "query_wikipedia(query=\"Wellington\")"
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.generate(any()) } answers {
             prompts += firstArg<String>()
             flowOf(GenerationResult.Token(rawCall), GenerationResult.Complete(durationMs = 0))
@@ -720,7 +720,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(
@@ -761,7 +761,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { events += "prompt" }
         coEvery { inferenceEngine.resetConversation() } answers { events += "reset" }
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
@@ -806,7 +806,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(
@@ -845,7 +845,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         val firstAttemptThinking = "FIRST_ATTEMPT_PRIVATE_THINKING"
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
@@ -886,7 +886,7 @@ class ChatViewModelRetryStateMachineTest {
         // No load_skill chip — terminalToolName is null
         assertNull(realToolSet.terminalToolName())
         coVerify(exactly = 1) {
-            conversationRepository.addMessage(any(), eq("assistant"), any(), eq(firstAttemptThinking), any())
+            conversationRepository.addMessage(any(), eq("assistant"), any(), eq(firstAttemptThinking), any(), any())
         }
     }
 
@@ -901,7 +901,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(
@@ -940,7 +940,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(
@@ -985,7 +985,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(
@@ -1025,7 +1025,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("The alarm has been set."),
@@ -1067,7 +1067,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("Loading instructions..."),
@@ -1104,7 +1104,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("Alarm set"),
@@ -1131,7 +1131,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
             tokens = listOf("Setting alarm..."),
@@ -1158,8 +1158,8 @@ class ChatViewModelRetryStateMachineTest {
             input = "what is the weather",
         )
 
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
-        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returns
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any(), any()) } returns
             "assistant-msg-id"
 
         coEvery { inferenceEngine.generate(any()) } returns flowOf(
@@ -1184,10 +1184,10 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "hello",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         // Override addMessage capture for this test: two assistant messages
-        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any(), any()) } returnsMany
             listOf("assistant-1", "assistant-2")
 
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
@@ -1218,7 +1218,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flow { realToolSet.loadSkill("run_intent") },
             toolChainFlow(
@@ -1250,7 +1250,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(chain = { realToolSet.loadSkill("run_intent") }),
             flow { throw IllegalStateException("Status 9: Prefill input length exceeds available state entries") },
@@ -1303,7 +1303,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Complete(durationMs = 0)), // blank-response retry
@@ -1353,7 +1353,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "turn on bluetooth",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flow {
                 realToolSet.runIntent("toggle_bluetoth", "{}")
@@ -1379,7 +1379,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "turn on bluetooth",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.runIntent("toggle_bluetoth", "{}")
             throw IllegalStateException("engine failed after the hint")
@@ -1401,7 +1401,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "hello there",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flow { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") },
             flowOf(GenerationResult.Token("Hi there"), GenerationResult.Complete(durationMs = 0)),
@@ -1426,7 +1426,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "hello there",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returns flow {
             throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries")
         }
@@ -1454,7 +1454,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(chain = { realToolSet.loadSkill("run_intent") }),
             flow { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") },
@@ -1480,7 +1480,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
             throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries")
@@ -1510,7 +1510,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
             throw IllegalStateException("generation stream failed after the tool ran")
@@ -1538,7 +1538,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "hello there",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Token("Hi"))
             throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries")
@@ -1566,7 +1566,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "hello there",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         val viewModel = createViewModel()
         viewModel.uiState.launchIn(backgroundScope)
@@ -1594,7 +1594,7 @@ class ChatViewModelRetryStateMachineTest {
     fun `native context count above the reset trigger replays history before the next turn`() = runTest(dispatcher) {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val replayedPrompts = mutableListOf<String>()
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { replayedPrompts += firstArg<String>() }
         // Default 4096 window: reset trigger 3072. The app estimate stays far below it; only the native count is high.
@@ -1632,7 +1632,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill(SkillResult.Success("c".repeat(2599)))
         setupRunIntent(SkillResult.DirectReply("Hotspot on."))
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val installs = mutableListOf<String>()
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { installs += firstArg<String>() }
         every { inferenceEngine.generate(any()) } returnsMany listOf(
@@ -1670,7 +1670,7 @@ class ChatViewModelRetryStateMachineTest {
             // A production MID_RANGE window (7000): the 4096 default is only pre-init, and the reserve moves the trigger on it.
             every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
             every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
             val replayedPrompts = mutableListOf<String>()
             coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { replayedPrompts += firstArg<String>() }
             every { inferenceEngine.generate(any()) } returns flowOf(
@@ -1710,7 +1710,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } answers {
             QuickIntentRouter.RouteResult.FallThrough(input = firstArg<String>())
         }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         var returnedToolResult: Map<String, String>? = null
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flow {
@@ -1777,7 +1777,7 @@ class ChatViewModelRetryStateMachineTest {
         var returnedToolResult: Map<String, String>? = null
         var debugProbeTraceId: String? = null
         coEvery {
-            conversationRepository.addMessage(any(), eq("user"), capture(savedUserMessages), any(), any())
+            conversationRepository.addMessage(any(), eq("user"), capture(savedUserMessages), any(), any(), any())
         } returns "user-msg-id"
         every { inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(any()) } answers {
             debugProbeTraceId = firstArg()
@@ -1838,11 +1838,11 @@ class ChatViewModelRetryStateMachineTest {
                 eq("user"),
                 capture(savedUserMessages),
                 any(),
-                any(),
+                any(), any()
             )
         } returns "user-msg-id"
         coEvery {
-            conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any(), any())
         } answers {
             if (thirdArg<String>() == honestFailure) lifecycleEvents += "failure_persisted"
             "assistant-msg-${savedContents.size}"
@@ -1882,7 +1882,7 @@ class ChatViewModelRetryStateMachineTest {
                 eq("assistant"),
                 eq(honestFailure),
                 any(),
-                any(),
+                any(), any()
             )
         }
         assertEquals(emptyMap<String, String>(), returnedToolResult)
@@ -1936,7 +1936,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
             input = "set an alarm for 7 AM",
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -1953,7 +1953,7 @@ class ChatViewModelRetryStateMachineTest {
         assertFalse(savedContents.any { it.contains("wasn't able to complete that action") })
         assertFalse(viewModel.getConversationAsText().contains("wasn't able to complete that action"))
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any())
+            conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any())
         }
     }
 
@@ -2340,7 +2340,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val longText = "w ".repeat(6000)
 
         val viewModel = createViewModel()
@@ -2382,7 +2382,7 @@ class ChatViewModelRetryStateMachineTest {
                 timestamp = 2L,
             ),
         )
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val prompts = mutableListOf<String>()
         every { inferenceEngine.generate(capture(prompts)) } returns
             flowOf(GenerationResult.Token("Saved."), GenerationResult.Complete(durationMs = 0))
@@ -2477,7 +2477,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val prompts = mutableListOf<String>()
         every { inferenceEngine.generate(capture(prompts)) } returns
             flowOf(
@@ -2564,7 +2564,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val prompts = mutableListOf<String>()
         every { inferenceEngine.generate(capture(prompts)) } returns
             flowOf(GenerationResult.Token("Hotspot on."), GenerationResult.Complete(durationMs = 0))
@@ -2591,7 +2591,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill(SkillResult.Success("c".repeat(2599)))
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 1000)),
             flow {
@@ -2626,7 +2626,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 1000)),
             flowOf(
@@ -2661,7 +2661,7 @@ class ChatViewModelRetryStateMachineTest {
             setupLoadSkill()
             setupRunIntent()
             every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
 
             val viewModel = createViewModel()
             viewModel.uiState.launchIn(backgroundScope)
@@ -2699,7 +2699,7 @@ class ChatViewModelRetryStateMachineTest {
             ConversationEntity(id = firstArg(), title = "Lists", createdAt = 1L, updatedAt = 1L)
         }
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val systemPrompts = mutableListOf<String>()
         coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } answers {
             blankRetryEpoch.update { it + 1 }
