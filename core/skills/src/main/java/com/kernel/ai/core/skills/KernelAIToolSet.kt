@@ -1196,10 +1196,20 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("save_memory", request, arguments)
         }
-        framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
+        val gate = framedTurnGate
+        // #2956: a repeat is answered to the model only. It records no terminal tool, so the reply the user sees is kept.
+        if (gate?.isRepeatSave(content) == true) {
+            // The repeat also ends a load_skill chain, so the reply is not failed as a chain with no tool.
+            attemptLoadSkillCalled = false
+            attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
+            return mapOf("result" to FramedTurnGate.ALREADY_SAVED)
+        }
+        gate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
+        // A direct reply is a clarifying question: nothing was stored.
+        if (result["error"] == null && !lastToolWasDirectReply) gate?.recordSave(content)
         lastToolResult = result["result"] ?: result["error"]
         captureTerminalResult("save_memory")
         return result

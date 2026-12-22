@@ -204,6 +204,9 @@ class QuickIntentRouter(
          * clause carries its own result, as if said alone. Clauses that fall through or classify are handed to the model
          * together as [handOff]. The chat runs the rest in order (ClauseTurnRunner). Clauses never nest.
          *
+         * #2956: the router sets [handOff] for "remember X. <something else>": the model answers it beside the clauses. A
+         * request that was taken back has no clause at all, only its [skipped] line.
+         *
          * [skipped] holds the texts of the negated clauses that were dropped ("don't cancel the alarm"). They never run;
          * chat says so in the reply ("I won't cancel the alarm."). A single clause with a skipped part is still a Clauses
          * (coordinator decision, 18 Dec 2026, PR #2730), so that note reaches the reply; its one clause runs as it would alone.
@@ -217,8 +220,10 @@ class QuickIntentRouter(
             data class Clause(val text: String, val result: RouteResult)
 
             init {
-                require(clauses.size in 1..MAX_CLAUSES) { "a joined request has 1 to $MAX_CLAUSES clauses" }
-                require(clauses.size >= 2 || skipped.isNotEmpty()) { "one clause is a joined request only with a skipped part" }
+                require(clauses.size <= MAX_CLAUSES) { "a joined request has at most $MAX_CLAUSES clauses" }
+                require(clauses.size >= 2 || skipped.isNotEmpty() || (clauses.size == 1 && handOff != null)) {
+                    "fewer than two clauses are a joined request only with a skipped part or a hand-off"
+                }
                 require(clauses.none { it.result is Clauses }) { "clauses never nest" }
                 require(handOff == null || handOff.bestGuess == null) { "a hand-off has no best guess" }
             }
@@ -6077,6 +6082,114 @@ class QuickIntentRouter(
         // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
         // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
+        return answerBesideRemember(input, routeTurn(input))
+    }
+
+    /**
+     * #2956: "remember X. <something else>" (typed or punctuated speech). [route] is the result without this step; what it saves
+     * is kept as it is, and this only adds a model turn, except for a take-back and for thanks. See [RememberTurn].
+     */
+    private fun answerBesideRemember(input: String, route: RouteResult): RouteResult {
+        if (frameBypass()) return route
+        val sentences = RememberTurn.sentences(input)
+        if (sentences.size < 2 || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text)) return route
+        takenBack(input, sentences)?.let { return it }
+        // Thanks are left out only when the rest still saves whole. Otherwise the route stands.
+        val thanked = sentences.drop(1).filter { RememberTurn.isThanks(it.text) }
+        val withoutThanks = thanked.takeIf { it.isNotEmpty() }
+            ?.let { routeTurn(thanked.foldRight(input) { part, text -> text.removeRange(part.range) }.trim()) }
+            ?.takeIf { isMemorySave(it) }
+        val saved = withoutThanks ?: route
+        val rest = sentences.drop(1).filterNot { RememberTurn.isThanks(it.text) }
+        return when {
+            isMemorySave(saved) -> {
+                if (rest.none { RememberTurn.needsAnswer(it.text) }) return saved
+                val head = RouteResult.Clauses.Clause(sentences.first().text, saved)
+                RouteResult.Clauses(input.trim(), listOf(head), modelHandOff(rest.map { it.text }, input))
+            }
+            saved is RouteResult.Clauses && isMemorySave(saved.clauses.firstOrNull()?.result) -> {
+                // "My baby is choking." is a save of its own on this route, and "Don't hang up, I'm bleeding." a dropped part.
+                val ownSaves = saved.clauses.drop(1)
+                    .filter { isMemorySave(it.result) && !RouterClauses.isExplicitSave(it.text) }.map { it.text }
+                val dropped = saved.skipped.takeIf { saved.clauses.all { clause -> isMemorySave(clause.result) } }.orEmpty()
+                    .filterNot { isNegatedCommand(it) || RememberTurn.takeBack(it) == "" }
+                val answer = (ownSaves + dropped).filter { RememberTurn.needsAnswer(it) }
+                if (answer.isEmpty()) saved else saved.copy(handOff = modelHandOff(answer, input))
+            }
+            else -> saved
+        }
+    }
+
+    /** "remember X. Don't save that.": nothing is saved, the reply says so, and anything else said is still routed or answered. */
+    private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>): RouteResult? {
+        val at = sentences.indices.drop(1).firstOrNull { RememberTurn.takeBack(sentences[it].text) != null } ?: return null
+        if (!isMemorySave(routeTurn(sentences.first().text))) return null
+        // A command or a second remember request in between may be what is taken back, so the route stands.
+        val between = sentences.subList(1, at).map { it.text }
+        if (between.any { RouterClauses.isExplicitSave(it) || routeSingle(it).let { r -> r !is RouteResult.FallThrough && !isMemorySave(r) } }) return null
+        val skipped = listOf(TAKEN_BACK)
+        val before = between.filter { RememberTurn.needsAnswer(it) } +
+            listOfNotNull(RememberTurn.takeBack(sentences[at].text)?.takeIf { it.isNotBlank() })
+        val after = sentences.drop(at + 1).dropWhile { isSpent(it.text) }.dropLastWhile { isSpent(it.text) }
+        if (before.isEmpty() && after.isNotEmpty()) {
+            // What follows is a new request: it routes as it would alone.
+            when (val next = route(input.substring(after.first().range.first, after.last().range.last + 1).trim())) {
+                is RouteResult.Clauses -> return next.copy(input = input.trim(), skipped = skipped + next.skipped)
+                is RouteResult.FallThrough -> Unit
+                else -> {
+                    val text = after.joinToString(" ") { it.text }
+                    // "My baby is choking." is a save on this route too. An explicit "remember Y" was asked for, so it is only saved.
+                    val answers = isMemorySave(next) && !RouterClauses.isExplicitSave(text) && after.any { RememberTurn.needsAnswer(it.text) }
+                    val handOff = if (answers) modelHandOff(listOf(text), input) else null
+                    return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(text, next)), handOff, skipped)
+                }
+            }
+        }
+        val answer = before + after.map { it.text }
+        val note = "The user took back a request to remember \"${sentences.first().text.take(TAKEN_BACK_NOTE_CHARS)}\". It was not saved."
+        return RouteResult.Clauses(
+            input = input.trim(),
+            clauses = emptyList(),
+            handOff = answer.takeIf { it.isNotEmpty() }?.let { modelHandOff(it, input).copy(handOffNote = note) },
+            skipped = skipped,
+        )
+    }
+
+    /** True for a sentence after a take-back that needs nothing more: thanks, a lead word, or the take-back said again. */
+    private fun isSpent(sentence: String): Boolean =
+        RememberTurn.isThanks(sentence) || RememberTurn.isLeadWord(sentence) || RememberTurn.takeBack(sentence) == ""
+
+    private fun isMemorySave(result: RouteResult?): Boolean =
+        (result as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
+
+    /** "Don't cancel my alarm." is a command that must not run, as before. With a comma it may hold something else too. */
+    private fun isNegatedCommand(part: String): Boolean {
+        val rest = RouterClauses.negatedRest(part) ?: return false
+        return !rest.contains(',') && routeSingle(rest) !is RouteResult.FallThrough
+    }
+
+    /**
+     * The text for the model. A frame on any of its [sentences] ("If Sarah calls, cancel the alarm") keeps the whole turn
+     * read-only, as it does alone. So does a paste, whose text may not be the user's own.
+     */
+    private fun modelHandOff(sentences: List<String>, input: String): RouteResult.FallThrough {
+        val routed = sentences.map { if (RouterClauses.hasNegation(it)) null else routeTurn(it) as? RouteResult.FallThrough }
+        val frame = when {
+            sentences.any { RouterClauses.hasNegation(it) } -> FallThroughFrame.Negation
+            input.length > RouterClauses.PASTE_CHARS -> FallThroughFrame.Statement
+            else -> routed.firstNotNullOfOrNull { it?.frame }
+        }
+        val text = sentences.joinToString(" ")
+        return RouteResult.FallThrough(
+            input = text,
+            frame = frame,
+            handOff = text,
+            framedIntents = routed.flatMap { it?.framedIntents.orEmpty() }.toSet(),
+        )
+    }
+
+    /** The route of a whole turn, before the #2956 step. */
+    private fun routeTurn(input: String): RouteResult {
         // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
             return RouteResult.FallThrough(input = input)
@@ -6290,8 +6403,8 @@ class QuickIntentRouter(
             .map { parts[it] }
         if (kept.size == 1 && skipped.isEmpty()) return results[kept.single()]
         val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], results[it]) }
-        // handOff stays null: nothing reads Clauses.handOff (the chat runs each clause itself, ClauseTurnRunner), so no
-        // hand-off text is built here. The field is kept for the a2.1 type contract.
+        // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
+        // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
     }
 
@@ -7787,6 +7900,10 @@ class QuickIntentRouter(
          * deterministic replies (pronunciation, NZ terms) that the router never sees. The rule lives in [RouterLeads].
          */
         fun stripAppNameLead(input: String): String = RouterLeads.stripWake(input)
+
+        /** The dropped part of a turn that took its save back (#2956). [wontLine] makes it "I won't save that." */
+        private const val TAKEN_BACK = "don't save that"
+        private const val TAKEN_BACK_NOTE_CHARS = 200
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""

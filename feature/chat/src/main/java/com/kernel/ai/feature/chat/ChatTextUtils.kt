@@ -748,9 +748,11 @@ internal fun nonToolTurnInstruction(): String =
  *
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
+ *
+ * [memorySaved]: a memory was really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
  */
-internal fun looksLikeToolConfirmation(response: String): Boolean {
-    val lower = response.lowercase()
+internal fun looksLikeToolConfirmation(response: String, memorySaved: Boolean = false): Boolean {
+    val lower = (if (memorySaved) withoutMemoryClaims(response) else response).lowercase()
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
         "memory saved", "noted that", "i'll remember", "i've noted",
@@ -776,6 +778,19 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     )
     return actionPhrases.any { lower.contains(it) }
 }
+
+/** "I've saved that", "Got it, I've noted your gate code", "Saved to memory", "Noted.": the claim words only (#2956). */
+private val MEMORY_CLAIM = Regex(
+    """(?:\bgot it[,.!]?\s+)?\bi(?:['\u2019]ve|\s+have)\s+(?:(?:already|also|now)\s+)?(?:saved|noted)\b(?:\s+(?:that|it|this|your|to\s+(?:your\s+)?memory)\b)?""" +
+        """|\bsaved\s+(?:that|to\s+(?:your\s+)?memory)\b|\bmemory\s+saved\b|\bnoted(?:\s+that\b|(?=\s*[.!,]))""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * [response] without its claims of a memory save (#2956). Used only when a memory was really stored this turn. Every other
+ * claim in the reply stays, so "I've saved that and turned on the heater" is still caught.
+ */
+private fun withoutMemoryClaims(response: String): String = MEMORY_CLAIM.replace(response, " ")
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
@@ -909,11 +924,15 @@ private val QUOTED_TEXT = Regex("[\"“”]")
 
 /**
  * The kind of data change [response] claims as done, or null (#2864). Returns null unless [userAskedForDataChange].
- * Questions, offers, negations and quoted text are skipped.
+ * Questions, offers, negations and quoted text are skipped. [memorySaved] is as in [looksLikeToolConfirmation].
  */
-internal fun unexecutedDataChange(response: String, userAskedForDataChange: Boolean): UnexecutedDataChange? {
+internal fun unexecutedDataChange(
+    response: String,
+    userAskedForDataChange: Boolean,
+    memorySaved: Boolean = false,
+): UnexecutedDataChange? {
     if (!userAskedForDataChange) return null
-    val text = response.lowercase().replace('’', '\'')
+    val text = (if (memorySaved) withoutMemoryClaims(response) else response).lowercase().replace('’', '\'')
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
     for (chunk in chunks) {
         if (chunk.endsWith("?")) continue
@@ -939,9 +958,10 @@ internal fun replyWithoutUnexecutedChange(
     response: String,
     userAskedForDataChange: Boolean,
     toolRanThisTurn: Boolean,
+    memorySaved: Boolean = false,
 ): String {
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response, userAskedForDataChange)?.honestReply ?: response
+    return unexecutedDataChange(response, userAskedForDataChange, memorySaved)?.honestReply ?: response
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */

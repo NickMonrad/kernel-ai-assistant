@@ -21,7 +21,9 @@ class RouterRememberStatementDeviceTest {
     private val router = QuickIntentRouter()
 
     private fun saveContent(result: RouteResult): String? =
-        (result as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
+        // #2956: a save with something to answer beside it is a one-clause joined request.
+        ((result as? RouteResult.Clauses)?.clauses?.singleOrNull()?.result ?: result)
+            .let { it as? RouteResult.RegexMatch }?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
 
     @Test
     fun statementAfterRememberSavesWholeText() {
@@ -41,6 +43,22 @@ class RouterRememberStatementDeviceTest {
             "My shed padlock code is 4417. It is only a test fact",
             saveContent(router.route("It is only a test fact. Please remember my shed padlock code is 4417.")),
         )
+    }
+
+    /** #2956: the save, take-back and thanks patterns under ICU. */
+    @Test
+    fun aSaveWithSomethingElseIsAnsweredToo() {
+        val result = router.route("Remember my gate code is 7719. I've fallen.") as RouteResult.Clauses
+        assertEquals("my gate code is 7719. I've fallen", saveContent(result))
+        assertEquals("I've fallen.", result.handOff?.handOff)
+        assertTrue(router.route("Remember my gate code is 7719. It's under the pot.") is RouteResult.RegexMatch)
+    }
+
+    @Test
+    fun takeBackAndThanksAreNotSaved() {
+        val takenBack = router.route("Remember my gate code is 7719. Actually, don\u2019t save that.") as RouteResult.Clauses
+        assertTrue(takenBack.clauses.isEmpty() && takenBack.handOff == null)
+        assertEquals("my gate code is 7719", saveContent(router.route("Remember my gate code is 7719. Thanks mate.")))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.FallThrough
 import com.kernel.ai.core.skills.SkillResult
@@ -17,6 +18,8 @@ sealed interface ClauseOutcome {
         val spoken: String?,
         val requestJson: String,
         val presentation: ToolPresentation?,
+        /** The text a memory save really stored (#2956), or null for any other clause. */
+        val savedMemory: String? = null,
     ) : ClauseOutcome
 
     /**
@@ -65,9 +68,10 @@ fun interface ClauseExecutor {
  * [ran] holds one outcome per clause that ran, in order. [ranIntents] are the intents that ran (done, or left the app).
  * [failedIntents] are the intents whose clause failed: the model must not claim them done. [stop] is the outcome that
  * ended the run (a slot, a hold, a permission or an app launch). [notRun] names every clause that did not run: the
- * clauses after the stop, plus any fall-through or classifier clause, or hand-off outcome, that came before it. Those
- * never reach the model when the run stops. [handOff] is the fall-through for the model, or null when the run stopped or
- * nothing was left to hand off. [cancelled] is true when the turn was cancelled between clauses.
+ * commands after the stop, plus any fall-through or classifier clause, or hand-off outcome, that came before it. Those
+ * never reach the model when the run stops. [handOff] is the fall-through for the model, or null when nothing was left to
+ * hand off. After a stop other than a hold it has the later clauses that only the model can answer (#2956), so
+ * "I've fallen" after a permission card is still answered. [cancelled] is true when the turn was cancelled between clauses.
  */
 data class ClauseReport(
     val ran: List<ClauseOutcome>,
@@ -126,7 +130,8 @@ class ClauseTurnRunner {
                             stopAt = index
                         }
                         is ClauseOutcome.Failed -> failedIntents += outcome.intentName
-                        is ClauseOutcome.Answered -> ranIntents += outcome.intentName
+                        // A memory save that only asked a question stored nothing, so the model may still save (#2956).
+                        is ClauseOutcome.Answered -> if (outcome.intentName != FramedTurnGate.SAVE_MEMORY_SKILL) ranIntents += outcome.intentName
                         ClauseOutcome.HandOff -> handIndexes += index
                         is ClauseOutcome.AskSlot, is ClauseOutcome.Held, is ClauseOutcome.NeedsCapability -> {
                             stop = outcome
@@ -140,13 +145,25 @@ class ClauseTurnRunner {
             if (stop != null) break
         }
         if (stop != null) {
-            // Nothing reaches the model after a stop, so the clauses that were to go there are named as not run too.
-            val notRun = list.indices.filter { it in handIndexes || it > stopAt }.map { list[it].text }
-            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, null)
+            // A held action waits for the user's yes, so nothing reaches the model beside it. After any other stop the later
+            // clauses that only the model can answer still go to it (#2956). The rest are named as not run.
+            val answered = if (stop is ClauseOutcome.Held) {
+                emptyList()
+            } else {
+                list.indices.filter { it > stopAt && (list[it].result is FallThrough || list[it].result is RouteResult.ClassifierMatch) }
+            }
+            val notRun = list.indices.filter { it in handIndexes || (it > stopAt && it !in answered) }.map { list[it].text }
+            val handOff = if (stop is ClauseOutcome.Held) null else handOffOf(clauses, answered, ran)
+            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, handOff)
         }
-        val handTexts = handIndexes.map { list[it].text }
-        val fallThroughs = handIndexes.mapNotNull { list[it].result as? FallThrough }
-        val handOff = handTexts.takeIf { it.isNotEmpty() }?.let { texts ->
+        return ClauseReport(ran, ranIntents, failedIntents, null, emptyList(), handOffOf(clauses, handIndexes, ran))
+    }
+
+    /** The clauses at [indexes], plus the router's own hand-off (#2956), as one turn for the model. Null when there is nothing. */
+    private fun handOffOf(clauses: RouteResult.Clauses, indexes: List<Int>, ran: List<ClauseOutcome>): FallThrough? {
+        val handTexts = indexes.map { clauses.clauses[it].text } + listOfNotNull(clauses.handOff?.let { it.handOff ?: it.input })
+        val fallThroughs = indexes.mapNotNull { clauses.clauses[it].result as? FallThrough }
+        return handTexts.takeIf { it.isNotEmpty() }?.let { texts ->
             val said = ran.filterIsInstance<ClauseOutcome.Done>().mapNotNull { it.spoken ?: it.reply }
             FallThrough(
                 input = texts.joinToString(". "),
@@ -156,7 +173,6 @@ class ClauseTurnRunner {
                 handOffNote = said.takeIf { it.isNotEmpty() }?.joinToString(" "),
             )
         }
-        return ClauseReport(ran, ranIntents, failedIntents, null, emptyList(), handOff)
     }
 
     /** A clause that throws is that clause's failure. Cancellation is not a failure: it still ends the turn. */

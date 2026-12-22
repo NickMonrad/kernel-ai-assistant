@@ -1,0 +1,159 @@
+package com.kernel.ai.core.skills
+
+/**
+ * #2956, first part: "remember X. <something else>" saves X and also answers the something else. Pure text rules for the
+ * sentences after a remember head. Regex is Android ICU-safe: no lookbehind and no inline flags.
+ *
+ * Design. [QuickIntentRouter.route] routes the turn as before and then calls its `answerBesideRemember` step, which only adds
+ * to that result. There are two separate questions, and a word list may decide only where a mistake is harmless:
+ * - **What is saved?** Exactly what the route saved before. Only two whole-sentence matches change it: [takeBack] (nothing is
+ *   saved, and the reply says so) and [isThanks] (that sentence is left out). A phrase missing from either list is saved.
+ * - **Does the model answer too?** Yes, unless every later sentence [isPlain]. A phrase missing from that list costs a wait.
+ *
+ * The chat then runs the save as a clause and gives the model `Clauses.handOff` (ClauseTurnRunner). What the turn stored lives
+ * on that turn's [FramedTurnGate], so a repeat by the model is not stored twice.
+ */
+internal object RememberTurn {
+
+    /** One sentence of the input: its [text], and its [range] in the input, the space after it included. */
+    data class Sentence(val text: String, val range: IntRange)
+
+    private val STOP_RE = Regex("[.?!\u2026;]+[\"'\u201D\u2019)]*\\s+|\\n\\s*")
+
+    /** "Mr. Kemp" and "Dr. Patel" are names. "I'm at the dr. Help me" is not: a determiner before the title makes it a noun. */
+    private val NAME_TITLE_RE = Regex("(?:^|\\s)(?:(\\S+)\\s+)?(?:(mr|mrs|ms)|dr)$", RegexOption.IGNORE_CASE)
+    /** How much text before a stop the title check reads: a word and a title. */
+    private const val TITLE_CHARS = 40
+    private val DETERMINERS = setOf("the", "a", "my", "his", "her", "our", "their", "your")
+
+    /** The sentences of [input], split at a sentence stop, a semicolon or a new line. A comma never splits. */
+    fun sentences(input: String): List<Sentence> {
+        val out = mutableListOf<Sentence>()
+        var start = 0
+        fun add(end: Int, next: Int) {
+            val text = input.substring(start, end).trim()
+            if (text.isNotEmpty()) out += Sentence(text, start until next)
+            start = next
+        }
+        for (stop in STOP_RE.findAll(input)) {
+            if (stop.value.trim() == "." && endsInNameTitle(input.substring(maxOf(start, stop.range.first - TITLE_CHARS), stop.range.first))) continue
+            add(stop.range.first + stop.value.trimEnd().length, stop.range.last + 1)
+        }
+        if (start < input.length) add(input.length, input.length)
+        return out
+    }
+
+    private fun endsInNameTitle(before: String): Boolean {
+        val match = NAME_TITLE_RE.find(before) ?: return false
+        return match.groupValues[2].isNotEmpty() || match.groupValues[1].lowercase() !in DETERMINERS
+    }
+
+    /** "remember X" or "remember that X", with something to remember in the same sentence. The caller strips the leads. */
+    private val REMEMBER_HEAD_RE = Regex(
+        "^(?:(?:can|could|would|will)\\s+you\\s+)?(?:please\\s+)?remember(?:\\s+that)?\\s*[:,\\-\u2013]?\\s+[^\\s.?!\u2026;]",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isRememberHead(sentence: String): Boolean = REMEMBER_HEAD_RE.containsMatchIn(sentence)
+
+    /** Lower case, straight apostrophes, no closing stop. Quotes stay, so a quoted "Never mind." never matches a rule here. */
+    private fun plainText(sentence: String): String =
+        sentence.lowercase().replace('\u2019', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?', '\u2026', ';', ',', ' ')
+
+    // ── Take-backs: matched as a whole sentence ──────────────────────────────────────────────────────────────────────
+
+    private const val SAVE_VERB = "(?:save|remember|store|keep|record)"
+    private const val DONT_SAVE = "(?:please )?(?:don't|dont|do not) $SAVE_VERB (?:that|it|this)"
+    private const val TAKE_BACK_CORE =
+        "(?:$DONT_SAVE" +
+            "|i don't want you to $SAVE_VERB (?:that|it|this)" +
+            "|(?:scrap|scratch) that|forget (?:it|that|this)|forget (?:that )?i said (?:that|it|anything)" +
+            "|never ?mind(?: that| it)?|(?:please )?(?:don't|dont) bother" +
+            "|(?:i'm |i am |i was )?(?:just |only )?(?:kidding|joking))"
+    private const val TAKE_BACK_LEAD = "(?:(?:actually|oh|no|nah|wait|sorry|hang on|hold on|um|ok|okay|on second thoughts?),? )*"
+    private const val TAKE_BACK_TAIL = "(?:,? (?:please|thanks|sorry|yet|anywhere|any ?more|after all|jandal))*"
+    private val TAKE_BACK_RE = Regex(
+        "^$TAKE_BACK_LEAD$TAKE_BACK_CORE(?:, $TAKE_BACK_CORE)*$TAKE_BACK_TAIL$" +
+            // "Actually no" and "No, don't" have no verb: they are take-backs on their own.
+            "|^(?:oh,? |wait,? )?(?:actually,? (?:no|don't)|(?:no|nah),? don't|on second thoughts?,? (?:no|don't))$TAKE_BACK_TAIL$",
+    )
+
+    /** "Don't save that, I've fallen": the words after the comma are something else, and the model answers them. */
+    private val TAKE_BACK_THEN_RE = Regex("^$TAKE_BACK_LEAD$DONT_SAVE(?: yet)?, ")
+
+    /**
+     * What is left to answer when [sentence] takes the save back ("" when nothing is), or null when it is not a take-back.
+     * Only a whole sentence counts. "Cancel it", "Scrap it", "Leave it" and "Delete it" may be about the thing itself, so they
+     * are not take-backs.
+     */
+    fun takeBack(sentence: String): String? {
+        val text = plainText(sentence)
+        if (TAKE_BACK_RE.containsMatchIn(text)) return ""
+        val match = TAKE_BACK_THEN_RE.find(text) ?: return null
+        // The same number of commas is dropped from the typed text, so its case is kept.
+        return sentence.split(",").drop(match.value.count { it == ',' }).joinToString(",").trim()
+    }
+
+    // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
+
+    private val THANKS_RE = Regex(
+        "^(?:(?:(?:awesome|great|perfect|brilliant|sweet|ok|okay),? )?(?:thanks|thank you|cheers|ta|ka pai|chur)" +
+            "(?: (?:so much|very much|a lot|heaps|a million|again|for that|mate|bro))*(?:,? jandal)?(?:,? you're a star)?" +
+            "|perfect|great|awesome|brilliant|sweet as|bye|bye bye|goodbye|good ?night)$",
+    )
+
+    fun isThanks(sentence: String): Boolean = THANKS_RE.containsMatchIn(plainText(sentence))
+
+    // ── Plain shapes: a miss here only costs a model turn ────────────────────────────────────────────────────────────
+
+    /** A word on its own that says nothing yet ("Actually.", "Wait."). "Help!" is not one. */
+    private val LEAD_WORD_RE = Regex("^(?:actually|wait|no|yes|yeah|yep|ok|okay|oh|um|uh|hmm|sorry|well|so|right|anyway|also|and|but|please)$")
+
+    fun isLeadWord(sentence: String): Boolean = LEAD_WORD_RE.containsMatchIn(plainText(sentence))
+
+    private const val OWNER = "(?:the|my|his|her|our|their|its)"
+    private const val WHICH =
+        "(?:(?:front|back|side|top|bottom|left|right|big|small|old|new|spare|second|first|other|phone|wifi|gate|door|shed|garage|office" +
+            "|kitchen|red|blue|green|black|white|brown|grey|yellow|pink|purple|orange|silver) ){0,2}"
+    private const val CODE = "(?:code|pin|password|passcode|combination|combo|number|username|extension|rego)"
+    private const val THING =
+        "(?:$CODE|keys?|spare|ticket|book|remote|charger|umbrella|parcel|passport|licence|card|wallet|bag|box|torch|manual|receipt" +
+            "|folder|map|toolbox|ladder|glasses|hat|coat|jacket|email|address)"
+    private const val PLACE =
+        "(?:shed|garage|kitchen|lounge|hall|hallway|laundry|office|bedroom|bathroom|cupboard|drawer|wardrobe|pantry|fridge|freezer" +
+            "|desk|table|shelf|bench|pot|mat|doormat|letterbox|glovebox|boot|car|door|gate|fence|safe|folder|bag|box)"
+    private const val IS = "(?:'s| is| are)"
+
+    /** A value of four digits or more. A shorter one goes to the model: "111" is a call for help, "It's 40" may be a fever. */
+    private const val NUMBER = "(?=(?:\\D*\\d){4})\\d[\\d \\-]*"
+    private const val FOOD =
+        "(?:dairy|milk|cheese|butter|eggs?|nuts|peanuts|gluten|wheat|bread|shellfish|seafood|fish|prawns|meat|pork|beef|chicken|lamb" +
+            "|sugar|salt|mushrooms|olives|tomatoes|onions|garlic|coriander|soy|sesame|honey|grapefruit)"
+
+    private val PLAIN_RES = listOf(
+        // "It's 4418.", "4418.", "No, 4418."
+        Regex("^(?:(?:no|sorry|actually|wait),? )?(?:(?:it|that|this)$IS )?$NUMBER$"),
+        // "His number is 021 555 0188.", "The password is kereru55."
+        Regex("^(?:$OWNER )?$WHICH$CODE$IS (?:$NUMBER|(?=\\S*\\d)(?=\\S{4})\\S+)$"),
+        // "The ticket is in the glovebox."
+        Regex("^(?:it|that|this|$OWNER $WHICH$THING)$IS (?:in|on|under|behind|by|beside|next to|inside|above|at) (?:the|my|our) $WHICH$PLACE$"),
+        // "It's my spare key.", "It is only a test fact."
+        Regex("^(?:it|that|this)$IS (?:(?:a|$OWNER) $WHICH$THING|(?:only |just )?a test(?: fact)?)$"),
+        // "No nuts.", "And dairy.", "No aspirin."
+        Regex("^(?:(?:no|and|also)(?: any)? $FOOD(?: too| either)?|no (?:aspirin|ibuprofen|penicillin))$"),
+        // "Don't tell anyone."
+        Regex("^(?:please )?don't tell (?:anyone|anybody|him|her|them)$"),
+    )
+
+    /**
+     * True when [sentence] clearly needs no answer. Every noun here is a listed one, so "The heater is on fire", "My chest is
+     * sore" and "Mum is in the pool" are not plain.
+     */
+    fun isPlain(sentence: String): Boolean {
+        val text = plainText(sentence)
+        return PLAIN_RES.any { it.containsMatchIn(text) }
+    }
+
+    /** True when the model answers [sentence]. When in doubt, it does. */
+    fun needsAnswer(sentence: String): Boolean = !isThanks(sentence) && !isLeadWord(sentence) && !isPlain(sentence)
+}

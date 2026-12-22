@@ -23,7 +23,10 @@ class SkillExecutor @Inject constructor(
         val skill = registry.get(call.skillName)
             ?: return SkillResult.UnknownSkill(call.skillName)
 
+        val memory = call.arguments["content"].orEmpty().takeIf { call.skillName == FramedTurnGate.SAVE_MEMORY_SKILL }
         framedTurn?.let { gate ->
+            // #2956: the chat removes a repeat from the reply before it gets here; this keeps a missed one from being stored twice.
+            if (memory != null && gate.isRepeatSave(memory)) return SkillResult.Success("That's already saved.")
             // run_intent is checked under the name KernelAIToolSet would run, so an alias cannot slip past the gate.
             val intentName = call.arguments["intent_name"]?.let { KernelAIToolSet.resolveRunIntentName(it) }
             gate.refusalForSkill(call.skillName, intentName)?.let { refusal ->
@@ -40,7 +43,9 @@ class SkillExecutor @Inject constructor(
         }
 
         return try {
-            SkillOutcomeEvents.execute(skill, call)
+            SkillOutcomeEvents.execute(skill, call).also {
+                if (memory != null && it is SkillResult.Success) framedTurn?.recordSave(memory)
+            }
         } catch (e: Exception) {
             SkillResult.Failure(call.skillName, e.message ?: "Unknown error")
         }

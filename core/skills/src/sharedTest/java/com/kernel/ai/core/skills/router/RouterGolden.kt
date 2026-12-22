@@ -223,8 +223,9 @@ object RouterGolden {
     )
 
     private fun checkExpect(expect: Expect, raw: RouteResult): String? {
-        // A one-clause joined request that dropped a negated part ("set a timer, and don't cancel it") routes as its clause.
-        val result = (raw as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 && it.skipped.isNotEmpty() }
+        // A one-clause joined request routes as its clause: it dropped a negated part ("set a timer, and don't cancel it"), or
+        // the model answers beside a save ("remember X. I've fallen.", #2956).
+        val result = (raw as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 }
             ?.clauses?.single()?.result ?: raw
         val got = describe(result)
         val seen = intentOf(result)
@@ -313,7 +314,7 @@ object RouterGolden {
         is RouteResult.ClassifierMatch -> result.intent.intentName
         is RouteResult.NeedsSlot -> result.intent.intentName
         is RouteResult.FallThrough -> null
-        is RouteResult.Clauses -> intentOf(result.clauses.first().result)
+        is RouteResult.Clauses -> result.clauses.firstOrNull()?.let { intentOf(it.result) }
     }
 
     fun describe(result: RouteResult): String = when (result) {

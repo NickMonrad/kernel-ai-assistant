@@ -182,13 +182,8 @@ class ClauseTurnRunnerTest {
             "tell me a joke",
             RouteResult.FallThrough("tell me a joke", frame = FallThroughFrame.Statement),
         )
-        val handOff = RouteResult.FallThrough(
-            input = "tell me a joke",
-            handOff = "tell me a joke",
-            frame = FallThroughFrame.Statement,
-        )
         val exec = FakeExecutor(mapOf("set_timer" to done("set_timer", "Timer set for 5 minutes.")))
-        val report = ClauseTurnRunner().run("f1", clauses(timerClause, framed, handOff = handOff), exec)!!
+        val report = ClauseTurnRunner().run("f1", clauses(timerClause, framed), exec)!!
         assertEquals(listOf("set_timer"), exec.calls)
         val hand = report.handOff!!
         assertEquals("tell me a joke", hand.handOff)
@@ -283,5 +278,52 @@ class ClauseTurnRunnerTest {
             caught = e
         }
         assertTrue(caught is kotlinx.coroutines.CancellationException)
+    }
+
+    /** #2956: after a permission card, a missing detail or an app launch, the words only the model can answer still reach it. */
+    @Test
+    fun `a call for help after a stop reaches the model, and later commands are named as not run`() = runTest {
+        val help = RouteResult.Clauses.Clause("I've fallen.", RouteResult.FallThrough(input = "I've fallen."))
+        val needed = SkillResult.CapabilityRequired(
+            capabilityKey = com.kernel.ai.core.permissions.CapabilityKey.WeatherCurrentLocation,
+            skillName = "set_timer",
+        )
+        val stops = listOf(
+            ClauseOutcome.NeedsCapability(needed, "set_timer", emptyMap()),
+            ClauseOutcome.AskSlot(PendingSlotRequest("set_timer", emptyMap(), SlotSpec("minutes", "How long?"))),
+            ClauseOutcome.LeftApp("set_timer", "Opened the timer.", "{}"),
+        )
+        stops.forEachIndexed { i, stop ->
+            val exec = FakeExecutor(mapOf("set_timer" to stop, "toggle_flashlight_on" to done("toggle_flashlight_on")))
+            val report = ClauseTurnRunner().run("help-$i", clauses(timerClause, help, torchClause), exec)!!
+            assertEquals("I've fallen.", report.handOff?.handOff, "$stop")
+            assertEquals(listOf("turn on the torch"), report.notRun, "$stop")
+        }
+    }
+
+    @Test
+    fun `a held action keeps the model out, whatever comes after it`() = runTest {
+        val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+        val exec = FakeExecutor(mapOf("make_call" to ClauseOutcome.Held("Say yes to make the call.")))
+        val report = ClauseTurnRunner().run("held", clauses(callClause, torchClause, handOff = help), exec)!!
+        assertNull(report.handOff)
+    }
+
+    @Test
+    fun `the router's hand-off follows the clauses that ran, and a turn with no clause has only the hand-off`() = runTest {
+        val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+        val exec = FakeExecutor(mapOf("set_timer" to done("set_timer")))
+        assertEquals("I've fallen.", ClauseTurnRunner().run("after", clauses(timerClause, handOff = help), exec)!!.handOff?.handOff)
+        val none = RouteResult.Clauses("x", emptyList(), help, listOf("don't save that"))
+        assertEquals("I've fallen.", ClauseTurnRunner().run("none", none, exec)!!.handOff?.handOff)
+        assertEquals(listOf("set_timer"), exec.calls)
+    }
+
+    @Test
+    fun `a memory save that only asked a question is not counted as a save`() = runTest {
+        val save = RouteResult.Clauses.Clause("remember the recipe", RouteResult.RegexMatch(MatchedIntent("save_memory", emptyMap())))
+        val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+        val exec = FakeExecutor(mapOf("save_memory" to ClauseOutcome.Answered("save_memory", "Which recipe?")))
+        assertTrue(ClauseTurnRunner().run("ask", clauses(save, handOff = help), exec)!!.ranIntents.isEmpty())
     }
 }

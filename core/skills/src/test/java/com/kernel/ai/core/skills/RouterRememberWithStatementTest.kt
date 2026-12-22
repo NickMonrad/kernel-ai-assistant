@@ -22,12 +22,14 @@ class RouterRememberWithStatementTest {
     private val router = QuickIntentRouter()
 
     private fun saveContent(result: RouteResult): String? =
-        (result as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
+        // #2956: a save with something to answer beside it is a one-clause joined request.
+        ((result as? RouteResult.Clauses)?.clauses?.singleOrNull()?.result ?: result)
+            .let { it as? RouteResult.RegexMatch }?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
 
     private fun assertSingleSave(input: String, content: String) {
         val result = router.route(input)
-        assertInstanceOf(RouteResult.RegexMatch::class.java, result, input)
         assertEquals(content, saveContent(result), input)
+        assertTrue((result as? RouteResult.Clauses)?.skipped.orEmpty().isEmpty(), input)
     }
 
     private fun assertRefused(input: String) {

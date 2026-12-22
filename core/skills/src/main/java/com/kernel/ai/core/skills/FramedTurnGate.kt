@@ -31,13 +31,39 @@ class FramedTurnGate(
      * [REFUSAL], not [ALREADY_DONE].
      */
     val failedIntents: Set<String> = emptySet(),
+    /** The memories a clause really stored this turn (#2956). A save that only asked a question is not one. */
+    savedMemories: List<String> = emptyList(),
+    /** The user's own name: "I'm allergic to nuts" and "Nick is allergic to nuts" are one fact (#2956). */
+    private val userName: String? = null,
 ) {
+    // Per turn, not on the KernelAIToolSet singleton: resetTurnState runs after the clauses and would clear it there.
+    private val savedFacts = savedMemories.flatMapTo(mutableSetOf()) { MemoryFactKey.sentenceKeys(it, userName) }
+
+    /** True when a memory was really stored this turn, by a clause or by the model (#2956). */
+    val memorySaved: Boolean get() = savedFacts.isNotEmpty()
+
+    /** True when every sentence of [content] was already stored this turn, so the model's call is a repeat (#2956). */
+    fun isRepeatSave(content: String): Boolean {
+        val keys = MemoryFactKey.sentenceKeys(content, userName)
+        return keys.isNotEmpty() && savedFacts.containsAll(keys)
+    }
+
+    /** Records a memory the model stored. Call it only for a real [SkillResult.Success]. */
+    fun recordSave(content: String) {
+        savedFacts += MemoryFactKey.sentenceKeys(content, userName)
+    }
+
+    /** The turn's own words for the search index: the hand-off without its system note (#2956). */
+    val indexText: String? = handOffText?.replace(HAND_OFF_NOTE_RE, "")
+
     /**
      * The refusal for a call to the skill [skillName], or null when the call may run. [intentName] is the target of a
      * `run_intent` call.
      */
     fun refusalForSkill(skillName: String, intentName: String? = null): String? = when {
         skillName == RUN_INTENT_SKILL -> refusalForIntent(intentName)
+        // #2956: a second, different memory may be stored. The same one again never gets here (isRepeatSave).
+        skillName == SAVE_MEMORY_SKILL && !readOnly && memorySaved -> null
         !readOnly ->
             if (skillName in ranIntents || skillName in failedIntents || skillName in framedIntents) refusalFor(skillName) else null
         skillName in READ_ONLY_SKILLS -> null
@@ -63,7 +89,12 @@ class FramedTurnGate(
         /** Shown when a joined request's clause already ran and the model tries it again. */
         const val ALREADY_DONE = "I've already done that."
 
+        /** The tool result for a memory that is already stored this turn. The model reads it; the user does not (#2956). */
+        const val ALREADY_SAVED = "That's already saved. Answer what the user asked next."
+
+        const val SAVE_MEMORY_SKILL = "save_memory"
         private const val RUN_INTENT_SKILL = "run_intent"
+        private val HAND_OFF_NOTE_RE = Regex("^\\[System: [\\s\\S]*?\\]\\n\\n")
 
         /** Skills that only read. A framed turn may call them. */
         val READ_ONLY_SKILLS: Set<String> = setOf(
