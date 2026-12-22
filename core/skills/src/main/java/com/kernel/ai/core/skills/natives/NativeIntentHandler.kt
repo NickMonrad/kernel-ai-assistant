@@ -1837,8 +1837,30 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    /** A resolved contact: the number to use, and the name it was found under ("Calling Annabel Reid"). */
-    private data class ContactMatch(val phoneNumber: String, val displayName: String)
+    /**
+     * How sure a name match is (#2980). [EXACT] dials at once: a nickname, the whole name, the same words in another
+     * order, or the start of the name before a real space. [CLOSE] asks "Did you mean ...?" first.
+     */
+    internal enum class ContactMatchStrength { EXACT, CLOSE }
+
+    /** A resolved contact: the number, the name it was found under ("Calling Annabel Reid"), id and strength. */
+    internal data class ContactMatch(
+        val phoneNumber: String,
+        val displayName: String,
+        val contactId: String,
+        val strength: ContactMatchStrength,
+    )
+
+    /** A resolved contact email, with the same strength rule as [ContactMatch]. */
+    internal data class EmailMatch(
+        val address: String,
+        val displayName: String,
+        val contactId: String,
+        val strength: ContactMatchStrength,
+    )
+
+    /** One scored candidate: [score] ranks it against the others, [strength] decides dial or ask. */
+    private data class ScoredContactName(val score: Int, val strength: ContactMatchStrength)
 
     @SuppressLint("MissingPermission")
     private fun resolveContactNumber(name: String): String? = resolveContactMatch(name)?.phoneNumber
@@ -1856,7 +1878,8 @@ class NativeIntentHandler @Inject constructor(
                 null
             }
             Log.d(TAG, "Self-referential contact '$name' → own number: $ownNumber")
-            return ownNumber?.let { ContactMatch(it, name) }  // null means SMS composer opens without pre-filled number
+            // Own number: not a contact, so it dials at once. Null means the SMS composer opens without a number.
+            return ownNumber?.let { ContactMatch(it, name, contactId = "", strength = ContactMatchStrength.EXACT) }
         }
 
         // 1. Alias check — strip common prefixes, normalise, look up in DB
@@ -1866,7 +1889,13 @@ class NativeIntentHandler @Inject constructor(
         val aliasMatch = runBlocking { contactAliasRepository.getByAlias(normalised) }
         if (aliasMatch != null) {
             Log.d(TAG, "Alias resolved: '$name' → '${aliasMatch.displayName}' (${aliasMatch.phoneNumber})")
-            return ContactMatch(aliasMatch.phoneNumber, aliasMatch.displayName)
+            // A saved nickname always dials at once (#2980).
+            return ContactMatch(
+                phoneNumber = aliasMatch.phoneNumber,
+                displayName = aliasMatch.displayName,
+                contactId = aliasMatch.contactId,
+                strength = ContactMatchStrength.EXACT,
+            )
         }
 
         val requestedKey = normalizeScoringKey(name)
@@ -1898,7 +1927,7 @@ class NativeIntentHandler @Inject constructor(
                     scoreContactPhoneCandidate(
                         requestedKey = requestedKey,
                         candidate = candidate,
-                    )?.let { score -> candidate to score }
+                    )?.let { scored -> candidate to scored }
                 }
             when {
                 rankedMatches.isEmpty() -> {
@@ -1906,8 +1935,8 @@ class NativeIntentHandler @Inject constructor(
                     null
                 }
                 else -> {
-                    val bestScore = rankedMatches.maxOf { it.second }
-                    val topMatches = rankedMatches.filter { it.second == bestScore }
+                    val bestScore = rankedMatches.maxOf { it.second.score }
+                    val topMatches = rankedMatches.filter { it.second.score == bestScore }
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
@@ -1926,7 +1955,12 @@ class NativeIntentHandler @Inject constructor(
                             )
                             .first()
                         Log.d(TAG, "Contact resolved: '$name' → ${selected.phoneNumber}")
-                        ContactMatch(selected.phoneNumber, selected.displayName)
+                        ContactMatch(
+                            phoneNumber = selected.phoneNumber,
+                            displayName = selected.displayName,
+                            contactId = selected.contactId,
+                            strength = topMatches.first().second.strength,
+                        )
                     }
                 }
             }
@@ -1999,7 +2033,7 @@ class NativeIntentHandler @Inject constructor(
     private fun scoreContactPhoneCandidate(
         requestedKey: String,
         candidate: ContactPhoneCandidate,
-    ): Int? = scoreContactNameMatch(requestedKey, candidate.displayName)
+    ): ScoredContactName? = scoreContactNameMatch(requestedKey, candidate.displayName)
 
     private fun scoreFuzzyContactTokens(
         requestedTokens: List<String>,
@@ -2103,7 +2137,10 @@ class NativeIntentHandler @Inject constructor(
     )
 
     /** Resolves a contact name to an email address. Only pre-populates on deterministic match. */
-    private fun resolveContactEmail(name: String): String? {
+    private fun resolveContactEmail(name: String): String? = resolveContactEmailMatch(name)?.address
+
+    /** Resolves a name to an email with its strength (#2980). A nickname, or the name of a saved nickname, is EXACT. */
+    private fun resolveContactEmailMatch(name: String): EmailMatch? {
         return try {
             val aliasMatch = runBlocking { contactAliasRepository.getByAlias(name) }
             if (aliasMatch != null) {
@@ -2113,7 +2150,7 @@ class NativeIntentHandler @Inject constructor(
                 )
                 selectPreferredEmailCandidate(aliasEmails)?.let { selected ->
                     Log.d(TAG, "Email resolved via alias '$name' → ${selected.emailAddress}")
-                    return selected.emailAddress
+                    return EmailMatch(selected.emailAddress, aliasMatch.displayName, aliasMatch.contactId, ContactMatchStrength.EXACT)
                 }
                 Log.d(
                     TAG,
@@ -2128,6 +2165,7 @@ class NativeIntentHandler @Inject constructor(
                     ?.let(::add)
             }.distinct()
             val rankedMatches = nameLookups.flatMap { lookupName ->
+                val viaAlias = lookupName != name
                 val lookupKey = normalizeScoringKey(lookupName)
                 val lookupTokens = tokenizeContactLookupTerms(lookupName)
                 val exactMatches = queryContactEmailCandidates(
@@ -2152,20 +2190,24 @@ class NativeIntentHandler @Inject constructor(
                         scoreContactEmailCandidate(
                             requestedKey = lookupKey,
                             candidate = candidate,
-                        )?.let { score -> candidate to score }
+                        )?.let { scored ->
+                            // A match through the nickname's own name is the nickname's contact: it dials at once.
+                            val strength = if (viaAlias) ContactMatchStrength.EXACT else scored.strength
+                            candidate to scored.copy(strength = strength)
+                        }
                     }
             }
                 .groupBy { "${it.first.contactId}:${it.first.emailAddress}" }
                 .values
-                .map { entries -> entries.maxBy { it.second } }
+                .map { entries -> entries.maxBy { it.second.score } }
             when {
                 rankedMatches.isEmpty() -> {
                     Log.d(TAG, "No email found for '$name'")
                     null
                 }
                 else -> {
-                    val bestScore = rankedMatches.maxOf { it.second }
-                    val topMatches = rankedMatches.filter { it.second == bestScore }
+                    val bestScore = rankedMatches.maxOf { it.second.score }
+                    val topMatches = rankedMatches.filter { it.second.score == bestScore }
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
@@ -2173,8 +2215,14 @@ class NativeIntentHandler @Inject constructor(
                         Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating email")
                         null
                     } else {
-                        selectPreferredEmailCandidate(topMatches.map { it.first })?.emailAddress?.also {
-                            Log.d(TAG, "Email resolved: '$name' → $it")
+                        selectPreferredEmailCandidate(topMatches.map { it.first })?.let { selected ->
+                            Log.d(TAG, "Email resolved: '$name' → ${selected.emailAddress}")
+                            EmailMatch(
+                                address = selected.emailAddress,
+                                displayName = selected.displayName,
+                                contactId = selected.contactId,
+                                strength = topMatches.first().second.strength,
+                            )
                         } ?: run {
                             Log.d(TAG, "Multiple emails match '$name' without a primary address — not pre-populating")
                             null
@@ -2194,16 +2242,17 @@ class NativeIntentHandler @Inject constructor(
     private fun scoreContactEmailCandidate(
         requestedKey: String,
         candidate: ContactEmailCandidate,
-    ): Int? = scoreContactNameMatch(requestedKey, candidate.displayName)
+    ): ScoredContactName? = scoreContactNameMatch(requestedKey, candidate.displayName)
 
     /**
      * Ranks one contact display name against a lookup key; null when it is not a match. Shared by all lookups.
-     * [requestedKey] comes from [normalizeScoringKey]. Matches are whole words only (#2975).
+     * [requestedKey] comes from [normalizeScoringKey]. Matches are whole words only (#2975). The strength decides
+     * whether the match dials at once or asks first (#2980).
      */
     private fun scoreContactNameMatch(
         requestedKey: String,
         displayName: String,
-    ): Int? {
+    ): ScoredContactName? {
         val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
         if (requestedTokens.isEmpty()) return null
         val candidateKey = normalizeScoringKey(displayName)
@@ -2213,7 +2262,7 @@ class NativeIntentHandler @Inject constructor(
         val fuzzyTokenScore = scoreFuzzyContactTokens(requestedTokens, candidateTokens)
         // #2975: a request never matches inside a word. A part of 1-2 letters must be exactly a word.
         // A word start counts only for a one-word request. Several words match whole words or the joined start.
-        return when {
+        val score = when {
             candidateKey == requestedPhrase -> 500
             candidateKey.startsWith("$requestedPhrase ") -> 420
             candidateTokens.any { it == requestedPhrase } -> 380
@@ -2221,8 +2270,34 @@ class NativeIntentHandler @Inject constructor(
             singleWordStartMatch(requestedTokens, candidateTokens) -> 260
             compactWordStartMatch(requestedTokens, candidateTokens) -> 220
             requestedTokens.size > 1 && fuzzyTokenScore != null -> fuzzyTokenScore
-            else -> null
+            else -> return null
         }
+        return ScoredContactName(
+            score = score,
+            strength = contactNameStrength(requestedKey, candidateKey, displayName),
+        )
+    }
+
+    /**
+     * EXACT (dial at once) only for: the whole name, the same words in another order, or the start of the name
+     * when a real space follows it. Hyphens, apostrophes and other words do not count as a space ("Mary's Mum"
+     * is not "Mary"). Everything else is CLOSE and asks first (#2980).
+     */
+    private fun contactNameStrength(
+        requestedKey: String,
+        candidateKey: String,
+        displayName: String,
+    ): ContactMatchStrength {
+        if (candidateKey == requestedKey) return ContactMatchStrength.EXACT
+        if (candidateKey.split(" ").sorted() == requestedKey.split(" ").sorted()) return ContactMatchStrength.EXACT
+        val rawWords = displayName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        // A real space follows the first k words of the name (k < word count).
+        for (k in 1 until rawWords.size) {
+            if (normalizeScoringKey(rawWords.take(k).joinToString(" ")) == requestedKey) {
+                return ContactMatchStrength.EXACT
+            }
+        }
+        return ContactMatchStrength.CLOSE
     }
 
     /** One-word request that starts a name word, with 3+ letters: "Nic" for "Nicola". Never for several words. */

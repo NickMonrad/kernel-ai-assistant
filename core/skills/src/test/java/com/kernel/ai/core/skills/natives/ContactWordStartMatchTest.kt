@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.provider.ContactsContract
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.memory.entity.ContactAliasEntity
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.dao.ListItemDao
@@ -130,6 +131,7 @@ class ContactWordStartMatchTest {
     private class Fixture(
         val context: Context,
         val contentResolver: ContentResolver,
+        val aliasRepository: ContactAliasRepository,
         val handler: NativeIntentHandler,
     )
 
@@ -177,7 +179,7 @@ class ContactWordStartMatchTest {
             noteSmartTitleUseCase = mockk<NoteSmartTitleUseCase>(relaxed = true),
             listNotificationScheduler = mockk<ListNotificationScheduler>(relaxed = true),
         )
-        return Fixture(context, contentResolver, handler)
+        return Fixture(context, contentResolver, aliasRepository, handler)
     }
 
     private fun phoneNumberOf(index: Int) = "0211%04d".format(index + 1)
@@ -278,6 +280,87 @@ class ContactWordStartMatchTest {
             val f = fixture(case.contacts)
             assertEquals(case.expected, resolveEmail(f, case.said, case.contacts), "said='${case.said}'")
         }
+    }
+
+    // ── #2980: how sure a match is. EXACT dials at once; CLOSE asks first. Made-up names only. ──
+
+    private data class StrengthCase(
+        val said: String,
+        val contacts: List<String>,
+        val expected: NativeIntentHandler.ContactMatchStrength?,
+    )
+
+    private val exact = NativeIntentHandler.ContactMatchStrength.EXACT
+    private val close = NativeIntentHandler.ContactMatchStrength.CLOSE
+
+    /** Phone and SMS/call strength. Null means no single match (no question and no call). */
+    private val strengthCases = listOf(
+        // Dial at once: the whole name, the same words in another order, or the start before a real space.
+        StrengthCase("Mary Smith", listOf("Mary Smith"), exact),
+        StrengthCase("Mary", listOf("Mary Smith"), exact),
+        StrengthCase("Mary Smith", listOf("Smith, Mary"), exact),
+        StrengthCase("Mary Jane", listOf("Mary Jane Watson"), exact),
+        StrengthCase("Mary Smith", listOf("Mary Smith Jones"), exact),
+        StrengthCase("Mārama Hill", listOf("Marama Hill"), exact),
+        // Ask first: a possessive, hyphen, or apostrophe is not a space, and a surname, a part, or a fuzzy match is close.
+        StrengthCase("Mary", listOf("Mary's Mum"), close),
+        StrengthCase("Sam", listOf("Sam's Garage"), close),
+        StrengthCase("Jo", listOf("Jo-Anne Reid"), close),
+        StrengthCase("Mary Smith", listOf("Mary Smith-Jones"), close),
+        StrengthCase("Smith", listOf("Mary Smith"), close),
+        StrengthCase("Ann", listOf("Annabel Reid"), close),
+        StrengthCase("Mary Watson", listOf("Mary Jane Watson"), close),
+        StrengthCase("Mark Smith", listOf("Mary Smith"), close),
+        StrengthCase("Nic", listOf("Nicola Smith"), close),
+        StrengthCase("Tin", listOf("Justin Bell", "Tina Moore"), close),
+        // Two contacts called the same thing: no pick at all (as before).
+        StrengthCase("Mary Smith", listOf("Mary Smith", "Mary Smith"), null),
+    )
+
+    @TestFactory
+    fun `phone and SMS match strength decides dial or ask`(): List<DynamicTest> = strengthCases.map { case ->
+        DynamicTest.dynamicTest("\"${case.said}\" in ${case.contacts} -> ${case.expected}") {
+            val f = fixture(case.contacts)
+            val match = resolveMatch(f, case.said)
+            assertEquals(case.expected, match?.strength, "said='${case.said}' contacts=${case.contacts}")
+        }
+    }
+
+    @TestFactory
+    fun `email match strength uses the same rule`(): List<DynamicTest> = listOf(
+        StrengthCase("Mary Smith", listOf("Mary Smith"), exact),
+        StrengthCase("Mary", listOf("Mary's Mum"), close),
+        StrengthCase("Sam", listOf("Sam's Garage"), close),
+        StrengthCase("Smith", listOf("Mary Smith"), close),
+    ).map { case ->
+        DynamicTest.dynamicTest("email \"${case.said}\" in ${case.contacts} -> ${case.expected}") {
+            val f = fixture(case.contacts)
+            assertEquals(case.expected, resolveEmailMatch(f, case.said)?.strength, "said='${case.said}'")
+        }
+    }
+
+    @Test
+    fun `a saved nickname is exact even when the name only resembles the contact`() {
+        val f = fixture(listOf("Alice Smith"))
+        coEvery { f.aliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+            alias = "wife",
+            displayName = "Alice Smith",
+            contactId = "1",
+            phoneNumber = "0211000001",
+        )
+        assertEquals(exact, resolveMatch(f, "my wife")?.strength)
+    }
+
+    private fun resolveMatch(f: Fixture, said: String): NativeIntentHandler.ContactMatch? {
+        val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactMatch", String::class.java)
+            .apply { isAccessible = true }
+        return method.invoke(f.handler, said) as NativeIntentHandler.ContactMatch?
+    }
+
+    private fun resolveEmailMatch(f: Fixture, said: String): NativeIntentHandler.EmailMatch? {
+        val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactEmailMatch", String::class.java)
+            .apply { isAccessible = true }
+        return method.invoke(f.handler, said) as NativeIntentHandler.EmailMatch?
     }
 
     @Test
