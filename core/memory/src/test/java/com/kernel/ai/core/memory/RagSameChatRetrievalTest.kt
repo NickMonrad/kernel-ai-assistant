@@ -277,6 +277,50 @@ class RagSameChatRetrievalTest {
 
         assertTrue(result.indexOf("Rex") in 0 until result.indexOf("Biscuit"), "correction must come after the old statement:\n$result")
     }
+
+    @Test
+    fun `REVIEW fact stated right after a forget flow is still found`() = runTest {
+        seed("cmd", "this-chat", "Forget my door code", angle = 1.4, forgetState = "command")
+        seed("cmd-r", "this-chat", "Done, forgotten", angle = 1.4, forgetState = "command", role = "assistant")
+        seedThisChatFact()
+        val r = rag.getRelevantContext("what is my dog called", conversationId = "this-chat", maxTokens = 1000)
+        assertTrue(r.contains("Biscuit"), "lost: $r")
+    }
+
+    @Test
+    fun `REVIEW second reply of a forgotten exchange stays hidden`() = runTest {
+        seed("q", "this-chat", "I live in Otahuhu", angle = 0.5, forgetState = "forgotten")
+        seed("a1", "this-chat", "Noted", angle = 1.4, role = "assistant")
+        seed("a2", "this-chat", "So your home is Otahuhu", angle = 0.3, role = "assistant")
+        val r = rag.getRelevantContext("where do I live", conversationId = "this-chat", maxTokens = 1000)
+        assertFalse(r.contains("Otahuhu"), "leak: $r")
+    }
+
+    @Test
+    fun `REVIEW a value is not cut in the middle`() = runTest {
+        for (pad in 60..200) {
+            entities.clear(); messages.clear(); store.dropTable("")
+            seed("fact", "this-chat", "x".repeat(pad) + " code 48213977 thanks " + "y".repeat(200), angle = 0.45)
+            coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns List(6) { i ->
+                MemorySearchResult(id = "core-$i", content = "core fact $i ".repeat(3), source = "core", score = 0.9f)
+            }
+            val r = rag.getRelevantContext("code", conversationId = "this-chat", maxTokens = 204)
+            val m = Regex("code (\\d+)").find(r)
+            if (m != null) assertTrue(m.groupValues[1] == "48213977", "cut at pad=$pad: ${m.value}\n$r")
+        }
+    }
+
+    @Test
+    fun `a phone number with spaces is not cut inside its groups`() = runTest {
+        for (pad in 60..200) {
+            entities.clear(); messages.clear()
+            seed("phone", "this-chat", "x".repeat(pad) + " call 021 555 1234 thanks " + "y".repeat(200), angle = 0.45)
+            coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns emptyList()
+            val r = rag.getRelevantContext("call", conversationId = "this-chat", maxTokens = 204)
+            if ("021" in r) assertTrue("021 555 1234" in r, "number split at pad=$pad:\n$r")
+            if ("555" in r) assertTrue("1234" in r, "last group lost at pad=$pad:\n$r")
+        }
+    }
 }
 
 /** Brute-force cosine index over every chat, like the sqlite-vec table. Vectors are unit length. */
@@ -298,8 +342,8 @@ private class FakeVectorStore : VectorStore {
             .sortedBy { it.distance }
             .take(k)
 
-    // The trap (#2875): SQLite plans `rowid IN (?)` as `rowid = ?`, and vec0 returns nothing for that in a KNN query. The
-    // repository passes a single candidate twice, so a lost workaround shows up here.
+    // The trap (#2875): SQLite plans `rowid IN (?)` as `rowid = ?`, which vec0 ignores in a KNN query, so it searches every
+    // chat and the filter is applied afterwards. The fake returns nothing for one id, so a lost workaround shows up here.
     override fun searchInRowIds(tableName: String, query: FloatArray, k: Int, rowIds: List<Long>): List<VectorSearchResult> =
         if (rowIds.size == 1) emptyList() else vectors.filterKeys { it in rowIds.toSet() }
             .map { (rowId, v) -> VectorSearchResult(rowId, distance(query, v)) }

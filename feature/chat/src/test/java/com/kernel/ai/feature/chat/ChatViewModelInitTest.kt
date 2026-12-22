@@ -1379,6 +1379,37 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `a rebuild by another job during the RAG call is seen on the next turn and replays (F3)`() = runTest(dispatcher) {
+        // #2875, F3: the epoch is recorded before RAG, so a bump inside the RAG call is not taken as already seen.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        var ragCalls = 0
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } answers {
+            if (++ragCalls == 2) epoch.value += 1
+            ""
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Lyon.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeNext = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Paris.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(
+            systemPrompts.drop(installsBeforeNext).any { it.contains("My name is Sam.") },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
+    }
+
+    @Test
     fun `one-shot generation by another feature replays the chat history on the next turn`() = runTest(dispatcher) {
         // H1 (#1703): a foreign generateOnce writes into the shared native conversation, so the next turn must replay.
         val systemPrompts = mutableListOf<String>()

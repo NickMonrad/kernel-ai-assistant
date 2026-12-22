@@ -4772,7 +4772,7 @@ class ChatViewModel @Inject constructor(
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
             // #2875 (B3): the RAG block runs after any replay rebuild, so the replay sizing reserves the whole RAG budget
             // instead of the real RAG text, which does not exist yet. The reset projection keeps the previous turn's RAG cost.
-            val ragReserveTokens = if (personalAllowed && !safeRunIntentTest) {
+            val ragReserveTokens = if (personalAllowed && !safeRunIntentTest && !isToolQuery) {
                 ContextWindowManager.episodicBudget(activeContextWindowSize)
             } else {
                 0
@@ -4867,8 +4867,6 @@ class ChatViewModel @Inject constructor(
                     "next_turn_tokens=$nextTurnTokens projected=$projectedContextTokens " +
                     "threshold=$replayTriggerTokens proactive_reset=$proactiveReset",
             )
-
-            logTurnStage("rag_done")
 
             // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
             val currentPromptTokens = contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) +
@@ -5065,6 +5063,10 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // Recorded straight after the rebuild decision: a rebuild by another job during the RAG call below is then seen
+            // on the next turn and replays (#2875, F3).
+            recordConversationEpoch()
+
             // The RAG block runs here, after the replay decision, so its history section sees the live window the rebuild
             // just set (#2875, B3).
             var effectiveRagContext: String
@@ -5109,8 +5111,7 @@ class ChatViewModel @Inject constructor(
 
             estimatedTokensUsed += effectiveRagTokenCost
             lastRagTokenCost = effectiveRagTokenCost
-
-            recordConversationEpoch()
+            logTurnStage("rag_done")
 
             prompt = composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules)
             // Pre-send window check (#2410). The fixed prompt, the prompt this turn sends and the reply reserve must fit the
@@ -7491,8 +7492,6 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             _isApplyingSettings.value = true
             try {
-                // The conversation is recreated, so no history is in it: the live window starts empty (#2875).
-                startLiveWindow(null)
                 val model = activeModel ?: run {
                     _error.value = "Cannot apply settings: no active model"
                     _settingsApplyCompleted.emit(false)
@@ -7567,6 +7566,8 @@ class ChatViewModel @Inject constructor(
                 clearContextEstimates()
                 turnsSinceReset = 0
                 historyReplayReason = null
+                // The conversation is recreated, so no history is in it: the live window starts empty (#2875, F4).
+                startLiveWindow(null)
                 pendingConfirmationIntent = null
                 forgetMemoryPending?.clear()
 

@@ -251,8 +251,9 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_searchInRowIds(
     jfloat* queryFloats = env->GetFloatArrayElements(jquery, nullptr);
     jlong* ids = env->GetLongArrayElements(jrowIds, nullptr);
 
-    // SQLite rewrites `rowid IN (?)` with one item into `rowid = ?`, and vec0 ignores an equality on rowid in a KNN
-    // plan. So a single candidate is bound twice: the list keeps its IN form (#2875). The extra bind has the same value.
+    // SQLite rewrites `rowid IN (?)` with one item into `rowid = ?`, which vec0 ignores in a KNN plan: it searches every
+    // chat and the filter is applied afterwards. So a single candidate is bound twice and the list keeps its IN form (#2875).
+    // The extra bind has the same value.
     const jsize nBound = nIds < 2 ? 2 : nIds;
     std::string sql = std::string("SELECT rowid, distance FROM ") + table
         + " WHERE embedding MATCH ? AND k = ? AND rowid IN (?";

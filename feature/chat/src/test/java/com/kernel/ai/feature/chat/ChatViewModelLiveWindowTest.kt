@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
@@ -127,6 +128,47 @@ class ChatViewModelLiveWindowTest : ChatViewModelTestFixture() {
         assertFalse(
             oldestLive in excluded.last(),
             "the reset dropped $oldestLive, so this turn may return it: calls=${excluded.map { it.size }} ${excluded.last().sorted()}",
+        )
+    }
+
+    @Test
+    fun `a failed settings change keeps the live window of the chat it did not replace (F4)`() = runTest(dispatcher) {
+        answerWith("Noted.")
+        coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns restoredHistory(40, chars = 1500)
+        val excluded = mutableListOf<Set<String>>()
+        coEvery {
+            ragRepository.getRelevantContext(any(), any(), any(), capture(excluded), any())
+        } returns ""
+        every { downloadManager.getModelPath(any()) } returns null
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.onInputChanged("Short question")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertFalse("m-0" in excluded.first(), "turn one should drop the oldest turn: ${excluded.first().sorted()}")
+
+        // The model file is missing, so the settings change fails before it recreates the chat.
+        vm.applyModelSettingsAndStartNewChat(
+            ModelSettingsEntity(
+                modelId = "gemma_4_e4b",
+                contextWindowSize = 4096,
+                temperature = 0.7f,
+                topP = 0.9f,
+                topK = 64,
+                showThinkingProcess = false,
+                speculativeDecodingEnabled = false,
+                updatedAt = 1L,
+            ),
+        )
+        advanceUntilIdle()
+
+        vm.onInputChanged("Another question")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertFalse(
+            "m-0" in excluded.last(),
+            "a failed settings change must not make dropped turns live: ${excluded.last().sorted()}",
         )
     }
 }

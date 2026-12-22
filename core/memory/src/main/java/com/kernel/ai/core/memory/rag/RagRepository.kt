@@ -8,6 +8,7 @@ import com.kernel.ai.core.inference.PersonaMode
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
+import com.kernel.ai.core.memory.dao.MessageMarker
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
@@ -618,14 +619,19 @@ class RagRepository @Inject constructor(
      * the adjacent message of the other role.
      */
     private suspend fun forgottenExchangeIds(conversationId: String): Set<String> {
-        val markers = messageDao.chatMarkers(conversationId)
+        // Grouped exactly like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to
+        // the next user message. A forgotten message in it takes every message of it.
         val out = HashSet<String>()
-        markers.forEachIndexed { i, marker ->
-            if (marker.forgetState == null) return@forEachIndexed
-            out += marker.id
-            markers.getOrNull(i - 1)?.takeIf { it.role != marker.role }?.let { out += it.id }
-            markers.getOrNull(i + 1)?.takeIf { it.role != marker.role }?.let { out += it.id }
+        var exchange = mutableListOf<MessageMarker>()
+        fun flush() {
+            if (exchange.any { it.forgetState != null }) exchange.forEach { out += it.id }
+            exchange = mutableListOf()
         }
+        for (marker in messageDao.chatMarkers(conversationId)) {
+            if (marker.role == "user" && exchange.isNotEmpty()) flush()
+            exchange += marker
+        }
+        flush()
         return out
     }
 
@@ -637,7 +643,7 @@ class RagRepository @Inject constructor(
         if (rowIds.size == 1) listOf(rowIds[0], rowIds[0]) else rowIds
 
     private fun historyLine(role: String, content: String, maxChars: Int): String =
-        "${if (role == "user") "User" else "Assistant"}: ${content.take(maxChars)}"
+        "${if (role == "user") "User" else "Assistant"}: ${clipAtBoundary(content, maxChars)}"
 
     /** Tokens for one line of text, as the budget counts them (chars / 3, rounded up, plus its newline). */
     private fun lineTokens(line: String): Int = (line.length + 1 + 3 - 1) / 3
@@ -689,4 +695,23 @@ internal data class RagTrace(
             "distilled_other_chats=$distilledOtherChats messages=$messages within_distance=$withinDistance " +
             "raw_message_hits=$rawMessageHits after_chat_filter=$afterChatFilter budget_dropped=$budgetDropped " +
             "injected_message_ids=${injectedMessageIds.ifEmpty { listOf("none") }.joinToString(",")}"
+}
+
+/**
+ * Shortens [content] to at most [maxChars] characters, ending with "…" when it is cut (#2875). The cut is at the end of a
+ * sentence when one fits, else at a space that is not next to a digit, so a number such as a phone number or an amount
+ * is never split. Without such a point the cut moves back out of the digit run it would land in.
+ */
+internal fun clipAtBoundary(content: String, maxChars: Int): String {
+    if (content.length <= maxChars) return content
+    val room = maxChars - 1 // the ellipsis takes one character
+    if (room <= 0) return ""
+    fun digitAt(i: Int) = i >= 0 && i < content.length && content[i].isDigit()
+    val sentence = (room downTo 1).firstOrNull { e -> content[e - 1] in ".!?" && content[e].isWhitespace() }
+    val space = (room downTo 1).firstOrNull { e -> content[e] == ' ' && !digitAt(e - 1) && !digitAt(e + 1) }
+    val cut = sentence
+        ?: space
+        ?: (room downTo 1).firstOrNull { e -> !(digitAt(e - 1) && digitAt(e)) }
+        ?: room
+    return content.take(cut).trimEnd() + "…"
 }
