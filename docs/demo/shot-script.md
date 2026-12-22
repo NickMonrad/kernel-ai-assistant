@@ -101,7 +101,7 @@ python3 scripts/demo_edit.py --layout play --clips <dir> --out <dir>/play.mp4 --
 - **SHA-256:** `86f6154d8d89bfe1089dc37010978a496a7bdf0cbfb5955c545bddbacba8c056`
 - **Approved:** by the owner on 22 Dec 2026.
 - **Drive:** `jandal-play-0.1.28.mp4` in the owner's Showcase video folder (no link or ID here: the repo is public).
-- **YouTube:** pending.
+- **YouTube:** [`tBoeQMNRK6Y`](https://youtu.be/tBoeQMNRK6Y), uploaded by the owner on 22 Dec 2026, public, embedding on.
 - **Play declaration:** Play's AI-generated content declaration must be turned on when this video replaces the current one, because it uses a cloned voice (#2805).
 - **Known cosmetic flaws:** a sped-up marker can appear up to one frame late, and there is a slight green shift between the cards and the shots. Neither was fixed, so the approved video is unchanged.
 
