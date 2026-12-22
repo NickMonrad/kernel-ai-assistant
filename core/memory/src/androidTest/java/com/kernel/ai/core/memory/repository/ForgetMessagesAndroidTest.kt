@@ -14,8 +14,10 @@ import com.kernel.ai.core.memory.vector.SqliteVecStore
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,7 +104,7 @@ class ForgetMessagesAndroidTest {
     @Test
     fun indexingAMarkedMessageWritesNoRow() = runBlocking {
         val id = conversations.addMessage("chat", "assistant", "Forgotten: my dog is called Biscuit.")
-        conversations.markForgetCommand(id)
+        conversations.markForgetCommand(listOf(id))
 
         val rowId = database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = id, conversationId = "chat"))
 
@@ -120,14 +122,58 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
-    fun forgetRequestIsSavedAsCommandAndNeverModelFacing() = runBlocking {
-        val id = conversations.addMessage("chat", "user", "forget that my dog is called Biscuit")
-        val other = conversations.addMessage("chat", "user", "I always forget my keys")
+    fun factsWithForgetInThemStayReplayableIndexedAndDistillable() = runBlocking {
+        val phrases = listOf("Don't forget I'm allergic to nuts", "I always forget my keys", "never forget Mum's birthday is 5 May")
+        val ids = phrases.map { conversations.addMessage("chat", "user", it) }
 
+        val stored = conversations.getMessagesOnce("chat").filter { it.id in ids }
+        assertEquals(listOf(null, null, null), stored.map { it.forgetState })
+        // Replay and distillation read the model-facing query; indexing reads the guarded insert.
+        assertEquals(ids.toSet(), database.messageDao().getModelFacingByConversation("chat").map { it.id }.filter { it in ids }.toSet())
+        ids.forEach { id ->
+            assertNotNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = id, conversationId = "chat")))
+        }
+    }
+
+    @Test
+    fun aHandledForgetTurnIsMarkedAndNeverModelFacing() = runBlocking {
+        val request = conversations.addMessage("chat", "user", "forget that my dog is called Biscuit")
+        val reply = conversations.addMessage("chat", "assistant", "Forgotten: my dog is called Biscuit.")
+        val keep = conversations.addMessage("chat", "user", "I like tea")
+
+        conversations.markForgetCommand(listOf(request, reply))
+
+        val stored = conversations.getMessagesOnce("chat").associateBy { it.id }
+        assertEquals("command", stored.getValue(request).forgetState)
+        assertEquals("command", stored.getValue(reply).forgetState)
+        assertNull(stored.getValue(keep).forgetState)
         val modelFacing = database.messageDao().getModelFacingByConversation("chat").map { it.id }
-        assertEquals("command", conversations.getMessagesOnce("chat").single { it.id == id }.forgetState)
-        assertEquals(true, modelFacing.contains(other))
-        assertEquals(false, modelFacing.contains(id))
+        assertEquals(listOf(keep), modelFacing)
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = request, conversationId = "chat")))
+    }
+
+    @Test
+    fun aCancelledForgetLeavesTheFactUnmarked() = runBlocking {
+        // A "no" to a forget question marks nothing: the fact the user stated stays model-facing.
+        val fact = conversations.addMessage("chat", "user", "my dog is called Biscuit")
+
+        assertNull(conversations.getMessagesOnce("chat").single { it.id == fact }.forgetState)
+        assertEquals(listOf(fact), database.messageDao().getModelFacingByConversation("chat").map { it.id })
+    }
+
+    @Test
+    fun aMessageIndexedBeforeItIsMarkedLosesRowAndVector() = runBlocking {
+        val id = conversations.addMessage("chat", "user", "forget my dog is called Biscuit")
+        store.createTable(messageTable, EmbeddingIndexMigration.DIMENSIONS)
+        val rowId = database.messageEmbeddingDao().insert(MessageEmbeddingEntity(messageId = id, conversationId = "chat"))
+        val vector = FloatArray(EmbeddingIndexMigration.DIMENSIONS).also { it[7] = 1f }
+        store.upsert(messageTable, rowId, vector)
+        assertTrue(store.search(messageTable, vector, 5).any { it.rowId == rowId })
+
+        conversations.markForgetCommand(listOf(id))
+
+        assertNull(database.messageEmbeddingDao().getRowIdForMessage(id))
+        assertFalse(store.search(messageTable, vector, 5).any { it.rowId == rowId })
     }
 
     private companion object {

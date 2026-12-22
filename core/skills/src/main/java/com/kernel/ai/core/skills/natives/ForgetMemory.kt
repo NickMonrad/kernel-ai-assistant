@@ -107,7 +107,7 @@ object ForgetMemoryMatcher {
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val NEGATION = setOf("not", "no", "never", "dont", "doesnt", "isnt", "arent", "cant", "wont", "didnt", "longer")
     private val STOP_WORDS = setOf(
-        "a", "about", "am", "an", "and", "are", "at", "be", "been", "by", "did", "do", "for", "from", "had", "has",
+        "a", "about", "am", "an", "and", "are", "as", "at", "be", "been", "by", "did", "do", "for", "from", "had", "has",
         "have", "he", "her", "his", "i", "im", "if", "in", "is", "it", "its", "just", "me", "my", "of", "on", "or",
         "our", "she", "so", "said", "that", "the", "their", "they", "this", "to", "us", "was", "we", "what", "with",
         "you", "your", "please", "thanks", "thank", "ok", "okay", "now",
@@ -121,7 +121,11 @@ object ForgetMemoryMatcher {
     private fun words(text: String): List<String> =
         text.replace('’', '\'').lowercase().replace("'s", "").replace("'", "").split(NON_WORD).filter { it.isNotEmpty() }
 
-    private fun hasNegation(text: String): Boolean = words(text).any { it in NEGATION }
+    /** "Don't forget ..." is a reminder, not a negated fact (#2939), so "dont" before "forget" does not count. */
+    private fun hasNegation(text: String): Boolean {
+        val w = words(text)
+        return w.indices.any { i -> w[i] in NEGATION && !(w[i] == "dont" && w.getOrNull(i + 1) == "forget") }
+    }
 
     private fun stem(word: String): String = if (word.length > 3 && word.endsWith("s")) word.dropLast(1) else word
 
@@ -227,7 +231,7 @@ object ForgetMessageMatcher {
 
     /** Messages with a sentence that matches [query]. Empty for a blank or all-common query. */
     fun matchingMessages(query: String, messages: List<ForgetMessageSource>): List<ForgetMessageCandidate> {
-        // Forget requests are marked in the store (ForgetCommandRule), so they are not in [messages].
+        // Forget requests are marked as commands in the store, so they are not in [messages].
         val eligible = messages.filter { it.content.isNotBlank() }
         val perMessage = eligible.map { m -> sentences(m.content).map { ForgetMemoryMatcher.tokens(it).toSet() } }
         val corpus = eligible.indices.flatMap { i ->

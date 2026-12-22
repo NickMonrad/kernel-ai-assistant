@@ -58,4 +58,17 @@ class PriorHistoryTest {
 
         assertEquals(emptyList<String>(), priorHistory(messages, "u1").map { it.id })
     }
+
+    @Test
+    fun `the forget turn's user message is the last user message in the chat`() {
+        val messages = listOf(
+            msg("u0", ChatMessage.Role.USER, "hi"),
+            msg("a0", ChatMessage.Role.ASSISTANT, "hello"),
+            msg("u1", ChatMessage.Role.USER, "forget my dog is Biscuit"),
+            msg("a1", ChatMessage.Role.ASSISTANT, "Found it."),
+        )
+
+        assertEquals("u1", forgetTurnUserMessageId(messages))
+        assertEquals(null, forgetTurnUserMessageId(emptyList()))
+    }
 }

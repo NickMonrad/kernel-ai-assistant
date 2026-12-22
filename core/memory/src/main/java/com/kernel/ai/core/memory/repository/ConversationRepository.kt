@@ -92,21 +92,28 @@ class ConversationRepository @Inject constructor(
                 thinkingText = thinkingText,
                 timestamp = now,
                 toolCallJson = toolCallJson,
-                // #2939: a user message that asks to forget is never indexed, distilled or replayed.
-                forgetState = if (role == "user" && ForgetCommandRule.isForgetCommand(content)) {
-                    ForgetCommandRule.COMMAND_STATE
-                } else {
-                    null
-                },
             )
         )
         conversationDao.touchUpdatedAt(conversationId, now)
         return id
     }
 
-    /** Marks a saved assistant reply to a forget request as a command (#2939): it may quote a forgotten fact. */
-    suspend fun markForgetCommand(messageId: String) {
-        messageDao.markForgetState(listOf(messageId), ForgetCommandRule.COMMAND_STATE)
+    /**
+     * Marks messages as forget commands (#2939), when the forget flow handled their turn. Their embedding rows go in the
+     * same transaction, so a message indexed before it was marked loses its row. Its vector is dropped after the commit.
+     */
+    suspend fun markForgetCommand(messageIds: List<String>) = withContext(NonCancellable) {
+        val ids = messageIds.distinct()
+        if (ids.isEmpty()) return@withContext
+        val rowIds = db.withTransaction {
+            val rows = embeddingDao.getRowIdsForMessages(ids)
+            embeddingDao.deleteForMessages(ids)
+            messageDao.markForgetState(ids, ForgetState.COMMAND)
+            rows
+        }
+        rowIds.forEach { rowId ->
+            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
+        }
     }
 
     /**

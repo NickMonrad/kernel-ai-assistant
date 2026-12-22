@@ -2607,8 +2607,9 @@ class ChatViewModel @Inject constructor(
                 toolCallJson = toolCall.toJsonString(),
             )
             if (skillName in FORGET_INTENTS) {
-                // #2939: the reply quotes the fact it acts on, so it is a command: never indexed, distilled or replayed.
-                conversationRepository.markForgetCommand(savedId)
+                // #2939: the forget flow handled this turn. Its request (or yes or choice) and this reply are commands:
+                // never indexed, distilled or replayed. Marked by the flow, never by the words.
+                conversationRepository.markForgetCommand(listOfNotNull(savedId, forgetTurnUserMessageId(_messages.value)))
             }
             if (shouldIndexToolCallResult(skillName)) ragRepository.indexMessage(savedId, convId, content)
             if (skillName == "confirm_forget_memory") refreshForgetStateInChat()
@@ -7865,6 +7866,10 @@ internal fun priorHistory(messages: List<ChatMessage>, userMsgId: String): List<
     val before = if (index < 0) messages.dropLast(2) else messages.take(index)
     return dropForgottenExchanges(before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE })
 }
+
+/** #2939: the user message of the turn a forget flow handled: the last user message in the chat. */
+internal fun forgetTurnUserMessageId(messages: List<ChatMessage>): String? =
+    messages.lastOrNull { it.role == ChatMessage.Role.USER }?.id
 
 /**
  * #2939: an exchange (a user message and the replies after it) is dropped from the replay when any of its messages is
