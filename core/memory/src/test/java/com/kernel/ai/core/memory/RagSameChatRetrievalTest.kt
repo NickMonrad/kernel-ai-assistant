@@ -329,6 +329,10 @@ private class FakeVectorStore : VectorStore {
 
     override fun createTable(tableName: String, dimensions: Int) = Unit
 
+    override fun hasTable(tableName: String): Boolean = true
+
+    override fun rowIds(tableName: String): Set<Long> = vectors.keys.toSet()
+
     override fun upsert(tableName: String, rowId: Long, embedding: FloatArray) {
         vectors[rowId] = embedding
     }
