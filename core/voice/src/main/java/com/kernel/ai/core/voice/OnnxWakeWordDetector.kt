@@ -647,9 +647,10 @@ class OnnxWakeWordDetector @Inject constructor(
         verifyWindow: ((ShortArray) -> Boolean)?,
         onDetected: () -> Unit,
     ) {
-        // Buffer must hold at least two frames so AudioRecord never blocks waiting for space.
-        val minBufSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-            .coerceAtLeast(FRAME_SAMPLES * Short.SIZE_BYTES * 2)
+        // Buffer holds about 2 s, so a verifier run of about 500 ms on this thread loses no audio (#2962).
+        val minBufSize = wakeAudioBufferBytes(
+            AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT),
+        )
 
         val audioRecord = try { AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -777,27 +778,28 @@ class OnnxWakeWordDetector @Inject constructor(
             Log.d(TAG, "WakeWordDetector: recording started")
             while (running.get() && !Thread.currentThread().isInterrupted) {
                 // Read exactly one 80ms frame; abort if AudioRecord signals an error.
-                var totalRead = 0
-                while (totalRead < FRAME_SAMPLES && running.get()) {
-                    val read = try {
-                        audioRecord.read(chunk, totalRead, FRAME_SAMPLES - totalRead)
-                    } catch (e: SecurityException) {
-                        Log.e(TAG, "WakeWordDetector: permission revoked during read", e)
-                        recordDetectorError(generationId, "audio_record_permission_revoked")
-                        running.set(false)
-                        -1
-                    }
-                    when {
-                        read > 0 -> totalRead += read
-                        read < 0 -> {
-                            Log.e(TAG, "WakeWordDetector: AudioRecord.read() error $read — stopping")
-                            recordDetectorError(generationId, "audio_record_read_failed")
+                val frameReady = readWakeFrame(
+                    frame = chunk,
+                    frameSamples = FRAME_SAMPLES,
+                    isRunning = { running.get() },
+                    read = { dst, offset, count ->
+                        try {
+                            val n = audioRecord.read(dst, offset, count)
+                            if (n < 0) {
+                                Log.e(TAG, "WakeWordDetector: AudioRecord.read() error $n — stopping")
+                                recordDetectorError(generationId, "audio_record_read_failed")
+                                running.set(false)
+                            }
+                            n
+                        } catch (e: SecurityException) {
+                            Log.e(TAG, "WakeWordDetector: permission revoked during read", e)
+                            recordDetectorError(generationId, "audio_record_permission_revoked")
                             running.set(false)
+                            -1
                         }
-                        // read == 0: no data yet, spin
-                    }
-                }
-                if (totalRead < FRAME_SAMPLES) continue
+                    },
+                )
+                if (!frameReady) continue
                 diagnostics?.recordAudioFrame()
                 chunkCount++
                 val rms = calculateRms(chunk)
