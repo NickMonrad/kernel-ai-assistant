@@ -68,6 +68,20 @@ def focused_is_jandal(serial):
     return bool(m) and PACKAGE in m.group(0)
 
 
+def last_exit_reason(serial):
+    """The newest exit record the system kept for Jandal (reason, timestamp, RSS), for the log when focus is lost."""
+    return parse_last_exit(adb(serial, "shell", "dumpsys", "activity", "exit-info", PACKAGE))
+
+
+def parse_last_exit(text):
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if "ApplicationExitInfo #0" in line:
+            entry = [ln.strip() for ln in lines[i + 1:i + 3] if ln.strip()]
+            return " | ".join(entry) if entry else "no exit record"
+    return "no exit record"
+
+
 def require_focus(serial, action):
     if not focused_is_jandal(serial):
         raise RuntimeError(f"focus is not Jandal before {action}; aborting")
@@ -1016,6 +1030,8 @@ def read_csv_rows(path):
 
 
 def run_recall(args, serial):
+    if args.start_turn == 1 and os.path.exists(args.csv):
+        raise SystemExit(f"start turn 1: {args.csv} already exists; not starting (use a new --csv path)")
     seed = args.run_seed if args.run_seed is not None else int(time.time())
     facts = build_facts(seed)
     fact_map = {f.key: f for f in facts}
@@ -1065,11 +1081,12 @@ def run_recall(args, serial):
                     scheduler.asked[key] = turn
                 adb(serial, "logcat", "-c")
                 sent_at = time.time()
-                send_taps = 1
+                send_taps = ""  # set only once something was sent; stays empty if nothing was
                 engine_load_s = ""
                 if turn == 1 and args.start_turn == 1:
                     # The intent opens the chat and loads the model; the model load is timed apart from the turn.
                     engine_load_s = start_first_turn(serial, text, log=lambda m: print(m, flush=True))
+                    send_taps = 1  # the intent is the send
                 else:
                     send_taps = type_follow_up(serial, safe_input_text(text) if args.recall_variant != "digits" else text)
                 log = wait_turn(serial, args.turn_timeout, no_generation_after=args.no_generation_after)
@@ -1119,6 +1136,7 @@ def run_recall(args, serial):
                 print(f"turn {turn} {kind}: native={f['native_tokens']} open={f['opening_native_tokens']} reset={f['reset']} "
                       f"reply={reply_status} rag={f['rag_status']} tools={f['tool_calls'] or '-'} focus={focus_ok}", flush=True)
                 if not focus_ok:
+                    print(f"last exit reason: {last_exit_reason(serial)}", flush=True)
                     raise RuntimeError(f"focus left Jandal after turn {turn}; stopped (no tap made)")
                 if not f["generation_logged"]:
                     raise RuntimeError(f"no generation logged for turn {turn} within {args.no_generation_after}s")

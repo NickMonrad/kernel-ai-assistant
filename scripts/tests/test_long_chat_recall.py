@@ -1076,6 +1076,60 @@ class AppRestartTest(unittest.TestCase):
         self.assertIsNone(phone.index("shell", "am", "start", "-n", driver.ACTIVITY))
         self.assertTrue(typed.called)  # the open chat is typed into, not restarted
 
+    def test_start_turn_one_refuses_an_existing_csv_before_any_phone_call(self) -> None:
+        import unittest.mock as mock
+        phone = self.phone_for()
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "run.csv")
+            with open(csv_path, "w", encoding="utf8") as fh:
+                fh.write("old run\n")
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"), "--csv", csv_path,
+                    "--run-seed", "3001", "--end-turn", "1"]
+            with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
+                    mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
+                    self.assertRaises(SystemExit):
+                driver.main()
+        self.assertEqual(phone.calls, [])  # refused before force-stop, logcat or any read of the phone
+
+    def test_send_taps_is_what_the_send_returned_not_a_default(self) -> None:
+        import unittest.mock as mock
+        phone = self.phone_for(focus=False)  # focus is lost, so the turn ends without a send
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "run.csv")
+            with open(csv_path, "w", newline="", encoding="utf8") as fh:
+                writer = csv.DictWriter(fh, fieldnames=driver.CSV_FIELDS)
+                writer.writeheader()
+                writer.writerow({"run_seed": "3001", "turn": "1", "kind": "filler", "reply": "ok"})
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"), "--csv", csv_path,
+                    "--run-seed", "3001", "--start-turn", "2", "--end-turn", "2"]
+            with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
+                    mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
+                    mock.patch.object(driver, "adb", side_effect=phone.adb), \
+                    mock.patch.object(driver.time, "sleep", side_effect=phone.clock.sleep), \
+                    mock.patch.object(driver, "type_follow_up", return_value=0), \
+                    mock.patch.object(driver, "wait_turn", return_value=""):
+                driver.main()
+            with open(csv_path, encoding="utf8") as fh:
+                rows = list(csv.DictReader(fh))
+        self.assertEqual(rows[-1]["turn"], "2")
+        self.assertEqual(rows[-1]["send_taps"], "0")
+        self.assertEqual(rows[-1]["focus_jandal"], "False")
+
+    def test_exit_reason_is_the_newest_record(self) -> None:
+        sample = (
+            "ACTIVITY MANAGER PROCESS EXIT INFO\n"
+            "    Historical Process Exit for uid=10864\n"
+            "        ApplicationExitInfo #0:\n"
+            "          timestamp=2026-12-22 17:00:29.390 pid=14467 realUid=10864\n"
+            "          process=ai.jandal.assistant.debug reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN) status=0\n"
+            "        ApplicationExitInfo #1:\n"
+            "          timestamp=2026-12-22 16:56:27.225 pid=23337\n"
+        )
+        reason = driver.parse_last_exit(sample)
+        self.assertIn("LOW_MEMORY", reason)
+        self.assertNotIn("16:56:27", reason)
+        self.assertEqual(driver.parse_last_exit(""), "no exit record")
+
     def test_resume_stops_when_the_csv_header_differs(self) -> None:
         import unittest.mock as mock
         phone = self.phone_for()
