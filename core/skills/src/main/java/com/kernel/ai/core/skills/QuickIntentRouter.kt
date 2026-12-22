@@ -7109,7 +7109,7 @@ class QuickIntentRouter(
         val params = linkedMapOf<String, String>()
         payload?.let { params["item"] = if (verbatimItem) it else normalizeReminderItem(it) }
         if (relative is RouterFrames.RelativeWhen.Minutes) {
-            // The shared reading (#2982): real elapsed time in the phone's zone, rounded up to the minute.
+            // The shared reading (#2982): real elapsed time in the phone's zone, rounded to the nearest minute (#2982 review).
             val at = RouterFrames.relativeClockOf(clock(), relative.minutes)
             val day = at.day.takeIf { it != "today" }
             day?.let { params["day"] = it }
