@@ -280,6 +280,19 @@ class EmbeddingIndexMigrationTest {
         temporaryRoot.deleteRecursively()
     }
 
+    /** A new process over the same stores: the in-memory state of [migration] is gone. */
+    private fun restartedMigration(): EmbeddingIndexMigration = EmbeddingIndexMigration(
+        embeddingEngine = embeddingEngine,
+        vectorStore = vectorStore,
+        messageDao = messageDao,
+        messageEmbeddingDao = messageEmbeddingDao,
+        coreMemoryDao = coreMemoryDao,
+        episodicMemoryDao = episodicMemoryDao,
+        kiwiMemoryDao = kiwiMemoryDao,
+        modelPreferences = modelPreferences,
+        context = context,
+    )
+
     /** Runs [EmbeddingIndexMigration.ensureCurrent], then settles any repair it started. */
     private suspend fun settle(): Boolean {
         migration.ensureCurrent()
@@ -703,13 +716,77 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
-    fun `integrity check drops a message row whose vector is missing and indexes the message again`() = runTest {
+    fun `integrity check repairs a message row whose vector is missing, in place`() = runTest {
         vectors[EmbeddingIndexMigration.MESSAGE_TABLE]!!.remove(1L)
 
         assertTrue(migration.awaitIntegrity())
 
         assertTrue("canonical message" in embeddedDocuments())
-        assertNotNull(messageRowIds["message-1"])
+        assertEquals(1L, messageRowIds["message-1"])
+        assertTrue(1L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+    }
+
+    @Test
+    fun `integrity removes a message row whose message is gone, with its vector`() = runTest {
+        // Regression for #2940 round 4: a row whose message is gone is deleted and not retried.
+        messageRowIds["message-gone"] = 77L
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).add(77L)
+
+        assertTrue(migration.awaitIntegrity())
+
+        assertFalse(messageRowIds.containsKey("message-gone"))
+        verify(exactly = 1) { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, 77L) }
+    }
+
+    @Test
+    fun `a kill halfway through repairing lost message vectors keeps every row, and a new start gives each a vector`() = runTest {
+        // Regression for #2940 round 4: rows are repaired in place, so a kill leaves a row without a vector, not no row.
+        messages = listOf(
+            MessageEntity("message-1", "conversation-1", "user", "canonical message", null, 1L),
+            MessageEntity("message-2", "conversation-1", "user", "second message", null, 2L),
+            MessageEntity("message-3", "conversation-1", "user", "third message", null, 3L),
+        )
+        messageRowIds.clear()
+        messageRowIds += mapOf("message-1" to 1L, "message-2" to 2L, "message-3" to 3L)
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).clear()
+        var killed = false
+        onEmbed = { text ->
+            if (text == "second message" && !killed) {
+                killed = true
+                throw CancellationException("killed halfway")
+            }
+        }
+
+        try {
+            migration.awaitIntegrity()
+            fail("the kill must propagate")
+        } catch (expected: CancellationException) {
+            // The process was killed here.
+        }
+        assertEquals(setOf(1L, 2L, 3L), messageRowIds.values.toSet())
+        assertEquals(setOf(1L), vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+
+        assertTrue(restartedMigration().awaitIntegrity())
+
+        assertEquals(setOf(1L, 2L, 3L), messageRowIds.values.toSet())
+        assertEquals(setOf(1L, 2L, 3L), vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+    }
+
+    @Test
+    fun `a message whose embedding fails during a rebuild keeps its row and gets its vector after a restart`() = runTest {
+        // Regression for #2940 round 4: a failed message used to lose its row, and a restart never found it again.
+        storedIdentity = null
+        failOnText = "second message"
+
+        assertFalse(settle())
+        val row = messageRowIds.getValue("message-2")
+        assertFalse(row in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+
+        failOnText = null
+        assertTrue(restartedMigration().awaitIntegrity())
+
+        assertEquals(row, messageRowIds.getValue("message-2"))
+        assertTrue(row in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
     }
 
     @Test
@@ -765,7 +842,7 @@ class EmbeddingIndexMigrationTest {
         failOnText = "second message"
 
         assertTrue(migration.awaitIntegrity())
-        assertFalse(messageRowIds.containsKey("message-2"))
+        assertTrue(messageRowIds.containsKey("message-2"))
         assertFalse(settle())
 
         failOnText = null
