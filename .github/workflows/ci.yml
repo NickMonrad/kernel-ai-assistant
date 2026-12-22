@@ -146,15 +146,18 @@ jobs:
           fi
 
       # Restore-only in every job except release, which saves this key (it runs on
-      # every push to dev or main, so it has the widest dependency set). Same key and paths as play-release.yml.
+      # every push to dev or main, so it has the widest dependency set). Same paths and key as play-release.yml and
+      # play-promote.yml (restore-only there). The key is gradle-v3 (#2983): a key is saved once, and the v2 entry on
+      # dev lacks the runtime test jars, so it cannot be overwritten. gradle-v2 stays as a restore-key fallback.
       - name: Cache Gradle packages
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -183,10 +186,36 @@ jobs:
             echo "AAR already present (cached)"
           fi
 
+      # #2983 measurement: jars in the Gradle cache before and after the unit tests. New files are jars downloaded
+      # from Maven Central during the step.
+      - name: Snapshot Gradle jars before unit tests (#2983)
+        run: |
+          find "$HOME/.gradle/caches/modules-2/files-2.1" -name '*.jar' 2>/dev/null | sort > "$RUNNER_TEMP/jars-before.txt" || true
+          echo "Gradle jars in cache before unit tests: $(wc -l < "$RUNNER_TEMP/jars-before.txt")"
+
       - name: Unit tests
         # --continue (#2706): one failing module no longer hides the others' failures. Every module with src/test is
         # listed; scripts/check_unit_test_modules.py fails the job if one is missing.
-        run: ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+        # #2983: bash scripts/retry_gradle_on_429.sh retries a 429 from Maven Central after a wait; a real test failure is not retried.
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+
+      - name: Count downloaded jars during unit tests (#2983)
+        if: always()
+        run: |
+          if [ ! -f "$RUNNER_TEMP/jars-before.txt" ]; then
+            echo "No snapshot before the unit tests; nothing to count"
+            exit 0
+          fi
+          find "$HOME/.gradle/caches/modules-2/files-2.1" -name '*.jar' 2>/dev/null | sort > "$RUNNER_TEMP/jars-after.txt" || true
+          NEW="$RUNNER_TEMP/jars-new.txt"
+          comm -13 "$RUNNER_TEMP/jars-before.txt" "$RUNNER_TEMP/jars-after.txt" > "$NEW"
+          echo "Gradle jars in cache after unit tests: $(wc -l < "$RUNNER_TEMP/jars-after.txt")"
+          echo "Jars downloaded during unit tests: $(wc -l < "$NEW")"
+          {
+            echo "### Gradle jars downloaded during unit tests (#2983)"
+            echo "Before: $(wc -l < "$RUNNER_TEMP/jars-before.txt") · after: $(wc -l < "$RUNNER_TEMP/jars-after.txt") · downloaded: $(wc -l < "$NEW")"
+            sed 's|.*/files-2.1/||' "$NEW" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Failing unit tests (#2706)
         if: failure()
@@ -291,8 +320,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -322,7 +352,7 @@ jobs:
           fi
 
       - name: Lint
-        run: ./gradlew lint
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew lint
 
   build:
     name: Debug build & androidTest compile
@@ -365,8 +395,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -396,11 +427,11 @@ jobs:
           fi
 
       - name: Build (debug)
-        run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew assembleDebug -PversionCode=${{ github.run_number }}
 
       # Compile every androidTest source set (instrumented tests are not run in CI).
       - name: Compile androidTest sources
-        run: ./gradlew compileDebugAndroidTestKotlin -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew compileDebugAndroidTestKotlin -PversionCode=${{ github.run_number }}
 
       - name: Upload APK
         if: success() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))
@@ -596,8 +627,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -634,12 +666,32 @@ jobs:
       # ~/.gradle/caches, so the cache-save step stores them and PR unit-test runs restore
       # them instead of fetching from Maven Central, which rate-limits shared runner IPs
       # with 429. The unit-tests job still runs the tests.
-      - name: Resolve unit-test dependencies into the Gradle cache (#2738)
-        run: ./gradlew compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac
+      - name: Resolve unit-test dependencies into the Gradle cache (#2738, #2983)
+        run: |
+          # #2983: compiling resolves only compile classpaths. Runtime-only test jars (JUnit engine and launcher,
+          # kotlin-reflect) were never saved, so unit-test runs fetched them from Maven Central and got 429. The init
+          # script adds a task that resolves each project's external test runtime dependencies, so those jars are saved.
+          # No try/catch: if a resolution fails, this step fails and no v3 cache is saved. The command runs through
+          # the 429 retry script, so a transient 429 is retried; a test failure is not (there are no tests here).
+          cat > "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" <<'EOF'
+          allprojects {
+              tasks.register('resolveUnitTestClasspaths') {
+                  doLast {
+                      def configuration = project.configurations.findByName('debugUnitTestRuntimeClasspath')
+                      if (configuration != null) {
+                          configuration.incoming.artifactView { view ->
+                              view.componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                          }.files.files
+                      }
+                  }
+              }
+          }
+          EOF
+          bash scripts/retry_gradle_on_429.sh ./gradlew -I "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac resolveUnitTestClasspaths
 
       - name: Build release and instrumentation APKs for 16 KB checks
         run: |
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
+          bash scripts/retry_gradle_on_429.sh ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
             :feature:settings:assembleDebugAndroidTest :app:assembleRelease \
             :app:bundleRelease :app:verifyReleaseJniKeepRules :app:verifyReleaseNetworkSecurity -PversionCode=${{ github.run_number }}
 
@@ -702,8 +754,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -733,10 +786,10 @@ jobs:
           fi
 
       - name: Verify release licence metadata and generate SBOM
-        run: ./gradlew :app:verifyReleaseAttributionMetadata -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew :app:verifyReleaseAttributionMetadata -PversionCode=${{ github.run_number }}
 
       - name: Verify single ExecuTorch runtime version
-        run: ./gradlew :app:verifyExecuTorchSingleVersion -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew :app:verifyExecuTorchSingleVersion -PversionCode=${{ github.run_number }}
 
       - name: Upload release attribution artifacts
         if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))
