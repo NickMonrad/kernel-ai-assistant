@@ -111,6 +111,18 @@
         <receiver
             android:name="com.kernel.ai.debug.wake.WakeDetectorRearmReceiver"
             android:exported="true" />
+        <!-- #2878: synthetic chat seeder for the long-chat recall runs. DUMP restricts senders to adb shell.
+             Actions: SEED_DEBUG_CHATS, CLEAR_DEBUG_CHATS, STATUS_DEBUG_CHATS. -->
+        <receiver
+            android:name="com.kernel.ai.debug.seed.DebugChatSeedReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.kernel.ai.debug.action.SEED_DEBUG_CHATS" />
+                <action android:name="com.kernel.ai.debug.action.CLEAR_DEBUG_CHATS" />
+                <action android:name="com.kernel.ai.debug.action.STATUS_DEBUG_CHATS" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
