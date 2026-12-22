@@ -68,23 +68,39 @@ def focused_is_jandal(serial):
     return bool(m) and PACKAGE in m.group(0)
 
 
+def last_exit_reason(serial):
+    """The newest exit record the system kept for Jandal (reason, timestamp, RSS), for the log when focus is lost."""
+    return parse_last_exit(adb(serial, "shell", "dumpsys", "activity", "exit-info", PACKAGE))
+
+
+def parse_last_exit(text):
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if "ApplicationExitInfo #0" in line:
+            entry = [ln.strip() for ln in lines[i + 1:i + 3] if ln.strip()]
+            return " | ".join(entry) if entry else "no exit record"
+    return "no exit record"
+
+
 def require_focus(serial, action):
     if not focused_is_jandal(serial):
         raise RuntimeError(f"focus is not Jandal before {action}; aborting")
 
 
 def tap_label(serial, labels):
-    """Tap the first node whose text or content-desc contains one of the labels. Returns True when tapped."""
+    """Tap the first node whose text or content-desc contains one of the labels. Returns True when tapped.
+
+    An unknown UI (no dump) taps nothing.
+    """
     require_focus(serial, "tap")
-    adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
-    root = ET.fromstring(adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml"))
-    for node in root.iter("node"):
-        blob = f"{node.get('text', '')} {node.get('content-desc', '')}".lower()
-        if any(label in blob for label in labels):
-            nums = [int(n) for n in re.findall(r"\d+", node.get("bounds", ""))]
-            if len(nums) == 4:
-                adb(serial, "shell", "input", "tap", str((nums[0] + nums[2]) // 2), str((nums[1] + nums[3]) // 2))
-                return True
+    nodes = dump_nodes(serial)
+    if nodes is None:
+        return False
+    for node in nodes:
+        blob = f"{node['text']} {node['desc']}".lower()
+        if any(label in blob for label in labels) and node["center"]:
+            adb(serial, "shell", "input", "tap", str(node["center"][0]), str(node["center"][1]))
+            return True
     return False
 
 
@@ -96,6 +112,56 @@ def new_chat(serial):
     return False
 
 
+ENGINE_READY = "Engine ready"
+RESTART_READY_TIMEOUT = 300
+FOCUS_TIMEOUT = 30
+
+
+def restart_app_for_run(serial, sleep=None, clock=None, log=print):
+    """Stops the app process, clears the log, starts the app (no chat yet) and waits for Jandal to take focus.
+
+    Clears no data. The app's start screen is the chat list, which never loads the model, so the engine is only
+    ready after the first chat intent (see start_first_turn). Each run starts from a fresh process, because the app
+    ignores a chat_input intent whose text equals the last one it took in the same process.
+    """
+    sleep = sleep or time.sleep
+    clock = clock or time.time
+    adb(serial, "shell", "am", "force-stop", PACKAGE)
+    sleep(2)
+    adb(serial, "logcat", "-c")
+    adb(serial, "shell", "am", "start", "-n", ACTIVITY)
+    start = clock()
+    while clock() - start < FOCUS_TIMEOUT:
+        if focused_is_jandal(serial):
+            log("app restarted; Jandal has focus")
+            return
+        sleep(2)
+    raise RuntimeError(f"Jandal did not take focus within {FOCUS_TIMEOUT} s after the restart; nothing sent")
+
+
+def wait_engine_ready(serial, sleep=None, clock=None, timeout=RESTART_READY_TIMEOUT, log=print):
+    """Waits for the engine to report ready after the first chat intent. Returns the seconds waited (the model load)."""
+    sleep = sleep or time.sleep
+    clock = clock or time.time
+    start = clock()
+    while clock() - start < timeout:
+        sleep(10)
+        if ENGINE_READY in adb(serial, "logcat", "-d", "-s", "LiteRtInferenceEngine:*", timeout=120):
+            waited = round(clock() - start)
+            log(f"engine ready after {waited} s (model load, not counted in the turn)")
+            return waited
+    raise RuntimeError(f"engine not ready within {timeout} s after turn 1 was sent; stopping")
+
+
+def start_first_turn(serial, text, sleep=None, clock=None, log=print):
+    """Sends turn 1 as the chat intent (it opens the chat and loads the model), then waits for the engine.
+
+    Returns the model load in seconds. The 200 s no-generation limit starts after this, in wait_turn.
+    """
+    send_text(serial, text)
+    return wait_engine_ready(serial, sleep=sleep, clock=clock, log=log)
+
+
 def send_text(serial, text):
     require_focus(serial, "send")
     script = f"mkdir -p files && printf %s {TOKEN} > files/adb_harness_token"
@@ -104,25 +170,121 @@ def send_text(serial, text):
         "--es", "adb_harness_token", TOKEN, "--es", "chat_input", shlex.quote(text))
 
 
+SEND_RETRY_POLLS = 8  # seconds to wait for the typed text to be taken before a tap counts as missed
+PLACEHOLDERS = ("", "type a message", "message jandal\u2026", "message jandal...")
+
+
+def send_button(nodes):
+    """The Send node inside the composer: {"center", "enabled"}, or None when there is no composer or no Send node."""
+    composers = [n["box"] for n in nodes if n["cls"] == "android.widget.EditText" and n["box"]]
+    for n in nodes:
+        if (n["text"] == "Send" or n["desc"] == "Send") and n["center"]:
+            x, y = n["center"]
+            if any(l <= x <= r and t <= y <= b for l, t, r, b in composers):
+                return {"center": n["center"], "enabled": n["enabled"]}
+    return None
+
+
+def composer_text(nodes):
+    for n in nodes:
+        if n["cls"] == "android.widget.EditText":
+            return _norm(n["text"])
+    return None
+
+
+def composer_empty(nodes):
+    """True when the composer is on screen and holds nothing but its placeholder."""
+    current = composer_text(nodes)
+    return current is not None and current in PLACEHOLDERS
+
+
+def bubble_count(nodes, sent_text):
+    """How many chat bubbles above the composer hold exactly [sent_text]."""
+    target = _norm(sent_text)
+    composer_top = next((n["top"] for n in nodes if n["cls"] == "android.widget.EditText" and n["top"] is not None), None)
+    if composer_top is None:
+        return 0
+    return sum(1 for n in nodes if n["cls"] != "android.widget.EditText" and n["top"] is not None
+               and n["top"] < composer_top and _norm(n["text"]) == target)
+
+
+def send_state(nodes, sent_text, before):
+    """'accepted' when the composer is empty, or the matching bubbles went up from [before]. Otherwise 'pending'.
+
+    Counting bubbles (not just finding the text) means a filler that repeats an earlier turn is not mistaken for this
+    send. Nodes None (no dump) is pending: nothing is known.
+    """
+    if nodes is None:
+        return "pending"
+    if composer_empty(nodes):
+        return "accepted"
+    if bubble_count(nodes, sent_text) > before:
+        return "accepted"
+    return "pending"
+
+
+def send_turn(text, dump, tap, sleep=time.sleep, polls=SEND_RETRY_POLLS, log=print):
+    """Taps Send for the typed [text] and checks that the app took it. Returns the number of taps (1 or 2).
+
+    Every decision uses a fresh dump. A tap is made only when a fresh dump shows an enabled Send inside the composer; an
+    unknown UI (None) is never tapped. After a tap the check polls until the composer is empty or the matching bubbles
+    go up. A missed tap is retried once, and not when the message is already taken. A second miss stops the run.
+    """
+    taps = 0
+    before = None
+    for attempt in (1, 2):
+        nodes = dump()
+        if before is None:
+            if nodes is None:
+                raise RuntimeError("UI unknown before the first send; nothing sent")
+            before = bubble_count(nodes, text)
+        elif attempt == 2:
+            if nodes is None:
+                raise RuntimeError("UI unknown before the retry; not tapping")
+            if send_state(nodes, text, before) == "accepted":
+                log("send attempt 2 skipped: the message is already taken (composer empty or bubble added)")
+                return taps
+        button = send_button(nodes) if nodes is not None else None
+        for _ in range(5):  # Send may be disabled for a moment; poll before giving up
+            if button and button["enabled"]:
+                break
+            sleep(1)
+            nodes = dump()
+            button = send_button(nodes) if nodes is not None else None
+        if not (button and button["enabled"]):
+            raise RuntimeError(f"Send is not enabled (attempt {attempt}); nothing sent")
+        log(f"send attempt {attempt}: tap at {button['center'][0]},{button['center'][1]}")
+        tap(button["center"])
+        taps += 1
+        for _ in range(polls):
+            sleep(1)
+            if send_state(dump(), text, before) == "accepted":
+                log(f"send attempt {attempt}: accepted")
+                return taps
+        log(f"send attempt {attempt}: no effect after {polls} s")
+    raise RuntimeError("Send did not take the message after two taps; stopping (possible app bug, see the dump)")
+
+
 def type_follow_up(serial, text):
-    """Types [text] into the open chat's composer and taps Send. Text must be ASCII without quotes."""
+    """Types [text] into the open chat's composer and taps Send. Text must be ASCII without quotes. Returns the taps."""
     require_focus(serial, "composer tap")
-    adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
-    root = ET.fromstring(adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml"))
-    fields = [n for n in root.iter("node") if n.get("class") == "android.widget.EditText"]
+    nodes = dump_nodes(serial)
+    if nodes is None:
+        raise RuntimeError("UI unknown before typing; not tapping")
+    fields = [n for n in nodes if n["cls"] == "android.widget.EditText" and n["center"]]
     if not fields:
         raise RuntimeError("no composer field on screen; aborting")
-    nums = [int(n) for n in re.findall(r"\d+", fields[-1].get("bounds", ""))]
-    adb(serial, "shell", "input", "tap", str((nums[0] + nums[2]) // 2), str((nums[1] + nums[3]) // 2))
+    adb(serial, "shell", "input", "tap", str(fields[-1]["center"][0]), str(fields[-1]["center"][1]))
     time.sleep(1)
     require_focus(serial, "typing")
     adb(serial, "shell", "input", "text", text.replace(" ", "%s"))
     time.sleep(1)
-    require_focus(serial, "send tap")
-    center = send_button_center(ui_nodes(dump_ui(serial)))
-    if center is None:
-        raise RuntimeError("no Send button; aborting")
-    adb(serial, "shell", "input", "tap", str(center[0]), str(center[1]))
+
+    def tap(center):
+        require_focus(serial, "send tap")
+        adb(serial, "shell", "input", "tap", str(center[0]), str(center[1]))
+
+    return send_turn(text, lambda: dump_nodes(serial), tap, log=lambda m: print(f"  {m}", flush=True))
 
 
 def wait_turn(serial, timeout, no_generation_after=None):
@@ -254,7 +416,7 @@ THINKING_UI = ("thinking\u2026", "thinking...", "collapse thinking")
 CSV_FIELDS = [
     "run_seed", "turn", "kind", "fact", "expected", "plant_turn", "probe_turn", "probe_reason", "probe_gap",
     "window_first_turn", "fact_in_window", "replay_reason", "replay_kept", "replay_dropped", "native_tokens",
-    "opening_native_tokens", "app_estimate", "reset", "memory_saves", "tool_calls", "focus_jandal", "generation_logged",
+    "opening_native_tokens", "app_estimate", "reset", "memory_saves", "tool_calls", "focus_jandal", "generation_logged", "send_taps", "engine_load_s",
     "thinking", "hidden_thinking_chars", "hidden_decode_tokens_est", "ttft_ms", "visible_chunks", "passes",
     "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom",
     "battery_temp_c", "rebuild_reason", "rag_status", "rag_core", "rag_cultural", "rag_distilled",
@@ -485,29 +647,13 @@ def ui_nodes(xml_text):
             "rid": n.get("resource-id", ""),
             "cls": n.get("class", ""),
             "clickable": n.get("clickable", "false") == "true",
+            "enabled": n.get("enabled", "true") == "true",
             "center": ((nums[0] + nums[2]) // 2, (nums[1] + nums[3]) // 2) if len(nums) == 4 else None,
             "box": tuple(nums) if len(nums) == 4 else None,
             "top": top,
             "bottom": bottom,
         })
     return out
-
-
-def send_button_center(nodes):
-    """Centre of the Send button: a node whose text or description is exactly "Send", inside the composer's bounds.
-
-    On the app's screens the Send node is an android.view.View with clickable=false inside an unlabelled clickable
-    parent, so its class and clickable flag say nothing. A chat bubble that says "Send" sits above the composer and is
-    ignored. None when there is no composer or no Send node in it.
-    """
-    composers = [n["box"] for n in nodes if n["cls"] == "android.widget.EditText" and n["box"]]
-    for n in nodes:
-        if (n["text"] == "Send" or n["desc"] == "Send") and n["center"]:
-            x, y = n["center"]
-            for left, top, right, bottom in composers:
-                if left <= x <= right and top <= y <= bottom:
-                    return n["center"]
-    return None
 
 
 def screen_is_thinking(nodes):
@@ -860,8 +1006,20 @@ def battery_temp_c(dumpsys_battery_text):
 
 
 def dump_ui(serial):
+    """The UI XML for this moment. The old dump file is deleted first, so a failed dump gives "" (unknown), never a stale screen."""
+    adb(serial, "shell", "rm", "-f", "/sdcard/jandal_ui.xml")
     adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
     return adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml")
+
+
+def dump_nodes(serial):
+    """Nodes from a fresh dump, or None when the dump is unknown (no file or not XML). Never a reason to tap."""
+    raw = dump_ui(serial)
+    try:
+        ET.fromstring(raw)
+    except ET.ParseError:
+        return None
+    return ui_nodes(raw)
 
 
 def read_csv_rows(path):
@@ -872,6 +1030,8 @@ def read_csv_rows(path):
 
 
 def run_recall(args, serial):
+    if args.start_turn == 1 and os.path.exists(args.csv):
+        raise SystemExit(f"start turn 1: {args.csv} already exists; not starting (use a new --csv path)")
     seed = args.run_seed if args.run_seed is not None else int(time.time())
     facts = build_facts(seed)
     fact_map = {f.key: f for f in facts}
@@ -882,9 +1042,16 @@ def run_recall(args, serial):
     prior = [r for r in read_csv_rows(args.csv) if (_int_or_none(r.get("turn")) or 0) < args.start_turn]
     if args.start_turn > 1 and len(prior) != args.start_turn - 1:
         raise SystemExit(f"resume from turn {args.start_turn} needs rows 1..{args.start_turn - 1} in {args.csv}; found {len(prior)}")
+    if args.start_turn > 1 and os.path.exists(args.csv):
+        with open(args.csv, encoding="utf8") as fh:
+            header = next(csv.reader(fh), [])
+        if header != CSV_FIELDS:
+            raise SystemExit(f"resume: the header of {args.csv} differs from CSV_FIELDS; not resuming (start a new run)")
     scheduler = Scheduler(facts, args.total_turns, asked={r["fact"]: int(r["turn"]) for r in prior if r.get("kind") == "probe"})
     tracker = tracker_from_rows(prior)
     csv_has_rows = os.path.exists(args.csv) and os.path.getsize(args.csv) > 0
+    if args.start_turn == 1:
+        restart_app_for_run(serial, log=lambda m: print(m, flush=True))
     app = read_app_version(adb(serial, "shell", "dumpsys", "package", PACKAGE))
     app_label = (app["version_name"] + "/" + app["version_code"]) if app["version_name"] and app["version_code"] else None
     start_path = os.path.join(state_dir, "start_state.json")
@@ -914,10 +1081,14 @@ def run_recall(args, serial):
                     scheduler.asked[key] = turn
                 adb(serial, "logcat", "-c")
                 sent_at = time.time()
+                send_taps = ""  # set only once something was sent; stays empty if nothing was
+                engine_load_s = ""
                 if turn == 1 and args.start_turn == 1:
-                    send_text(serial, text)  # the intent opens the chat; later turns type into it
+                    # The intent opens the chat and loads the model; the model load is timed apart from the turn.
+                    engine_load_s = start_first_turn(serial, text, log=lambda m: print(m, flush=True))
+                    send_taps = 1  # the intent is the send
                 else:
-                    type_follow_up(serial, safe_input_text(text) if args.recall_variant != "digits" else text)
+                    send_taps = type_follow_up(serial, safe_input_text(text) if args.recall_variant != "digits" else text)
                 log = wait_turn(serial, args.turn_timeout, no_generation_after=args.no_generation_after)
                 f = parse_turn_log(log)
                 focus_ok = focused_is_jandal(serial)
@@ -953,7 +1124,7 @@ def run_recall(args, serial):
                     "fact_in_window": "" if in_window is None else in_window,
                     "battery_temp_c": battery_temp_c(battery),
                     "model": args.model_label, "app_version": app_label, "focus_jandal": focus_ok,
-                    "reply_status": reply_status, "reply": reply,
+                    "reply_status": reply_status, "send_taps": send_taps, "engine_load_s": engine_load_s, "reply": reply,
                     "echo_keys": ";".join(echo_keys(reply, turn, fact_turns, key if kind == "probe" else None)),
                     "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
                 }
@@ -965,6 +1136,7 @@ def run_recall(args, serial):
                 print(f"turn {turn} {kind}: native={f['native_tokens']} open={f['opening_native_tokens']} reset={f['reset']} "
                       f"reply={reply_status} rag={f['rag_status']} tools={f['tool_calls'] or '-'} focus={focus_ok}", flush=True)
                 if not focus_ok:
+                    print(f"last exit reason: {last_exit_reason(serial)}", flush=True)
                     raise RuntimeError(f"focus left Jandal after turn {turn}; stopped (no tap made)")
                 if not f["generation_logged"]:
                     raise RuntimeError(f"no generation logged for turn {turn} within {args.no_generation_after}s")
@@ -988,6 +1160,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--mode", choices=("digits", "recall"), default="digits")
     ap.add_argument("--csv", help="recall mode: per-turn CSV (a score JSON is written next to it)")
+    ap.add_argument("--state-dir", default=None, help="recall mode: where start_state.json is kept (default: state/ next to --csv)")
     ap.add_argument("--recall-variant", choices=("prose", "digits"), default="prose")
     ap.add_argument("--model-label", default=None, help="recall mode: model name written to each row (not parsed from logs)")
     ap.add_argument("--start-turn", type=int, default=1, help="recall mode: first turn of this chunk (>1 types into the open chat)")
