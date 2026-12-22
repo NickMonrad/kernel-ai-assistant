@@ -423,8 +423,8 @@ fun ChatPreferencesScreen(
             text = {
                 Column {
                     Text(
-                        "Archived chats are deleted after this time, along with the memories made from them. " +
-                            "Restore a chat before then to keep it.",
+                        "Archived chats and their episodic memories are deleted after this time. " +
+                            "Core memories are kept. Restore a chat before then to keep it.",
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                     RETENTION_OPTIONS.forEach { (days, label) ->

@@ -210,12 +210,20 @@ class EpisodicChatDeleteAndroidTest {
             "INSERT INTO episodic_memories (id, conversationId, content, createdAt, accessCount, lastAccessedAt, vectorized) " +
                 "VALUES ('orphan-1', 'gone-1', 'orphan one', 1, 0, 0, 0), ('orphan-2', 'gone-2', 'orphan two', 2, 0, 0, 0)",
         )
+        val orphanRowIds = listOf("orphan-1", "orphan-2").map { database.episodicMemoryDao().getRowIdById(it)!! }
+        // Give each orphan a vector, as a crash between chat delete and vector clean-up would leave behind.
+        orphanRowIds.forEachIndexed { i, rowId -> store.upsert(episodicTable, rowId, unitVector(41 + i)) }
 
         conversations.deleteOrphanEpisodicMemories()
 
         val remaining = database.episodicMemoryDao().getAll()
         assertEquals(listOf(liveRow), remaining.map { it.rowId })
-        assertTrue(store.search(episodicTable, unitVector(40), k = 5).any { it.rowId == liveRow })
+        // The orphans' vectors are gone; the live chat's vector is kept.
+        val vectorRowIds = store.search(episodicTable, unitVector(40), k = 50).map { it.rowId }.toSet() +
+            store.search(episodicTable, unitVector(41), k = 50).map { it.rowId }.toSet() +
+            store.search(episodicTable, unitVector(42), k = 50).map { it.rowId }.toSet()
+        orphanRowIds.forEach { assertFalse(vectorRowIds.contains(it)) }
+        assertTrue(vectorRowIds.contains(liveRow))
     }
 
     // ── recall filter ──────────────────────────────────────────────────────
