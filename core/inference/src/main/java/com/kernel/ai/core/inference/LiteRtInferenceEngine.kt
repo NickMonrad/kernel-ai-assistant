@@ -1872,6 +1872,18 @@ class LiteRtInferenceEngine @Inject constructor(
             finalRetry = finalRetry,
         )
 
+    override fun generateWithThinkingBudget(
+        userMessage: String,
+        thinkingTokenBudget: Int,
+        debugTraceId: String?,
+    ): Flow<GenerationResult> =
+        generateInternal(
+            userMessage = userMessage,
+            debugLoadSkillProbeMode = null,
+            debugTraceId = debugTraceId,
+            thinkingTokenBudget = thinkingTokenBudget,
+        )
+
     override fun generateWithDebugTrace(
         userMessage: String,
         debugTraceId: String,
@@ -1906,6 +1918,7 @@ class LiteRtInferenceEngine @Inject constructor(
         debugTraceId: String?,
         thinkingOverride: Boolean? = null,
         finalRetry: Boolean = false,
+        thinkingTokenBudget: Int? = null,
     ): Flow<GenerationResult> = callbackFlow {
         val lockRequestedAt = System.currentTimeMillis()
         generationMutex.lock()
@@ -1935,9 +1948,15 @@ class LiteRtInferenceEngine @Inject constructor(
         val thinkingOffRetryConfig = chatConfig
             ?.takeIf { finalRetry && thinkingOverride == false && it.thinkingEnabled }
             ?.copy(thinkingEnabled = false)
+        // A pass with a thinking budget gets a conversation built with it (#2884). The next pass without one rebuilds back.
+        val budgetedPassConfig = chatConfig
+            ?.takeIf { thinkingTokenBudget != null && !finalRetry && thinkingOverride != false && it.thinkingEnabled }
+            ?.copy(thinkingTokenBudget = thinkingTokenBudget)
         val conv = try {
             if (thinkingOffRetryConfig != null) {
                 installConversationLocked(thinkingOffRetryConfig, freshHistory = false, reason = "thinkingOffRetry")
+            } else if (budgetedPassConfig != null) {
+                installConversationLocked(budgetedPassConfig, freshHistory = false, reason = "thinkingBudget")
             } else if (conversationNeedsRebuildBeforeSend()) {
                 replaceCancelledConversation()
             }
@@ -3530,6 +3549,7 @@ class LiteRtInferenceEngine @Inject constructor(
             tools = tools,
             channels = channels,
             automaticToolCalling = false,
+            thinkingConfig = thinkingConfigFor(config.thinkingTokenBudget),
         )
     }
 

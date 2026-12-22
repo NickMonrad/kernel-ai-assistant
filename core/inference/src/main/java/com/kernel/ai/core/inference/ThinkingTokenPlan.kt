@@ -1,0 +1,55 @@
+package com.kernel.ai.core.inference
+
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ThinkingConfig
+import com.kernel.ai.core.inference.hardware.safeTokenCount
+
+/** How one pass thinks (#2884): with no cap, with a token budget, or not at all. */
+enum class ThinkingChoice { ON, CAPPED, OFF }
+
+/** The choice for one pass. [budgetTokens] is set only for [ThinkingChoice.CAPPED]. */
+data class ThinkingPlan(val choice: ThinkingChoice, val budgetTokens: Int?)
+
+/** The smallest budget worth a thought. With less room than this, thinking is off for the pass (#2884). */
+internal const val THINKING_MIN_BUDGET_TOKENS = 512
+
+/**
+ * Budgets are whole multiples of this. A chat that fills the window then changes budget only a few times per reset cycle,
+ * and each change rebuilds the LiteRT conversation, so a budget must not follow the headroom token by token.
+ */
+internal const val THINKING_BUDGET_STEP_TOKENS = 512
+
+/**
+ * Chooses how one pass thinks from the room left in the window (#2884).
+ *
+ * [headroomTokens] is [ContextWindowManager.promptFitHeadroom]: the room after the fixed prompt, the prompt sent this turn and
+ * the reply reserve ([ContextWindowManager.RESPONSE_RESERVE]). Then:
+ * - thinking off for the user, or the blank-response retry: OFF;
+ * - full room ([ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS] or more): ON, with no cap (as before #2884);
+ * - less room: CAPPED, at the largest whole [THINKING_BUDGET_STEP_TOKENS] that fits both the room and [normalBudgetTokens];
+ * - less than [THINKING_MIN_BUDGET_TOKENS] of room: OFF.
+ */
+fun chooseThinkingPlan(
+    headroomTokens: Int,
+    thinkingEnabled: Boolean,
+    blankRetry: Boolean = false,
+    normalBudgetTokens: Int = THINKING_BUDGET_TOKENS,
+): ThinkingPlan {
+    if (!thinkingEnabled || blankRetry) return ThinkingPlan(ThinkingChoice.OFF, null)
+    if (headroomTokens >= ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS) return ThinkingPlan(ThinkingChoice.ON, null)
+    val room = minOf(headroomTokens, normalBudgetTokens)
+    val budget = room / THINKING_BUDGET_STEP_TOKENS * THINKING_BUDGET_STEP_TOKENS
+    return if (budget >= THINKING_MIN_BUDGET_TOKENS) {
+        ThinkingPlan(ThinkingChoice.CAPPED, budget)
+    } else {
+        ThinkingPlan(ThinkingChoice.OFF, null)
+    }
+}
+
+/**
+ * The LiteRT thinking config for a pass's budget (#2884). Every budget passed to LiteRT goes through [safeTokenCount].
+ * Null means no budget: LiteRT's default, as before #2884.
+ */
+@OptIn(ExperimentalApi::class)
+internal fun thinkingConfigFor(budgetTokens: Int?): ThinkingConfig? =
+    budgetTokens?.let { ThinkingConfig(enableThinking = true, thinkingTokenBudget = safeTokenCount(it)) }

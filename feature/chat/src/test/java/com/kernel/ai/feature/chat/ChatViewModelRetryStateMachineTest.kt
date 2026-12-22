@@ -155,6 +155,11 @@ class ChatViewModelRetryStateMachineTest {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
+        // Capped passes (#2884) share the same scripted queue as generate(), so existing sequences still apply.
+        every { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } answers {
+            val traceId = thirdArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
 
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
@@ -2880,21 +2885,21 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `turn with under the thinking headroom sends with thinking off`() = runTest(dispatcher) {
+    fun `turn with under the thinking headroom keeps thinking capped, not off (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
-        // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS.
+        // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS, so capped at 512.
         coEvery { inferenceEngine.generate(any()) } returns
             // Not a claim of a saved list (#2864): "Noted." with no tool would be replaced and add a history replay.
             flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
-        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
+        coEvery { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } returns
             flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
 
         sendBlankRetryTurns()
 
         coVerify(exactly = 1) { inferenceEngine.generate(any()) }
-        // A low-room pass only withholds the per-send flag: it is not a final retry, so the thinking cuts still apply.
-        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), false) }
-        assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=lowRoom") }, infoLogs.toString())
+        coVerify(exactly = 1) { inferenceEngine.generateWithThinkingBudget(any(), 512, any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED budget=512") }, infoLogs.toString())
         assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
     }
 

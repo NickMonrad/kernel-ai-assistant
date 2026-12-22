@@ -120,6 +120,16 @@ interface InferenceEngine {
         if (debugTraceId == null) generate(userMessage) else generateWithDebugTrace(userMessage, debugTraceId)
 
     /**
+     * [generate] with thinking capped at [thinkingTokenBudget] tokens for this pass (#2884). The conversation is rebuilt with
+     * the cap when it differs from the installed one; the next [generate] rebuilds back. Engines without a cap ignore it.
+     */
+    fun generateWithThinkingBudget(
+        userMessage: String,
+        thinkingTokenBudget: Int,
+        debugTraceId: String? = null,
+    ): Flow<GenerationResult> = generate(userMessage)
+
+    /**
      * DEBUG diagnostic variant of [generate] that correlates app budget estimates with native sends.
      * [debugTraceId] is emitted only in DEBUG builds and must not contain user or model content.
      */

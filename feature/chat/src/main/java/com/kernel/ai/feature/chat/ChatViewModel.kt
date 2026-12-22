@@ -10,6 +10,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.ThinkingChoice
+import com.kernel.ai.core.inference.ThinkingPlan
+import com.kernel.ai.core.inference.chooseThinkingPlan
 import com.kernel.ai.core.inference.ReplayBudgetMode
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.GenerationOutcome
@@ -1761,7 +1764,7 @@ class ChatViewModel @Inject constructor(
         debugGenerationId: String?,
         abortProbe: Boolean,
         continuationProbe: Boolean,
-        thinkingOff: Boolean,
+        thinkingPlan: ThinkingPlan,
         finalRetry: Boolean,
         turnGate: FramedTurnGate?,
     ): Flow<GenerationResult> {
@@ -1770,10 +1773,15 @@ class ChatViewModel @Inject constructor(
         val source = when {
             abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
             continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
-            thinkingOff -> inferenceEngine.generateWithoutThinking(
+            thinkingPlan.choice == ThinkingChoice.OFF -> inferenceEngine.generateWithoutThinking(
                 prompt,
                 debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
                 finalRetry = finalRetry,
+            )
+            thinkingPlan.budgetTokens != null -> inferenceEngine.generateWithThinkingBudget(
+                prompt,
+                thinkingTokenBudget = checkNotNull(thinkingPlan.budgetTokens),
+                debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
             )
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
@@ -1893,21 +1901,30 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * True when a pass sends with thinking off (#2419): the blank-response retry, or a pass with under
-     * THINKING_MIN_HEADROOM_TOKENS of room beyond the reserve. Thinking has no output cap and shares the window with the reply.
+     * The thinking plan for one pass (#2419, #2884): off for the blank-response retry or too little room, capped with a budget
+     * when the window is short, on otherwise. The user's thinking setting is applied by the engine (its conversation has no
+     * thought channel), so it is not re-applied here. Logged per turn with the choice, budget and headroom; no content.
      */
-    private fun thinkingOffForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): Boolean {
+    private fun thinkingPlanForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): ThinkingPlan {
         // The native KV count already holds the fixed prompt and the whole history. Use the larger of it and the estimate,
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
-        val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, usedTokens, promptTokens)
-        if (!blankRetry && !lowRoom) return false
+        val headroom = ContextWindowManager.promptFitHeadroom(activeContextWindowSize, usedTokens, promptTokens)
+        val plan = if (blankRetry || _showThinkingProcess.value) {
+            chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true, blankRetry = blankRetry)
+        } else {
+            ThinkingPlan(ThinkingChoice.ON, null)
+        }
         Log.i(
             "KernelAI",
-            "thinking_off_for_pass reason=${if (blankRetry) "blankResponseRetry" else "lowRoom"} " +
-                "window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens",
+            "thinking_plan choice=${plan.choice} budget=${plan.budgetTokens ?: "none"} headroom=$headroom " +
+                "window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens blank_retry=$blankRetry",
         )
-        return true
+        if (plan.choice == ThinkingChoice.OFF) {
+            val reason = if (blankRetry) "blankResponseRetry" else "lowRoom"
+            Log.i("KernelAI", "thinking_off_for_pass reason=$reason window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens")
+        }
+        return plan
     }
 
     internal fun buildToolUsePrompt(): String {
@@ -5256,20 +5273,21 @@ class ChatViewModel @Inject constructor(
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
             // Thinking has no output cap and shares the window with the visible reply (#2419). Any retry pass in this turn (the
-            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off; so does a
-            // pass with under THINKING_MIN_HEADROOM_TOKENS of room left.
-            val thinkingOffForPass = thinkingOffForPass(
+            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off. A pass with
+            // less room is capped to a budget that fits it, and off only below the minimum budget (#2884).
+            val thinkingPlanForPass = thinkingPlanForPass(
                 blankRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 fixedTokens = passFixedTokens,
                 promptTokens = passPromptTokens,
             )
+            val thinkingOffForPass = thinkingPlanForPass.choice == ThinkingChoice.OFF
             // Built outside this coroutine body, which is at the JVM method-size limit.
             val generation = passGeneration(
                 prompt = currentPrompt,
                 debugGenerationId = debugGenerationId,
                 abortProbe = loadSkillAbortProbe,
                 continuationProbe = loadSkillNativeContinuationProbe,
-                thinkingOff = thinkingOffForPass,
+                thinkingPlan = thinkingPlanForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 turnGate = turnGate,
             )
