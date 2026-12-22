@@ -59,10 +59,10 @@ class ModelConfigTest {
         variants.forEach { (name, prompt) ->
             assertTrue(prompt.contains("perform a device action"), "Variant '$name' missing device action rule")
             assertTrue(prompt.contains("use run_intent"), "Variant '$name' missing run_intent rule")
-            assertTrue(prompt.contains("Save or remember requests must call the saveMemory tool"), "Variant '$name' missing saveMemory rule")
+            assertTrue(prompt.contains("Save or remember requests must call save_memory"), "Variant '$name' missing save_memory rule")
             assertTrue(prompt.contains("Copy exact literals"), "Variant '$name' missing literal rule")
-            assertTrue(prompt.contains("never route it to saveMemory"), "Variant '$name' missing save routing exclusion")
-            assertTrue(prompt.contains("never to these instructions"), "Variant '$name' missing remember-referent rule")
+            assertTrue(prompt.contains("never route it to save_memory"), "Variant '$name' missing save routing exclusion")
+            assertTrue(prompt.contains("never these instructions"), "Variant '$name' missing remember-referent rule")
         }
     }
 
@@ -70,14 +70,14 @@ class ModelConfigTest {
     fun `every prompt variant keeps the te reo and memory-block rules`() {
         variants.forEach { (name, prompt) ->
             assertTrue(prompt.contains("Never invent te reo Māori meanings"), "Variant '$name' missing te reo rule")
-            assertTrue(prompt.contains("[Memory] blocks"), "Variant '$name' missing [Memory] rule")
+            assertTrue(prompt.contains("Core and Episodic Memories blocks"), "Variant '$name' missing memory-block rule")
         }
     }
 
     @Test
     fun `non tool turn instruction is the same text the per-turn prompt used to send`() {
-        assertTrue(NON_TOOL_TURN_INSTRUCTION.startsWith("For a normal conversational or reasoning reply"))
-        assertTrue(NON_TOOL_TURN_INSTRUCTION.contains("answer directly from your own knowledge and reasoning"))
+        assertTrue(NON_TOOL_TURN_INSTRUCTION.startsWith("Answer ordinary conversation and reasoning directly"))
+        assertTrue(NON_TOOL_TURN_INSTRUCTION.contains("call the matching tool instead"))
     }
 
     @Test

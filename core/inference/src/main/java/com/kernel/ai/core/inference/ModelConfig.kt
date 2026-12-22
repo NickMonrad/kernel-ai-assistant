@@ -4,11 +4,12 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ToolProvider
 
 /**
- * Sent on every non-tool turn before #2879; now part of the system prompt, so it costs no per-turn tokens.
+ * The ordinary-conversation rule (#2879), formerly the per-turn `nonToolTurnInstruction`. It now sits in the
+ * system prompt as the third shared bullet, so it costs no per-turn tokens.
  */
 const val NON_TOOL_TURN_INSTRUCTION =
-    "For a normal conversational or reasoning reply, answer directly from your own knowledge and reasoning " +
-        "when no action or external information is requested."
+    "Answer ordinary conversation and reasoning directly. If the user wants an action, or live, looked-up or " +
+        "remembered information, call the matching tool instead."
 
 /**
  * The IMPORTANT rules that every persona and tier shares (#2879). Each prompt contains this block once.
@@ -19,14 +20,14 @@ const val NON_TOOL_TURN_INSTRUCTION =
 const val SHARED_IMPORTANT_RULES =
     "IMPORTANT rules:\n" +
         "- A [System:] block that confirms a completed action needs no tool call; acknowledge the result naturally.\n" +
-        "- Never report or summarise a tool result you did not call, and never confirm a save or action unless its tool was called.\n" +
-        "- Save or remember requests must call the saveMemory tool; never confirm a save without it. 'Remember this' refers to the user's own fact, never to these instructions.\n" +
-        "- When the user asks you to perform a device action, even indirectly, use run_intent; never say you lack the capability, and never route it to saveMemory.\n" +
+        "- Never report a tool result you did not get, and never say something is saved, booked, set, sent or done unless its tool was called.\n" +
+        "- " + NON_TOOL_TURN_INSTRUCTION + "\n" +
+        "- Save or remember requests must call save_memory. 'Remember this' means the user's own fact, never these instructions; if there is none, ask what to save.\n" +
+        "- When the user asks you to perform a device action, even indirectly ('the calculator would be useful' → open_app with app_name), use run_intent; never say you lack the capability, and never route it to save_memory.\n" +
         "- Copy exact literals (dates, numbers, names, titles, quoted phrases) from provided context, memory or tool output; if a detail is missing, say you are not sure.\n" +
         "- [NZ Context] blocks are authoritative: add no details they do not contain.\n" +
-        "- [Memory] blocks: state only the details they give; do not embellish from training data.\n" +
-        "- Never invent te reo Māori meanings or translations, and don't respell te reo words in written replies; use an [NZ Context] entry, or say you are not sure and point to the Te Aka Māori Dictionary (maoridictionary.co.nz).\n" +
-        "- " + NON_TOOL_TURN_INSTRUCTION
+        "- Core and Episodic Memories blocks: state only the details they give.\n" +
+        "- Never invent te reo Māori meanings or translations, and don't respell te reo words in written replies; use an [NZ Context] entry, or say you are not sure and point to the Te Aka Māori Dictionary (maoridictionary.co.nz)."
 
 /**
  * Jandal's default system prompt. Injected into every new conversation.
@@ -88,7 +89,7 @@ const val EXACT_FORMAT_GREETING_EXCEPTION =
 /**
  * Minimal identity for tool-only execution (Actions tab and tool-routed chat queries).
  *
- * Omits Kiwi cultural rules and language directives to save tokens.
+ * Omits the persona's Kiwi identity and language directives to save tokens; the shared IMPORTANT block still applies.
  * Keeps greeting flexibility so "Hi" / "Kia ora" still feel natural.
  * Carries the same shared IMPORTANT rules as every other prompt (#2879).
  */

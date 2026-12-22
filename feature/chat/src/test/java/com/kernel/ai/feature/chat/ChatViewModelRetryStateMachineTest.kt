@@ -53,11 +53,9 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
-import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkConstructor
-import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -218,7 +216,6 @@ class ChatViewModelRetryStateMachineTest {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
         unmockkConstructor(ContextWindowManager::class)
-        unmockkObject(KernelAIToolSet.Companion)
     }
 
     // -----------------------------------------------------------------------
@@ -2820,12 +2817,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `blank retry sent beside the replayed history on a long message, without a zero-history shrink`() = runTest(dispatcher) {
+    fun `blank retry on a near-full window shrinks history to zero before refusing`() = runTest(dispatcher) {
         // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
         setUpBlankRetryScenario()
-        // The fixed-prompt fallback sizes the native declarations, not the skill listing (#2879).
-        mockkObject(KernelAIToolSet.Companion)
-        every { KernelAIToolSet.nativeDeclarationText() } returns "d".repeat(9_400)
         coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(
                 id = "m1",
@@ -2852,19 +2846,13 @@ class ChatViewModelRetryStateMachineTest {
         val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
-        viewModel.onInputChanged("Please explain this text " + "w ".repeat(2600))
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(6_250))
         viewModel.sendMessage()
         advanceUntilIdle()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        // #2879: the smaller fixed prompt leaves room for one replayed turn, so the retry is sent without the zero-history
-        // shrink. The shrink path has no scenario here now; see the PR for the open gap.
         assertTrue(
-            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetry") },
-            infoLogs.toString(),
-        )
-        assertFalse(
-            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetryShrink") },
+            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetryShrink") && it.contains("kept=0") },
             infoLogs.toString(),
         )
         assertTrue(savedContents.last().contains("Here is the explanation."), savedContents.last())

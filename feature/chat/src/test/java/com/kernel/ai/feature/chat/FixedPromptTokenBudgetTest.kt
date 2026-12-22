@@ -67,13 +67,48 @@ class FixedPromptTokenBudgetTest {
     }
 
     @Test
-    fun `measured declaration cost is followed even when below the fallback`() {
+    fun `measured estimate never undercuts fallback declaration estimate`() {
         assertEquals(
-            2_410,
+            2_900,
             FixedPromptTokenBudget.estimateFixedPromptTokens(
                 systemPromptTokens = 2_400,
                 measuredToolDeclarationTokens = 10,
                 fallbackToolDeclarationTokens = 500,
+            ),
+        )
+    }
+
+    @Test
+    fun `seven thousand characters of replayed history cannot shrink the fixed estimate below the fallback`() {
+        // The calibration subtracts the replayed history at chars/3, so the measured declarations can be tiny.
+        val systemPromptTokens = 440 + 7_000 / 3
+        val fallback = FixedPromptTokenBudget.fallbackDeclarationTokens("d".repeat(5_600))
+        assertEquals(
+            systemPromptTokens + fallback,
+            FixedPromptTokenBudget.estimateFixedPromptTokens(
+                systemPromptTokens = systemPromptTokens,
+                measuredToolDeclarationTokens = 128,
+                fallbackToolDeclarationTokens = fallback,
+            ),
+        )
+    }
+
+    @Test
+    fun `six thousand character first message keeps the fallback as the floor of the estimate`() {
+        val calibration = FixedPromptTokenBudget.calibratedToolDeclarationTokens(
+            result = GenerationResult.Complete(durationMs = 1L, prefillTokenCount = 2_600),
+            systemPromptTokens = 440,
+            requestPromptTokens = 6_000 / 3,
+            turnInvolvedToolCallOrContinuation = false,
+        )
+        val fallback = FixedPromptTokenBudget.fallbackDeclarationTokens("d".repeat(5_600))
+        assertEquals(160, calibration)
+        assertEquals(
+            440 + fallback,
+            FixedPromptTokenBudget.estimateFixedPromptTokens(
+                systemPromptTokens = 440,
+                measuredToolDeclarationTokens = calibration,
+                fallbackToolDeclarationTokens = fallback,
             ),
         )
     }
@@ -103,8 +138,9 @@ class FixedPromptTokenBudgetTest {
     }
 
     @Test
-    fun `fallback declaration estimate uses the measured Gemma ratio, not chars over three`() {
+    fun `fallback declaration estimate uses the Gemma ratio plus schema overhead, not chars over three`() {
         assertEquals(0, FixedPromptTokenBudget.fallbackDeclarationTokens(""))
-        assertEquals(450, FixedPromptTokenBudget.fallbackDeclarationTokens("x".repeat(2_025)))
+        // 2,025 chars at 4.5 per token is 450, plus 350 for the schema and template.
+        assertEquals(800, FixedPromptTokenBudget.fallbackDeclarationTokens("x".repeat(2_025)))
     }
 }

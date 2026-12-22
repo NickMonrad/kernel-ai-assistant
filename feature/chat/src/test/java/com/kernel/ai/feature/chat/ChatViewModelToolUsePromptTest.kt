@@ -214,7 +214,7 @@ class ChatViewModelToolUsePromptTest {
     @Test
     fun `buildToolUsePrompt keeps device actions off informational and memory tools`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("get_system_info") && p.contains("query_wikipedia") && p.contains("saveMemory"),
+        assertTrue(p.contains("get_system_info") && p.contains("query_wikipedia") && p.contains("save_memory"),
             "Missing info and memory tool exclusion for device actions\n$p")
     }
 
@@ -246,7 +246,7 @@ class ChatViewModelToolUsePromptTest {
     @Test
     fun `buildToolUsePrompt keeps media playback rule`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("run_intent's media intents") && p.contains("Do NOT give lyrics"), "Missing media rule\n$p")
+        assertTrue(p.contains("use run_intent (play_media") && p.contains("Do NOT give lyrics"), "Missing media rule\n$p")
     }
 
     @Test
@@ -260,8 +260,8 @@ class ChatViewModelToolUsePromptTest {
     @Test
     fun `calendar narrowing and keep rule are in the native declaration text once`() {
         val declarations = KernelAIToolSet.nativeDeclarationText()
-        assertEquals(1, Regex("Date/time words alone are not a calendar request").findAll(declarations).count(), declarations)
-        assertEquals(1, Regex("'keep Friday free' reserves time").findAll(declarations).count(), declarations)
+        assertEquals(1, Regex("Reserving, blocking, booking or scheduling time").findAll(declarations).count(), declarations)
+        assertEquals(1, Regex("'keep Friday free'\\) is create_calendar_event").findAll(declarations).count(), declarations)
         assertTrue(declarations.contains("create_calendar_event"), "Calendar recipe must stay in @ToolParam")
     }
 

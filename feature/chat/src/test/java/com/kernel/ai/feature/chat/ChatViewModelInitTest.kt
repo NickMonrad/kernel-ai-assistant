@@ -1305,8 +1305,9 @@ class ChatViewModelInitTest {
         viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
         viewModel.sendMessage()
         advanceUntilIdle()
-        // Sized for the #2879 fixed prompt (about 700 tokens smaller): the replay must still exceed the TRIGGER budget.
-        reply = "word ".repeat(480)
+        // #2879: the measured tool cost now sits in the fixed prompt, so the replayed history needs less filler to fit;
+        // the native count (6000) still drives the reset.
+        reply = "word ".repeat(400)
         for (city in listOf("Lyon", "Paris", "Nice")) {
             viewModel.onInputChanged("Tell me a short fact about $city.")
             viewModel.sendMessage()
@@ -1358,8 +1359,9 @@ class ChatViewModelInitTest {
         viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
         viewModel.sendMessage()
         advanceUntilIdle()
-        // Sized for the #2879 fixed prompt (about 700 tokens smaller): the replay must still exceed the TRIGGER budget.
-        reply = "word ".repeat(480)
+        // #2879: the measured tool cost now sits in the fixed prompt, so the replayed history needs less filler to fit;
+        // the native count (6000) still drives the reset.
+        reply = "word ".repeat(400)
         for (city in listOf("Lyon", "Paris")) {
             viewModel.onInputChanged("Tell me a short fact about $city.")
             viewModel.sendMessage()

@@ -811,7 +811,7 @@ class KernelAIToolSet @Inject constructor(
     // Gateway tools — each delegates to the matching Skill.execute()
     // -------------------------------------------------------------------------
 
-    @Tool(description = "Loads instructions, sized to the available context, for a gateway skill (meal_planner, run_js, run_intent). Load it when parameters or gateway-specific rules are unclear. For run_intent, a successful load_skill MUST be followed by run_intent for the original request before any final reply; for other gateway skills, follow their returned instructions.")
+    @Tool(description = "Loads instructions, sized to the available context, for a gateway skill (meal_planner, run_js, run_intent). Load it when parameters or gateway-specific rules are unclear. For run_intent, a successful load_skill MUST be followed by run_intent for the original request before any final reply.")
     fun loadSkill(
         @ToolParam(description = "The gateway skill name to load, such as run_intent.") skillName: String,
     ): Map<String, String> {
@@ -886,9 +886,9 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
-    @Tool(description = "Execute supported native Android actions such as alarms, calendar, media, navigation, contacts, and system toggles, plus list/note operations. Call run_intent directly when the action is clear. Date/time words alone are not a calendar request; alarms, timers, reminders and date/time queries keep their own intents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
+    @Tool(description = "Execute supported native Android actions such as alarms, calendar, media, navigation, contacts, and system toggles, plus list/note operations. Call run_intent directly when the action is clear. Reserving, blocking, booking or scheduling time ('keep Friday free') is create_calendar_event; date/time words alone are not. Alarms, timers, reminders and date/time queries keep their own intents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
     fun runIntent(
-        @ToolParam(description = "The model-callable intent identifier; use its exact catalogue spelling (unique case/separator variants are normalized).") intentName: String,
+        @ToolParam(description = "The model-callable intent identifier; use its exact catalogue spelling.") intentName: String,
         @ToolParam(description = "A valid JSON object encoded as a string; do not send CSV or separate fields. For get_date_diff: ${RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP}. For bulk_add_to_list, use items as one JSON array of strings and pass the requested list_name. For create_calendar_event use title, date (pass relative dates as-is like \"next friday\"), time (HH:MM 24h; a bare hour with no colon is 1 to 7 pm, 8 to 11 am, 12 noon, unless the user wrote am or pm after it), duration_minutes (integer minutes from start to end). For other intents, pass required fields directly.") parameters: String,
     ): Map<String, String> {
         val resolvedIntentName = resolveRunIntentName(intentName)
@@ -1057,7 +1057,7 @@ class KernelAIToolSet @Inject constructor(
 
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")
     fun runJs(
-        @ToolParam(description = "A JSON object with skill_name (the JS skill to run) and data (a JSON object with the skill's parameters). Call loadSkill to learn the exact format.") parameters: String,
+        @ToolParam(description = "A JSON object with skill_name (the JS skill to run) and data (a JSON object with the skill's parameters).") parameters: String,
     ): Map<String, String> {
         val request = parameters
         val arguments = if (localDiagnosticCaptureEnabled) mapOf("parameters" to parameters) else null
@@ -1087,11 +1087,11 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Convert an amount between currencies using latest ECB-backed exchange rates. Use for any currency conversion like 'how much is 100 AUD in INR' or 'convert 50 USD to NZD'. NOT for unit conversion (use runIntent with convert_units for that).")
+    @Tool(description = "Convert an amount between currencies using latest ECB-backed exchange rates. Use for any currency conversion. NOT for unit conversion (use runIntent with convert_units for that).")
     fun convertCurrency(
         @ToolParam(description = "The amount to convert, as a number (e.g. '100', '50.75')") amount: String,
         @ToolParam(description = "Source currency code or full name (e.g. 'AUD', 'USD', 'Australian dollars')") fromCurrency: String,
-        @ToolParam(description = "Target currency code or full name (e.g. 'INR', 'NZD', 'Indian rupees')") toCurrency: String,
+        @ToolParam(description = "Target currency code or full name.") toCurrency: String,
     ): Map<String, String> {
         val request =
             """{"amount":"$amount","from_currency":"$fromCurrency","to_currency":"$toCurrency"}"""
@@ -1118,7 +1118,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Get current weather or a forecast. forecastDays counts from today: 1 = today only, 2 = today and tomorrow. For tomorrow questions pass forecastDays=2. ONLY for weather queries. NOT for date, time, or general knowledge.")
+    @Tool(description = "Get current weather or a forecast. ONLY for weather queries. NOT for date, time, or general knowledge.")
     fun getWeather(
         @ToolParam(description = "Optional location/city name. Leave blank for device GPS location.") location: String,
         @ToolParam(description = "Forecast days starting today (1-7; use 2 for tomorrow). Omit or pass 0 for current conditions only.") forecastDays: String,
@@ -1168,7 +1168,7 @@ class KernelAIToolSet @Inject constructor(
 
     @Tool(description = "Look up a named person, place, organisation, event, or other encyclopedia topic on Wikipedia. Use ONLY for explicit Wikipedia searches or fact lookups about a specific named entity. NOT for unit, measurement, or cooking conversions (cups, grams, ml, tbsp), arithmetic, weather, date/time, definitions, or how-to questions — answer those directly without a tool.")
     fun queryWikipedia(
-        @ToolParam(description = "The topic, entity, or article title to look up on Wikipedia.") query: String,
+        @ToolParam(description = "Topic or article title.") query: String,
     ): Map<String, String> {
         val request = """{"query":"${query.replace("\"", "\\\"").take(200)}"}"""
         val arguments = if (localDiagnosticCaptureEnabled) mapOf("query" to query) else null
@@ -1202,9 +1202,9 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those; 'keep Friday free' reserves time, it is not a fact to save. Dictated items (\"apples, bread, eggs\") go to runIntent bulk_add_to_list.")
+    @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those. Dictated items (\"apples, bread, eggs\") go to runIntent bulk_add_to_list.")
     fun saveMemory(
-        @ToolParam(description = "The exact fact or preference to save, verbatim as the user stated it.") content: String,
+        @ToolParam(description = "The exact fact or preference, in the third person with the user's name if known ('Nick is vegetarian').") content: String,
     ): Map<String, String> {
         val request = """{"content":"${content.replace("\"", "\\\"").take(200)}"}"""
         val arguments = if (localDiagnosticCaptureEnabled) mapOf("content" to content) else null
