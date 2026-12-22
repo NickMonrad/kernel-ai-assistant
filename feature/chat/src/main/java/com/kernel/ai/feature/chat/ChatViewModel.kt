@@ -101,6 +101,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
@@ -7012,10 +7013,19 @@ class ChatViewModel @Inject constructor(
             return LockedActionPolicy.isNo(text)
         }
         val heldSkill = skillRegistry.get(confirmed.skillName)
-        val held = if (heldSkill == null) {
+        val first = if (heldSkill == null) {
             SkillResult.Failure(confirmed.skillName, LockedActionReplies.FAILED)
         } else {
             SkillOutcomeEvents.execute(heldSkill, confirmed)
+        }
+        // #2980: the yes ran a call whose contact is close, so the skill asks "Did you mean ...?". On a locked phone the
+        // bound call goes back through the gate instead: a fresh turn (its one-action flag reset first), then the gate asks
+        // "Call Mary Smith? Say yes to call." with its own hold. A second yes dials the bound contact by id.
+        val held = if (first is SkillResult.SlotQuestion && first.request.missingSlot.name == CONTACT_CHOICE_SLOT && heldSkill != null) {
+            LockedActionGate.beginTurn(convId)
+            SkillOutcomeEvents.execute(heldSkill, first.request.existingParams, IntentRoute.OTHER)
+        } else {
+            first
         }
         val reply = when (held) {
             is SkillResult.DirectReply -> held.content

@@ -39,6 +39,7 @@ import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.PlaceSuggestion
 import com.kernel.ai.core.skills.intent.lookupMissQuestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
@@ -417,5 +418,47 @@ class ChatContactChoiceTest {
         val last = smsRuns.last()
         assertEquals("Tom Hale", last.arguments["contact"])
         assertNull(last.arguments[CONTACT_CHOICE_ID])
+    }
+
+    // ── #2980: a locked phone. The gate holds the action; the name is said only when the setting allows it. ──
+
+    @AfterEach
+    fun resetLockGate() {
+        LockedActionGate.install(locked = { false }, optIn = { false })
+    }
+
+    @Test
+    fun `locked with the setting off gives no name and runs nothing`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { true }, optIn = { false })
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        assertEquals(0, smsRuns.size)
+        assertTrue(!vm.getConversationAsText().contains("Did you mean"), vm.getConversationAsText())
+    }
+
+    @Test
+    fun `locked with the setting on, a close match asks again through the gate, and a second yes dials the bound id`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { true }, optIn = { true })
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+        assertEquals(0, smsRuns.size)
+
+        send(vm, "yes")
+        advanceUntilIdle()
+        // The yes ran the said name once (the skill answered with the question); nothing is sent yet.
+        assertEquals(1, smsRuns.size)
+        assertTrue(vm.getConversationAsText().contains("Text Mary Smith"), vm.getConversationAsText())
+
+        send(vm, "yes")
+        advanceUntilIdle()
+        assertEquals(listOf<Any?>("7"), smsRuns.drop(1).map { it.arguments[CONTACT_CHOICE_ID] })
     }
 }
