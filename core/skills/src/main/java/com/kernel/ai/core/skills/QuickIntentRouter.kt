@@ -221,6 +221,10 @@ class QuickIntentRouter(
         ) : RouteResult() {
             data class Clause(val text: String, val result: RouteResult)
 
+            /** The whole reply, when nothing runs and the model has nothing to answer ("Cancel my alarm. No, don't.", #3007). */
+            val replyOnly: String?
+                get() = if (clauses.isEmpty() && handOff == null) skipped.joinToString(" ") { wontLine(it) } else null
+
             init {
                 require(clauses.size <= MAX_CLAUSES) { "a joined request has at most $MAX_CLAUSES clauses" }
                 require(clauses.size >= 2 || skipped.isNotEmpty() || (clauses.size == 1 && handOff != null)) {
@@ -6084,8 +6088,12 @@ class QuickIntentRouter(
         // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
         // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
-        return answerBesideRemember(input, routeTurn(input))
+        val routed = answerBesideRemember(input, routeTurn(input))
+        return if (frameBypass()) routed else commandTakeBack.apply(input, routed)
     }
+
+    /** #3007: "Delete all my alarms. No, don't." runs nothing. */
+    private val commandTakeBack = CommandTakeBack(::routeTurn)
 
     /**
      * #2956: "remember X. <something else>" (typed or punctuated speech). [route] is the result without this step; what it saves
@@ -7905,6 +7913,7 @@ class QuickIntentRouter(
          * (owner, 18 Dec 2026, PR #2730 review.)
          */
         fun wontLine(skippedClause: String): String {
+            if (skippedClause == NOTHING_DONE_REPLY) return skippedClause
             val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
             // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
             val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()
@@ -7928,6 +7937,9 @@ class QuickIntentRouter(
 
         /** The dropped part of a turn that took its save back (#2956). [wontLine] makes it "I won't save that." */
         private const val TAKEN_BACK = "don't save that"
+
+        /** The reply when every command of the turn was taken back (#3007). */
+        const val NOTHING_DONE_REPLY = "OK, I haven't done anything."
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""

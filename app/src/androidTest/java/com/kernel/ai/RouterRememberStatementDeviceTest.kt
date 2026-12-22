@@ -77,6 +77,21 @@ class RouterRememberStatementDeviceTest {
         }
     }
 
+    /** #3007: the take-back patterns for a command under ICU. Routes only, nothing runs. */
+    @Test
+    fun aTakenBackCommandRunsNothing() {
+        listOf(
+            "Delete all my alarms. No, don't.", "Delete all my alarms. Actually, don\u2019t.", "Delete all my alarms. Don't.",
+            "Cancel the timer. Cancel that.", "Turn on the torch. Wait, no.", "Turn on the torch. No, wait, don't.",
+            "Delete all my alarms. No, don't delete them.", "Text Sarah I'm late. No, don't send it.", "delete all my alarms no don't",
+        ).forEach { assertEquals(it, "OK, I haven't done anything.", (router.route(it) as? RouteResult.Clauses)?.replyOnly) }
+        val help = router.route("Cancel my alarm. No, don't, I've fallen.") as RouteResult.Clauses
+        assertEquals("I've fallen.", help.handOff?.handOff)
+        val other = router.route("Cancel my alarm. Don't turn on the torch.") as RouteResult.Clauses
+        assertEquals("cancel_alarm", (other.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        assertTrue(router.route("cancel the alarm called never mind").let { (it as? RouteResult.Clauses)?.replyOnly } == null)
+    }
+
     @Test
     fun aSentenceAboutTheThingInTheFactKeepsTheSave() {
         assertEquals("the milk is off", saveContent(router.route("Remember the milk is off. Please don't keep it.")))

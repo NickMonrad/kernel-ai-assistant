@@ -56,8 +56,15 @@ class VoiceCommandHandler @Inject constructor(
             }
             // A joined request (Clauses) is not produced until a2.2; it opens chat like a fall-through.
             is QuickIntentRouter.RouteResult.Clauses, is QuickIntentRouter.RouteResult.FallThrough -> {
-                Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
-                navigator.navigateToChat(context, transcript)
+                val reply = (result as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
+                if (reply != null) {
+                    // #3007: the command was taken back. Nothing runs and no chat opens.
+                    quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
+                    voiceOutputController.speak(VoiceSpeakRequest(reply))
+                } else {
+                    Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
+                    navigator.navigateToChat(context, transcript)
+                }
             }
         }
     }

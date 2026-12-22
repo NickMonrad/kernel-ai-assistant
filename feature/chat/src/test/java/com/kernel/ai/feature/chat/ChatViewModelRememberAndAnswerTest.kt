@@ -289,6 +289,33 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3007 */
+    @Test
+    fun `a command that is taken back runs no skill and starts no model turn, typed or spoken`() = runTest(dispatcher) {
+        model(advice)
+        for (said in listOf("Delete all my alarms. No, don't.", "Call Mum. Never mind.", "Turn on the torch. Scrap that.", "delete all my alarms no don't")) {
+            for (voice in listOf(false, true)) {
+                shown.clear()
+                spoken.clear()
+                send(said, voice)
+                assertEquals(listOf("OK, I haven't done anything."), shown, said)
+                assertEquals(if (voice) listOf("OK, I haven't done anything.") else emptyList<String>(), spoken, said)
+            }
+        }
+        verify(exactly = 0) { skillRegistry.get(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3007 */
+    @Test
+    fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
+        model(advice)
+        send("Delete all my alarms. No, don't. I've fallen.")
+        assertEquals(advice, shown.last())
+        assertTrue(shown.any { "I won't delete all your alarms." in it }, "$shown")
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
     @Test
     fun `a take-back with a call for help is answered, and nothing is stored`() = runTest(dispatcher) {
         model(advice)

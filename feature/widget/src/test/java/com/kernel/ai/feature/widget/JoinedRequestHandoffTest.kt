@@ -51,4 +51,27 @@ class JoinedRequestHandoffTest {
         coVerify(exactly = 1) { navigator.navigateToChat(context, input) }
         coVerify(exactly = 0) { skillRegistry.get(any()) }
     }
+
+    @Test
+    fun `a command that is taken back runs nothing and is answered in place (#3007)`() = runTest {
+        val navigator = mockk<WidgetNavigator>(relaxed = true)
+        val skillRegistry = mockk<SkillRegistry>(relaxed = true)
+        val voiceOutput = mockk<VoiceOutputController>(relaxed = true)
+        val quickActionDao = mockk<QuickActionDao>(relaxed = true)
+        val handler = VoiceCommandHandler(
+            quickIntentRouter = QuickIntentRouter(),
+            skillRegistry = skillRegistry,
+            voiceOutputController = voiceOutput,
+            quickActionDao = quickActionDao,
+            navigator = navigator,
+            placeQuestionOffers = PlaceQuestionOffers(),
+        )
+
+        handler.handle("Delete all my alarms. No, don't.", mockk<Context>(relaxed = true))
+
+        coVerify(exactly = 1) { voiceOutput.speak(match { it.text == "OK, I haven't done anything." }) }
+        coVerify(exactly = 1) { quickActionDao.insert(match { it.resultText == "OK, I haven't done anything." }) }
+        coVerify(exactly = 0) { navigator.navigateToChat(any(), any()) }
+        coVerify(exactly = 0) { skillRegistry.get(any()) }
+    }
 }
