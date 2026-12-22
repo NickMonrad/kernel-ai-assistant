@@ -107,4 +107,56 @@ class SlotContactChoiceTest {
             com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
         }
     }
+
+    /** Review r2 M5: the question's age comes from a monotonic clock, so the wall clock cannot change it. */
+    private fun monotonicPending(wallAsked: LocalDateTime, askedNanos: Long): PendingSlotRequest = PendingSlotRequest(
+        intentName = "make_call",
+        existingParams = mapOf(
+            "contact" to "Mark Smith",
+            CONTACT_CHOICE_ID to "7",
+            CONTACT_CHOICE_NAME to "Mary Smith",
+            CONTACT_CHOICE_ASKED_AT to wallAsked.toString(),
+            CONTACT_CHOICE_ASKED_NANOS to askedNanos.toString(),
+        ),
+        missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "Did you mean {contact_choice_name}?"),
+    )
+
+    @Test
+    fun `a wall clock set back does not end a question still inside two minutes (review r2 M5)`() {
+        val saved = ContactChoiceResolver.monotonicNanos
+        try {
+            ContactChoiceResolver.monotonicNanos = { 60_000_000_000L }
+            val pending = monotonicPending(asked, askedNanos = 0L)
+            val step = ContactChoiceResolver.step(pending, "yes", SlotValidationRegistry(), asked.minusHours(1))
+            assertInstanceOf(ContactChoiceStep.Dial::class.java, step)
+        } finally {
+            ContactChoiceResolver.monotonicNanos = saved
+        }
+    }
+
+    @Test
+    fun `a wall clock jumped forward does not end a question still inside two minutes (review r2 M5)`() {
+        val saved = ContactChoiceResolver.monotonicNanos
+        try {
+            ContactChoiceResolver.monotonicNanos = { 60_000_000_000L }
+            val pending = monotonicPending(asked, askedNanos = 0L)
+            val step = ContactChoiceResolver.step(pending, "yes", SlotValidationRegistry(), asked.plusMinutes(10))
+            assertInstanceOf(ContactChoiceStep.Dial::class.java, step)
+        } finally {
+            ContactChoiceResolver.monotonicNanos = saved
+        }
+    }
+
+    @Test
+    fun `three minutes of monotonic time expire the question even when the wall clock says one (review r2 M5)`() {
+        val saved = ContactChoiceResolver.monotonicNanos
+        try {
+            ContactChoiceResolver.monotonicNanos = { 180_000_000_000L }
+            val pending = monotonicPending(asked, askedNanos = 0L)
+            val step = ContactChoiceResolver.step(pending, "yes", SlotValidationRegistry(), asked.plusMinutes(1))
+            assertInstanceOf(ContactChoiceStep.Reask::class.java, step)
+        } finally {
+            ContactChoiceResolver.monotonicNanos = saved
+        }
+    }
 }

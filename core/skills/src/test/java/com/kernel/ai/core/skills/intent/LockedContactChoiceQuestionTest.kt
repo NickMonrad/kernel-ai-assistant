@@ -6,6 +6,8 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 
 /** The held question on a locked phone names the bound contact after a did-you-mean yes (#2980). */
@@ -33,6 +35,7 @@ class LockedContactChoiceQuestionTest {
     @org.junit.jupiter.api.AfterEach
     fun resetGate() {
         LockedActionGate.cancelPending()
+        LockedActionGate.beginTurn(null)
         LockedActionGate.install(locked = { false }, optIn = { false })
     }
 
@@ -64,5 +67,23 @@ class LockedContactChoiceQuestionTest {
         )
         val failure = org.junit.jupiter.api.Assertions.assertInstanceOf(SkillResult.Failure::class.java, result)
         assertEquals("Call Mark Smith? Say yes to call.", failure.error)
+    }
+
+    @Test
+    fun `a locked model call never holds a choice id, so a yes cannot reach Tom Hale by it (review r2 H6)`() {
+        LockedActionGate.cancelPending()
+        LockedActionGate.beginTurn("h6")
+        LockedActionGate.install(locked = { true }, optIn = { true })
+        LockedActionGate.check(
+            SkillCall(
+                skillName = "make_call",
+                arguments = mapOf("contact" to "Mary Smith", CONTACT_CHOICE_ID to "2", CONTACT_CHOICE_NAME to "Mary Smith"),
+                route = IntentRoute.LLM_TOOL,
+            ),
+        )
+        val held = LockedActionGate.takeConfirmed("yes", "h6", LockedActionGate.askedHoldId())
+        assertNotNull(held)
+        assertFalse(held!!.arguments.containsKey(CONTACT_CHOICE_ID), held.arguments.toString())
+        assertFalse(held.arguments.containsKey(CONTACT_CHOICE_NAME), held.arguments.toString())
     }
 }

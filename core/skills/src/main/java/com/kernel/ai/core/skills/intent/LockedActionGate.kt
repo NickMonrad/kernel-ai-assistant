@@ -389,10 +389,23 @@ object LockedActionGate {
      * passes [voiceHandoffQuery] (its own text): a HIGH call it makes is then held for the chat it hands over to, which
      * asks the question and takes the spoken answer (see [adoptHandoff]). Other callers outside chat get [LockedActionReplies.OPEN_CHAT].
      */
-    fun check(call: SkillCall, outsideChat: Boolean = false, voiceHandoffQuery: String? = null): SkillResult? {
+    fun check(
+        incoming: SkillCall,
+        outsideChat: Boolean = false,
+        voiceHandoffQuery: String? = null,
+        /** The lock state the caller read once (review r2 H2). Null reads the device now. */
+        lockedNowOverride: Boolean? = null,
+    ): SkillResult? {
+        // Review r2 H6: a model call never carries a did-you-mean choice; only our own question sets one, so these are
+        // stripped before the gate holds the call, paired or not.
+        val call = if (incoming.route == IntentRoute.LLM_TOOL) {
+            incoming.copy(arguments = incoming.arguments - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME)
+        } else {
+            incoming
+        }
         val intent = intentNameOf(call)
         val risk = riskOf(call, intent)
-        val locked = lockedNow()
+        val locked = lockedNowOverride ?: lockedNow()
         val raw = LockedActionPolicy.decide(
             intentName = intent,
             risk = risk,

@@ -564,4 +564,195 @@ class ChatContactChoiceTest {
         // The question ran the said name once; the later yes found no open question, so nothing was dialled.
         assertEquals(1, smsRuns.size)
     }
+
+    /** The lock state the gate reads; the H2 tests change it between turns. */
+    private var phoneLocked = false
+
+    /**
+     * A real RunIntentSkill over a stubbed NativeIntentHandler. The said name asks "Did you mean Mary Smith?" (the
+     * handler's question shape: no intent_name in its params). A call with the bound id 7 reaches Mary.
+     */
+    private fun stubRealRunIntentOverHandler(handlerCalls: MutableList<Map<String, String>>) {
+        val handler = mockk<com.kernel.ai.core.skills.natives.NativeIntentHandler>()
+        coEvery { handler.handle(any(), any(), any()) } answers {
+            val params = secondArg<Map<String, String>>()
+            handlerCalls += params
+            when {
+                params[CONTACT_CHOICE_ID] == "7" -> SkillResult.DirectReply("Done for Mary Smith.")
+                params[CONTACT_CHOICE_ID] == null && params["contact"] == "Mark Smith" -> SkillResult.SlotQuestion(
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        intentName = firstArg<String>(),
+                        existingParams = params + mapOf(CONTACT_CHOICE_ID to "7", CONTACT_CHOICE_NAME to "Mary Smith"),
+                        missingSlot = com.kernel.ai.core.skills.slot.SlotSpec(
+                            name = CONTACT_CHOICE_SLOT,
+                            promptTemplate = "Did you mean {$CONTACT_CHOICE_NAME}?",
+                        ),
+                    ),
+                )
+                else -> SkillResult.Failure("run_intent", "unexpected call")
+            }
+        }
+        // Production reaches make_call and send_sms only through run_intent; the relaxed registry must not answer for them.
+        every { skillRegistry.get(any()) } returns null
+        every { skillRegistry.get("run_intent") } returns com.kernel.ai.core.skills.RunIntentSkill(handler)
+        router = spyk(QuickIntentRouter())
+        every { router.route(H2_PHRASE) } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(
+                intentName = "run_intent",
+                params = mapOf("intent_name" to h2Intent, "contact" to "Mark Smith") + h2Extra,
+            ),
+        )
+    }
+
+    private var h2Phrase = ""
+    private var h2Intent = ""
+    private var h2Extra: Map<String, String> = emptyMap()
+    private val H2_PHRASE: String get() = h2Phrase
+
+    /**
+     * Runs one lock scenario. [between] sets the phone state before each reply: [steps] are the replies, in order.
+     * Whatever the lock state, the first yes never reaches Mary, and Mary is reached exactly once, by the last yes.
+     */
+    private fun runLockScenario(
+        phrase: String,
+        intent: String,
+        extra: Map<String, String>,
+        lockedAtStart: Boolean,
+        between: (step: Int) -> Unit,
+        steps: List<String>,
+    ) = runTest(dispatcher) {
+        LockedActionGate.cancelPending()
+        LockedActionGate.beginTurn("h2")
+        h2Phrase = phrase; h2Intent = intent; h2Extra = extra
+        phoneLocked = lockedAtStart
+        LockedActionGate.install(locked = { phoneLocked }, optIn = { true })
+        val calls = mutableListOf<Map<String, String>>()
+        stubRealRunIntentOverHandler(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, phrase)
+        advanceUntilIdle()
+        steps.forEachIndexed { i, text ->
+            between(i)
+            send(vm, text)
+            advanceUntilIdle()
+            if (i == 0) {
+                assertFalse(vm.getConversationAsText().contains("Done for Mary Smith."), "the first yes dialled Mary")
+            }
+        }
+        assertTrue(vm.getConversationAsText().contains("Done for Mary Smith."), vm.getConversationAsText())
+        assertEquals(1, calls.count { it[CONTACT_CHOICE_ID] == "7" })
+        LockedActionGate.install(locked = { false }, optIn = { false })
+    }
+
+    // H2 scenario 1: locked all the way. The re-run is held, and the second yes is the one that dials Mary.
+    @Test fun `H2 locked all the way asks about Mary before calling, for a call`() = runLockScenario(
+        "call Mark Smith", "make_call", emptyMap(), lockedAtStart = true, between = { _ -> },
+        steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 locked all the way asks about Mary before texting, for a text`() = runLockScenario(
+        "text Mark Smith hi", "send_sms", mapOf("message" to "hi"), lockedAtStart = true, between = { _ -> },
+        steps = listOf("yes", "yes"),
+    )
+
+    // H2 scenario 2: unlocked before the first yes. The re-run opens the normal did-you-mean question; only its yes calls.
+    @Test fun `H2 unlocked before the first yes asks Did you mean Mary, for a call`() = runLockScenario(
+        "call Mark Smith", "make_call", emptyMap(), lockedAtStart = true, between = { i -> if (i == 0) phoneLocked = false },
+        steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 unlocked before the first yes asks Did you mean Mary, for a text`() = runLockScenario(
+        "text Mark Smith hi", "send_sms", mapOf("message" to "hi"), lockedAtStart = true, between = { i -> if (i == 0) phoneLocked = false },
+        steps = listOf("yes", "yes"),
+    )
+
+    // H2 scenario 3: unlocked between the first and second yes. The held yes named Mary, so the call runs.
+    @Test fun `H2 unlocked between the first and second yes dials Mary, for a call`() = runLockScenario(
+        "call Mark Smith", "make_call", emptyMap(), lockedAtStart = true, between = { i -> if (i == 1) phoneLocked = false },
+        steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 unlocked between the first and second yes dials Mary, for a text`() = runLockScenario(
+        "text Mark Smith hi", "send_sms", mapOf("message" to "hi"), lockedAtStart = true, between = { i -> if (i == 1) phoneLocked = false },
+        steps = listOf("yes", "yes"),
+    )
+
+    // H2 scenario 4: locked again before the last yes. The completed did-you-mean yes is held by the gate for Mary.
+    @Test fun `H2 locked again before the last yes is held for Mary, for a call`() = runLockScenario(
+        "call Mark Smith", "make_call", emptyMap(), lockedAtStart = false, between = { i -> if (i == 0) phoneLocked = true },
+        steps = listOf("yes", "yes"),
+    )
+    @Test fun `H2 locked again before the last yes is held for Mary, for a text`() = runLockScenario(
+        "text Mark Smith hi", "send_sms", mapOf("message" to "hi"), lockedAtStart = false, between = { i -> if (i == 0) phoneLocked = true },
+        steps = listOf("yes", "yes"),
+    )
+
+    private fun awaitText(vm: ChatViewModel, expected: String) {
+        repeat(300) {
+            if (vm.getConversationAsText().contains(expected)) return
+            dispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(10)
+        }
+        fail<Unit>("no reply containing '$expected'; conversation: ${vm.getConversationAsText()}")
+    }
+
+    /** Review H3: a place question replaces an open call question; the yes runs the place, and nobody is called. */
+    @Test
+    fun `H3 a place question ends an open call question, and its yes navigates and calls nobody`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        val calls = mutableListOf<Map<String, String>>()
+        stubRealRunIntentOverHandler(calls)
+        h2Phrase = "call Mark Smith"; h2Intent = "make_call"; h2Extra = emptyMap()
+        every { router.route("call Mark Smith") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent("run_intent", mapOf("intent_name" to "make_call", "contact" to "Mark Smith")),
+        )
+        every { skillRegistry.get("navigate_to") } returns navigateSkill
+        every { suggester.suggest(any()) } returns null
+        every { suggester.suggest("Porirwa") } returns com.kernel.ai.core.skills.intent.PlaceSuggestion("Porirua", 0..6)
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "call Mark Smith")
+        advanceUntilIdle()
+        assertTrue(vm.getConversationAsText().contains("Did you mean Mary Smith?"), vm.getConversationAsText())
+
+        send(vm, "navigate to Porirwa")
+        // The place matcher answers on its own thread, so the question is awaited, as the place tests do.
+        awaitText(vm, "Did you mean Porirua?")
+
+        send(vm, "yes")
+        advanceUntilIdle()
+        assertEquals(listOf<Any?>("Porirua"), navigateRuns.map { it.arguments["destination"] })
+        assertTrue(calls.none { it[CONTACT_CHOICE_ID] == "7" }, "nobody was called through the Mary id")
+    }
+
+    /**
+     * Review H5: a recovery confirmation (the orchestrator asked "Call Mark Smith?") whose yes opens the did-you-mean
+     * question. The question is the only reply, and the model is not run after it.
+     */
+    @Test
+    fun `H5 a recovery yes that opens a did-you-mean question gives one reply and no model call`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        val calls = mutableListOf<Map<String, String>>()
+        h2Phrase = "could you ring Mark Smith for me"; h2Intent = "make_call"; h2Extra = emptyMap()
+        stubRealRunIntentOverHandler(calls)
+        every { router.route("could you ring Mark Smith for me") } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "could you ring Mark Smith for me",
+            bestGuess = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "Mark Smith")),
+            bestConfidence = 0.9f,
+        )
+        coEvery { intentRecoveryOrchestrator.recover(any(), any(), any()) } returns
+            com.kernel.ai.core.skills.intent.RecoveryResult.AskConfirmation(
+                intentName = "make_call",
+                params = mapOf("contact" to "Mark Smith"),
+                message = "Call Mark Smith?",
+            )
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "could you ring Mark Smith for me")
+        advanceUntilIdle()
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        val text = vm.getConversationAsText()
+        assertEquals(1, Regex("Did you mean Mary Smith\\?").findAll(text).count(), text)
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
 }

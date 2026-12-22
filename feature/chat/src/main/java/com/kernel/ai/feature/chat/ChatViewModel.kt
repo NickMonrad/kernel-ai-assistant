@@ -7053,9 +7053,22 @@ class ChatViewModel @Inject constructor(
         // bound call goes back through the gate instead: a fresh turn (its one-action flag reset first), then the gate asks
         // "Call Mary Smith? Say yes to call." with its own hold. A second yes dials the bound contact by id.
         val held = if (first is SkillResult.SlotQuestion && first.request.missingSlot.name == CONTACT_CHOICE_SLOT && heldSkill != null) {
-            LockedActionGate.beginTurn(convId)
             // The held call's own arguments (run_intent keeps its intent_name there) plus the question's bound params (review r1 H1).
-            SkillOutcomeEvents.execute(heldSkill, confirmed.arguments + first.request.existingParams, IntentRoute.OTHER)
+            val rerunArgs = confirmed.arguments + first.request.existingParams
+            // Review r2 H2: the lock state is read once, here. Locked: the bound call is held again for its own yes,
+            // with that value pinned, so the gate cannot decide differently a moment later. Unlocked: the normal
+            // did-you-mean question opens, and only its yes calls. Either way the bound call needs a yes that names Mary.
+            val lockedAtRerun = LockedActionGate.isLockedNow()
+            if (lockedAtRerun) {
+                LockedActionGate.beginTurn(convId)
+                LockedActionGate.check(
+                    SkillCall(skillName = confirmed.skillName, arguments = rerunArgs, route = IntentRoute.OTHER),
+                    lockedNowOverride = true,
+                ) ?: SkillOutcomeEvents.execute(heldSkill, rerunArgs, IntentRoute.OTHER)
+            } else {
+                openSkillQuestion(convId, first.request.intentName, rerunArgs, first.request)
+                return true
+            }
         } else {
             first
         }

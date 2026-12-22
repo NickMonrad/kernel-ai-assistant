@@ -57,7 +57,9 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_NANOS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
@@ -571,6 +573,7 @@ class NativeIntentHandler @Inject constructor(
                 CONTACT_CHOICE_ID to contactId,
                 CONTACT_CHOICE_NAME to displayName,
                 CONTACT_CHOICE_ASKED_AT to LocalDateTime.now().toString(),
+                CONTACT_CHOICE_ASKED_NANOS to ContactChoiceResolver.monotonicNanos().toString(),
             ),
             missingSlot = SlotSpec(
                 name = CONTACT_CHOICE_SLOT,

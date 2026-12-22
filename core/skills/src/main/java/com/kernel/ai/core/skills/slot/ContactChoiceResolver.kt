@@ -16,6 +16,9 @@ const val CONTACT_CHOICE_REFUSED = "contact_choice_refused"
 
 /** When the question was asked (ISO local date-time). A yes after [CONTACT_CHOICE_EXPIRY] asks again. */
 const val CONTACT_CHOICE_ASKED_AT = "contact_choice_asked_at"
+
+/** When the question was asked, on the monotonic clock (nanoseconds). The expiry reads this, never the wall clock (review r2 M5). */
+const val CONTACT_CHOICE_ASKED_NANOS = "contact_choice_asked_nanos"
 val CONTACT_CHOICE_EXPIRY: Duration = Duration.ofMinutes(2)
 
 /**
@@ -24,6 +27,9 @@ val CONTACT_CHOICE_EXPIRY: Duration = Duration.ofMinutes(2)
  * used by its id, and [NewName] goes through the normal contact validator.
  */
 object ContactChoiceResolver {
+
+    /** The monotonic clock behind the expiry. A wall-clock change cannot shorten or lengthen a question (review r2 M5). */
+    internal var monotonicNanos: () -> Long = System::nanoTime
 
     sealed interface Outcome {
         /** A yes, or a yes that names the suggested contact. The bound contact is used, by its id. */
@@ -125,7 +131,11 @@ object ContactChoiceResolver {
         return when (val outcome = resolve(message, suggested, pending.promptMessage)) {
             // A yes after the expiry asks the same question again, stamped now; nothing is dialled on the old yes.
             Outcome.UseSuggested -> if (expired(pending, now)) {
-                ContactChoiceStep.Reask(pending.existingParams + (CONTACT_CHOICE_ASKED_AT to now.toString()))
+                ContactChoiceStep.Reask(
+                    pending.existingParams +
+                        (CONTACT_CHOICE_ASKED_AT to now.toString()) +
+                        (CONTACT_CHOICE_ASKED_NANOS to monotonicNanos().toString()),
+                )
             } else {
                 // The bound contact id stays in the params: the intent re-reads that contact before it dials.
                 ContactChoiceStep.Dial(pending.existingParams)
@@ -153,6 +163,10 @@ object ContactChoiceResolver {
 
     /** True when the question was asked [CONTACT_CHOICE_EXPIRY] or more before [now]. */
     fun expired(pending: PendingSlotRequest, now: LocalDateTime): Boolean {
+        pending.existingParams[CONTACT_CHOICE_ASKED_NANOS]?.toLongOrNull()?.let { askedNanos ->
+            return monotonicNanos() - askedNanos >= CONTACT_CHOICE_EXPIRY.toNanos()
+        }
+        // A question with no monotonic stamp falls back to the wall clock.
         val askedAt = pending.existingParams[CONTACT_CHOICE_ASKED_AT]
             ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
             ?: return false
