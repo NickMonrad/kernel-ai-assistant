@@ -7,21 +7,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
@@ -121,6 +114,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
@@ -2401,9 +2398,6 @@ internal fun ItemDetailsSheet(
     var text by remember(item.id) { mutableStateOf(item.text) }
     val descriptionState = remember(item.id) { TextFieldState(item.description) }
     val description by remember(descriptionState) { derivedStateOf { descriptionState.text.toString() } }
-    // Cursor follow (#2932): the field no longer scrolls itself, so keep the caret above the keyboard.
-    val descriptionBringIntoView = remember { BringIntoViewRequester() }
-    var descriptionLayout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
     var dueAt by remember(item.id) { mutableStateOf(item.dueAt) }
     var isFavourite by remember(item.id) { mutableStateOf(item.isFavourite) }
     var notificationTime by remember(item.id) { mutableStateOf(item.notificationTime) }
@@ -2412,6 +2406,7 @@ internal fun ItemDetailsSheet(
     var doneExpanded by remember(item.id) { mutableStateOf(true) }
     val descriptionUrls = remember(description) { findListItemUrls(description) }
     val bodyScrollState = rememberScrollState()
+    val bodyOverscroll = remember(bodyScrollState) { ConsumeBodyOverscroll(bodyScrollState) }
     val openSubItems = subItems.filterNot { it.checked }
     val doneSubItems = subItems.filter { it.checked }
     val showSubItems = canAddSubItem || subItems.isNotEmpty()
@@ -2526,7 +2521,7 @@ internal fun ItemDetailsSheet(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     // Leftover swipes at the body's ends stop here, so they cannot drag or dismiss the sheet (#2932).
-                    .nestedScroll(ConsumeBodyOverscroll(bodyScrollState))
+                    .nestedScroll(bodyOverscroll)
                     .verticalScroll(bodyScrollState),
             ) {
                 OutlinedTextField(
@@ -2706,7 +2701,6 @@ internal fun ItemDetailsSheet(
                     state = descriptionState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bringIntoViewRequester(descriptionBringIntoView)
                         .onFocusChanged { descriptionFocused = it.isFocused }
                         .testTag("list_item_details_description"),
                     placeholder = { Text("Add a description") },
@@ -2714,14 +2708,7 @@ internal fun ItemDetailsSheet(
                         minHeightInLines = if (descriptionExpanded) 3 else 1,
                         maxHeightInLines = Int.MAX_VALUE,
                     ),
-                    onTextLayout = { getLayout -> descriptionLayout = getLayout },
                 )
-                LaunchedEffect(descriptionState.selection, description, descriptionFocused) {
-                    if (!descriptionFocused) return@LaunchedEffect
-                    val layout = descriptionLayout?.invoke() ?: return@LaunchedEffect
-                    val caret = descriptionState.selection.end.coerceIn(0, description.length)
-                    descriptionBringIntoView.bringIntoView(layout.getCursorRect(caret))
-                }
                 DescriptionUrlActions(
                     urls = descriptionUrls,
                     activateLinks = true,
