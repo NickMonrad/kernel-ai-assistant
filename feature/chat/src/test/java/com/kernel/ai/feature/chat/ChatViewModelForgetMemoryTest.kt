@@ -27,11 +27,13 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.natives.ForgetAsk
 import com.kernel.ai.core.skills.natives.ForgetMemoryCandidate
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.ForgetPlan
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -171,10 +173,11 @@ class ChatViewModelForgetMemoryTest {
                 "forget_memory" -> {
                     val query = call.arguments["query"].orEmpty()
                     val matches = ForgetMemoryMatcher.matches(query, memories)
-                    forgetPending.offer(matches)
+                    val ask = ForgetAsk(ForgetPlan(query, memories = matches))
+                    forgetPending.offer(ask)
                     forgetPending.lastQuery = query
                     forgetPending.lastOutcome = if (matches.isEmpty()) ForgetOutcome.NOT_ACTED else ForgetOutcome.QUESTION
-                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
+                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(ask))
                 }
                 "confirm_forget_memory" -> {
                     val ids = call.arguments[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").filter { it.isNotEmpty() }
@@ -182,10 +185,10 @@ class ChatViewModelForgetMemoryTest {
                         ForgetMemoryPending.Hold.Expired -> SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
                         ForgetMemoryPending.Hold.None -> SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
                         is ForgetMemoryPending.Hold.Held -> {
-                            val chosen = ForgetMemoryMatcher.selection(hold.candidates, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
+                            val chosen = ForgetMemoryMatcher.selection(hold.ask.offered, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
                             if (chosen == null) {
                                 forgetPending.lastOutcome = ForgetOutcome.QUESTION
-                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.candidates))
+                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.ask))
                             } else {
                                 forgetPending.clear()
                                 deletedIds += chosen.map { it.id }

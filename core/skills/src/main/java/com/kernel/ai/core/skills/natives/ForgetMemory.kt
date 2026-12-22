@@ -9,13 +9,6 @@ import javax.inject.Singleton
 /** A saved memory the forget intent can match: a core memory or an episodic one (#2581). */
 data class ForgetMemoryCandidate(val id: String, val text: String, val isCore: Boolean, val conversationId: String? = null)
 
-/**
- * A chat summary (an episodic row) that a forget would delete (#2954). [memoryIds] names the held core memories it goes
- * with; empty means it goes with every held memory. [sayMore] is true when the row says more than the fact: its words
- * or its negation differ, so the question quotes it in full.
- */
-data class ForgetSummary(val row: ForgetMemoryCandidate, val memoryIds: Set<String>, val sayMore: Boolean)
-
 /** What a forget turn did: a question to answer yes to, a forget that ran, or nothing (#2939). */
 enum class ForgetOutcome { QUESTION, FORGOTTEN, NOT_ACTED }
 
@@ -31,27 +24,12 @@ class ForgetMemoryPending @Inject constructor() {
 
     /** What a confirm turn finds for the ids it was given. */
     sealed interface Hold {
-        data class Held(
-            val candidates: List<ForgetMemoryCandidate>,
-            val messages: List<ForgetMessageCandidate>,
-            val summaries: List<ForgetSummary> = emptyList(),
-            val decided: Boolean = false,
-            val query: String = "",
-            val seen: Set<String> = emptySet(),
-        ) : Hold
+        data class Held(val ask: ForgetAsk) : Hold
         object Expired : Hold
         object None : Hold
     }
 
-    private data class Offer(
-        val candidates: List<ForgetMemoryCandidate>,
-        val messages: List<ForgetMessageCandidate>,
-        val summaries: List<ForgetSummary>,
-        val decided: Boolean,
-        val query: String,
-        val seen: Set<String>,
-        val offeredAtMs: Long,
-    )
+    private data class Offer(val ask: ForgetAsk, val offeredAtMs: Long)
 
     private val held = AtomicReference<Offer?>(null)
 
@@ -64,34 +42,15 @@ class ForgetMemoryPending @Inject constructor() {
     /** The id of the user message being handled, set by the chat before a turn runs; the matcher leaves it out (#2939). */
     @Volatile var requestMessageId: String? = null
 
-    /**
-     * Holds [candidates], the chat [messages] and the chat [summaries] they came with, for a yes. [decided] is set once the
-     * user has answered the question about summaries that say more (#2954). Nothing held clears the hold.
-     */
-    fun offer(
-        candidates: List<ForgetMemoryCandidate>,
-        messages: List<ForgetMessageCandidate> = emptyList(),
-        summaries: List<ForgetSummary> = emptyList(),
-        decided: Boolean = false,
-        query: String = "",
-        seen: Set<String> = emptySet(),
-    ) {
-        val empty = candidates.isEmpty() && messages.isEmpty() && summaries.isEmpty()
-        // [seen]: the summary ids the user has already been asked about, so a later re-check asks only about new ones (#2954).
-        val asked = seen + summaries.map { it.row.id }
-        held.set(if (empty) null else Offer(candidates, messages, summaries, decided, query, asked, nowMs()))
-    }
+    /** Holds what the question just asked said (#2954). A question about nothing clears the hold. */
+    fun offer(ask: ForgetAsk) = held.set(if (ask.ids.isEmpty()) null else Offer(ask, nowMs()))
 
     fun isAwaitingConfirmation(): Boolean = live() != null
 
-    /** The params the chat turn passes to confirm_forget_memory: the held ids (memories, then messages), or null. */
+    /** The params the chat turn passes to confirm_forget_memory: every id the question was about, or null. */
     fun pendingParams(): Map<String, String>? =
-        live()?.let {
-            mapOf(
-                PARAM_IDS to (it.candidates.map { c -> c.id } + it.messages.map { m -> m.id } + it.summaries.map { s -> s.row.id })
-                    .joinToString(","),
-                PARAM_MEMORY_COUNT to it.candidates.size.toString(),
-            )
+        live()?.ask?.let {
+            mapOf(PARAM_IDS to it.ids.joinToString(","), PARAM_MEMORY_COUNT to it.offered.size.toString())
         }
 
     fun clear() = held.set(null)
@@ -106,13 +65,11 @@ class ForgetMemoryPending @Inject constructor() {
             held.compareAndSet(h, null)
             return Hold.Expired
         }
-        val wanted = requestedIds.toSet()
-        val heldIds = (h.candidates.map { it.id } + h.messages.map { it.id } + h.summaries.map { it.row.id }).toSet()
-        if (wanted.isEmpty() || wanted != heldIds) {
+        if (requestedIds.isEmpty() || requestedIds.toSet() != h.ask.ids.toSet()) {
             held.compareAndSet(h, null)
             return Hold.None
         }
-        return Hold.Held(h.candidates, h.messages, h.summaries, h.decided, h.query, h.seen)
+        return Hold.Held(h.ask)
     }
 
     private fun live(): Offer? {
@@ -155,29 +112,10 @@ object ForgetMemoryMatcher {
     private const val COMMON_SHARE = 0.4
     private const val COMMON_MIN_CANDIDATES = 5
 
-    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
-    private val NEGATION = setOf("not", "no", "never", "dont", "doesnt", "isnt", "arent", "cant", "wont", "didnt", "longer")
-    private val STOP_WORDS = setOf(
-        "a", "about", "am", "an", "and", "are", "as", "at", "be", "been", "by", "did", "do", "for", "from", "had", "has",
-        "have", "he", "her", "his", "i", "im", "if", "in", "is", "it", "its", "just", "me", "my", "of", "on", "or",
-        "our", "she", "so", "said", "that", "the", "their", "they", "this", "to", "us", "was", "we", "what", "with",
-        "you", "your", "please", "thanks", "thank", "ok", "okay", "now", "forget", "jandal", "kia", "ora",
-    ) + NEGATION
-
     private data class Scored(val candidate: ForgetMemoryCandidate, val queryCoverage: Double, val memoryCoverage: Double, val length: Int)
 
     /** Lower-case stems of the meaningful words in [text]. */
-    fun tokens(text: String): List<String> = words(text).filter { it !in STOP_WORDS }.map(::stem)
-
-    private val FILLERS = setOf("called", "call", "name", "named", "user", "speaker", "got", "ive", "own")
-
-    fun factWords(text: String): Set<String> {
-        val all = tokens(text).toSet()
-        return (all - FILLERS).ifEmpty { all }
-    }
-
-    private fun words(text: String): List<String> =
-        text.replace('’', '\'').lowercase().replace("'s", "").replace("'", "").split(NON_WORD).filter { it.isNotEmpty() }
+    fun tokens(text: String): List<String> = ForgetText(text).tokens
 
     private val ABBREVIATION = Regex("\\b(Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof)\\.")
 
@@ -249,25 +187,15 @@ object ForgetMemoryMatcher {
     /** True when [text] is one clause: a request with a real second statement is not one (#2939). */
     fun isSingleClause(text: String): Boolean = clauses(text).size <= 1
 
-    /** A forget phrase needs two meaningful words to hide chat messages; one word ("my car") is too broad (#2939). */
-    fun isSpecificEnough(clause: String): Boolean = tokens(clause).size >= 2 || STATEMENT.containsMatchIn(clause)
+    /**
+     * A forget phrase needs two words that say something to hide chat messages; one ("my car", "I've got a dog") is too
+     * broad (#2939, #2954). A naming word counts as the second one: "my dog's name".
+     */
+    fun isSpecificEnough(clause: String): Boolean =
+        ForgetText(clause).let { it.on(it.basis).size } >= 2 || STATEMENT.containsMatchIn(clause)
 
     /** "I'm diabetic" states a fact, and the question quotes it, so one word of it is enough to check messages (#2939). */
     private val STATEMENT = Regex("\\b(?:i'm|i’m|i am)\\b", RegexOption.IGNORE_CASE)
-
-    /** "Don't forget ..." is a reminder, not a negated fact (#2939), so "dont" before "forget" does not count. */
-    internal fun hasNegation(text: String): Boolean {
-        val w = words(text)
-        return w.indices.any { i -> w[i] in NEGATION && !(w[i] == "dont" && w.getOrNull(i + 1) == "forget") }
-    }
-
-    private fun hasNegationBeforeMatch(text: String, matched: Set<String>): Boolean {
-        val w = words(text)
-        val last = w.indices.lastOrNull { stem(w[it]) in matched } ?: return hasNegation(text)
-        return hasNegation(w.take(last + 1).joinToString(" "))
-    }
-
-    private fun stem(word: String): String = if (word.length > 3 && word.endsWith("s")) word.dropLast(1) else word
 
     /**
      * The candidates that match [query], best first, at most [MAX_MATCHES]. Empty when nothing clears both coverage bars,
@@ -286,40 +214,85 @@ object ForgetMemoryMatcher {
         candidates: List<ForgetMemoryCandidate>,
         commonMinDocuments: Int = 0,
     ): List<ForgetMemoryCandidate> {
-        val memories = candidates.map { Triple(it, factWords(it.text), it.text) }
-        val common = if (candidates.size >= COMMON_MIN_CANDIDATES) {
-            val documentFrequency = HashMap<String, Int>()
-            memories.forEach { (_, words, _) -> words.forEach { documentFrequency[it] = (documentFrequency[it] ?: 0) + 1 } }
-            documentFrequency.filterValues { it > candidates.size * COMMON_SHARE && it >= commonMinDocuments }.keys
-        } else {
-            emptySet()
-        }
-        val queryWords = factWords(query).filter { it !in common }
-        if (queryWords.isEmpty()) return emptyList()
-        val queryNegated = hasNegation(query)
-        return memories
-            .filter { (_, _, text) -> hasNegationBeforeMatch(text, queryWords.toSet()) == queryNegated }
-            .mapNotNull { (candidate, words, _) ->
-                val shared = queryWords.count { it in words }
-                val queryCoverage = shared.toDouble() / queryWords.size
-                val memoryCoverage = if (words.isEmpty()) 0.0 else shared.toDouble() / words.size
-                if (queryCoverage >= MIN_QUERY_COVERAGE && memoryCoverage >= MIN_MEMORY_COVERAGE) {
-                    Scored(candidate, queryCoverage, memoryCoverage, candidate.text.length)
-                } else {
-                    null
-                }
-            }
-            .sortedWith(
-                compareByDescending<Scored> { it.queryCoverage }
-                    .thenByDescending { it.memoryCoverage }
-                    .thenBy { it.length },
-            )
+        val asked = ForgetText(query)
+        val basis = asked.basis
+        val memories = candidates.map { it to ForgetText(it.text) }
+        val queryWords = asked.on(basis) - commonWords(memories.map { it.second.on(basis) }, commonMinDocuments)
+        return memories.mapNotNull { (candidate, text) -> score(candidate, asked, text, queryWords, text.on(basis)) }
+            .sortedWith(BEST_FIRST)
             .map { it.candidate }
+    }
+
+    private fun commonWords(texts: List<Set<String>>, minDocuments: Int = 0): Set<String> {
+        if (texts.size < COMMON_MIN_CANDIDATES) return emptySet()
+        val documentFrequency = HashMap<String, Int>()
+        texts.forEach { words -> words.forEach { documentFrequency[it] = (documentFrequency[it] ?: 0) + 1 } }
+        return documentFrequency.filterValues { it > texts.size * COMMON_SHARE && it >= minDocuments }.keys
+    }
+
+    private fun score(
+        candidate: ForgetMemoryCandidate,
+        asked: ForgetText,
+        text: ForgetText,
+        queryWords: Set<String>,
+        words: Set<String>,
+        userName: Set<String> = emptySet(),
+    ): Scored? {
+        if (queryWords.isEmpty() || words.isEmpty()) return null
+        val shared = queryWords.filterTo(HashSet()) { it in words }
+        val queryCoverage = shared.size.toDouble() / queryWords.size
+        val memoryCoverage = shared.size.toDouble() / words.size
+        if (queryCoverage < MIN_QUERY_COVERAGE || memoryCoverage < MIN_MEMORY_COVERAGE) return null
+        if (asked.negates(userName) { it in shared } != text.negates(userName) { it in shared }) return null
+        return Scored(candidate, queryCoverage, memoryCoverage, candidate.text.length)
+    }
+
+    private val BEST_FIRST = compareByDescending<Scored> { it.queryCoverage }
+        .thenByDescending { it.memoryCoverage }
+        .thenBy { it.length }
+
+    /**
+     * The core memories that [query] names, best first, at most [MAX_MATCHES] (#2954). A core memory has no chat link that
+     * could confirm a loose match, so on top of [allMatches]:
+     * - the user's name ([userName]) never counts, except in a request about the name itself;
+     * - a general verb is left out only when two other words are left, and the memory does not say a different one
+     *   ("I hate coriander" is not "loves coriander");
+     * - "I have / own / got a boat" needs a memory that says someone has it.
+     */
+    fun coreMatches(query: String, core: List<ForgetMemoryCandidate>, userName: Set<String>): List<ForgetMemoryCandidate> {
+        val asked = ForgetText(query)
+        val memories = core.map { it to ForgetText(it.text) }
+        if (asked.isAboutMyName(userName)) {
+            val value = asked.bare - userName
+            return memories.filter { (_, m) ->
+                m.givesUserName(userName + asked.bare) && m.content.containsAll(value) &&
+                    asked.negates(userName) { it in value } == m.negates(userName) { it in value }
+            }.map { it.first }.take(MAX_MATCHES)
+        }
+        val basis = asked.basis
+        fun wordsOf(t: ForgetText) = (t.on(basis) - userName).ifEmpty { t.on(basis) }
+        val all = wordsOf(asked)
+        val rare = all - commonWords(memories.map { wordsOf(it.second) })
+        val verbs = all intersect ForgetSummaryMatcher.GENERIC
+        val things = all - verbs
+        val fits = memories.filter { (_, m) ->
+            if (all.size == 1) {
+                !asked.saysIHave || m.saysHas
+            } else {
+                val said = m.content intersect ForgetSummaryMatcher.GENERIC
+                verbs.isEmpty() || said.isEmpty() || (verbs intersect said).isNotEmpty()
+            }
+        }
+        val scored = fits.mapNotNull { (c, m) -> score(c, asked, m, rare, wordsOf(m), userName) }.sortedWith(BEST_FIRST).map { it.candidate }
+        val stated = fits.filter { (_, m) ->
+            listOf(all, things).any { it.size >= 2 && ForgetSummaryMatcher.covers(it, asked, m, wordsOf(m), userName) }
+        }.map { it.first }
+        return (scored + stated).distinctBy { it.id }.take(MAX_MATCHES)
     }
 
     /** True when every pair in [candidates] shares most of its words: one fact said more than once. */
     fun nearDuplicates(candidates: List<ForgetMemoryCandidate>): Boolean {
-        val sets = candidates.map { factWords(it.text) }
+        val sets = candidates.map { ForgetText(it.text).content }
         return sets.indices.all { i ->
             (i + 1 until sets.size).all { j -> jaccard(sets[i], sets[j]) >= NEAR_DUPLICATE_SIMILARITY }
         }
@@ -351,6 +324,8 @@ data class ForgetMessageCandidate(
     val sentenceTokens: List<Set<String>>,
     /** The sentence that matched, as written, shortened for a question (#2939). */
     val quote: String = "",
+    /** The whole message, to tell at the yes whether it is still the one that was asked about (#2954). */
+    val text: String = "",
 )
 
 /**
@@ -383,12 +358,21 @@ object ForgetMessageMatcher {
             val (i, j) = hit.id.split('|').map { it.toInt() }
             quotes.putIfAbsent(i, split[i][j])
         }
+        // "I'm Hana" states "my name is Hana" with no naming word: the sentence says nothing but the name (#2954).
+        val asked = ForgetText(query)
+        if (asked.bare.isNotEmpty() && asked.isAboutMyName(emptySet())) {
+            split.forEachIndexed { i, ss ->
+                ss.firstOrNull { s -> ForgetText(s).let { it.bare == asked.bare && it.hasNegation == asked.hasNegation } }
+                    ?.let { quotes.putIfAbsent(i, it) }
+            }
+        }
         return eligible.indices.filter { quotes.containsKey(it) }.map { i ->
             ForgetMessageCandidate(
                 id = eligible[i].id,
                 conversationId = eligible[i].conversationId,
                 sentenceTokens = split[i].map { ForgetMemoryMatcher.tokens(it).toSet() }.filter { it.isNotEmpty() },
                 quote = shorten(quotes.getValue(i)),
+                text = eligible[i].content,
             )
         }
     }
@@ -407,48 +391,69 @@ object ForgetMessageMatcher {
     }
 }
 
+/** Finds the chat summaries (episodic rows) that state a forgotten fact (#2954). */
 object ForgetSummaryMatcher {
     private const val MIN_COVERAGE = 0.75
     private const val MIN_ONE_WORD_SHARE = 0.5
-    private const val MIN_PREFIX = 6
-    private val GENERIC = setOf(
+
+    /** General verbs: too common to show where a summary came from. */
+    internal val GENERIC = setOf(
         "live", "work", "like", "love", "enjoy", "play", "drive", "eat", "hate", "prefer", "want", "need", "have", "take",
         "keep", "leave", "start", "feel", "know", "think", "use", "make", "made", "go", "goe", "get", "getting", "moved",
     )
     private val HEAD = Regex("\\b(?:my|our)\\s+([\\p{L}'’]+)", RegexOption.IGNORE_CASE)
 
+    /** As the planner decides it, for one row and one fact. [marked] and [otherUserMessages] are the row's own chat. */
     fun states(fact: String, row: String, marked: List<String>, otherUserMessages: List<String>, ignore: Set<String> = emptySet()): Boolean {
-        val all = ForgetMemoryMatcher.factWords(fact).let { w -> (w - ignore).ifEmpty { w } }
-        val words = ForgetMemoryMatcher.factWords(row)
-        if (all.isEmpty() || words.isEmpty()) return false
-        val content = (all - GENERIC).ifEmpty { all }
-        val sameSign = ForgetMemoryMatcher.hasNegation(fact) == ForgetMemoryMatcher.hasNegation(row)
-        if (sameSign && (covers(all, words, oneWordBar = true) || covers(content, words, oneWordBar = true))) return true
-        if (marked.isEmpty()) return false
-        if (covers(content, words, oneWordBar = false)) return true
-        val head = HEAD.find(fact)?.let { ForgetMemoryMatcher.tokens(it.groupValues[1]).toSet() }.orEmpty()
-        val said = marked.flatMap { ForgetMemoryMatcher.tokens(it) }.toSet()
-        val elsewhere = otherUserMessages.flatMap { ForgetMemoryMatcher.tokens(it) }.toSet()
-        return (all - GENERIC - head).any { it in said && it !in elsewhere && inRow(it, words) }
+        val factText = ForgetText(fact)
+        val traces = if (marked.isEmpty()) null else {
+            tracesOf(factText, marked.map { ForgetText(it).tokens.toSet() }, otherUserMessages.map { ForgetText(it).tokens.toSet() }, ignore)
+        }
+        return states(factText, ForgetText(row), traces, ignore)
     }
 
-    /** True when [row] says more than [fact]: a word of the row that the fact lacks, or a different negation (#2954). */
-    fun saysMore(fact: String, row: String, ignore: Set<String> = emptySet()): Boolean {
-        val f = ForgetMemoryMatcher.factWords(fact).let { w -> (w - ignore).ifEmpty { w } }
-        val r = ForgetMemoryMatcher.factWords(row) - ignore
-        return (r - f).isNotEmpty() || ForgetMemoryMatcher.hasNegation(fact) != ForgetMemoryMatcher.hasNegation(row)
+    /**
+     * The words of [fact] that a chat has only from its [marked] messages. A summary of that chat with one of them came
+     * from a marked message. The user's name, general verbs and the noun after "my" never count.
+     */
+    internal fun tracesOf(fact: ForgetText, marked: List<Set<String>>, others: List<Set<String>>, ignore: Set<String>): Set<String> {
+        val head = HEAD.find(fact.text)?.let { ForgetText(it.groupValues[1]).tokens.toSet() }.orEmpty()
+        return (fact.content - ignore - GENERIC - head).filterTo(HashSet()) { w -> marked.any { w in it } && others.none { w in it } }
     }
 
-    private fun covers(fact: Set<String>, row: Set<String>, oneWordBar: Boolean): Boolean {
-        val shared = fact.count { inRow(it, row) }
-        if (shared.toDouble() / fact.size < MIN_COVERAGE) return false
-        return !oneWordBar || fact.size > 1 || shared.toDouble() / row.size >= MIN_ONE_WORD_SHARE
+    /** [traces]: see [tracesOf]; null when no message of the row's chat is marked. */
+    internal fun states(fact: ForgetText, row: ForgetText, traces: Set<String>?, ignore: Set<String>): Boolean {
+        val all = fact.content - ignore
+        // Only the user's name is left: the row must give the name, not just mention the user.
+        if (all.isEmpty()) return row.givesUserName(ignore) && row.hasNegation == fact.hasNegation
+        val things = (all - GENERIC).ifEmpty { all }
+        val stated = if (fact.basis == ForgetText.Basis.NAMING) {
+            covers(fact.on(fact.basis) - ignore, fact, row, row.on(fact.basis), ignore)
+        } else {
+            covers(all, fact, row, row.content, ignore) || covers(things, fact, row, row.content, ignore)
+        }
+        if (stated) return true
+        if (traces == null) return false
+        return share(things, row.content) >= MIN_COVERAGE || traces.any { inRow(it, row.content) }
     }
 
-    private fun inRow(word: String, row: Set<String>): Boolean = row.any { sameWord(word, it) }
+    /** True when [row] says more than each of [facts]: a word that the fact lacks, or a different negation (#2954). */
+    internal fun saysMore(facts: List<ForgetText>, row: ForgetText, ignore: Set<String>): Boolean = facts.none { fact ->
+        fact.content.containsAll(row.content - ignore) && fact.hasNegation == row.hasNegation
+    }
 
-    private fun sameWord(a: String, b: String): Boolean =
-        a == b || (a.all(Char::isLetter) && b.all(Char::isLetter) && a.commonPrefixWith(b).length >= MIN_PREFIX)
+    /** [words] of [fact] are in [row] with the same negation; one word alone must also be half of the row. */
+    internal fun covers(words: Set<String>, fact: ForgetText, row: ForgetText, rowWords: Set<String>, userName: Set<String>): Boolean {
+        val share = share(words, rowWords)
+        if (share < MIN_COVERAGE || (words.size == 1 && 1.0 / rowWords.size < MIN_ONE_WORD_SHARE)) return false
+        val shared = words.filterTo(HashSet()) { inRow(it, rowWords) }
+        return fact.negates(userName) { it in shared } == row.negates(userName) { r -> shared.any { ForgetText.sameWord(it, r) } }
+    }
+
+    private fun share(words: Set<String>, row: Set<String>): Double =
+        if (words.isEmpty()) 0.0 else words.count { inRow(it, row) }.toDouble() / words.size
+
+    private fun inRow(word: String, row: Set<String>): Boolean = word in row || row.any { ForgetText.sameWord(word, it) }
 }
 
 /** Reply text for the forget intent (#2581). Says where to manage memories when there is no match. */
@@ -462,76 +467,97 @@ object ForgetMemoryReplies {
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
+    /** Everything the question was about went away on another screen before the yes (#2954). */
+    const val ALREADY_GONE = "That's already gone, so there was nothing left to forget."
+
     /**
-     * The question before a yes (#2581, #2939). Quotes up to three chat messages a yes will stop using, so the user sees
-     * what would be hidden. The wording is checked to read well aloud.
+     * The question before a yes (#2581, #2939, #2954). It mentions everything that a yes, or any answer it offers, would
+     * delete or stop using: a summary that says more than the fact in full, the rest by quote or by count.
+     * [changes] is what is new since the last question. The wording is checked to read well aloud.
      */
-    fun question(
-        matches: List<ForgetMemoryCandidate>,
-        messages: List<ForgetMessageCandidate> = emptyList(),
-        summaries: List<ForgetSummary> = emptyList(),
-        allChosen: Boolean = false,
-    ): String {
-        if (matches.isEmpty() && summaries.isEmpty()) {
-            val n = messages.size
-            return "I found no saved memory about that, but ${chatMessages(n)} ${mentionVerb(n)} it${mentionList(messages)}. " +
-                "Shall I stop using ${if (n == 1) "it" else "them"}? Say yes."
+    fun question(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE): String {
+        val d = ask.deletion
+        val matches = ask.offered
+        val lead = changesNote(changes)
+        if (matches.isEmpty()) return lead + withoutMemory(d.messages, d.summaries)
+        if (ask.mustChoose) {
+            return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.countsFor(it) }} " +
+                "Which one should I forget? Say the number, or say all of them."
         }
-        if (matches.isEmpty()) {
-            // Only chat summaries (and maybe messages) state it: the question quotes the rows that say more (#2954).
-            val n = summaries.size
-            val says = "but ${chatSummaries(n)} ${if (n == 1) "says" else "say"} it${summaryQuotes(summaries)}"
-            val msgPart = if (messages.isEmpty()) "" else " ${chatMessages(messages.size)} ${mentionVerb(messages.size)} it${mentionList(messages)}."
-            val shall = if (messages.isEmpty()) "Shall I delete ${if (n == 1) "it" else "them"}? Say yes." else
-                "Shall I delete ${if (n == 1) "the summary" else "the summaries"} and stop using ${if (messages.size == 1) "it" else "them"}? Say yes."
-            return "I found no saved memory about that, $says.$msgPart $shall"
+        val notes = summaryNote(d.summaries) + if (d.messages.isEmpty()) "" else {
+            " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages)}."
         }
-        val chatNote = statingAny(matches, messages).let { shown ->
-            if (shown.isEmpty()) "" else " It also stops using ${chatMessages(shown.size)} that ${thatMention(shown.size)} it${mentionList(shown)}."
+        return lead + if (matches.size == 1) {
+            "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$notes"
+        } else {
+            "I found ${matches.size} memories about that: ${numbered(matches)} Shall I forget them all? Say yes to delete them.$notes"
         }
-        val summaryNote = summaryNote(summaries)
-        return when {
-            matches.size == 1 -> "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$summaryNote$chatNote"
-            allChosen || ForgetMemoryMatcher.nearDuplicates(matches) ->
-                "I found ${matches.size} memories about that: ${numbered(matches, messages)} " +
-                    "Shall I forget them all? Say yes to delete them.$summaryNote$chatNote"
-            else ->
-                "I found ${matches.size} memories about that: ${numbered(matches, messages)} Which one should I forget? " +
-                    "Say the number, or say all of them."
+    }
+
+    /** No saved memory: only chat messages, chat summaries or both. */
+    private fun withoutMemory(messages: List<ForgetMessageCandidate>, summaries: List<ForgetSummary>): String {
+        val n = messages.size
+        val mention = "${chatMessages(n)} ${mentionVerb(n)} it${mentionList(messages)}."
+        val stop = "stop using ${if (n == 1) "it" else "them"}"
+        if (summaries.isEmpty()) return "I found no saved memory about that, but $mention Shall I $stop? Say yes."
+        val s = summaries.size
+        val more = summaries.count { it.saysMore }
+        val split = if (more in 1 until s) ": ${sayTheSame(s - more)} and ${sayMore(more)}" else ""
+        val found = "I found no saved memory about that, but ${chatSummaries(s)} ${if (s == 1) "says" else "say"} it$split${summaryQuotes(summaries)}."
+        return if (n == 0) {
+            "$found Shall I delete ${if (s == 1) "it" else "them"}? Say yes."
+        } else {
+            "$found $mention Shall I delete the ${if (s == 1) "summary" else "summaries"} and stop using the ${if (n == 1) "message" else "messages"}? Say yes."
         }
+    }
+
+    /** "Since I asked, I found 1 new chat summary. ": what a yes would now also take (#2954). */
+    private fun changesNote(c: ForgetChanges): String {
+        val parts = buildList {
+            if (c.newMemories > 0) add("${c.newMemories} new ${if (c.newMemories == 1) "memory" else "memories"}")
+            if (c.newSummaries > 0) add("${c.newSummaries} new ${if (c.newSummaries == 1) "chat summary" else "chat summaries"}")
+            if (c.newMessages > 0) add("${c.newMessages} new ${if (c.newMessages == 1) "chat message" else "chat messages"}")
+            if (c.edited > 0) add("${c.edited} that changed")
+        }
+        return if (parts.isEmpty()) "" else "Since I asked, I found ${listed(parts)}. "
     }
 
     /** " It also deletes 2 chat summaries that say the same." / quotes the rows that say more, in full (#2954). */
     private fun summaryNote(summaries: List<ForgetSummary>): String {
         if (summaries.isEmpty()) return ""
-        val more = summaries.filter { it.sayMore }
-        val same = summaries.size - more.size
-        return when {
-            more.isEmpty() -> " It also deletes ${chatSummaries(summaries.size)} that ${if (same == 1) "says" else "say"} the same."
-            same == 0 -> " It also deletes ${chatSummaries(summaries.size)}${summaryQuotes(summaries)}."
-            else -> " It also deletes ${chatSummaries(summaries.size)}. $same ${if (same == 1) "says" else "say"} the same. " +
-                "${more.size} ${if (more.size == 1) "says" else "say"} more${summaryQuotes(more)}."
+        val more = summaries.count { it.saysMore }
+        val same = summaries.size - more
+        return " It also deletes ${chatSummaries(summaries.size)}" + when {
+            more == 0 -> " that ${sayTheSame(same).substringAfter(' ')}."
+            same == 0 -> "${summaryQuotes(summaries)}."
+            else -> ". ${sayTheSame(same)}. ${sayMore(more)}${summaryQuotes(summaries)}."
         }
     }
 
+    private fun sayTheSame(count: Int): String = "$count ${if (count == 1) "says" else "say"} the same"
+
+    private fun sayMore(count: Int): String = "$count ${if (count == 1) "says" else "say"} more"
+
     /** ": \"a\", \"b\"" for the summaries that say more, or "" when none do. Every quoted row is in full. */
     private fun summaryQuotes(summaries: List<ForgetSummary>): String {
-        val more = summaries.filter { it.sayMore }.ifEmpty { return "" }
+        val more = summaries.filter { it.saysMore }.ifEmpty { return "" }
         return ": " + more.joinToString(", ") { "\"${it.row.text}\"" }
     }
 
     private fun chatSummaries(count: Int): String = if (count == 1) "1 chat summary" else "$count chat summaries"
 
-    private fun numbered(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate>): String =
-        matches.withIndex().joinToString(" ") {
-            val count = ForgetMessageMatcher.statingFact(messages, it.value.text).size
-            val note = if (count == 0) "" else " (${chatMessages(count)})"
-            "${it.index + 1}. \"${it.value.text}\"$note."
-        }
-
-    /** The chat messages that state at least one of [matches]' facts. */
-    fun statingAny(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate>): List<ForgetMessageCandidate> =
-        messages.filter { m -> matches.any { ForgetMessageMatcher.statingFact(listOf(m), it.text).isNotEmpty() } }
+    /** "1. "…" (1 chat message, 1 chat summary)." with [counts] for a which-one question, where each number takes its own. */
+    private fun numbered(
+        matches: List<ForgetMemoryCandidate>,
+        counts: (ForgetMemoryCandidate) -> Pair<Int, Int> = { 0 to 0 },
+    ): String = matches.withIndex().joinToString(" ") { (i, memory) ->
+        val (messages, summaries) = counts(memory)
+        val parts = listOfNotNull(
+            chatMessages(messages).takeIf { messages > 0 },
+            chatSummaries(summaries).takeIf { summaries > 0 },
+        )
+        "${i + 1}. \"${memory.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
+    }
 
     /** The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. */
     fun forgotten(
@@ -542,7 +568,7 @@ object ForgetMemoryReplies {
     ): String {
         val profilePart = if (profileStillMentions) " Your profile still mentions it. You can change it in Settings, under User Profile." else ""
         val stopped = if (markedCount == 0) "" else
-            "that ${thatMention(markedCount)} it; ${stay(markedCount)} visible in the chat."
+            "that ${mentionVerb(markedCount)} it; ${stay(markedCount)} visible in the chat."
         val msgs = if (markedCount == 0) "" else chatMessages(markedCount)
         if (matches.isEmpty()) {
             return when {
@@ -561,8 +587,6 @@ object ForgetMemoryReplies {
 
     private fun mentionVerb(count: Int): String = if (count == 1) "mentions" else "mention"
 
-    private fun thatMention(count: Int): String = if (count == 1) "mentions" else "mention"
-
     /** "it stays" for one message, "they stay" for more (#2939). */
     private fun stay(count: Int): String = if (count == 1) "it stays" else "they stay"
 
@@ -571,13 +595,13 @@ object ForgetMemoryReplies {
         if (messages.isEmpty()) return ""
         val shown = messages.take(MAX_QUOTES).map { "\"${it.quote}\"" }
         val rest = messages.size - shown.size
-        val list = when {
-            rest > 0 -> shown.joinToString(", ") + " and $rest more"
-            shown.size == 1 -> shown[0]
-            else -> shown.dropLast(1).joinToString(", ") + " and " + shown.last()
-        }
+        val list = if (rest > 0) shown.joinToString(", ") + " and $rest more" else listed(shown)
         return ": $list"
     }
+
+    /** "a", "a and b", "a, b and c". */
+    private fun listed(items: List<String>): String =
+        if (items.size == 1) items[0] else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
     private const val MAX_QUOTES = 3
 
