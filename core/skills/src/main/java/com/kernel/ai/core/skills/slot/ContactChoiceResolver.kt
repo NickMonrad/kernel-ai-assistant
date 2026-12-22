@@ -25,6 +25,20 @@ const val CONTACT_CHOICE_ASKED_NANOS = "contact_choice_asked_nanos"
  */
 const val CONTACT_CHOICE_NUMBER = "contact_choice_number"
 
+/**
+ * Every did-you-mean key. A model call never carries one, so the handler and the lock gate both strip this set from
+ * a model call before anything reads it (review r4 item 2).
+ */
+val CONTACT_CHOICE_KEYS: Set<String> = setOf(
+    CONTACT_CHOICE_ID,
+    CONTACT_CHOICE_NAME,
+    CONTACT_CHOICE_NUMBER,
+    CONTACT_CHOICE_CONFIRM,
+    CONTACT_CHOICE_REFUSED,
+    CONTACT_CHOICE_ASKED_AT,
+    CONTACT_CHOICE_ASKED_NANOS,
+)
+
 /** The name the user refused. It is never suggested again (review r1 M2). */
 const val CONTACT_CHOICE_REFUSED = "contact_choice_refused"
 

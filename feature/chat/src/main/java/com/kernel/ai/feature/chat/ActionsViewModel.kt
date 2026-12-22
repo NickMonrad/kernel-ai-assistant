@@ -596,12 +596,20 @@ class ActionsViewModel @Inject constructor(
                     is VoiceInputEvent.Transcript -> {
                         if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         actionsVoiceAwaitingFinal = false
-                        // Review r3 item 2: a cut-off partial is never a yes, a no or a command for the did-you-mean question.
+                        // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a
+                        // silent miss, counted against the cap like the other slot silences, never a command or a name.
                         if (event.fromPartial && screenMode == VoiceCaptureMode.SlotReply &&
-                            _pendingSlot.value?.request?.missingSlot?.name == CONTACT_CHOICE_SLOT
+                            _pendingSlot.value?.request?.missingSlot?.name == CONTACT_CHOICE_SLOT &&
+                            !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text)
                         ) {
-                            _voiceCaptureState.value = VoiceCaptureState.Idle
                             cancelCaptureDeadline()
+                            onVoiceCaptureSilence(
+                                mode = screenMode,
+                                message = "Sorry, I didn't catch that.",
+                                handedOff = false,
+                                retryable = true,
+                                deadline = false,
+                            )
                             return@collect
                         }
                         val echoedPrompt = reaskEchoPrompt

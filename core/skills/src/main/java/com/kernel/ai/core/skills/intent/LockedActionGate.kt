@@ -3,10 +3,8 @@ package com.kernel.ai.core.skills.intent
 import androidx.annotation.VisibleForTesting
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
-import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_KEYS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
-import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NUMBER
-import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
@@ -392,9 +390,6 @@ object LockedActionGate {
      * passes [voiceHandoffQuery] (its own text): a HIGH call it makes is then held for the chat it hands over to, which
      * asks the question and takes the spoken answer (see [adoptHandoff]). Other callers outside chat get [LockedActionReplies.OPEN_CHAT].
      */
-    /** Every did-you-mean key: a model call never carries one, so the gate strips them before it holds the call (r3 item 10). */
-    private val CHOICE_KEYS = setOf(CONTACT_CHOICE_ID, CONTACT_CHOICE_NAME, CONTACT_CHOICE_NUMBER, CONTACT_CHOICE_CONFIRM, CONTACT_CHOICE_REFUSED)
-
     fun check(
         incoming: SkillCall,
         outsideChat: Boolean = false,
@@ -405,7 +400,7 @@ object LockedActionGate {
         // Review r2 H6: a model call never carries a did-you-mean choice; only our own question sets one, so these are
         // stripped before the gate holds the call, paired or not.
         val call = if (incoming.route == IntentRoute.LLM_TOOL) {
-            incoming.copy(arguments = incoming.arguments - CHOICE_KEYS)
+            incoming.copy(arguments = incoming.arguments - CONTACT_CHOICE_KEYS)
         } else {
             incoming
         }
@@ -440,7 +435,7 @@ object LockedActionGate {
                 // A model-route call never names a contact, and a choice id without its name is no choice (#2980, review r1 H6).
                 val pairedChoice = call.arguments[CONTACT_CHOICE_ID] != null && call.arguments[CONTACT_CHOICE_NAME] != null
                 val questionArgs = if (call.route == IntentRoute.LLM_TOOL || !pairedChoice) {
-                    call.arguments - CHOICE_KEYS
+                    call.arguments - CONTACT_CHOICE_KEYS
                 } else {
                     call.arguments
                 }

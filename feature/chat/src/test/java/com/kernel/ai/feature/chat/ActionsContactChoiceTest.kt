@@ -251,4 +251,48 @@ class ActionsContactChoiceTest {
         coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "7" }) }
     }
 
+
+    /** Review r4 item 1: a sheet opened by voice, then a cut-off partial. */
+    private suspend fun TestScope.partialSlotReply(text: String) {
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } returns VoiceInputStartResult.Started(1L)
+        viewModel.executeAction("text Mark Smith hi", InputMode.Text)
+        settle()
+        viewModel.startVoiceSlotReply()
+        settle()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, 1L))
+        settle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, text, captureSessionId = 1L, fromPartial = true))
+        settle()
+    }
+
+    @Test
+    fun `a partial yes in Quick Actions answers the question (review r4 item 1)`() = runTest(dispatcher) {
+        partialSlotReply("yes")
+        advanceUntilIdle()
+        coVerify(exactly = 1) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "7" }) }
+    }
+
+    @Test
+    fun `a partial yes no in Quick Actions is a missed reply, not an answer (review r4 item 1)`() = runTest(dispatcher) {
+        partialSlotReply("yes no")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "7" }) }
+        assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
+    }
+
+    @Test
+    fun `a partial Tom in Quick Actions is a missed reply, not a name (review r4 item 1)`() = runTest(dispatcher) {
+        partialSlotReply("Tom")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_CONFIRM] != null }) }
+        assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
+    }
+
+    @Test
+    fun `a partial turn on in Quick Actions is a missed reply, not a command (review r4 item 1)`() = runTest(dispatcher) {
+        partialSlotReply("turn on")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "7" }) }
+        assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
+    }
 }

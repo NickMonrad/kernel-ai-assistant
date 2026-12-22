@@ -637,9 +637,9 @@ class ChatViewModel @Inject constructor(
      */
     private fun acceptsPartialAnswer(text: String): Boolean {
         // Review r1 H4: a did-you-mean question takes only a yes or a no as a partial, as the confirms do.
-        // Review r3 item 2: a cut-off partial is never a yes or a no for the did-you-mean question.
+        // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a missed reply.
         if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CONTACT_CHOICE_SLOT) {
-            return false
+            return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
         }
         if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
         if (LockedActionGate.isHeldIn(conversationId)) {

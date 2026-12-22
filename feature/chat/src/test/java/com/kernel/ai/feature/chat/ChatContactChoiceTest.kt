@@ -840,4 +840,67 @@ class ChatContactChoiceTest {
         assertTrue(calls.none { it[CONTACT_CHOICE_ID] == "7" }, "Mary's id was used")
         assertFalse(vm.getConversationAsText().contains("Done for Mary Smith."), vm.getConversationAsText())
     }
+
+    /** Review r4 item 1: a cut-off partial counts only as a clear yes or no; anything else is a missed reply. */
+    private suspend fun TestScope.chatPartial(vm: ChatViewModel, text: String) {
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L, fromPartial = true))
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a partial yes in chat answers the did-you-mean question (review r4 item 1)`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        chatPartial(vm, "yes")
+
+        assertEquals(listOf<Any?>("7"), smsRuns.drop(1).map { it.arguments[CONTACT_CHOICE_ID] })
+    }
+
+    @Test
+    fun `a partial yes no in chat is a missed reply, not an answer (review r4 item 1)`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+        val before = smsRuns.size
+
+        chatPartial(vm, "yes no")
+
+        assertEquals(before, smsRuns.size)
+    }
+
+    @Test
+    fun `a partial Tom in chat is a missed reply, not a name (review r4 item 1)`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+        val before = smsRuns.size
+
+        chatPartial(vm, "Tom")
+
+        assertEquals(before, smsRuns.size)
+    }
+
+    @Test
+    fun `a partial turn on in chat is a missed reply, not a command (review r4 item 1)`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+        val before = smsRuns.size
+
+        chatPartial(vm, "turn on")
+
+        assertEquals(before, smsRuns.size)
+    }
 }

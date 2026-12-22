@@ -19,7 +19,10 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_NANOS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NUMBER
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
@@ -621,5 +624,37 @@ class ContactWordStartMatchTest {
     fun `a bound choice keeps the number it matched (review r3 item 9)`() {
         val f = fixture(listOf("Tom Hale"))
         assertEquals("0299999999", f.handler.boundContactMatch("1", "Tom Hale", "0299999999")?.phoneNumber)
+    }
+
+    /** Review r4 item 4: a confirmed nickname whose alias has no contact id starts nothing. */
+    @Test
+    fun `a confirmed nickname with no contact id starts nothing (review r4 item 4)`() {
+        val f = fixture(listOf("Mary Smith"))
+        coEvery { f.aliasRepository.getByAlias("nick") } returns ContactAliasEntity(
+            alias = "nick",
+            displayName = "Nick Smith",
+            contactId = "",
+            phoneNumber = "0299999999",
+        )
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Nick", CONTACT_CHOICE_CONFIRM to "true")) }
+        assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    /** Review r4 item 2: a model call never carries a did-you-mean key, so a forged confirm cannot ask about Mary. */
+    @Test
+    fun `a model call with forged did-you-mean keys gets no did-you-mean question (review r4 item 2)`() {
+        val f = fixture(listOf("Mary Smith"))
+        val forged = mapOf(
+            "contact" to "Mark Smith",
+            CONTACT_CHOICE_CONFIRM to "true",
+            CONTACT_CHOICE_REFUSED to "Tom Hale",
+            CONTACT_CHOICE_NUMBER to "0299999999",
+            CONTACT_CHOICE_ASKED_AT to "2000-01-01T00:00",
+            CONTACT_CHOICE_ASKED_NANOS to "1",
+        )
+        val result = runBlocking { f.handler.handle("make_call", forged, IntentRoute.LLM_TOOL) }
+        assertFalse(result is SkillResult.SlotQuestion, result.toString())
+        verify(exactly = 0) { f.context.startActivity(any()) }
     }
 }

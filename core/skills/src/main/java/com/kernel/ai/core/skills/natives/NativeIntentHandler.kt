@@ -59,6 +59,7 @@ import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_NANOS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_KEYS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NUMBER
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
@@ -533,15 +534,16 @@ class NativeIntentHandler @Inject constructor(
 
     /** A model-route call never supplies the choice params: they are only set by this handler's own question. */
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
-        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_NUMBER else params
+        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS else params
 
     /** The bound contact id, honoured only together with its name (review r1 H6): an id alone never dials. */
     private fun pairedChoiceId(params: Map<String, String>): String? =
         params[CONTACT_CHOICE_ID]?.takeIf { params[CONTACT_CHOICE_NAME] != null }
 
     /**
-     * What a close match gets when it is not asked (review r1 H6, M2): a name the user already refused, or a model
-     * call, which never names a contact. Null means the question is asked.
+     * What a close match gets when it is not asked (review r1 H6). A model call never names a contact, so it gets the
+     * plain "couldn't find" reply. Null means the question is asked. A refused name is handled by [confirmedNameReply],
+     * because a refused name always rides with the confirm flag (review r3 item 12).
      */
     private fun closeMatchRefusal(skillName: String, said: String, route: IntentRoute): SkillResult.Failure? =
         if (route == IntentRoute.LLM_TOOL) SkillResult.Failure(skillName, "I couldn't find that contact.") else null
@@ -602,16 +604,16 @@ class NativeIntentHandler @Inject constructor(
         return contactChoiceQuestionFor(skillName, params - CONTACT_CHOICE_CONFIRM, contactId, displayName, number)
     }
 
-    /**
-     * The contact the user confirmed, re-read by id (#2980). Null when it is gone or its name has changed, so a yes
-     * never calls someone other than the person the question named.
-     */
     /** The contact a yes names, with the number its question matched (review r3 item 9). */
     internal fun boundContactMatch(contactId: String, expectedName: String?, storedNumber: String?): ContactMatch? =
         resolveContactById(contactId, expectedName)?.let { match ->
             if (storedNumber.isNullOrBlank()) match else match.copy(phoneNumber = storedNumber)
         }
 
+    /**
+     * The contact the user confirmed, re-read by id (#2980). Null when it is gone or its name has changed, so a yes
+     * never calls someone other than the person the question named.
+     */
     private fun resolveContactById(contactId: String, expectedName: String?): ContactMatch? = try {
         val phone = queryContactPhoneCandidates(
             selection = "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
