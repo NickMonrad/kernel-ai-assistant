@@ -217,6 +217,20 @@ private val NO_RETRY_ERROR_CATEGORIES = setOf(
 )
 
 /**
+ * #2944: asks the controller to refresh the on-device language answer that an Automatic wake command reads.
+ * Cancellation is rethrown; any other failure is logged, so it never reaches the service scope unhandled.
+ */
+internal suspend fun refreshWakeLocaleAnswer(voiceInputController: VoiceInputController) {
+    try {
+        voiceInputController.refreshLocaleAnswer()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "WakeWordService: locale answer refresh failed", e)
+    }
+}
+
+/**
  * Thrown from [runWakeAttempt] when event collection fails.
  * [category] distinguishes pre-readiness ("startup_collection_failed") from
  * post-readiness ("transcript_collection_failed") failures.
@@ -1027,7 +1041,7 @@ class WakeWordService : Service() {
         startWakeCapture()
         // #2944: fill the recogniser answer the wake command reads, in the background. Without this, a service
         // started with no chat open would route the first wake command from an empty cache.
-        serviceScope.launch { voiceInputController.prewarm() }
+        serviceScope.launch { refreshWakeLocaleAnswer(voiceInputController) }
 
         // Automatically yield the AudioRecord whenever another voice session is active.
         eventCollectorJob = serviceScope.launch {
@@ -1275,6 +1289,8 @@ class WakeWordService : Service() {
                             cancelWakeOverlayNotification()
                         }
                         requestRearmAfterHandoff(handoffCaptureIds.toSet())
+                        // #2944: a timed-out first check or a language change is picked up by the next wake.
+                        serviceScope.launch { refreshWakeLocaleAnswer(voiceInputController) }
                     },
                     // #1502: a camera-driven yield must not be undone by the session's retry.
                     capturePermitted = { !isWakeCaptureSuspended },

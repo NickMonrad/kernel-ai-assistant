@@ -479,8 +479,9 @@ class SelectableVoiceInputControllerTest {
         stubAsr4allPrewarm()
         val c = controller()
         c.prewarm()
-        c.startListening(VoiceCaptureMode.Command)
+        // The alert command goes first: a Command start with an unknown answer would fill the cache itself.
         c.startListening(VoiceCaptureMode.AlertCommand)
+        c.startListening(VoiceCaptureMode.Command)
 
         coVerify(exactly = 2) { nativeAndroidVoiceInputController.startListening(any(), true, any(), any()) }
         coVerify(exactly = 0) { asr4allVoiceInputController.startListening(any(), any(), any()) }
@@ -523,8 +524,56 @@ class SelectableVoiceInputControllerTest {
         c.prewarm()
         c.startListening(VoiceCaptureMode.AlertCommand)
 
+        coVerify(exactly = 1) { recognitionSupport.getAvailability() }
         coVerify(exactly = 0) { nativeAndroidVoiceInputController.startListening(any(), any(), any(), any()) }
         coVerify(exactly = 1) { asr4allVoiceInputController.startListening(VoiceCaptureMode.AlertCommand, any(), any()) }
+    }
+
+    @Test
+    fun `refresh runs the language check for auto but never loads the offline model (#2944)`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        controller().refreshLocaleAnswer()
+
+        coVerify(exactly = 1) { recognitionSupport.getAvailability() }
+        coVerify(exactly = 0) { asr4allVoiceInputController.prewarmIfCurrent(any()) }
+    }
+
+    @Test
+    fun `refresh runs nothing outside auto`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.AndroidNative)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        controller().refreshLocaleAnswer()
+
+        coVerify(exactly = 0) { recognitionSupport.getAvailability() }
+    }
+
+    @Test
+    fun `refresh never runs the live check while a capture is open (#2944)`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        // Ready cache so the Command start below runs no check; the check is forced due so only the capture guard decides.
+        every { recognitionSupport.getCaptureAvailability() } returns
+            nativeAvailability(onDevice = true, localeStatus = AndroidNativeRecognitionLocaleStatus.Ready)
+        every { recognitionSupport.localeCheckDue(any()) } returns true
+        val c = controller()
+        // The native start admits a capture, which holds capture activity open.
+        assertEquals(VoiceInputStartResult.Started(1L), c.startListening(VoiceCaptureMode.Command))
+
+        c.refreshLocaleAnswer()
+
+        coVerify(exactly = 0) { recognitionSupport.getAvailability() }
     }
 
     @Test

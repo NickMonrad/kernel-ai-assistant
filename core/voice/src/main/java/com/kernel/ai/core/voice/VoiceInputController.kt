@@ -181,6 +181,12 @@ interface VoiceInputController {
     suspend fun prewarm() {}
 
     /**
+     * #2944: runs only the on-device language check that an Automatic alert command reads, when it is due.
+     * Unlike [prewarm] it never loads a speech model. It does nothing while a capture is open, and by default.
+     */
+    suspend fun refreshLocaleAnswer() {}
+
+    /**
      * Transcribes [pcm] audio data synchronously and returns the transcript,
      * or `null` when the engine does not support wake-word verification or
      * transcription fails.
