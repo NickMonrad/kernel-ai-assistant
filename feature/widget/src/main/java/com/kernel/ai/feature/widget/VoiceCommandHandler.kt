@@ -103,6 +103,13 @@ class VoiceCommandHandler @Inject constructor(
             navigator.navigateToActions(context, transcript)
             return
         }
+        // #2980: a did-you-mean question (a close contact match) needs the sheet's mic and its reply; the widget
+        // opens no mic and writes no history row for an unanswered question.
+        if (skillResult is SkillResult.SlotQuestion) {
+            Log.d(TAG, "VoiceCommandHandler: '$intentName' asked a question → opening ActionsScreen")
+            navigator.navigateToActions(context, transcript)
+            return
+        }
         if (skillResult is SkillResult.Failure && skillResult.fallThroughToModel) {
             Log.d(TAG, "VoiceCommandHandler: '$intentName' missed with model fallthrough → opening chat")
             navigator.navigateToChat(context, transcript)
