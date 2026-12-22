@@ -783,6 +783,42 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `Quick Actions alarm answer that is not a clock is asked again and not stored (#3003)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("20 percent")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        assertTrue(runIntentSkill.calls.isEmpty())
+    }
+
+    @Test
+    fun `Quick Actions alarm answer cancel-led is cancelled and nothing is set (#3003)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("cancel the 8pm one")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertTrue(runIntentSkill.calls.isEmpty())
+    }
+
+    @Test
     fun `Quick Actions alarm answer 20 o'clock completes with 20 00 (#2998)`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         every { skillRegistry.get(any()) } answers {

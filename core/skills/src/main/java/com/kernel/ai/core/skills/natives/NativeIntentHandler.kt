@@ -563,6 +563,13 @@ class NativeIntentHandler @Inject constructor(
         } else {
             now.toLocalDate().plusDays(1)
         }
+        // #3003 review: "20 tonight" at a time already past is refused, not stored for an hour that has gone (the same
+        // reply add_reminder gives for "tonight").
+        if (params[DAY_CUE_PARAM] == "tonight" && (resolvedDate == null || resolvedDate == now.toLocalDate()) &&
+            now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().toEpochMilli() <= System.currentTimeMillis()
+        ) {
+            return SkillResult.Failure("run_intent", passedTonightMessage(resolvedTime))
+        }
 
         val draft = AlarmDraft(
             label = label,

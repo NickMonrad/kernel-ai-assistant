@@ -350,12 +350,57 @@ fun bareAlarmTimeSchedule(
     }
     val lone = loneNoonOrMidnightAsDigits(trimmed)
     if (lone != trimmed) return alarmTimeParams(lone, now)
-    val worked = alarmTimeParams(message, now)
+    // #3003 review: a reply is read only when the whole of it is a clock phrase. Anything else is refused, not stored, so the
+    // filler asks again or cancels (see refusesAlarmTimeReply).
+    if (!isWholeClockAnswer(trimmed)) return null
+    // Filler words are not a label: only "called X" or "for the X" names the alarm ("make it 8pm" has none).
+    val labelled = LABEL_CLAUSE_RE.containsMatchIn(trimmed)
+    val worked = alarmTimeParams(message, now).filterKeys { it != "label" || labelled }
     if (worked.containsKey(BARE_TIME_PARAM)) return worked
     // A time already worked out ("1900 hours", "20 o'clock", "half 5 pm") is kept when the reply itself is not a clock that
     // resolveTime reads, so the alarm is set and not "Couldn't parse time" (#2998). A reply resolveTime reads keeps its path.
-    return worked.takeIf { it.containsKey("time") && resolveTime(message) == null }
+    return worked.takeIf { it.containsKey("time") && resolveTime(normalizeSlotReply(message, "time")) == null }
 }
+
+/**
+ * #3003 review: a reply to the alarm time question that is not a whole clock phrase, and not a relative time or a
+ * refused length. The filler does not store it: a cancel-led reply cancels, anything else asks the time again.
+ */
+fun refusesAlarmTimeReply(intentName: String, missingSlot: String, message: String, now: LocalDateTime): Boolean {
+    if (intentName != "set_alarm" || missingSlot != "time") return false
+    val spoken = normalizeSpokenClock(message.trim())
+    if (RouterFrames.refusesTimeAnswer(spoken) || relativeClockAnswer(spoken, now) != null) return false
+    return !isWholeClockAnswer(message.trim().trimEnd('.', '!', '?'))
+}
+
+/** A reply that starts with a cancel word, so "stop, 8pm" and "cancel the 8pm one" cancel the question. */
+fun isCancelLedAlarmReply(message: String): Boolean = CANCEL_LED_REPLY.containsMatchIn(message.trim())
+
+private val CANCEL_LED_REPLY = Regex(
+    """^(?:(?:ok(?:ay)?|no|just|please)[\s,.!]+)*(?:stop|cancel|never\s*mind|forget\s+it|no\s+thanks|leave\s+it)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+private const val WHOLE_DAY = "(?:today|tonight|tomorrow|this\\s+(?:morning|afternoon|evening|arvo)|" +
+    "tomorrow\\s+(?:morning|afternoon|evening|night)|(?:on\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
+private const val WHOLE_HOUR = "(?:\\d{1,2}|\\d{4}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midday|midnight)"
+private const val WHOLE_CLOCK = "(?:(?:half|quarter)\\s+(?:past\\s+|to\\s+)?$WHOLE_HOUR|$WHOLE_HOUR(?::\\d{2})?)" +
+    "(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|o'clock|hours|hrs))*"
+
+/**
+ * #3003 review: the whole reply is a clock phrase: an optional lead-in, an optional day word, one clock with optional am or pm,
+ * "o'clock" or "hours", an optional day word or "please", and an optional "called X" or "for the X" label. Nothing else
+ * (a count, "not", a date, "every", "yesterday", a phone number) is a clock answer. ICU-safe syntax (#1968).
+ */
+private val WHOLE_CLOCK_ANSWER = Regex(
+    "^(?:(?:at|for|by|around|about|make\\s+it|um|uh)\\s+)?(?:$WHOLE_DAY\\s+(?:at\\s+)?)?$WHOLE_CLOCK" +
+        "(?:\\s+$WHOLE_DAY)?(?:\\s+(?:please|thanks))?(?:\\s+(?:called|for\\s+the)\\s+[a-z][a-z ]*)?\\s*$",
+    RegexOption.IGNORE_CASE,
+)
+
+private val LABEL_CLAUSE_RE = Regex("""\b(?:called|for\s+the)\s+[a-z]""", RegexOption.IGNORE_CASE)
+
+internal fun isWholeClockAnswer(message: String): Boolean = WHOLE_CLOCK_ANSWER.matches(message.trim())
 
 /**
  * The am/pm question again after a reply that was not an answer: "Sorry, I didn't catch that. Morning or evening?"
