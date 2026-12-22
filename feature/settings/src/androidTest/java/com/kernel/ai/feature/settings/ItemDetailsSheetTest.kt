@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.settings
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isToggleable
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -176,5 +178,26 @@ class ItemDetailsSheetTest {
         assertEquals(listOf(salt), toggled)
         composeTestRule.onNodeWithText("Done · 1").performClick()
         composeTestRule.onNodeWithText("Sumac").assertDoesNotExist()
+    }
+
+    @Test
+    fun longDescriptionGrowsInsteadOfScrollingInsideTheSheet() {
+        // #2932: an inner 8-line scroll hands leftover swipes to the sheet, which then drags. The field
+        // must grow to the full text and let the sheet's own column scroll it.
+        val longDescription = (1..20).joinToString("\n") { "Line $it" }
+        composeTestRule.setContent {
+            MaterialTheme {
+                ItemDetailsSheet(
+                    item = ListItemEntity(listId = 1L, text = "Long", description = longDescription),
+                    canAddSubItem = false,
+                    onAddSubItem = {},
+                    onSave = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        // 20 lines of body text are about 480dp tall; the old 8-line cap was about 200dp.
+        composeTestRule.onNodeWithTag("list_item_details_description").assertHeightIsAtLeast(360.dp)
     }
 }

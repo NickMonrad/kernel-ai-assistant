@@ -2691,7 +2691,9 @@ internal fun ItemDetailsSheet(
                         .testTag("list_item_details_description"),
                     placeholder = { Text("Add a description") },
                     minLines = if (descriptionExpanded) 3 else 1,
-                    maxLines = 8,
+                    // No inner scroll: a capped field would hand leftover swipes to the sheet (#2932).
+                    // The enclosing column scrolls the whole text instead.
+                    maxLines = Int.MAX_VALUE,
                 )
                 DescriptionUrlActions(
                     urls = descriptionUrls,
