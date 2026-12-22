@@ -196,30 +196,16 @@ jobs:
       - name: Unit tests
         # --continue (#2706): one failing module no longer hides the others' failures. Every module with src/test is
         # listed; scripts/check_unit_test_modules.py fails the job if one is missing.
-        # #2983: a 429 from Maven Central is retried after a wait (60 s, then 120 s). A run is retried only when its log
-        # shows a 429 and no test failed ("tests completed" or "There were failing tests"), so a real failure fails at once.
-        run: |
-          set -o pipefail
-          TASKS=":core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest"
-          for attempt in 1 2 3; do
-            LOG="$RUNNER_TEMP/unit-tests-attempt-$attempt.log"
-            status=0
-            ./gradlew --continue $TASKS 2>&1 | tee "$LOG" || status=$?
-            if [ "$status" -eq 0 ]; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ] && grep -q "status code 429" "$LOG" && ! grep -q "tests completed\|There were failing tests" "$LOG"; then
-              WAIT=$((attempt * 60))
-              echo "::warning::Maven Central answered 429 on attempt $attempt of 3; retrying after ${WAIT}s"
-              sleep "$WAIT"
-              continue
-            fi
-            exit "$status"
-          done
+        # #2983: bash scripts/retry_gradle_on_429.sh retries a 429 from Maven Central after a wait; a real test failure is not retried.
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
 
       - name: Count downloaded jars during unit tests (#2983)
         if: always()
         run: |
+          if [ ! -f "$RUNNER_TEMP/jars-before.txt" ]; then
+            echo "No snapshot before the unit tests; nothing to count"
+            exit 0
+          fi
           find "$HOME/.gradle/caches/modules-2/files-2.1" -name '*.jar' 2>/dev/null | sort > "$RUNNER_TEMP/jars-after.txt" || true
           NEW="$RUNNER_TEMP/jars-new.txt"
           comm -13 "$RUNNER_TEMP/jars-before.txt" "$RUNNER_TEMP/jars-after.txt" > "$NEW"
@@ -684,13 +670,19 @@ jobs:
         run: |
           # #2983: compiling resolves only compile classpaths. Runtime-only test jars (JUnit engine and launcher,
           # kotlin-reflect) were never saved, so unit-test runs fetched them from Maven Central and got 429. The init
-          # script adds a task that resolves every project's test compile and runtime classpaths, so those jars are saved.
+          # script adds a task that resolves every project's test runtime classpath, so those jars are saved. This is
+          # a cache warm-up: a classpath that cannot be resolved is logged and skipped, never a failure of this job.
           cat > "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" <<'EOF'
           allprojects {
               tasks.register('resolveUnitTestClasspaths') {
                   doLast {
-                      ['debugUnitTestCompileClasspath', 'debugUnitTestRuntimeClasspath'].each { name ->
-                          project.configurations.findByName(name)?.files
+                      def configuration = project.configurations.findByName('debugUnitTestRuntimeClasspath')
+                      if (configuration != null) {
+                          try {
+                              configuration.files
+                          } catch (Exception e) {
+                              logger.warn("resolveUnitTestClasspaths: ${project.path} runtime classpath not cached (#2983)")
+                          }
                       }
                   }
               }
