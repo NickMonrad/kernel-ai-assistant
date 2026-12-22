@@ -21,7 +21,11 @@ S01 also needs ``DEMO_WAKE_CMD``: the host command that plays the Hey Jandal and
 command fixtures from the second device (the #1329 J10 path). It is run with
 ``shlex.split`` while recording.
 
-Network per shot: the runner turns airplane mode on (and Wi-Fi off) before every
+Shots with ``"network": "untouched"`` (the Play preview set, ``--shots play``) never touch the
+radios: no airplane or Wi-Fi command is sent before, during or after them, so they can record
+over wireless adb. A run may not mix them with other shots on the same device.
+
+Network per shot (all other shots): the runner turns airplane mode on (and Wi-Fi off) before every
 ``offline`` shot and off again before every online shot, so the whole intro records
 in one run. That needs USB adb, because airplane mode drops wireless adb.
 
@@ -75,7 +79,12 @@ def load_shots(path: Path = SHOTS_FILE) -> dict:
     for sid in data.get("intro_order", []):
         if sid not in ids:
             raise CaptureError(f"intro_order names unknown shot {sid}")
+    for sid in data.get("play", {}).get("order", []):
+        if sid not in ids:
+            raise CaptureError(f"play order names unknown shot {sid}")
     for shot in data["shots"]:
+        if radios_untouched(shot) and shot.get("offline"):
+            raise CaptureError(f"{shot['id']}: an offline shot must be able to switch the radios")
         if shot.get("device", "primary") not in ("primary", "second"):
             raise CaptureError(f"{shot['id']}: device must be 'primary' or 'second'")
         kinds = [st["do"] for st in shot["steps"]]
@@ -90,10 +99,17 @@ def load_shots(path: Path = SHOTS_FILE) -> dict:
     return data
 
 
+def radios_untouched(shot: dict) -> bool:
+    """True for shots that must never send an airplane-mode or Wi-Fi command."""
+    return shot.get("network") == "untouched"
+
+
 def select_shots(data: dict, selector: str) -> list[dict]:
     by_id = {s["id"]: s for s in data["shots"]}
     if selector == "intro":
         return [by_id[i] for i in data["intro_order"]]
+    if selector == "play":
+        return [by_id[i] for i in data["play"]["order"]]
     if selector == "all":
         return list(data["shots"])
     wanted = [x.strip() for x in selector.split(",") if x.strip()]
@@ -266,6 +282,30 @@ def airplane_commands(on: bool) -> list[str]:
     return ["cmd connectivity airplane-mode disable", "cmd wifi set-wifi-enabled enabled"]
 
 
+def changes_radios(cmd: str) -> bool:
+    """True for any device command that switches airplane mode, Wi-Fi or mobile data."""
+    return bool(re.search(r"airplane[-_]mode[-_ ]*(on\s+\S|enable|disable)|set-wifi-enabled|\bsvc\s+(wifi|data)\b"
+                          r"|settings\s+put\s+global\s+(airplane|wifi|mobile_data)"
+                          r"|\bcmd\s+phone\s+data\s+(enable|disable)\b", cmd))
+
+
+# Keys that may be sent without the app in front: Home and Wake only move the screen.
+FOCUS_FREE_KEYCODES = ("KEYCODE_HOME", "KEYCODE_WAKEUP")
+
+
+def needs_app_focus(args: tuple[str, ...]) -> bool:
+    """True for an adb call that sends input to whatever is in front: taps, typing, swipes and
+    every key except Home and Wake. Unknown forms are guarded (fail closed)."""
+    if tuple(args[:2]) != ("shell", "input") or len(args) < 3:
+        return False
+    if args[2] in ("tap", "text", "swipe"):
+        return True
+    if args[2] == "keyevent":
+        codes = args[3:]
+        return not codes or any(code not in FOCUS_FREE_KEYCODES for code in codes)
+    return True
+
+
 def restore_radio_commands(airplane_on: bool, wifi_on: bool) -> list[str]:
     """Commands that put the radios back as they were before the run (airplane first, so
     a Wi-Fi-in-airplane-mode setup is kept)."""
@@ -319,8 +359,14 @@ class Device:
     serial: str
     package: str
     adb: str = field(default_factory=lambda: os.environ.get("ADB_PATH") or shutil.which("adb") or "adb")
+    radio_locked: bool = False  # refuse every airplane-mode/Wi-Fi command (wireless adb)
+    app_only: bool = False      # refuse taps and typing unless the app under test is in front
 
-    def run(self, *args: str, timeout: float = 30) -> str:
+    def run(self, *args: str, timeout: float = 30, guard: bool = True) -> str:
+        if self.radio_locked and changes_radios(" ".join(args)):
+            raise CaptureError(f"{self.serial}: refusing a radio command on a network-untouched run")
+        if guard and self.app_only and needs_app_focus(args):
+            self.require_app_focus()
         cmd = [self.adb, "-s", self.serial, *args]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -329,6 +375,14 @@ class Device:
         if res.returncode != 0:
             raise CaptureError(f"adb failed ({' '.join(args)}): {res.stderr.strip() or res.stdout.strip()}")
         return res.stdout
+
+    def require_app_focus(self) -> None:
+        """Raise unless the app under test holds input focus, so a tap never lands elsewhere."""
+        # One line per display: while scrcpy records there is a second display with no focus.
+        lines = self.shell("dumpsys window | grep mCurrentFocus").splitlines()
+        focused = [ln for ln in lines if "mCurrentFocus=" in ln and "mCurrentFocus=null" not in ln]
+        if not focused or not all(f"{self.package}/" in ln for ln in focused):
+            raise CaptureError(f"{self.package} is not in front; input refused")
 
     def shell(self, cmd: str, timeout: float = 30) -> str:
         return self.run("shell", cmd, timeout=timeout)
@@ -350,15 +404,16 @@ class Device:
 
     def unlock(self, pin: str) -> None:
         """Unlock a PIN-locked device. The PIN is passed to adb only, never logged."""
-        self.run("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-        self.run("shell", "input", "swipe", "540", "1900", "540", "600", "250")
+        # The lock screen is in front, not the app, so these skip the focus guard.
+        self.run("shell", "input", "keyevent", "KEYCODE_WAKEUP", guard=False)
+        self.run("shell", "input", "swipe", "540", "1900", "540", "600", "250", guard=False)
         time.sleep(1.0)
         try:
-            self.run("shell", "input", "text", pin)
+            self.run("shell", "input", "text", pin, guard=False)
         except CaptureError:
             # run() quotes the command in its error, which would put the PIN in logs.
             raise CaptureError(f"{self.serial}: entering the unlock PIN failed") from None
-        self.run("shell", "input", "keyevent", "KEYCODE_ENTER")
+        self.run("shell", "input", "keyevent", "KEYCODE_ENTER", guard=False)
         time.sleep(1.5)
 
     def prepare_screen(self) -> None:
@@ -787,7 +842,8 @@ class ShotRunner:
 # ── recording ──────────────────────────────────────────────────────────────
 
 
-def scrcpy_cmd(serial: str, out_file: Path, scrcpy: str = "scrcpy") -> list[str]:
+def scrcpy_cmd(serial: str, out_file: Path, scrcpy: str = "scrcpy", stay_awake: bool = True) -> list[str]:
+    """``stay_awake=False`` leaves the device's stay-on setting alone (scrcpy rewrites it otherwise)."""
     return [
         scrcpy, "-s", serial,
         "--record", str(out_file),
@@ -796,7 +852,7 @@ def scrcpy_cmd(serial: str, out_file: Path, scrcpy: str = "scrcpy") -> list[str]
         "--no-audio",             # device audio is not used in the cut (see shot-script.md)
         "--max-fps", "30",
         "--video-bit-rate", "16M",
-        "--stay-awake",
+        *(["--stay-awake"] if stay_awake else []),
     ]
 
 
@@ -908,7 +964,11 @@ def device_epoch_at(device, t0: float) -> float | None:
 
 def record_shot(device: Device, shot: dict, out_dir: Path, take: int, scrcpy: str, build: dict) -> dict:
     redact = redact_values(shot)
-    airplane = device.set_offline(bool(shot.get("offline")))
+    untouched = radios_untouched(shot)
+    if untouched:
+        airplane = device.shell("settings get global airplane_mode_on").strip()  # read only
+    else:
+        airplane = device.set_offline(bool(shot.get("offline")))
     device.prepare_screen()
     if shot.get("setup"):
         # Unrecorded setup (e.g. swiping past the user's other home pages, which hold
@@ -922,7 +982,7 @@ def record_shot(device: Device, shot: dict, out_dir: Path, take: int, scrcpy: st
         clip.unlink()
     scrcpy_log = (out_dir / f"{shot['id']}_take{take}.scrcpy.log").open("w")
     # Own log file, not a pipe: an unread pipe can fill and stall scrcpy mid-shot.
-    proc = subprocess.Popen(scrcpy_cmd(device.serial, clip, scrcpy), stdout=scrcpy_log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(scrcpy_cmd(device.serial, clip, scrcpy, stay_awake=not untouched), stdout=scrcpy_log, stderr=subprocess.STDOUT)
     time.sleep(2.0)  # let scrcpy start encoding before t0; the real offset is measured below
     if proc.poll() is not None:
         scrcpy_log.close()
@@ -936,6 +996,9 @@ def record_shot(device: Device, shot: dict, out_dir: Path, take: int, scrcpy: st
     try:
         for step in shot["steps"]:
             runner.run_step(step)
+        if device.app_only:
+            # Another app may have come up during the last step: that take is not ok.
+            device.require_app_focus()
     except CaptureError as exc:
         status, error = "failed", str(exc)
     finally:
@@ -1021,9 +1084,60 @@ def describe(shot: dict) -> str:
     return "\n".join(lines)
 
 
+ZEN_NAMES = {"0": "off", "1": "priority", "2": "none", "3": "alarms"}  # settings global zen_mode -> set_dnd
+RESTORE_ATTEMPTS = 3
+RESTORE_PAUSE_S = 1.0
+
+
+@dataclass
+class Restore:
+    """One device command that undoes a change. Registered before the change is made, so a
+    change that was attempted but failed part-way is still undone."""
+    device: object  # needs .serial and .shell(cmd); a Device in practice
+    command: str
+
+
+def run_restores(restores: list[Restore], attempts: int = RESTORE_ATTEMPTS, pause: float = RESTORE_PAUSE_S,
+                 err=sys.stderr) -> list[Restore]:
+    """Undo each change on its own: a failure never stops the rest. A step that still fails
+    prints the exact adb command to run by hand. Returns the steps that failed."""
+    failed = []
+    for item in restores:
+        for attempt in range(1, attempts + 1):
+            try:
+                item.device.shell(item.command)
+                break
+            except CaptureError:
+                if attempt < attempts:
+                    time.sleep(pause)
+        else:
+            failed.append(item)
+            by_hand = f"adb -s {item.device.serial} shell {shlex.quote(item.command)}"
+            print(f"warning: could not restore {item.device.serial} after {attempts} tries; "
+                  f"run by hand: {by_hand}", file=err)
+    return failed
+
+
+def prepare_devices(devices: list, restores: list[Restore]) -> None:
+    """Do Not Disturb (alarms only) for the run and TTS logging on. Each undo is registered
+    before its change, so a setup that fails part-way is still restored."""
+    for dev in devices:
+        previous_zen = dev.zen_mode()
+        restores.append(Restore(dev, f"cmd notification set_dnd {ZEN_NAMES.get(previous_zen, 'off')}"))
+        restores.append(Restore(dev, f"setprop log.tag.{TTS_TAG} ''"))
+        # Offline shots turn on airplane mode and turn off Wi-Fi; put both back afterwards.
+        if not dev.radio_locked:
+            airplane_on = dev.shell("settings get global airplane_mode_on").strip() == "1"
+            wifi_on = wifi_enabled(dev.shell("cmd wifi status"))
+            restores.extend(Restore(dev, cmd) for cmd in restore_radio_commands(airplane_on, wifi_on))
+        dev.set_dnd("alarms")
+        # Debug builds log what Jandal starts speaking only while this is set (#1750).
+        dev.shell(f"setprop log.tag.{TTS_TAG} DEBUG")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--shots", default="intro", help="'intro', 'all', or comma-separated ids")
+    ap.add_argument("--shots", default="intro", help="'intro', 'play', 'all', or comma-separated ids")
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL", ""))
     ap.add_argument("--package", default=DEFAULT_PACKAGE)
     ap.add_argument("--second-serial", default="", help="Second device for device='second' shots (none in the current shot list)")
@@ -1062,11 +1176,14 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("device='second' shots (S07B) need --second-serial")
     if needs_second and args.second_serial == args.serial:
         ap.error("--second-serial must be a different device from --serial")
+    untouched = [radios_untouched(s) for s in shots]
+    if any(untouched) and not all(untouched):
+        ap.error("record network-untouched shots (--shots play) in their own run")
     # Airplane mode is switched per shot on the primary device, which drops wireless adb.
-    if ":" in args.serial and any(s.get("device", "primary") == "primary" for s in shots):
+    if not all(untouched) and ":" in args.serial and any(s.get("device", "primary") == "primary" for s in shots):
         ap.error("the primary device needs a USB adb connection: the runner toggles airplane mode")
 
-    device = Device(args.serial, args.package)
+    device = Device(args.serial, args.package, radio_locked=all(untouched), app_only=all(untouched))
     second = Device(args.second_serial, args.second_package or args.package) if needs_second else None
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
@@ -1083,36 +1200,26 @@ def main(argv: list[str] | None = None) -> int:
         builds[dev.serial] = {"commit": args.commit or None, "device": prov, "shots_sha256": shots_sha}
     header = {"issue": 1736}
 
-    # Do Not Disturb (alarms only) for the run, so no heads-up notification lands in a clip;
-    # the previous setting is restored afterwards.
-    zen_names = {"0": "off", "1": "priority", "2": "none", "3": "alarms"}
-    previous_zen = {dev.serial: dev.zen_mode() for dev in (device, second) if dev}
-    # Offline shots turn on airplane mode and turn off Wi-Fi; put both back afterwards.
-    previous_radio = {dev.serial: (dev.shell("settings get global airplane_mode_on").strip() == "1",
-                                   wifi_enabled(dev.shell("cmd wifi status")))
-                      for dev in (device, second) if dev}
-    for dev in (device, second):
-        if dev:
-            dev.set_dnd("alarms")
-            # Debug builds log what Jandal starts speaking only while this is set (#1750).
-            dev.shell(f"setprop log.tag.{TTS_TAG} DEBUG")
+    # Setup and teardown share one try: whatever setup changed, even if it failed part-way,
+    # is undone afterwards (see prepare_devices and run_restores).
+    restores: list[Restore] = []
+    targets = [dev for dev in (device, second) if dev]
     try:
+        prepare_devices(targets, restores)
         return record_all(shots, device, second, out, args, builds, header)
+    except CaptureError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     finally:
-        for dev in (device, second):
-            if dev:
-                dev.set_dnd(zen_names.get(previous_zen.get(dev.serial, "0"), "off"))
-                dev.shell(f"setprop log.tag.{TTS_TAG} ''")
-                if dev.serial in previous_radio:
-                    for cmd in restore_radio_commands(*previous_radio[dev.serial]):
-                        dev.shell(cmd)
+        run_restores(restores)
 
 
 def record_all(shots, device, second, out, args, builds, header) -> int:
     failed = 0
     for shot in shots:
         target = second if shot.get("device") == "second" else device
-        mode = "offline" if shot.get("offline") else "online"
+        mode = ("network untouched" if radios_untouched(shot)
+                else "offline" if shot.get("offline") else "online")
         print(f"recording {shot['id']} take {args.take} on {target.serial} ({mode}) …", flush=True)
         try:
             result = record_shot(target, shot, out, args.take, args.scrcpy, builds[target.serial])

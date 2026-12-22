@@ -66,6 +66,58 @@ Voiceover: **none in the first cut** (captions only; the cut must work muted any
 
 > "This is Jandal. Turn on 'Hey Jandal', and it answers — right on your phone. Lists, even in Kiwi. Timers and alarms. It remembers what matters, and it chats with a local AI that keeps working in airplane mode. Need the weather? Jandal goes online when you ask, no account needed, and your lists can sync with your own Nextcloud. Jandal. Your Kiwi assistant, on your phone."
 
+## Google Play preview video (30 s, landscape)
+
+**Status: shot list and wording approved by Lokhor on 22 Dec 2026** (#1736; spec in #2805). It replaces YouTube `T0iZvcb04R8`. 1920 × 1080, 30 s at most, and it must work muted. It makes no offline claim and shows no airplane badge. Rules 1–4 and 6 above apply.
+
+| Shot | Time | Input (exact) | On screen | Caption |
+|---|---|---|---|---|
+| Logo card | 0–2 s | — | Jandal mark, "Jandal AI", "The AI assistant that stays on your phone." | — |
+| P02 | 2–9 s | Spoken from the S21 in Lokhor's cloned voice: "Hey Jandal", then "Stick bananas on the grocery list" | The result, then the shopping list with bananas | "Lists, Kiwi style"; small line "Hey Jandal is optional" |
+| P03 | 9–14 s | Typed: "Remind me at 4:45 to call Mum" | The reminder confirmation. "Mum" is only reminder text | "Reminders, sorted" |
+| P04 | 14–20 s | Typed: "What's my favourite coffee?" | "flat white", from a memory saved beforehand | "Remembers what matters" |
+| P05 | 20–26 s | Typed: "Should I have a sick day tomorrow?" (Full Jandal, thinking mode off in the app's settings) | Only the reply, no thinking text | "A good yarn, on your phone" |
+| End card | 26–30 s | — | "Runs on your phone. Private by default." and "Free on Google Play." | — |
+
+How it differs from the intro:
+
+- **Radios.** The `P` shots carry `"network": "untouched"`. The runner sends no airplane-mode or Wi-Fi command for them and refuses any that is tried, so they can be recorded over wireless adb. They must be recorded in their own run. It also leaves the phone's stay-on setting alone, and checks that Jandal is in front before every tap, every key press except Home and Wake, all typing, and again after the last step of each take.
+- **Fixed slots.** Each shot has a `slot_s`. The edit speeds up only the spans marked for compression, always with the sped-up marker, until the take fits. If it still does not fit, the render fails. A short take holds its last frame.
+- **Layout.** Green listing artwork, caption on the left, phone on the right. The phone is larger than the frame is tall and runs off the bottom edge, so its text can be read at a small size. The marker sits beside the phone, never inside it.
+- **Hand-made cut.** A shot can carry a `play_cut` for one take: clip times, speeds, and `raised_until`. The render fails if it leaves a gap, speeds up speech, drops a spoken line or overruns the slot.
+- **Artwork** is not in the repo. Pass the folder that holds the listing images (Drive: `Jandal.ai/Images`) with `--art-dir` or `DEMO_ART_DIR`.
+
+```sh
+python3 scripts/demo_capture.py --serial <S23U> --package ai.jandal.assistant.debug --commit <sha> --out <dir> --shots play
+python3 scripts/demo_edit.py --layout play --clips <dir> --out <dir>/play.mp4 --poster <dir>/poster.png \
+    --art-dir <Images folder> --music <track.mp3>
+```
+
+### Recording record (22 Dec 2026)
+
+**Final video (approved):**
+
+- **File:** `jandal-play-0.1.28.mp4`
+- **SHA-256:** `86f6154d8d89bfe1089dc37010978a496a7bdf0cbfb5955c545bddbacba8c056`
+- **Approved:** by the owner on 22 Dec 2026.
+- **Drive:** `jandal-play-0.1.28.mp4` in the owner's Showcase video folder (no link or ID here: the repo is public).
+- **YouTube:** pending.
+- **Play declaration:** Play's AI-generated content declaration must be turned on when this video replaces the current one, because it uses a cloned voice (#2805).
+- **Known cosmetic flaws:** a sped-up marker can appear up to one frame late, and there is a slight green shift between the cards and the shots. Neither was fixed, so the approved video is unchanged.
+
+- **Build:** debug app on the S23U, E-4B on GPU. Commit `a250030f3`, versionCode 100077, APK SHA-256 `1e51db96b00b4c313dfa9ffc58d467d567a46b79ab08a562dbfb015dfc051d06`. Its app code differs from v0.1.28 in one change: it lacks #2927 (Data & Privacy Summary screen), which no shot opens.
+- **Takes:** P02: 8 (take 8 used). P03: 1 (used). P04: 2 (take 2 used). P05: 1 (used).
+- **P02 failures:**
+  - Takes 1 to 3 used `demo_s02_bananas`, a poor render of the line: Android native heard "Step" and "Steph", then the right text but no final result. `shots.json` now uses `demo_s02_stick1`, another take of the same line in the same voice.
+  - Takes 4 and 5 ended with "Android speech recognition stopped responding".
+  - Takes 6 and 7 missed the wake word. In take 7 the room was noisy, by the app's own event journal.
+- **For a retake:** restart Jandal first, so that Automatic uses its offline speech model, and start when the room is quiet.
+- **P02 cut:** `play_cut` in `shots.json` sets the cut for take 8. The phone sits raised while the voice bar at the bottom of its screen matters, then slides down to the result. While the words are still arriving, the live text briefly reads "grocery line"; the final text is right.
+- **Jandal's reply** is not in the soundtrack of any shot. None was logged for P02.
+- **Status bar:** the edit crops it out of the phone frame, because the raw clips show notification icons.
+- **Music:** "Optimistic Electronic Music - Air Light" by Sonican, Pixabay Content License, ID 266982.
+- **Not in the repo:** video, clips, manifest, music and artwork.
+
 ## Feature catalogue (mini videos, follow-up issue)
 
 These reuse the same runner. They are listed so the pipeline is built for them now; they are not in the intro cut.
