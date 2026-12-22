@@ -48,8 +48,14 @@ const val WAKE_WORD_DEFAULT_LOW_THRESHOLD = 0.50f
 /** Duration of PCM retained in the pre-detection ring buffer for verification (seconds). */
 const val WAKE_WORD_VERIFY_WINDOW_S = 3
 
-/** RMS threshold below which a frame is treated as silence for wake-word gating. */
-const val WAKE_WORD_DEFAULT_SILENCE_RMS_THRESHOLD = 300f
+/**
+ * RMS threshold below which a frame is treated as silence for wake-word gating (#2961).
+ *
+ * 300 dropped quiet wakes after about 5 s of silence: they peaked at RMS 180-205 and the quiet
+ * room sat at 70-130. 150 keeps quiet wakes voiced and room noise gated. Not yet measured on
+ * real rooms; see the phone checks in the PR body.
+ */
+const val WAKE_WORD_DEFAULT_SILENCE_RMS_THRESHOLD = 150f
 
 /** Continue full-rate inference this long after the last voiced frame before gating back down. */
 const val WAKE_WORD_DEFAULT_SILENCE_HANGOVER_SECONDS = 5.0f
