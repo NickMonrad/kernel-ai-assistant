@@ -65,13 +65,25 @@ data class SeedStatus(
     val allMessagesWithoutEmbedding: Int get() = allMessages - allMessagesEmbedded
 }
 
+/** Thrown when SEED would add to chats it already holds. Run CLEAR first. */
+class SeedRefusedException(message: String) : IllegalStateException(message)
+
 class DebugChatSeeder(
     private val store: SeedStore,
     private val nonce: () -> String = { UUID.randomUUID().toString().take(8) },
 ) {
 
-    /** Writes the corpus for [request]. [log] receives one line per chat, for logcat. */
+    suspend fun seededChatCount(): Int = store.conversationIds().count(DebugChatSeedPlan::isSeededConversationId)
+
+    /**
+     * Writes the corpus for [request]. Refuses when seeded chats already exist, so a repeat seed never doubles them.
+     * [log] receives one line per chat, for logcat.
+     */
     suspend fun seed(request: SeedRequest, log: (String) -> Unit = {}): SeedReport {
+        val existing = seededChatCount()
+        if (existing > 0) {
+            throw SeedRefusedException("seeded_chats_exist=$existing: run CLEAR before SEED")
+        }
         val runNonce = nonce()
         var messageCount = 0
         var embedded = 0
@@ -92,8 +104,9 @@ class DebugChatSeeder(
     /** Deletes only chats whose id carries [DebugChatSeedPlan.ID_PREFIX], with their episodic memories. */
     suspend fun clear(): ClearReport {
         val seeded = store.conversationIds().filter(DebugChatSeedPlan::isSeededConversationId).toSet()
+        // Matched by prefix, not by the chat list: an episodic row can outlive its chat.
         var episodicDeleted = 0
-        store.episodicRows().filter { it.conversationId in seeded }.forEach {
+        store.episodicRows().filter { DebugChatSeedPlan.isSeededConversationId(it.conversationId) }.forEach {
             store.deleteEpisodic(it.id)
             episodicDeleted++
         }
@@ -126,7 +139,7 @@ class DebugChatSeeder(
                 allMessages = messages.size,
                 allMessagesEmbedded = messages.count { it.embedded },
                 episodicRows = episodic.size,
-                seededEpisodicRows = episodic.count { it.conversationId in seededIds },
+                seededEpisodicRows = episodic.count { DebugChatSeedPlan.isSeededConversationId(it.conversationId) },
                 coreRows = coreRows,
             )
         }

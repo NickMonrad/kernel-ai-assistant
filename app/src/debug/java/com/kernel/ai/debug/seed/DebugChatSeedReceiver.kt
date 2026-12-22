@@ -22,10 +22,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Debug-only synthetic chat seeder (#2878). DUMP-gated, so only adb shell can send it. Actions:
  *
- *  - SEED: `--ei chats 40 --ei turns 6 --ei seed 7 --es topic similar|mixed` (chats 1..200, turns 1..50, seed default 1,
- *    topic default similar). Replies "started" at once; the seeding runs in the background. Logcat line
- *    `debug_chat_seed done ... complete=true` means every seeded message has its embedding. Otherwise
- *    `complete=false` with the missing count.
+ *  - SEED: `--ei chats 40 --ei turns 6 --ei seed 7 --es topic similar|mixed|competing` (chats 1..200, turns 1..50,
+ *    seed default 1, topic default similar). Integers must be `--ei`; a wrong extra type is an error, not a default.
+ *    Refused with `seeded_chats_exist` when seeded chats are already present (run CLEAR first). Otherwise replies
+ *    "started" and seeds in the background. Logcat line `debug_chat_seed done ... complete=true` means every seeded
+ *    message has a Room embedding row. Ready only when that line says complete=true AND seeded_chats equals the
+ *    number asked for. Keep Jandal in the foreground until `done`: a kill stops the run; then CLEAR and SEED again.
  *  - CLEAR: deletes only chats created by SEED, with their messages, embeddings and episodic memories.
  *  - STATUS: replies with counts as JSON in the result data, and logs them.
  *
@@ -48,7 +50,7 @@ class DebugChatSeedReceiver : BroadcastReceiver() {
 
     private fun startSeed(app: Context, intent: Intent, pending: PendingResult) {
         val request = try {
-            parseSeedRequest(intent)
+            SeedArgs.parse { key -> intent.extras?.get(key) }
         } catch (error: IllegalArgumentException) {
             finish(pending, RESULT_ERROR, "invalid: ${error.message}")
             return
@@ -57,22 +59,33 @@ class DebugChatSeedReceiver : BroadcastReceiver() {
             finish(pending, RESULT_ERROR, "busy")
             return
         }
-        finish(
-            pending,
-            RESULT_OK,
-            "started chats=${request.chats} turns=${request.turnsPerChat} seed=${request.seed} topic=${request.topic.wire}",
-        )
         scope.launch {
+            var replied = false
+            fun reply(code: Int, data: String) {
+                if (replied) return
+                replied = true
+                finish(pending, code, data)
+            }
             try {
-                val report = seederFor(app).seed(request) { Log.i(TAG, it) }
-                val missing = report.missingMessageIds.size
+                val seeder = seederFor(app)
+                val existing = seeder.seededChatCount()
+                if (existing > 0) {
+                    reply(RESULT_ERROR, "seeded_chats_exist=$existing: run CLEAR before SEED")
+                    return@launch
+                }
+                reply(
+                    RESULT_OK,
+                    "started chats=${request.chats} turns=${request.turnsPerChat} seed=${request.seed} topic=${request.topic.wire}",
+                )
+                val report = seeder.seed(request) { Log.i(TAG, it) }
                 Log.i(
                     TAG,
                     "debug_chat_seed done chats=${report.chats} messages=${report.messages} " +
-                        "embedded=${report.embedded} missing=$missing complete=${report.complete}",
+                        "embedded=${report.embedded} missing=${report.missingMessageIds.size} complete=${report.complete}",
                 )
             } catch (error: Exception) {
                 Log.e(TAG, "debug_chat_seed failed", error)
+                reply(RESULT_ERROR, "failed: ${error.message}")
             } finally {
                 running.set(false)
             }
@@ -125,19 +138,6 @@ class DebugChatSeedReceiver : BroadcastReceiver() {
         )
     }
 
-    private fun parseSeedRequest(intent: Intent): SeedRequest {
-        val topicRaw = intent.getStringExtra(EXTRA_TOPIC)
-        val topic = if (topicRaw == null) SeedTopic.SIMILAR else {
-            SeedTopic.parse(topicRaw) ?: throw IllegalArgumentException("topic must be similar or mixed, got $topicRaw")
-        }
-        return SeedRequest(
-            chats = intent.getIntExtra(EXTRA_CHATS, DebugChatSeedPlan.DEFAULT_CHATS),
-            turnsPerChat = intent.getIntExtra(EXTRA_TURNS, DebugChatSeedPlan.DEFAULT_TURNS),
-            seed = intent.getLongExtra(EXTRA_SEED, DebugChatSeedPlan.DEFAULT_SEED),
-            topic = topic,
-        )
-    }
-
     private fun finish(pending: PendingResult, code: Int, data: String) {
         pending.setResultCode(code)
         pending.setResultData(data)
@@ -148,10 +148,6 @@ class DebugChatSeedReceiver : BroadcastReceiver() {
         const val ACTION_SEED = "com.kernel.ai.debug.action.SEED_DEBUG_CHATS"
         const val ACTION_CLEAR = "com.kernel.ai.debug.action.CLEAR_DEBUG_CHATS"
         const val ACTION_STATUS = "com.kernel.ai.debug.action.STATUS_DEBUG_CHATS"
-        const val EXTRA_CHATS = "chats"
-        const val EXTRA_TURNS = "turns"
-        const val EXTRA_SEED = "seed"
-        const val EXTRA_TOPIC = "topic"
         private const val TAG = "KernelAI"
         private const val RESULT_OK = 0
         private const val RESULT_ERROR = 1

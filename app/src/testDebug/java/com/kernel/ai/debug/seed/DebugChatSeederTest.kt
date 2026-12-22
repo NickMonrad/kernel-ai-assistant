@@ -163,4 +163,45 @@ class DebugChatSeederTest {
         assertEquals(24, status.seededMessagesEmbedded)
         assertEquals(0, status.seededMessagesWithoutEmbedding)
     }
+
+    @Test
+    fun `second seed is refused while seeded chats exist and adds nothing`() = runTest {
+        val store = FakeSeedStore()
+        val seeder = DebugChatSeeder(store, nonce = { "n6" })
+        seeder.seed(SeedRequest(chats = 2, turnsPerChat = 2, seed = 4L))
+        val before = store.conversations.size
+
+        var refusal: SeedRefusedException? = null
+        try {
+            seeder.seed(SeedRequest(chats = 2, turnsPerChat = 2, seed = 4L))
+        } catch (error: SeedRefusedException) {
+            refusal = error
+        }
+        assertTrue(refusal?.message?.contains("run CLEAR") == true)
+        assertEquals(before, store.conversations.size)
+    }
+
+    @Test
+    fun `clear removes episodic rows whose chat is already gone`() = runTest {
+        val store = FakeSeedStore()
+        val seeder = DebugChatSeeder(store, nonce = { "n7" })
+        store.episodic += SeedEpisodicRow("ep-orphan", DebugChatSeedPlan.conversationId(3L, 1, "gone"))
+        store.episodic += SeedEpisodicRow("ep-real", "3f2a0c1e-9b7d-4c55-8f0e-1a2b3c4d5e6f")
+
+        val report = seeder.clear()
+
+        assertEquals(0, report.chatsDeleted)
+        assertEquals(1, report.episodicDeleted)
+        assertEquals(listOf("ep-orphan"), store.deletedEpisodic)
+        assertEquals(listOf(SeedEpisodicRow("ep-real", "3f2a0c1e-9b7d-4c55-8f0e-1a2b3c4d5e6f")), store.episodic)
+    }
+
+    @Test
+    fun `status counts an orphaned seeded episodic row as seeded`() = runTest {
+        val store = FakeSeedStore()
+        store.episodic += SeedEpisodicRow("ep-orphan", DebugChatSeedPlan.conversationId(3L, 1, "gone"))
+        val status = DebugChatSeeder(store).status()
+        assertEquals(1, status.episodicRows)
+        assertEquals(1, status.seededEpisodicRows)
+    }
 }

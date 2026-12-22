@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class DebugChatSeedPlanTest {
@@ -70,6 +71,7 @@ class DebugChatSeedPlanTest {
     fun `topic parsing accepts the two wire names and rejects anything else`() {
         assertEquals(SeedTopic.SIMILAR, SeedTopic.parse("similar"))
         assertEquals(SeedTopic.MIXED, SeedTopic.parse(" Mixed "))
+        assertEquals(SeedTopic.COMPETING, SeedTopic.parse("competing"))
         assertNull(SeedTopic.parse("garage"))
         assertNull(SeedTopic.parse(null))
     }
@@ -141,7 +143,83 @@ class DebugChatSeedPlanTest {
         assertFalse(DebugChatSeedPlan.isSeededConversationId("my-debugseed-chat"))
     }
 
+    @Test
+    fun `competing topic mentions each recall subject at least ten times in 40 chats`() {
+        val userTexts = SeedCorpus.build(SeedRequest(chats = 40, turnsPerChat = 6, seed = 1L, topic = SeedTopic.COMPETING))
+            .flatMap { chat -> chat.messages.filter { it.role == "user" }.map { it.content } }
+        COMPETING_KEYWORDS.forEach { keyword ->
+            val hits = userTexts.count { it.contains(keyword, ignoreCase = true) }
+            assertTrue(hits >= 10, "subject '$keyword' only in $hits user messages")
+        }
+    }
+
+    @Test
+    fun `competing topic has question-shaped messages for each subject`() {
+        val userTexts = SeedCorpus.build(SeedRequest(chats = 40, turnsPerChat = 6, seed = 1L, topic = SeedTopic.COMPETING))
+            .flatMap { chat -> chat.messages.filter { it.role == "user" }.map { it.content } }
+        COMPETING_KEYWORDS.forEach { keyword ->
+            assertTrue(userTexts.any { it.endsWith("?") && it.contains(keyword, ignoreCase = true) }, "no question for '$keyword'")
+        }
+    }
+
+    @Test
+    fun `competing topic has many distinct texts`() {
+        val messages = SeedCorpus.build(SeedRequest(chats = 40, turnsPerChat = 6, seed = 1L, topic = SeedTopic.COMPETING))
+            .flatMap { it.messages }
+        val distinctUser = messages.filter { it.role == "user" }.map { it.content }.toSet().size
+        assertTrue(distinctUser >= 150, "only $distinctUser distinct user texts")
+    }
+
+    @Test
+    fun `competing replies to questions give a value that is not a driver value`() {
+        SeedCorpus.build(SeedRequest(chats = 40, seed = 3L, topic = SeedTopic.COMPETING)).forEach { chat ->
+            chat.messages.forEach { assertFalse(DriverValueGuard.collides(it.content), it.content) }
+        }
+    }
+
+    @Test
+    fun `seed args default when absent and read typed values`() {
+        val request = SeedArgs.parse { null }
+        assertEquals(SeedRequest(), request)
+        val typed = SeedArgs.parse(mapOf("chats" to 12, "turns" to 4, "seed" to 7, "topic" to "competing")::get)
+        assertEquals(SeedRequest(chats = 12, turnsPerChat = 4, seed = 7L, topic = SeedTopic.COMPETING), typed)
+    }
+
+    @Test
+    fun `seed arg given as a long is an error, not the default`() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            SeedArgs.parse(mapOf("seed" to 7L)::get)
+        }
+        assertTrue(error.message!!.contains("seed must be an integer"), error.message)
+    }
+
+    @Test
+    fun `chats or turns given as strings are errors`() {
+        assertThrows(IllegalArgumentException::class.java) { SeedArgs.parse(mapOf("chats" to "40")::get) }
+        assertThrows(IllegalArgumentException::class.java) { SeedArgs.parse(mapOf("turns" to "6")::get) }
+    }
+
+    @Test
+    fun `topic given as a non-string or an unknown name is an error`() {
+        assertThrows(IllegalArgumentException::class.java) { SeedArgs.parse(mapOf("topic" to 3)::get) }
+        assertThrows(IllegalArgumentException::class.java) { SeedArgs.parse(mapOf("topic" to "garage")::get) }
+    }
+
+    @Test
+    fun `out of range values from args still throw`() {
+        assertThrows(IllegalArgumentException::class.java) { SeedArgs.parse(mapOf("chats" to 201)::get) }
+        assertThrows(IllegalArgumentException::class.java) { SeedArgs.parse(mapOf("turns" to 0)::get) }
+    }
+
+    @Test
+    fun `driver value guard ignores case`() {
+        assertTrue(DriverValueGuard.collides("the codename is larkspur seven"))
+        assertTrue(DriverValueGuard.collides("folder LARKSPUR-DRY"))
+        assertTrue(DriverValueGuard.collides("a name: tobias QUILLFEATHER"))
+    }
+
     private companion object {
+        val COMPETING_KEYWORDS = listOf("rig", "side door", "dry run", "cold room", "Thursday workshop", "cabinet")
         val FACT_KEYWORDS = listOf("nicknamed", "code", "planning folder", "cool store", "repair cafe", "padlock")
     }
 }
