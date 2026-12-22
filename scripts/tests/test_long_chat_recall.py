@@ -25,6 +25,7 @@ import csv
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -745,6 +746,12 @@ class BatteryAndAppTest(unittest.TestCase):
 
 
 class RecallArgumentsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        import unittest.mock as mock
+        patcher = mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     """Recall mode is started through the real parser. The phone call is faked, so nothing runs on a device."""
 
     class _Reached(Exception):
@@ -952,8 +959,29 @@ class FakePhone:
         return None
 
 
+def no_real_adb(argv, *args, **kwargs):
+    """Test double for subprocess.run: a real adb call fails the test, so CI without adb cannot reach a phone."""
+    if argv and argv[0] == "adb":
+        if "dumpsys" in argv and "battery" in argv:  # the driver's battery read after each turn
+            return subprocess.CompletedProcess(argv, 0, stdout="  level: 90\n  temperature: 300\n", stderr="")
+        raise AssertionError(f"test made a real adb call: {argv[:3]}")
+    return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+
 class AppRestartTest(unittest.TestCase):
     """Each run starts from a fresh app process; turn 1 is sent by the intent, which opens the chat and loads the model."""
+
+    def setUp(self) -> None:
+        # CI has no adb: every test here runs main() with the phone faked. Any real adb call, direct or through
+        # subprocess, fails the test instead of depending on the host having adb on PATH.
+        import unittest.mock as mock
+
+        for patcher in (
+            mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb),
+            mock.patch.object(driver, "read_db_snapshot", return_value={"chats": 3, "episodic_rows": 34, "core_rows": 0}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def phone_for(self, focus=True):
         import unittest.mock as mock
