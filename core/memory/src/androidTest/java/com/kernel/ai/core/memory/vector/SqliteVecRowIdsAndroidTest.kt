@@ -59,7 +59,7 @@ class SqliteVecRowIdsAndroidTest {
     }
 
     @Test
-    fun `a rowid scan over five thousand vectors matches Room's expected set`() {
+    fun `a rowid scan over five thousand vectors matches the expected set from the Room tables`() {
         // Measures the integrity scan at the size the #2940 review asked for: the scan must find every row.
         val table = uniqueTable()
         try {

@@ -93,6 +93,9 @@ interface CoreMemoryDao {
     @Query("SELECT rowId FROM core_memories WHERE id = :id LIMIT 1")
     suspend fun getRowIdById(id: String): Long?
 
+    @Query("SELECT rowId FROM core_memories WHERE vectorized = 0")
+    suspend fun getUnvectorizedRowIds(): List<Long>
+
     @Query("SELECT * FROM core_memories WHERE vectorized = 0")
     suspend fun getUnvectorized(): List<CoreMemoryEntity>
 

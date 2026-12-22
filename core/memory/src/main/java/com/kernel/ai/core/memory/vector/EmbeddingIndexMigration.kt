@@ -33,14 +33,17 @@ import kotlinx.coroutines.withContext
  * Keeps the semantic vector indexes in step with Room (#2940).
  *
  * [ensureCurrent] answers one of four states:
- * - CURRENT: the identity matches, every table exists and every row has a vector. Once per process a background
- *   integrity check compares each vec table with Room.
+ * - CURRENT: the identity matches, every table exists and every row has a vector.
  * - REPAIR: a row has no vector, or a table is missing but no row claims one. Only those rows are embedded.
  * - REBUILD: a definite answer that the indexes are for another model (identity differs), or a table is gone while
  *   rows still claim vectors. The four tables are cleared and everything is embedded again.
  * - UNKNOWN: the store could not answer. Nothing changes, the answer is false, and the next attempt waits out a back-off.
  *
  * Callers never wait for a repair: work starts in the background and the chat path answers at once.
+ *
+ * Messages chat chose not to index (for example "Torch is on", #614) have no row and are not indexed again. The
+ * integrity check re-indexes only messages whose row it removed because its vector was missing. A one-time backfill
+ * indexes messages that have no row at all, once per install.
  */
 @Singleton
 class EmbeddingIndexMigration @Inject constructor(
@@ -62,10 +65,11 @@ class EmbeddingIndexMigration @Inject constructor(
         val allRowIds: suspend () -> List<Long>,
         val vectorizedRowIds: suspend () -> List<Long>,
         val markUnvectorized: suspend (List<Long>) -> Unit,
-        val unvectorized: suspend () -> List<Pair<Long, String>>,
+        val unvectorizedRowIds: suspend () -> List<Long>,
         val contentOf: suspend (Long) -> String?,
         val markIfContent: suspend (Long, String) -> Int,
         val markVectorized: suspend (Long) -> Unit,
+        val markAllUnvectorized: suspend () -> Unit,
     )
 
     private val rowTables: List<RowAccess> by lazy {
@@ -75,30 +79,33 @@ class EmbeddingIndexMigration @Inject constructor(
                 allRowIds = { coreMemoryDao.getAllRowIds() },
                 vectorizedRowIds = { coreMemoryDao.getVectorizedRowIds() },
                 markUnvectorized = { coreMemoryDao.markUnvectorizedByRowIds(it) },
-                unvectorized = { coreMemoryDao.getUnvectorized().map { it.rowId to it.content } },
+                unvectorizedRowIds = { coreMemoryDao.getUnvectorizedRowIds() },
                 contentOf = { coreMemoryDao.getContentByRowId(it) },
                 markIfContent = { rowId, content -> coreMemoryDao.markVectorizedIfContent(rowId, content) },
                 markVectorized = { coreMemoryDao.markVectorized(it) },
+                markAllUnvectorized = { coreMemoryDao.markAllUnvectorized() },
             ),
             RowAccess(
                 table = EPISODIC_TABLE,
                 allRowIds = { episodicMemoryDao.getAllRowIds() },
                 vectorizedRowIds = { episodicMemoryDao.getVectorizedRowIds() },
                 markUnvectorized = { episodicMemoryDao.markUnvectorizedByRowIds(it) },
-                unvectorized = { episodicMemoryDao.getUnvectorized().map { it.rowId to it.content } },
+                unvectorizedRowIds = { episodicMemoryDao.getUnvectorizedRowIds() },
                 contentOf = { episodicMemoryDao.getContentByRowId(it) },
                 markIfContent = { rowId, content -> episodicMemoryDao.markVectorizedIfContent(rowId, content) },
                 markVectorized = { episodicMemoryDao.markVectorized(it) },
+                markAllUnvectorized = { episodicMemoryDao.markAllUnvectorized() },
             ),
             RowAccess(
                 table = KIWI_TABLE,
                 allRowIds = { kiwiMemoryDao.getAllRowIds() },
                 vectorizedRowIds = { kiwiMemoryDao.getVectorizedRowIds() },
                 markUnvectorized = { kiwiMemoryDao.markUnvectorizedByRowIds(it) },
-                unvectorized = { kiwiMemoryDao.getUnvectorized().map { it.rowId to it.content } },
+                unvectorizedRowIds = { kiwiMemoryDao.getUnvectorizedRowIds() },
                 contentOf = { kiwiMemoryDao.getContentByRowId(it) },
                 markIfContent = { rowId, content -> kiwiMemoryDao.markVectorizedIfContent(rowId, content) },
                 markVectorized = { kiwiMemoryDao.markVectorized(it) },
+                markAllUnvectorized = { kiwiMemoryDao.markAllUnvectorized() },
             ),
         )
     }
@@ -114,8 +121,12 @@ class EmbeddingIndexMigration @Inject constructor(
     private val integrityDone = AtomicBoolean(false)
     @Volatile private var repairJob: Job? = null
     @Volatile private var integrityJob: Job? = null
-    /** Set when a message could not be indexed: it has no row, so the state alone would call the index current. */
-    @Volatile private var messagesPending = false
+
+    /**
+     * Messages whose index row could not be written. Only these are retried in this process: a message chat left out
+     * has no row by design and is never retried. The integrity check and the next start cover the rest.
+     */
+    @Volatile private var failedMessageIds: Set<String> = emptySet()
     @Volatile private var retryNotBeforeMs = 0L
     @Volatile private var integrityRetryNotBeforeMs = 0L
 
@@ -125,12 +136,13 @@ class EmbeddingIndexMigration @Inject constructor(
      */
     suspend fun ensureCurrent(): Boolean = when (inspect()) {
         State.CURRENT -> {
-            if (messagesPending) startRepair()
+            if (failedMessageIds.isNotEmpty()) startRepair()
             startIntegrityOnce()
             true
         }
         State.REPAIR -> {
             startRepair()
+            startIntegrityOnce()
             true
         }
         State.REBUILD -> {
@@ -208,9 +220,7 @@ class EmbeddingIndexMigration @Inject constructor(
     }
 
     private suspend fun hasUnvectorizedRows(): Boolean =
-        coreMemoryDao.getUnvectorized().isNotEmpty() ||
-            episodicMemoryDao.getUnvectorized().isNotEmpty() ||
-            kiwiMemoryDao.getUnvectorized().isNotEmpty()
+        rowTables.any { it.unvectorizedRowIds().isNotEmpty() }
 
     private fun startRepair() {
         if (elapsedMs() < retryNotBeforeMs) return
@@ -253,39 +263,52 @@ class EmbeddingIndexMigration @Inject constructor(
     }
 
     /**
-     * One pass of the once-per-process check (#2940 B4): vectors with no row are removed, rows Room says are
-     * vectorized but have no vector are embedded again, and messages with no index row are indexed. Runs only when
-     * the identity is current and no rebuild is due; a rebuild covers it otherwise.
+     * One pass of the once-per-process check (#2940 B4). Each vec table is compared with Room in this order:
+     * - Room's rowids are read before the vec table is scanned, so a row added during the scan is not "lost".
+     * - A row Room says is vectorized but whose vector is missing is marked unvectorized, so the repair embeds it.
+     * - A vector whose row was absent before the scan is removed only if the row is still absent (re-checked).
+     * - A message whose row lost its vector has the row removed and is indexed again; no other message is touched.
+     * - Once per install, messages that have no row at all are indexed (see [runBackfillOnce]).
      *
-     * Each vec table is scanned before Room is read. A vector written during the scan has its row by the time Room
-     * is read, so only rows that are really gone lose their vector.
+     * Needs the embedder first: without it the check is left not done and retried later.
      */
     private suspend fun runIntegrity(): Boolean {
         val state = inspect()
         if (state == State.REBUILD || state == State.UNKNOWN) return false
+        if (!embeddingReady()) return false
 
         for (access in rowTables) {
+            val vectorizedBefore = access.vectorizedRowIds()
+            val rowsBefore = access.allRowIds().toSet()
             val present = vectorStore.rowIds(access.table)
-            val rowIds = access.allRowIds().toSet()
-            val vectorized = access.vectorizedRowIds()
-            val lost = vectorized.filter { it !in present }
+            val lost = vectorizedBefore.filter { it !in present && access.contentOf(it) != null }
             if (lost.isNotEmpty()) lost.chunked(IN_LIST_CHUNK).forEach { access.markUnvectorized(it) }
-            present.filter { it !in rowIds }.forEach { dropVector(access.table, it) }
+            present.filter { it !in rowsBefore && access.contentOf(it) == null }
+                .forEach { dropVector(access.table, it) }
         }
 
+        val messageRowsBefore = messageEmbeddingDao.getAllRowIds()
         val messagePresent = vectorStore.rowIds(MESSAGE_TABLE)
-        val messageRowIds = messageEmbeddingDao.getAllRowIds()
-        val lostMessageRows = messageRowIds.filter { it !in messagePresent }
-        if (lostMessageRows.isNotEmpty()) {
-            lostMessageRows.chunked(IN_LIST_CHUNK).forEach { messageEmbeddingDao.deleteByRowIds(it) }
+        val lostRows = messageEmbeddingDao.getByRowIds(messageRowsBefore.filter { it !in messagePresent })
+        val reindexIds = lostRows.map { it.messageId }.toSet()
+        if (lostRows.isNotEmpty()) {
+            lostRows.map { it.rowId }.chunked(IN_LIST_CHUNK).forEach { messageEmbeddingDao.deleteByRowIds(it) }
         }
-        val rowSet = messageRowIds.toSet()
-        messagePresent.filter { it !in rowSet }.forEach { dropVector(MESSAGE_TABLE, it) }
+        val rowsBeforeSet = messageRowsBefore.toSet()
+        messagePresent.filter { it !in rowsBeforeSet && messageEmbeddingDao.getByRowId(it) == null }
+            .forEach { dropVector(MESSAGE_TABLE, it) }
+        var failed = if (reindexIds.isEmpty()) emptySet() else indexMessages(skipIndexed = true, only = reindexIds).failed
 
-        messagesPending = indexMessages(skipIndexed = true).failed > 0
+        if (!modelPreferences.isMessageIndexBackfillDone()) {
+            val backfill = indexMessages(skipIndexed = true)
+            failed = failed + backfill.failed
+            if (backfill.failed.isEmpty()) modelPreferences.setMessageIndexBackfillDone()
+        }
+
+        failedMessageIds = failed
         repairUnvectorizedRows()
         integrityDone.set(true)
-        Log.i(TAG, "Vector index integrity check finished")
+        Log.i(TAG, "Vector index integrity check finished: ${reindexIds.size} message vectors re-indexed")
         return true
     }
 
@@ -293,16 +316,16 @@ class EmbeddingIndexMigration @Inject constructor(
     private suspend fun runRepair(): Boolean = repairLock.withLock {
         val state = inspect()
         if (state == State.UNKNOWN) return@withLock false
-        if (state == State.CURRENT && !messagesPending) return@withLock true
+        if (state == State.CURRENT && failedMessageIds.isEmpty()) return@withLock true
         // Nothing is cleared until the embedder can produce vectors, so an unloaded model keeps the old indexes.
         if (!embeddingReady()) return@withLock false
 
         var failed = 0
-        var messageFailed = 0
+        var failedMessages: Set<String> = emptySet()
         if (state == State.REBUILD) {
             val resuming = modelPreferences.getEmbeddingIndexIdentity() == REBUILDING_IDENTITY
             if (resuming) createMissingTables() else startFreshRebuild()
-            messageFailed += indexMessagesUntilStable(skipFirstPass = resuming)
+            failedMessages = indexMessagesUntilStable(skipFirstPass = resuming)
         }
         createMissingTables()
         failed += repairUnvectorizedRows()
@@ -314,14 +337,14 @@ class EmbeddingIndexMigration @Inject constructor(
             modelPreferences.setEmbeddingIndexIdentity(INDEX_IDENTITY)
             Log.i(TAG, "Rebuilt the Arctic cosine indexes from Room canonical content")
             // A message written after the last pass and before the identity was recorded is indexed here (#2940 B2).
-            messageFailed += indexMessages(skipIndexed = true).failed
+            failedMessages = failedMessages + indexMessages(skipIndexed = true).failed
             failed += repairUnvectorizedRows()
-        } else if (messagesPending) {
-            // A message failed earlier and has no row: retry it now, in-process.
-            messageFailed += indexMessages(skipIndexed = true).failed
+        } else if (failedMessageIds.isNotEmpty()) {
+            // Only the messages whose row failed to write are retried; a message chat left out is not.
+            failedMessages = indexMessages(skipIndexed = true, only = failedMessageIds).failed
         }
-        messagesPending = messageFailed > 0
-        failed + messageFailed == 0
+        failedMessageIds = failedMessages
+        failed + failedMessages.size == 0
     }
 
     private suspend fun embeddingReady(): Boolean {
@@ -337,47 +360,40 @@ class EmbeddingIndexMigration @Inject constructor(
      */
     private suspend fun startFreshRebuild() {
         modelPreferences.setEmbeddingIndexIdentity(NO_INDEX_IDENTITY)
-        rowTables.forEach { it.markVectorizedAllCleared() }
+        rowTables.forEach { it.markAllUnvectorized() }
         messageEmbeddingDao.deleteAll()
         TABLES.forEach(vectorStore::dropTable)
         TABLES.forEach { vectorStore.createTable(it, DIMENSIONS) }
         modelPreferences.setEmbeddingIndexIdentity(REBUILDING_IDENTITY)
     }
 
-    private suspend fun RowAccess.markVectorizedAllCleared() {
-        when (table) {
-            CORE_TABLE -> coreMemoryDao.markAllUnvectorized()
-            EPISODIC_TABLE -> episodicMemoryDao.markAllUnvectorized()
-            KIWI_TABLE -> kiwiMemoryDao.markAllUnvectorized()
-        }
-    }
-
     /**
      * Messages are read again until a pass adds nothing, so a message sent during the pass is indexed (#2940 B2).
-     * Returns the number of failures across the passes.
+     * Returns the ids that failed across the passes.
      */
-    private suspend fun indexMessagesUntilStable(skipFirstPass: Boolean): Int {
+    private suspend fun indexMessagesUntilStable(skipFirstPass: Boolean): Set<String> {
         var skip = skipFirstPass
-        var failed = 0
+        var failed = emptySet<String>()
         do {
             val pass = indexMessages(skipIndexed = skip)
             skip = true
-            failed += pass.failed
+            failed = failed + pass.failed
         } while (pass.added > 0)
         return failed
     }
 
-    private class MessagePass(val added: Int, val failed: Int)
+    private class MessagePass(val added: Int, val failed: Set<String>)
 
     /**
-     * Embeds every message that has no index row. A message that fails is logged and skipped, so the others still
-     * run; it has no row, so the next rebuild or integrity pass tries it again.
+     * Embeds messages that have no index row, optionally only the ids in [only]. A message that fails is logged and
+     * skipped, so the others still run, and its id is returned so that only it is retried.
      */
-    private suspend fun indexMessages(skipIndexed: Boolean): MessagePass {
+    private suspend fun indexMessages(skipIndexed: Boolean, only: Set<String>? = null): MessagePass {
         val indexed = if (skipIndexed) messageEmbeddingDao.getAllMessageIds().toSet() else emptySet()
         var added = 0
-        var failed = 0
+        val failed = mutableSetOf<String>()
         for (message in messageDao.getAllForEmbedding()) {
+            if (only != null && message.id !in only) continue
             if (message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) continue
             if (message.id in indexed) continue
             try {
@@ -386,7 +402,7 @@ class EmbeddingIndexMigration @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failed++
+                failed += message.id
                 Log.w(TAG, "Message not indexed; a later pass retries it: ${e.message}")
             }
         }
@@ -410,12 +426,16 @@ class EmbeddingIndexMigration @Inject constructor(
         }
     }
 
-    /** Embeds only the rows that have no vector. Returns the number of rows that failed. */
+    /**
+     * Embeds only the rows that have no vector. The ids are read first, then each row's text is read one at a time.
+     * Returns the number of rows that failed.
+     */
     private suspend fun repairUnvectorizedRows(): Int {
         var failed = 0
         for (access in rowTables) {
-            for ((rowId, content) in access.unvectorized()) {
+            for (rowId in access.unvectorizedRowIds()) {
                 try {
+                    val content = access.contentOf(rowId) ?: continue
                     if (content.isBlank()) access.markVectorized(rowId) else embedRow(access, rowId, content)
                 } catch (e: CancellationException) {
                     throw e

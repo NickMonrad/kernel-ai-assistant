@@ -44,6 +44,9 @@ interface KiwiMemoryDao {
         updateAccessStatsBatch(ids, lastAccessedAt)
     }
 
+    @Query("SELECT rowId FROM kiwi_memories WHERE vectorized = 0")
+    suspend fun getUnvectorizedRowIds(): List<Long>
+
     @Query("SELECT * FROM kiwi_memories WHERE vectorized = 0")
     suspend fun getUnvectorized(): List<KiwiMemoryEntity>
 

@@ -86,6 +86,9 @@ interface EpisodicMemoryDao {
         return rowId
     }
 
+    @Query("SELECT rowId FROM episodic_memories WHERE vectorized = 0")
+    suspend fun getUnvectorizedRowIds(): List<Long>
+
     @Query("SELECT * FROM episodic_memories WHERE vectorized = 0")
     suspend fun getUnvectorized(): List<EpisodicMemoryEntity>
 

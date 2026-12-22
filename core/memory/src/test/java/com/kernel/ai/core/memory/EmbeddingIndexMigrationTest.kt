@@ -67,6 +67,12 @@ class EmbeddingIndexMigrationTest {
     private var onUpsert: (String, Long) -> Unit = { _, _ -> }
     private var onIdentityWrite: (String) -> Unit = {}
 
+    /** Runs when a vec table is scanned, before the rowids are returned. */
+    private var onScan: (String) -> Unit = {}
+
+    /** The once-per-install message backfill flag. True by default, so the tests start from an installed app. */
+    private var backfillDone = true
+
     /** Stand-ins for the tables: the Room rows, the rowIds whose vectorized flag is set, and the vec tables. */
     private var coreRows = listOf(
         CoreMemoryEntity(rowId = 11L, id = "core-1", content = "canonical core", createdAt = 1L, lastAccessedAt = 1L, source = "user"),
@@ -123,6 +129,11 @@ class EmbeddingIndexMigrationTest {
         vectors[EmbeddingIndexMigration.KIWI_TABLE] = mutableSetOf(13L)
 
         coEvery { modelPreferences.getEmbeddingIndexIdentity() } answers { storedIdentity }
+        coEvery { modelPreferences.isMessageIndexBackfillDone() } answers { backfillDone }
+        coEvery { modelPreferences.setMessageIndexBackfillDone() } answers {
+            backfillDone = true
+            events += "backfill-done"
+        }
         coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } answers {
             val value = firstArg<String>()
             storedIdentity = value
@@ -163,6 +174,7 @@ class EmbeddingIndexMigrationTest {
         every { vectorStore.rowIds(any()) } answers {
             rowIdScans++
             val table = firstArg<String>()
+            onScan(table)
             (vectors[table] ?: throw IllegalStateException("no such table $table")).toSet()
         }
 
@@ -181,7 +193,11 @@ class EmbeddingIndexMigrationTest {
         }
         coEvery { messageEmbeddingDao.getByRowId(any()) } answers {
             val rowId = firstArg<Long>()
-            if (messageRowIds.containsValue(rowId)) MessageEmbeddingEntity(messageId = "", conversationId = "conversation-1") else null
+            messageRowIds.entries.find { it.value == rowId }?.let { MessageEmbeddingEntity(rowId = it.value, messageId = it.key, conversationId = "conversation-1") }
+        }
+        coEvery { messageEmbeddingDao.getByRowIds(any()) } answers {
+            val rowIds = firstArg<List<Long>>()
+            messageRowIds.entries.filter { it.value in rowIds }.map { MessageEmbeddingEntity(rowId = it.value, messageId = it.key, conversationId = "conversation-1") }
         }
         coEvery { messageEmbeddingDao.getAllRowIds() } answers { messageRowIds.values.toList() }
         coEvery { messageEmbeddingDao.getAllMessageIds() } answers { messageRowIds.keys.toList() }
@@ -203,6 +219,7 @@ class EmbeddingIndexMigrationTest {
     private fun wireCoreRowDao() {
         coEvery { coreMemoryDao.getAll() } answers { coreRows }
         coEvery { coreMemoryDao.getUnvectorized() } answers { coreRows.filter { it.rowId !in coreVectorized } }
+        coEvery { coreMemoryDao.getUnvectorizedRowIds() } answers { coreRows.filter { it.rowId !in coreVectorized }.map { it.rowId } }
         coEvery { coreMemoryDao.hasVectorized() } answers { coreVectorized.isNotEmpty() }
         coEvery { coreMemoryDao.markVectorized(any()) } answers { coreVectorized += firstArg<Long>() }
         coEvery { coreMemoryDao.markVectorizedIfContent(any(), any()) } answers {
@@ -224,6 +241,7 @@ class EmbeddingIndexMigrationTest {
     private fun wireEpisodicRowDao() {
         coEvery { episodicMemoryDao.getAll() } answers { episodicRows }
         coEvery { episodicMemoryDao.getUnvectorized() } answers { episodicRows.filter { it.rowId !in episodicVectorized } }
+        coEvery { episodicMemoryDao.getUnvectorizedRowIds() } answers { episodicRows.filter { it.rowId !in episodicVectorized }.map { it.rowId } }
         coEvery { episodicMemoryDao.hasVectorized() } answers { episodicVectorized.isNotEmpty() }
         coEvery { episodicMemoryDao.markVectorized(any()) } answers { episodicVectorized += firstArg<Long>() }
         coEvery { episodicMemoryDao.markVectorizedIfContent(any(), any()) } answers {
@@ -245,6 +263,7 @@ class EmbeddingIndexMigrationTest {
     private fun wireKiwiRowDao() {
         coEvery { kiwiMemoryDao.getAll() } answers { kiwiRows }
         coEvery { kiwiMemoryDao.getUnvectorized() } answers { kiwiRows.filter { it.rowId !in kiwiVectorized } }
+        coEvery { kiwiMemoryDao.getUnvectorizedRowIds() } answers { kiwiRows.filter { it.rowId !in kiwiVectorized }.map { it.rowId } }
         coEvery { kiwiMemoryDao.hasVectorized() } answers { kiwiVectorized.isNotEmpty() }
         coEvery { kiwiMemoryDao.markVectorized(any()) } answers { kiwiVectorized += firstArg<Long>() }
         coEvery { kiwiMemoryDao.markVectorizedIfContent(any(), any()) } answers {
@@ -327,7 +346,7 @@ class EmbeddingIndexMigrationTest {
         migration.joinBackground()
         assertTrue(migration.awaitRepair())
 
-        coVerify(exactly = 0) { embeddingEngine.embedDocument(any()) }
+        coVerify(exactly = 0) { embeddingEngine.embedDocument(match { it != probeText }) }
         verify(exactly = 0) { vectorStore.dropTable(any()) }
         assertTrue(identityWrites.isEmpty())
     }
@@ -340,6 +359,7 @@ class EmbeddingIndexMigrationTest {
         }
         coreVectorized.clear()
         coreVectorized += (1L..201L).filter { it != 42L }
+        vectors[EmbeddingIndexMigration.CORE_TABLE] = coreVectorized.toMutableSet()
 
         assertTrue(settle())
 
@@ -383,7 +403,7 @@ class EmbeddingIndexMigrationTest {
     @Test
     fun `a database error during inspection changes nothing and answers false`() = runTest {
         // Regression for #2940 review B1: "database is locked" must not blank the identity or drop the indexes.
-        coEvery { coreMemoryDao.getUnvectorized() } throws IllegalStateException("database is locked")
+        coEvery { coreMemoryDao.getUnvectorizedRowIds() } throws IllegalStateException("database is locked")
 
         assertFalse(migration.ensureCurrent())
         migration.joinBackground()
@@ -492,6 +512,8 @@ class EmbeddingIndexMigrationTest {
 
     @Test
     fun `a message that fails is retried in the same process without re-embedding finished rows`() = runTest {
+        var now = 0L
+        migration.elapsedMs = { now }
         storedIdentity = null
         failOnText = "second message"
 
@@ -500,6 +522,7 @@ class EmbeddingIndexMigrationTest {
         assertEquals(1, embeddedDocuments().count { it == "canonical core" })
 
         failOnText = null
+        now = EmbeddingIndexMigration.RETRY_BACKOFF_MS + 1
         assertTrue(settle())
 
         assertEquals(1, embeddedDocuments().count { it == "canonical message" })
@@ -697,14 +720,104 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
-    fun `integrity check adds a row for a message that has none, and removes the vector left behind`() = runTest {
+    fun `integrity check removes a message vector whose row is gone and does not index that message again`() = runTest {
         messageRowIds.remove("message-2")
 
         assertTrue(migration.awaitIntegrity())
 
-        assertTrue("second message" in embeddedDocuments())
-        assertNotNull(messageRowIds["message-2"])
         verify(exactly = 1) { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, 2L) }
+        assertFalse("second message" in embeddedDocuments())
+        assertFalse(messageRowIds.containsKey("message-2"))
+    }
+
+    @Test
+    fun `a message chat left out has no row and stays out after a normal process start`() = runTest {
+        // Regression for #2940 review R1: "Torch is on" is never indexed by design (#614), and an integrity pass must not index it.
+        messages = messages + MessageEntity("message-torch", "conversation-1", "user", "Torch is on", null, 9L)
+
+        assertTrue(migration.awaitIntegrity())
+
+        assertFalse("Torch is on" in embeddedDocuments())
+        assertFalse(messageRowIds.containsKey("message-torch"))
+        coVerify(exactly = 0) { messageEmbeddingDao.insert(match { it.messageId == "message-torch" }) }
+    }
+
+    @Test
+    fun `the once-per-install backfill indexes messages that have no row, then never again`() = runTest {
+        backfillDone = false
+        messages = messages + MessageEntity("message-old", "conversation-1", "user", "older message", null, 0L)
+
+        assertTrue(migration.awaitIntegrity())
+
+        assertTrue("older message" in embeddedDocuments())
+        assertNotNull(messageRowIds["message-old"])
+        assertTrue(backfillDone)
+    }
+
+    @Test
+    fun `a message that chat left out is not retried by an in-process repair`() = runTest {
+        // Regression for #2940 review R1: only the message whose row failed is retried, never every message without a row.
+        // "Torch is on" has no row by design; the failed message is message-2, whose vector the integrity check drops.
+        var now = 0L
+        migration.elapsedMs = { now }
+        messages = messages + MessageEntity("message-torch", "conversation-1", "user", "Torch is on", null, 9L)
+        vectors[EmbeddingIndexMigration.MESSAGE_TABLE]!!.remove(2L)
+        failOnText = "second message"
+
+        assertTrue(migration.awaitIntegrity())
+        assertFalse(messageRowIds.containsKey("message-2"))
+        assertFalse(settle())
+
+        failOnText = null
+        now = EmbeddingIndexMigration.RETRY_BACKOFF_MS + 1
+        assertTrue(settle())
+
+        assertFalse("Torch is on" in embeddedDocuments())
+        assertEquals(1, embeddedDocuments().count { it == "second message" })
+        assertTrue(messageRowIds.containsKey("message-2"))
+        assertFalse(messageRowIds.containsKey("message-torch"))
+    }
+
+    @Test
+    fun `a repair in the REPAIR state also starts the integrity check`() = runTest {
+        // Regression for #2940 review: a row that keeps failing leaves the state at REPAIR, and the check must still run.
+        coreVectorized.clear()
+
+        assertTrue(migration.ensureCurrent())
+        migration.joinBackground()
+
+        verify(atLeast = 1) { vectorStore.rowIds(EmbeddingIndexMigration.MESSAGE_TABLE) }
+    }
+
+    @Test
+    fun `integrity waits for the embedder and stays not done until it is ready`() = runTest {
+        coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(0)
+
+        assertFalse(migration.awaitIntegrity())
+        verify(exactly = 0) { vectorStore.rowIds(any()) }
+
+        coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS)
+        assertTrue(migration.awaitIntegrity())
+        verify(atLeast = 1) { vectorStore.rowIds(EmbeddingIndexMigration.CORE_TABLE) }
+    }
+
+    @Test
+    fun `a row added during the vector scan keeps its vector`() = runTest {
+        // Regression for #2940 review: a row inserted between Room's snapshot and the scan is not an orphan.
+        var raced = false
+        onScan = { table ->
+            if (table == EmbeddingIndexMigration.CORE_TABLE && !raced) {
+                raced = true
+                coreRows = coreRows + CoreMemoryEntity(rowId = 50L, id = "core-50", content = "added during scan", createdAt = 1L, lastAccessedAt = 1L, source = "user")
+                coreVectorized += 50L
+                vectors.getValue(EmbeddingIndexMigration.CORE_TABLE).add(50L)
+            }
+        }
+
+        assertTrue(migration.awaitIntegrity())
+
+        verify(exactly = 0) { vectorStore.delete(EmbeddingIndexMigration.CORE_TABLE, 50L) }
+        assertTrue(50L in vectors.getValue(EmbeddingIndexMigration.CORE_TABLE))
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -27,6 +28,7 @@ open class ModelPreferences @Inject constructor(
     private val preferredModelKey = stringPreferencesKey("preferred_conversation_model")
     private val suppressedOptionalModelIdsKey = stringSetPreferencesKey("suppressed_optional_model_ids")
     private val embeddingIndexIdentityKey = stringPreferencesKey("embedding_index_identity")
+    private val messageIndexBackfillDoneKey = booleanPreferencesKey("message_index_backfill_done")
 
     /**
      * The DataStore instance. Exposed as an internal property so test subclasses
@@ -114,6 +116,14 @@ open class ModelPreferences @Inject constructor(
 
     suspend fun setEmbeddingIndexIdentity(identity: String) {
         dataStore.edit { preferences -> preferences[embeddingIndexIdentityKey] = identity }
+    }
+
+    /** True once the one-time backfill of messages that have no index row has run on this install (#2940). */
+    suspend fun isMessageIndexBackfillDone(): Boolean =
+        dataStore.data.first()[messageIndexBackfillDoneKey] == true
+
+    suspend fun setMessageIndexBackfillDone() {
+        dataStore.edit { preferences -> preferences[messageIndexBackfillDoneKey] = true }
     }
 
 }
