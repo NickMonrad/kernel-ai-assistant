@@ -242,6 +242,21 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var attemptLoadSkillResultAborted = false
 
     companion object {
+        /**
+         * The text of the native tool declarations: each @Tool description and its @ToolParam descriptions.
+         * Sizes the fallback fixed-prompt estimate until the first measured prefill (#2879).
+         */
+        fun nativeDeclarationText(): String = KernelAIToolSet::class.java.declaredMethods
+            .filter { it.isAnnotationPresent(Tool::class.java) }
+            .sortedBy { it.name }
+            .joinToString("\n") { method ->
+                val description = method.getAnnotation(Tool::class.java)?.description.orEmpty()
+                val params = method.parameterAnnotations.joinToString(" ") { annotations ->
+                    annotations.filterIsInstance<ToolParam>().joinToString(" ") { it.description }
+                }
+                "${method.name}: $description $params"
+            }
+
         /** The single non-terminal internal-only tool name. */
         private const val LOAD_SKILL_NAME = "load_skill"
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
@@ -796,7 +811,7 @@ class KernelAIToolSet @Inject constructor(
     // Gateway tools — each delegates to the matching Skill.execute()
     // -------------------------------------------------------------------------
 
-    @Tool(description = "Loads full or compact instructions sized to the available context for a gateway skill (meal_planner, run_js, run_intent). Load a relevant skill when parameters or gateway-specific rules are unclear. If the user explicitly asks for skill instructions before acting, load that exact skill as the FIRST tool call even when the action is clear; wait for success, then follow the instructions. For run_intent, a successful load_skill MUST be followed by run_intent for the original request before any final reply; for other gateway skills, follow their returned instructions.")
+    @Tool(description = "Loads instructions, sized to the available context, for a gateway skill (meal_planner, run_js, run_intent). Load it when parameters or gateway-specific rules are unclear. For run_intent, a successful load_skill MUST be followed by run_intent for the original request before any final reply; for other gateway skills, follow their returned instructions.")
     fun loadSkill(
         @ToolParam(description = "The gateway skill name to load, such as run_intent.") skillName: String,
     ): Map<String, String> {
@@ -871,7 +886,7 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
-    @Tool(description = "Execute supported native Android actions such as alarms, calendar, media, navigation, contacts, and system toggles, plus list/note operations. If the user asks to read run_intent instructions first, load_skill(skill_name='run_intent') MUST be the first tool call; wait for success, then call run_intent. Otherwise call run_intent directly when clear. Use memory tools only for personal facts, not list/note contents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
+    @Tool(description = "Execute supported native Android actions such as alarms, calendar, media, navigation, contacts, and system toggles, plus list/note operations. Call run_intent directly when the action is clear. Date/time words alone are not a calendar request; alarms, timers, reminders and date/time queries keep their own intents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
     fun runIntent(
         @ToolParam(description = "The model-callable intent identifier; use its exact catalogue spelling (unique case/separator variants are normalized).") intentName: String,
         @ToolParam(description = "A valid JSON object encoded as a string; do not send CSV or separate fields. For get_date_diff: ${RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP}. For bulk_add_to_list, use items as one JSON array of strings and pass the requested list_name. For create_calendar_event use title, date (pass relative dates as-is like \"next friday\"), time (HH:MM 24h; a bare hour with no colon is 1 to 7 pm, 8 to 11 am, 12 noon, unless the user wrote am or pm after it), duration_minutes (integer minutes from start to end). For other intents, pass required fields directly.") parameters: String,
@@ -1187,7 +1202,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those. Dictated items (\"apples, bread, eggs\") go to runIntent bulk_add_to_list.")
+    @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those; 'keep Friday free' reserves time, it is not a fact to save. Dictated items (\"apples, bread, eggs\") go to runIntent bulk_add_to_list.")
     fun saveMemory(
         @ToolParam(description = "The exact fact or preference to save, verbatim as the user stated it.") content: String,
     ): Map<String, String> {

@@ -733,11 +733,6 @@ internal fun toolTurnInstruction(isFirstReply: Boolean): String? =
         "Do NOT start this reply with a greeting. This is a follow-up tool turn, so answer directly with the tool result."
     }
 
-internal fun nonToolTurnInstruction(): String =
-"This looks like a normal conversational or reasoning reply. Answer directly from your own knowledge and reasoning " +
-        "when no action or external information is requested. If the user asks you to perform a supported " +
-        "device action, use the appropriate tool."
-
 /**
  * Returns true if [response] looks like the model confirmed a tool action without
  * actually calling any tool — the classic Gemma-4 hallucination pattern.

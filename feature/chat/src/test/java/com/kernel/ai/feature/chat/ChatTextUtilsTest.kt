@@ -1052,16 +1052,6 @@ class ChatTextUtilsTest {
                 toolTurnInstruction(isFirstReply = false),
             )
         }
-
-        @Test
-        fun `non tool instruction softly prefers reasoning`() {
-            assertEquals(
-                "This looks like a normal conversational or reasoning reply. Answer directly from your own knowledge and reasoning " +
-                    "when no action or external information is requested. If the user asks you to perform a supported " +
-                    "device action, use the appropriate tool.",
-                nonToolTurnInstruction(),
-            )
-        }
     }
 
     @Nested

@@ -249,9 +249,8 @@ class KernelAIToolSetTest {
             .getAnnotation(Tool::class.java)
             .description
 
+        // The explicit-request ordering (first tool call, wait for success) lives in the tool-use block (#2879).
         val normalizedDescription = description.lowercase()
-        assertTrue("first tool call" in normalizedDescription)
-        assertTrue("wait for success" in normalizedDescription)
         assertTrue("must be followed by run_intent" in normalizedDescription)
         assertTrue("before any final reply" in normalizedDescription)
     }

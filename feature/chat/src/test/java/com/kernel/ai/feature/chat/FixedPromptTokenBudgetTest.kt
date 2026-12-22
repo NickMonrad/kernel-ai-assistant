@@ -38,8 +38,7 @@ class FixedPromptTokenBudgetTest {
 
         assertTrue(afterFixedPromptTokens >= beforeFixedPromptTokens)
         assertTrue(afterHistoryBudget <= beforeHistoryBudget)
-        assertTrue(afterFixedPromptTokens >= FixedPromptTokenBudget.UNCALIBRATED_FIXED_PROMPT_FLOOR)
-        assertEquals(0, afterHistoryBudget)
+        assertEquals(systemPromptTokens + previouslyMeasuredToolTokens, afterFixedPromptTokens)
     }
 
     @Test
@@ -68,14 +67,44 @@ class FixedPromptTokenBudgetTest {
     }
 
     @Test
-    fun `measured estimate never undercuts fallback declaration estimate`() {
+    fun `measured declaration cost is followed even when below the fallback`() {
         assertEquals(
-            2_900,
+            2_410,
             FixedPromptTokenBudget.estimateFixedPromptTokens(
                 systemPromptTokens = 2_400,
                 measuredToolDeclarationTokens = 10,
                 fallbackToolDeclarationTokens = 500,
             ),
         )
+    }
+
+    @Test
+    fun `fallback declaration estimate is used only before the first measurement`() {
+        assertEquals(
+            1_300,
+            FixedPromptTokenBudget.estimateFixedPromptTokens(
+                systemPromptTokens = 800,
+                measuredToolDeclarationTokens = null,
+                fallbackToolDeclarationTokens = 500,
+            ),
+        )
+    }
+
+    @Test
+    fun `small fixed prompt has no floor`() {
+        assertEquals(
+            150,
+            FixedPromptTokenBudget.estimateFixedPromptTokens(
+                systemPromptTokens = 100,
+                measuredToolDeclarationTokens = null,
+                fallbackToolDeclarationTokens = 50,
+            ),
+        )
+    }
+
+    @Test
+    fun `fallback declaration estimate uses the measured Gemma ratio, not chars over three`() {
+        assertEquals(0, FixedPromptTokenBudget.fallbackDeclarationTokens(""))
+        assertEquals(450, FixedPromptTokenBudget.fallbackDeclarationTokens("x".repeat(2_025)))
     }
 }

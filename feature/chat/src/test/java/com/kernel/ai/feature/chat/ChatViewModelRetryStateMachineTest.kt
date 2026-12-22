@@ -53,9 +53,11 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkConstructor
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -216,6 +218,7 @@ class ChatViewModelRetryStateMachineTest {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
         unmockkConstructor(ContextWindowManager::class)
+        unmockkObject(KernelAIToolSet.Companion)
     }
 
     // -----------------------------------------------------------------------
@@ -1620,9 +1623,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `device action the router misses at native 3800 on a 7000 window succeeds after one rebuild`() = runTest(dispatcher) {
+    fun `device action the router misses at native 4800 on a 7000 window succeeds after one rebuild`() = runTest(dispatcher) {
         // N1 (#1703): "Turn on the hotspot" falls through to the model, which calls load_skill then run_intent. Native
-        // 3800 leaves no room for the load_skill envelope beside the live history, so the chat must reset first; the
+        // 4800 (3800 before the #2879 prompt diet, which freed about 700 tokens) leaves no room for the load_skill envelope beside the live history, so the chat must reset first; the
         // action then runs on the replayed history and does not abort.
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
@@ -1636,7 +1639,7 @@ class ChatViewModelRetryStateMachineTest {
         val installs = mutableListOf<String>()
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { installs += firstArg<String>() }
         every { inferenceEngine.generate(any()) } returnsMany listOf(
-            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 3800)),
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 4800)),
             toolChainFlow(
                 tokens = listOf("Hotspot on."),
                 chain = {
@@ -1768,7 +1771,7 @@ class ChatViewModelRetryStateMachineTest {
             val text = firstArg<String>()
             when {
                 text.contains("Run the load_skill native continuation probe.") -> 1_495
-                text.startsWith("You are Jandal") -> 2_400
+                text.startsWith("You are Jandal") -> 440
                 else -> (text.length / 4).coerceAtLeast(1)
             }
         }
@@ -1803,11 +1806,16 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(debugProbeTraceId != null)
         assertTrue(budgetLog.contains("generation_id=$debugProbeTraceId"))
         assertTrue(budgetLog.contains("app_context_window=4000"))
-        assertTrue(budgetLog.contains("estimated_prior_fixed_tokens=2400"))
+        val declarationTokens = FixedPromptTokenBudget.fallbackDeclarationTokens(KernelAIToolSet.nativeDeclarationText())
+        assertTrue(budgetLog.contains("estimated_prior_fixed_tokens=${440 + declarationTokens}"), budgetLog)
         assertTrue(budgetLog.contains("current_prompt_excluding_rag_tokens=1495"))
         val budget = Regex("max_tool_result_tokens=(\\d+)")
             .find(budgetLog)?.groupValues?.get(1)?.toInt()
-        assertEquals(576, budget)
+        // The probe excludes its own prompt, so the budget is the headroom after the fixed prompt alone.
+        assertEquals(
+            ContextWindowManager.promptFitHeadroom(windowSize = 4_000, fixedPromptTokens = 440 + declarationTokens, promptTokens = 0).coerceAtLeast(0),
+            budget,
+        )
         verify(exactly = 1) { inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(any()) }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
@@ -2407,11 +2415,11 @@ class ChatViewModelRetryStateMachineTest {
 
         val shrink = logs.single { it.startsWith("pre_send_shrink ") }
         assertTrue(shrink.contains("history_shrunk=true"), shrink)
-        assertEquals(listOf("anaphora", "tool_rules"), droppedSections(shrink), shrink)
+        assertEquals(listOf("anaphora"), droppedSections(shrink), shrink)
         assertEquals(1, logs.count { it.startsWith("history_replay_selection reason=preSendShrink") }, logs.joinToString("\n"))
         val sent = prompts.last()
         assertFalse("[Context: previous exchange]" in sent, sent)
-        assertFalse("[Tool Use]" in sent, sent)
+        assertTrue("[Tool Use]" in sent, sent)
         assertTrue("This is a follow-up tool turn" in sent, sent)
         assertTrue(sent.endsWith("Save that to my list"), sent)
     }
@@ -2436,9 +2444,9 @@ class ChatViewModelRetryStateMachineTest {
 
         val shrink = logs.single { it.startsWith("pre_send_shrink ") }
         assertTrue(shrink.contains("history_shrunk=true"), shrink)
-        assertEquals(listOf("rag", "anaphora"), droppedSections(shrink), shrink)
+        assertEquals(listOf("rag"), droppedSections(shrink), shrink)
         assertTrue(warns.none { it.startsWith("pre_send_window_refused ") }, warns.joinToString())
-        assertFalse("[Context: previous exchange]" in prompts.last(), prompts.last().take(300))
+        assertTrue("[Context: previous exchange]" in prompts.last(), prompts.last().take(300))
         assertFalse("[RAG]" in prompts.last(), prompts.last().take(300))
         assertTrue(prompts.last().endsWith("What is that called in New Zealand?"), prompts.last().takeLast(300))
     }
@@ -2812,10 +2820,12 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `blank retry on a near-full window shrinks history to zero before refusing`() = runTest(dispatcher) {
+    fun `blank retry sent beside the replayed history on a long message, without a zero-history shrink`() = runTest(dispatcher) {
         // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
         setUpBlankRetryScenario()
-        every { skillRegistry.buildNativeDeclarations() } returns "d".repeat(7500)
+        // The fixed-prompt fallback sizes the native declarations, not the skill listing (#2879).
+        mockkObject(KernelAIToolSet.Companion)
+        every { KernelAIToolSet.nativeDeclarationText() } returns "d".repeat(9_400)
         coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(
                 id = "m1",
@@ -2847,8 +2857,14 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        // #2879: the smaller fixed prompt leaves room for one replayed turn, so the retry is sent without the zero-history
+        // shrink. The shrink path has no scenario here now; see the PR for the open gap.
         assertTrue(
-            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetryShrink") && it.contains("kept=0") },
+            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetry") },
+            infoLogs.toString(),
+        )
+        assertFalse(
+            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetryShrink") },
             infoLogs.toString(),
         )
         assertTrue(savedContents.last().contains("Here is the explanation."), savedContents.last())
