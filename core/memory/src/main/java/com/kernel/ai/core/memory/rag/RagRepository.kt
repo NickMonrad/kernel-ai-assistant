@@ -136,12 +136,12 @@ class RagRepository @Inject constructor(
         maxTokens: Int = ContextWindowManager.episodicBudget(4096),
     ): String = withContext(Dispatchers.IO) {
         if (!ensureIndexCurrent()) {
-            Log.d(TAG, ragTraceLine(0, 0, 0, 0, 0, emptyList()))
+            Log.d(TAG, RagTrace(status = "index_not_ready").line())
             return@withContext ""
         }
         val queryVector = embeddingEngine.embedQuery(query)
         if (queryVector.isEmpty()) {
-            Log.d(TAG, ragTraceLine(0, 0, 0, 0, 0, emptyList()))
+            Log.d(TAG, RagTrace(status = "no_query_vector").line())
             return@withContext ""
         }
 
@@ -166,6 +166,10 @@ class RagRepository @Inject constructor(
         // --- Core + Distilled Episodic Memories ---
         val coreMemoryLines = mutableListOf<String>()
         val distilledMemoryLines = mutableListOf<String>()
+        // Core-tier lines split by source: "kiwi" is the NZ cultural corpus, the rest is user core memory.
+        var coreLines = 0
+        var culturalLines = 0
+        var distilledOtherChats = 0
         runCatching {
             val allMemoryResults = memoryRepository.searchMemories(
                 queryVector,
@@ -216,6 +220,7 @@ class RagRepository @Inject constructor(
                     break
                 }
                 coreMemoryLines.add(line)
+                if (result.source == "kiwi") culturalLines++ else coreLines++
                 coreBudget -= cost
                 logVerbose("Core IN: [${result.term}] cost=$cost budgetRemaining=$coreBudget")
             }
@@ -236,6 +241,7 @@ class RagRepository @Inject constructor(
                     break
                 }
                 distilledMemoryLines.add(line)
+                if (result.conversationId != null && result.conversationId != conversationId) distilledOtherChats++
                 distilledBudget -= cost
                 logVerbose("Distilled IN: conv=${result.conversationId} cost=$cost budgetRemaining=$distilledBudget")
             }
@@ -248,7 +254,9 @@ class RagRepository @Inject constructor(
         val episodicLines = mutableListOf<String>()
         val injectedMessageIds = mutableListOf<String>()
         var rawMessageHits = 0
+        var withinDistance = 0
         var afterChatFilter = 0
+        var budgetDropped = 0
         if (tableCreated) {
             runCatching {
                 val results = vectorStore.search(TABLE, queryVector, topK + excludeMessageIds.size)
@@ -257,6 +265,7 @@ class RagRepository @Inject constructor(
                 val candidates = results
                     .filter { it.distance <= MESSAGE_MAX_DISTANCE }
                     .map { it.rowId }
+                withinDistance = candidates.size
 
                 if (candidates.isNotEmpty()) {
                     val chatFiltered = embeddingDao.getByRowIdsForConversation(candidates, conversationId)
@@ -283,6 +292,7 @@ class RagRepository @Inject constructor(
                         injectedMessageIds.add(msg.id)
                         episodicBudget -= cost
                     }
+                    budgetDropped = messages.size - episodicLines.size
                 }
             }.onFailure { Log.w(TAG, "Episodic retrieval failed: ${it.message}") }
         }
@@ -290,14 +300,19 @@ class RagRepository @Inject constructor(
         // Counts and message ids only, one line per retrieval (#2878). Same level as turn_context. No content.
         Log.d(
             TAG,
-            ragTraceLine(
-                core = coreMemoryLines.size,
+            RagTrace(
+                status = "ok",
+                core = coreLines,
+                cultural = culturalLines,
                 distilled = distilledMemoryLines.size,
+                distilledOtherChats = distilledOtherChats,
                 messages = episodicLines.size,
+                withinDistance = withinDistance,
                 rawMessageHits = rawMessageHits,
                 afterChatFilter = afterChatFilter,
+                budgetDropped = budgetDropped,
                 injectedMessageIds = injectedMessageIds,
-            ),
+            ).line(),
         )
 
         if (coreMemoryLines.isEmpty() && distilledMemoryLines.isEmpty() && episodicLines.isEmpty()) return@withContext ""
@@ -552,16 +567,34 @@ class RagRepository @Inject constructor(
 }
 
 /**
- * The RAG trace line for one retrieval: how many lines were injected per tier, the raw message hits, the hits left
- * after the this-chat filter, and the ids of the injected messages. Never carries message or memory content (#2878).
+ * The RAG trace for one retrieval (#2878): counts and message ids only, never message or memory content.
+ *
+ * - status: ok, index_not_ready (the message index is not current) or no_query_vector (the query did not embed).
+ * - core / cultural: core-tier lines injected (user core memories / NZ cultural corpus).
+ * - distilled / distilled_other_chats: episodic summaries injected, and how many came from other chats.
+ * - messages: message-history lines injected. Only this chat's messages are eligible (SQL filter).
+ * - within_distance: vector hits inside the distance cut, before the chat filter. A hit from another chat that takes a
+ *   slot shows here but not in after_chat_filter.
+ * - raw_message_hits: vector hits before the distance cut. after_chat_filter: this chat's hits, before topK.
+ * - budget_dropped: this chat's hits that fitted topK but not the token budget.
+ * - injected_message_ids: ids of the message lines injected, "none" when there are none.
  */
-internal fun ragTraceLine(
-    core: Int,
-    distilled: Int,
-    messages: Int,
-    rawMessageHits: Int,
-    afterChatFilter: Int,
-    injectedMessageIds: List<String>,
-): String =
-    "rag_trace core=$core distilled=$distilled messages=$messages raw_message_hits=$rawMessageHits " +
-        "after_chat_filter=$afterChatFilter injected_message_ids=${injectedMessageIds.ifEmpty { listOf("none") }.joinToString(",")}"
+internal data class RagTrace(
+    val status: String = "ok",
+    val core: Int = 0,
+    val cultural: Int = 0,
+    val distilled: Int = 0,
+    val distilledOtherChats: Int = 0,
+    val messages: Int = 0,
+    val withinDistance: Int = 0,
+    val rawMessageHits: Int = 0,
+    val afterChatFilter: Int = 0,
+    val budgetDropped: Int = 0,
+    val injectedMessageIds: List<String> = emptyList(),
+) {
+    fun line(): String =
+        "rag_trace status=$status core=$core cultural=$cultural distilled=$distilled " +
+            "distilled_other_chats=$distilledOtherChats messages=$messages within_distance=$withinDistance " +
+            "raw_message_hits=$rawMessageHits after_chat_filter=$afterChatFilter budget_dropped=$budgetDropped " +
+            "injected_message_ids=${injectedMessageIds.ifEmpty { listOf("none") }.joinToString(",")}"
+}
