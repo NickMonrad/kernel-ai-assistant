@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -748,9 +749,12 @@ class BatteryAndAppTest(unittest.TestCase):
 class RecallArgumentsTest(unittest.TestCase):
     def setUp(self) -> None:
         import unittest.mock as mock
-        patcher = mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (
+            mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb),
+            mock.patch.object(driver, "db_preflight", return_value={"chats": 0, "messages": 0, "episodic_rows": 0, "core_rows": 0}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     """Recall mode is started through the real parser. The phone call is faked, so nothing runs on a device."""
 
@@ -903,6 +907,125 @@ class SendTurnTest(unittest.TestCase):
 
 
 
+class DatabasePreflightTest(unittest.TestCase):
+    """The preflight refuses any leftover chat, episodic row or core memory; a crowded run keeps only debugseed- chats."""
+
+    def _db_with(self, chats=(), messages=(), episodic=(), core=()):
+        import sqlite3
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "kernel_db")
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE conversations (id TEXT, title TEXT)")
+        con.execute("CREATE TABLE messages (id INTEGER, conversationId TEXT, role TEXT, content TEXT)")
+        con.execute("CREATE TABLE episodic_memories (id INTEGER, conversationId TEXT, content TEXT)")
+        con.execute("CREATE TABLE core_memories (id INTEGER, content TEXT)")
+        con.executemany("INSERT INTO conversations VALUES (?,?)", chats)
+        con.executemany("INSERT INTO messages VALUES (?,?,?,?)", messages)
+        con.executemany("INSERT INTO episodic_memories VALUES (?,?,?)", episodic)
+        con.executemany("INSERT INTO core_memories VALUES (?,?)", core)
+        con.commit()
+        con.close()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        return path
+
+    def test_an_empty_database_is_clean(self) -> None:
+        path = self._db_with()
+        blocked, info = driver.guard_rows(path, allow_seeded=False)
+        self.assertEqual(blocked, [])
+        self.assertEqual(info["chats"], 0)
+
+    def test_a_chat_blocks_a_clean_run(self) -> None:
+        path = self._db_with(chats=[("c1", "Fence fixing")])
+        blocked, _ = driver.guard_rows(path, allow_seeded=False)
+        self.assertEqual(blocked, [("chats", 1)])
+
+    def test_an_episodic_row_blocks_a_clean_run(self) -> None:
+        path = self._db_with(episodic=[(5, "c1", "Something reworded entirely")])
+        blocked, _ = driver.guard_rows(path, allow_seeded=False)
+        self.assertEqual(blocked, [("episodic rows", 1)])
+
+    def test_a_core_memory_blocks_a_clean_run_even_when_reworded(self) -> None:
+        path = self._db_with(core=[(9, "The spare key lives in the shed")])
+        blocked, _ = driver.guard_rows(path, allow_seeded=False)
+        self.assertEqual(blocked, [("core memories", 1)])
+
+    def test_a_crowded_run_allows_only_seeder_chats_and_their_episodic_rows(self) -> None:
+        path = self._db_with(chats=[("debugseed-3001-1", "Seed chat"), ("debugseed-3001-2", "Seed chat")],
+                             episodic=[(1, "debugseed-3001-1", "x"), (2, "debugseed-3001-2", "y")])
+        blocked, info = driver.guard_rows(path, allow_seeded=True)
+        self.assertEqual(blocked, [])
+        self.assertEqual(info["seeded_chats"], 2)
+
+    def test_a_real_chat_called_seed_potatoes_blocks_a_crowded_run(self) -> None:
+        path = self._db_with(chats=[("debugseed-3001-1", "Seed chat"), ("c9", "Seed potatoes")])
+        blocked, _ = driver.guard_rows(path, allow_seeded=True)
+        self.assertEqual(blocked, [("chats not from the seeder", 1)])
+
+    def test_episodic_rows_of_a_real_chat_block_a_crowded_run(self) -> None:
+        path = self._db_with(chats=[("debugseed-3001-1", "Seed chat")], episodic=[(3, "c1", "x")])
+        blocked, _ = driver.guard_rows(path, allow_seeded=True)
+        self.assertEqual(blocked, [("episodic rows not from the seeder", 1)])
+
+    def test_an_unreadable_database_gives_a_clear_message(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        path = os.path.join(tmp, "kernel_db")
+        with open(path, "wb") as fh:
+            fh.write(b"not a database" * 100)
+        with self.assertRaises(SystemExit) as ctx:
+            driver.guard_rows(path, allow_seeded=False)
+        self.assertIn("unreadable", str(ctx.exception))
+
+    def test_preflight_reports_the_blocking_rows(self) -> None:
+        path = self._db_with(chats=[("c1", "Fence fixing")])
+        with mock.patch.object(driver, "pull_db_copy", return_value=path):
+            with self.assertRaises(SystemExit) as ctx:
+                driver.db_preflight("SERIAL", allow_seeded=False)
+        self.assertIn("1 chats", str(ctx.exception))
+
+    def test_preflight_records_the_override_and_unchecked_vectors(self) -> None:
+        path = self._db_with(chats=[("debugseed-3001-1", "Seed chat")])
+        with mock.patch.object(driver, "pull_db_copy", return_value=path):
+            info = driver.db_preflight("SERIAL", allow_seeded=True)
+        self.assertTrue(info["override_allow_seeded_chats"])
+        self.assertFalse(info["vectors_checked"])
+        self.assertEqual(info["seeded_chats"], 1)
+
+
+class DatabaseCopyTest(unittest.TestCase):
+    """pull_db_copy stops Jandal first and refuses a copy whose -wal size does not match the listing."""
+
+    def _run(self, listing, copied):
+        def fake_copy(cmd, **kwargs):
+            name = cmd[-1].split("/")[-1]
+            if name not in copied:
+                return mock.Mock(returncode=1, stdout=b"")
+            return mock.Mock(returncode=0, stdout=copied[name])
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        calls = []
+        with mock.patch.object(driver, "adb", side_effect=lambda serial, *a, **k: calls.append(a) or listing), \
+                mock.patch.object(driver.subprocess, "run", side_effect=fake_copy):
+            driver.pull_db_copy("SERIAL", tmp)
+        return calls
+
+    def test_a_matching_wal_is_copied_and_the_app_is_stopped_first(self) -> None:
+        listing = "-rw------- 1 u u 4096 x kernel_db\n-rw------- 1 u u 8 x kernel_db-wal\n"
+        calls = self._run(listing, {"kernel_db": b"x" * 4096, "kernel_db-wal": b"y" * 8})
+        self.assertEqual(calls[0], ("shell", "am", "force-stop", driver.PACKAGE))
+
+    def test_a_wal_copied_at_the_wrong_size_refuses(self) -> None:
+        listing = "-rw------- 1 u u 4096 x kernel_db\n-rw------- 1 u u 8 x kernel_db-wal\n"
+        with self.assertRaises(SystemExit) as ctx:
+            self._run(listing, {"kernel_db": b"x" * 4096, "kernel_db-wal": b"y" * 3})
+        self.assertIn("kernel_db-wal", str(ctx.exception))
+
+    def test_a_missing_database_gives_a_clear_message(self) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            self._run("", {})
+        self.assertIn("kernel_db is not on the phone", str(ctx.exception))
+
+
 class FakeClock:
     """Time for the restart waits: sleep moves the clock on, so the 30 s and 300 s limits run instantly."""
 
@@ -978,7 +1101,8 @@ class AppRestartTest(unittest.TestCase):
 
         for patcher in (
             mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb),
-            mock.patch.object(driver, "read_db_snapshot", return_value={"chats": 3, "episodic_rows": 34, "core_rows": 0}),
+            mock.patch.object(driver, "read_db_snapshot", side_effect=lambda _serial: {"chats": 3, "episodic_rows": 34, "core_rows": 0}),
+            mock.patch.object(driver, "db_preflight", return_value={"chats": 0, "messages": 0, "episodic_rows": 0, "core_rows": 0}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1040,8 +1164,7 @@ class AppRestartTest(unittest.TestCase):
                     mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
                     mock.patch.object(driver, "adb", side_effect=phone.adb), \
                     mock.patch.object(driver.time, "sleep", side_effect=phone.clock.sleep), \
-                    mock.patch.object(driver, "read_db_snapshot", return_value={"chats": 3, "episodic_rows": 34,
-                                                                                "core_rows": 0}), \
+                    mock.patch.object(driver, "read_db_snapshot", side_effect=lambda _serial: {"chats": 3, "episodic_rows": 34, "core_rows": 0}), \
                     mock.patch.object(driver, "wait_turn", return_value=""):
                 driver.main()
             with open(os.path.join(tmp, "run.csv"), encoding="utf8") as fh:
