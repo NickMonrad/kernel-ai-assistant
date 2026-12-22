@@ -152,7 +152,12 @@ class ContactWordStartMatchTest {
      * Builds a handler whose ContentResolver returns [names] for every query. Each contact gets one
      * phone number ("0211" + index) and one email ("person<index>@example.com").
      */
-    private fun fixture(names: List<String>): Fixture {
+    private fun fixture(
+        names: List<String>,
+        noNumber: Set<String> = emptySet(),
+        noEmail: Set<String> = emptySet(),
+        failGlob: Boolean = false,
+    ): Fixture {
         val context = mockk<Context>(relaxed = true)
         val contentResolver = mockk<ContentResolver>(relaxed = true)
         val aliasRepository = mockk<ContactAliasRepository>(relaxed = true)
@@ -164,6 +169,7 @@ class ContactWordStartMatchTest {
         } answers {
             val projection = secondArg<Array<String>?>()
             val selection = thirdArg<String?>()
+            if (failGlob && selection?.contains(" GLOB ") == true) throw IllegalArgumentException("GLOB unsupported")
             val args = arg<Array<String>?>(3)
             val rows = names.mapIndexed { i, name -> i to name }
                 .filter { (i, name) ->
@@ -173,8 +179,8 @@ class ContactWordStartMatchTest {
                 }
             when (projection?.size) {
                 1 -> namesCursor(rows)  // suggestion list: no prefilter, as the query has none
-                6 -> phoneCursor(rows)
-                else -> emailCursor(rows)
+                6 -> phoneCursor(rows.filter { it.second !in noNumber })
+                else -> emailCursor(rows.filter { it.second !in noEmail })
             }
         }
         val handler = NativeIntentHandler(
@@ -206,6 +212,11 @@ class ContactWordStartMatchTest {
      * GLOB is case-sensitive; a character class in the pattern lists the accented forms, so "Marama" matches "Mārama".
      */
     private fun likeMatches(selection: String?, args: Array<String>?, name: String): Boolean {
+        if (selection?.contains(" LIKE ") == true) {
+            val needles = args?.map { it.trim('%').lowercase() }.orEmpty()
+            val hay = name.lowercase()
+            return if (selection.contains(" OR ")) needles.any { hay.contains(it) } else needles.all { hay.contains(it) }
+        }
         val patterns = args?.toList().orEmpty()
         if (patterns.isEmpty()) return true
         val hits = patterns.map { globRegex(it).matches(name) }
@@ -742,5 +753,79 @@ class ContactWordStartMatchTest {
         val success = assertInstanceOf(SkillResult.Success::class.java, result)
         assertTrue(success.content.contains("@"), success.content)
         verify(exactly = 1) { f.context.startActivity(any()) }
+    }
+
+    private fun nfd(text: String): String = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+
+    /** Review r6 H1: a stored decomposed name ("a" + combining macron) is found by a plain request. */
+    @Test
+    fun `a decomposed accented name is found by its plain spelling (review r6 H1)`() {
+        assertEquals(nfd("Mārama Hill"), resolveMatch(fixture(listOf(nfd("Mārama Hill"))), "Marama Hill")?.displayName)
+        assertEquals(nfd("Mārama Hill"), resolveMatch(fixture(listOf(nfd("Mārama Hill"))), "Marama")?.displayName)
+    }
+
+    /** Review r6 H1: a plain and a decomposed contact are both candidates, so neither is picked silently. */
+    @Test
+    fun `a plain and a decomposed contact are both found and neither is picked silently (review r6 H1)`() {
+        val f = fixture(listOf("Marama Hill", nfd("Mārama Hill")))
+        assertNull(resolveMatch(f, "Marama Hill"))
+        assertNull(resolveMatch(f, "Marama"))
+    }
+
+    /** Review r6 H1: "Rama" stays no match for a decomposed accented name. */
+    @Test
+    fun `a fragment of a decomposed accented name still does not match it (review r6 H1)`() {
+        assertNull(resolveMatch(fixture(listOf(nfd("Mārama Hill"))), "Rama"))
+    }
+
+    /**
+     * Review r6 H1: "Mark Smithson" is a loose AND hit for "Mark Smith" and does not score, while "Mary Smith" only
+     * matches the OR query (no "k" for the GLOB prefilter of "mark"). The OR query must run and find it.
+     */
+    @Test
+    fun `a loose AND hit does not stop the OR query finding a close name (review r6 H1)`() {
+        assertEquals("Mary Smith", resolveMatch(fixture(listOf("Mark Smithson", "Mary Smith")), "Mark Smith")?.displayName)
+    }
+
+    /** Review r6 H1: "Mark Smith" still asks about "Mary Smith" rather than dialling it. */
+    @Test
+    fun `Mark Smith still asks about Mary Smith (review r6 H1)`() {
+        assertEquals(
+            NativeIntentHandler.ContactMatchStrength.CLOSE,
+            resolveMatch(fixture(listOf("Mary Smith")), "Mark Smith")?.strength,
+        )
+    }
+
+    /** Review r6 M1: an accent-only twin in the Contacts table means the spelling must be asked. */
+    @Test
+    fun `an accent-only twin without a number asks which spelling is meant (review r6 M1)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"), noNumber = setOf("Marama Hill"))
+        val match = resolveMatch(f, "Marama Hill")
+        assertEquals("Mārama Hill", match?.displayName)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    /** Review r6 M1: with no accent-only twin, an accented contact is still dialled at once. */
+    @Test
+    fun `an accented name with no accent-only twin still dials at once (review r6 M1)`() {
+        assertEquals(
+            NativeIntentHandler.ContactMatchStrength.EXACT,
+            resolveMatch(fixture(listOf("Mārama Hill")), "Marama Hill")?.strength,
+        )
+    }
+
+    /** Review r6 M1: the same rule for email. */
+    @Test
+    fun `an email to an accent-only twin asks which spelling is meant (review r6 M1)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"), noEmail = setOf("Marama Hill"))
+        val match = resolveEmailMatch(f, "Marama Hill")
+        assertEquals("Mārama Hill", match?.displayName)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    /** Review r6 L1: a provider that rejects GLOB falls back to LIKE and still finds the contact. */
+    @Test
+    fun `a provider that rejects GLOB falls back to LIKE and still finds the contact (review r6 L1)`() {
+        assertEquals("Marama Hill", resolveMatch(fixture(listOf("Marama Hill"), failGlob = true), "Marama")?.displayName)
     }
 }

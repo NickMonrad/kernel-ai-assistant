@@ -5,8 +5,8 @@ import java.text.Normalizer
 /**
  * The name filter for the contacts provider (#2980, review r5).
  *
- * The provider's `LIKE` folds ASCII case only, so a term "marama" never matches the stored name "Mārama": the scorer
- * folds accents, but it never receives the row. `GLOB` is case-sensitive, but a character class lists every form of a
+ * The provider's `LIKE` folds case for all scripts but not accents, so a term "marama" never matches the stored name
+ * "Mārama": the scorer folds accents, but it never receives the row. `GLOB` is case-sensitive, but a character class lists every form of a
  * letter, so each term becomes a pattern that matches the letters with or without their accents and in either case.
  * The term still has to appear letter for letter, so "rama" stays a fragment and never matches "Mārama" whole.
  *
@@ -22,15 +22,22 @@ internal object ContactNameGlob {
     /** A GLOB pattern for one search term: the term anywhere in the name, accents and case ignored. */
     fun pattern(term: String): String = buildString {
         append('*')
-        for (ch in term.lowercase()) append(charClass(ch))
-        append('*')
+        // A `*` between letters lets a decomposed name ("a" + combining mark) match; the scorer still decides on whole words.
+        for (ch in term) {
+            append(charClass(ch))
+            append('*')
+        }
     }
 
     private fun charClass(ch: Char): String = when (ch) {
         '*' -> "[*]"
         '?' -> "[?]"
         '[' -> "[[]"
-        else -> formsByLetter[ch]?.let { "[$it]" } ?: ch.toString()
+        else -> formsByLetter[ch.lowercaseChar()]?.let { "[$it]" }
+            ?: setOf(ch, ch.lowercaseChar(), ch.uppercaseChar()).let { forms ->
+                // A letter with no accent class keeps both cases of the character the user typed (review r6 L2).
+                if (forms.size == 1) ch.toString() else "[${forms.joinToString("")}]"
+            }
     }
 
     private fun buildForms(): Map<Char, String> {

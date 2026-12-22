@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import android.database.sqlite.SQLiteException
 import android.app.NotificationManager
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
@@ -1939,22 +1940,12 @@ class NativeIntentHandler @Inject constructor(
         if (requestedTokens.isEmpty()) return false
         return withContext(Dispatchers.IO) {
             try {
-                val exactNames = queryContactDisplayNames(
-                    selection = requestedTokens.joinToString(" AND ") {
-                        "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} GLOB ?"
-                    },
-                    selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
+                val names = contactCandidates(
+                    tokens = requestedTokens,
+                    column = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                    read = { selection, args -> queryContactDisplayNames(selection, args) },
+                    scores = { scoreContactNameMatch(requestedKey, it) != null },
                 )
-                val names = if (exactNames.isNotEmpty() || requestedTokens.size <= 1) {
-                    exactNames
-                } else {
-                    queryContactDisplayNames(
-                        selection = requestedTokens.joinToString(" OR ") {
-                            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} GLOB ?"
-                        },
-                        selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
-                    )
-                }
                 names.any { scoreContactNameMatch(requestedKey, it) != null }
             } catch (e: SecurityException) {
                 Log.w(TAG, "READ_CONTACTS not granted — cannot check contact existence for '$name'", e)
@@ -2114,22 +2105,12 @@ class NativeIntentHandler @Inject constructor(
         // resolve even when spacing/punctuation differ, and only auto-select when the best
         // match points to a single contact.
         return try {
-            val exactMatches = queryContactPhoneCandidates(
-                selection = requestedTokens.joinToString(" AND ") {
-                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} GLOB ?"
-                },
-                selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
+            val matches = contactCandidates(
+                tokens = requestedTokens,
+                column = ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                read = { selection, args -> queryContactPhoneCandidates(selection = selection, selectionArgs = args) },
+                scores = { scoreContactPhoneCandidate(requestedKey = requestedKey, candidate = it) != null },
             )
-            val matches = if (exactMatches.isNotEmpty() || requestedTokens.size <= 1) {
-                exactMatches
-            } else {
-                queryContactPhoneCandidates(
-                    selection = requestedTokens.joinToString(" OR ") {
-                        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} GLOB ?"
-                    },
-                    selectionArgs = requestedTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
-                )
-            }
             val rankedMatches = matches
                 .distinctBy { "${it.contactId}:${it.phoneNumber}" }
                 .mapNotNull { candidate ->
@@ -2169,7 +2150,11 @@ class NativeIntentHandler @Inject constructor(
                             phoneNumber = selected.phoneNumber,
                             displayName = selected.displayName,
                             contactId = selected.contactId,
-                            strength = topMatches.first().second.strength,
+                            strength = if (hasAccentOnlyTwin(selected.displayName, name)) {
+                                ContactMatchStrength.CLOSE
+                            } else {
+                                topMatches.first().second.strength
+                            },
                         )
                     }
                 }
@@ -2181,6 +2166,59 @@ class NativeIntentHandler @Inject constructor(
             Log.w(TAG, "Contact lookup failed for '$name'", e)
             null
         }
+    }
+
+    /**
+     * Candidates for [tokens] from the contacts provider (#2980 review r6 H1, L1). The AND query narrows the search,
+     * and the OR query runs when no AND row scores, so a loose AND hit never hides a close name. A provider that rejects
+     * GLOB gets one retry with LIKE; the name is not logged.
+     */
+    private fun <T> contactCandidates(
+        tokens: List<String>,
+        column: String,
+        read: (String, Array<String>) -> List<T>,
+        scores: (T) -> Boolean,
+    ): List<T> {
+        if (tokens.isEmpty()) return emptyList()
+        return try {
+            candidatesWithOperator("GLOB", tokens, column, read, scores)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Contact GLOB query rejected (${e.javaClass.simpleName}); retrying with LIKE")
+            candidatesWithOperator("LIKE", tokens, column, read, scores)
+        } catch (e: SQLiteException) {
+            Log.w(TAG, "Contact GLOB query failed (${e.javaClass.simpleName}); retrying with LIKE")
+            candidatesWithOperator("LIKE", tokens, column, read, scores)
+        }
+    }
+
+    private fun <T> candidatesWithOperator(
+        operator: String,
+        tokens: List<String>,
+        column: String,
+        read: (String, Array<String>) -> List<T>,
+        scores: (T) -> Boolean,
+    ): List<T> {
+        val args = tokens.map { if (operator == "GLOB") ContactNameGlob.pattern(it) else "%$it%" }.toTypedArray()
+        val and = read(tokens.joinToString(" AND ") { "$column $operator ?" }, args)
+        if (tokens.size <= 1 || and.any(scores)) return and
+        return read(tokens.joinToString(" OR ") { "$column $operator ?" }, args)
+    }
+
+    /**
+     * Review r6 M1: [chosen] differs from the request [name] only by accents, and the Contacts table holds another
+     * name with the same folded spelling. The caller then asks which one is meant rather than dialling it.
+     */
+    private fun hasAccentOnlyTwin(chosen: String, name: String): Boolean {
+        if (chosen.equals(name, ignoreCase = true)) return false
+        val chosenKey = normalizeScoringKey(chosen)
+        if (chosenKey != normalizeScoringKey(name)) return false
+        val names = contactCandidates(
+            tokens = tokenizeContactLookupTerms(name),
+            column = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+            read = { selection, args -> queryContactDisplayNames(selection, args) },
+            scores = { normalizeScoringKey(it) == chosenKey },
+        )
+        return names.any { it != chosen && normalizeScoringKey(it) == chosenKey }
     }
 
     private fun queryContactPhoneCandidates(
@@ -2378,22 +2416,12 @@ class NativeIntentHandler @Inject constructor(
                 val viaAlias = lookupName != name
                 val lookupKey = normalizeScoringKey(lookupName)
                 val lookupTokens = tokenizeContactLookupTerms(lookupName)
-                val exactMatches = queryContactEmailCandidates(
-                    selection = lookupTokens.joinToString(" AND ") {
-                        "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} GLOB ?"
-                    },
-                    selectionArgs = lookupTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
+                val matches = contactCandidates(
+                    tokens = lookupTokens,
+                    column = ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY,
+                    read = { selection, args -> queryContactEmailCandidates(selection = selection, selectionArgs = args) },
+                    scores = { scoreContactEmailCandidate(requestedKey = lookupKey, candidate = it) != null },
                 )
-                val matches = if (exactMatches.isNotEmpty() || lookupTokens.size <= 1) {
-                    exactMatches
-                } else {
-                    queryContactEmailCandidates(
-                        selection = lookupTokens.joinToString(" OR ") {
-                            "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} GLOB ?"
-                        },
-                        selectionArgs = lookupTokens.map { ContactNameGlob.pattern(it) }.toTypedArray(),
-                    )
-                }
                 matches
                     .distinctBy { "${it.contactId}:${it.emailAddress}" }
                     .mapNotNull { candidate ->
@@ -2432,7 +2460,11 @@ class NativeIntentHandler @Inject constructor(
                                 address = selected.emailAddress,
                                 displayName = selected.displayName,
                                 contactId = selected.contactId,
-                                strength = topMatches.first().second.strength,
+                                strength = if (hasAccentOnlyTwin(selected.displayName, name)) {
+                                    ContactMatchStrength.CLOSE
+                                } else {
+                                    topMatches.first().second.strength
+                                },
                             )
                         } ?: run {
                             Log.d(TAG, "Multiple emails match '$name' without a primary address — not pre-populating")
