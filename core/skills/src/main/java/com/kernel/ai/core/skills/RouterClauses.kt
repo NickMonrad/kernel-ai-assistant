@@ -102,26 +102,43 @@ internal object RouterClauses {
     )
 
     /**
-     * #2951: a clause that is clearly a statement. It opens with a subject (a pronoun, a determiner, a possessive, a name
-     * or a short noun phrase), then a finite verb (be, have, a modal, a contraction, or a clear past or -s form). It holds
-     * no command verb, question, request, "I need / I'd like / I want", or connector, so a joined request is never read as a
-     * statement. A clause that does not match keeps the dev route: a statement missed is acceptable, a request swallowed is not.
+     * #2951: a clause that is clearly a statement, in the narrow form. All of these hold:
+     * - it opens with a subject (a pronoun or determiner, a name followed by be or have, or a contraction such as "that's"),
+     *   after an optional lead "sorry / no / well" and its comma;
+     * - its main verb is a form of be or have (after up to four words), or a clear -ed past or a listed irregular past directly
+     *   after the subject;
+     * - it has no command head, no command verb used as a verb, no question, request, want or need cue, no modal, no "you",
+     *   no "please", no connector, and no comma except after the lead.
+     * Anything else keeps the dev route: a missed statement is acceptable, a swallowed request is not.
      */
     fun isStatement(clause: String): Boolean {
         val text = clause.trim()
-        return STATEMENT_RE.containsMatchIn(text) && !hasHead(text) && !commandVerbUsed(text) &&
-            !QUESTION_CUE_RE.containsMatchIn(text) && !REQUEST_CUE_RE.containsMatchIn(text) &&
-            !WANT_CUE_RE.containsMatchIn(text) && !CONNECTOR_CUE_RE.containsMatchIn(text)
+        if (!STATEMENT_RE.containsMatchIn(text)) return false
+        val allowedCommas = if (LEAD_COMMA_RE.containsMatchIn(text)) 1 else 0
+        if (text.count { it == ',' } > allowedCommas) return false
+        return !hasHead(text) && !commandVerbUsed(text) && !QUESTION_CUE_RE.containsMatchIn(text) &&
+            !REQUEST_CUE_RE.containsMatchIn(text) && !WANT_CUE_RE.containsMatchIn(text) &&
+            !CONNECTOR_CUE_RE.containsMatchIn(text) && !NARROW_VETO_RE.containsMatchIn(text)
     }
 
-    /** Subject, up to four more words, then a finite verb: be, have, a modal, a contraction or a -ed / -s / irregular past form. */
+    /** A lead "sorry / no / well" with its comma, the only comma a statement may have. */
+    private val LEAD_COMMA_RE = Regex("^(?:sorry|no|well)\\s*,", RegexOption.IGNORE_CASE)
+
+    /** Subject, then (up to four words) a main verb: be or have, a clear -ed past, or a listed irregular past. */
     private val STATEMENT_RE = Regex(
-        "^(?:(?:sorry|ok|okay|yes|no|well|actually|oh|right)\\s*,?\\s+)?" +
-            "(?:(?:(?:i|we|he|she|it|they|you|that|this|there|these|those|the|a|an|my|our|your|his|her|their|its)\\s+(?:[a-z'\u2019-]+\\s+){0,4}?" +
-            "(?:is|are|was|were|am|has|have|had|will|would|should|could|must|may|might|can't|can|'s|'re|'m|'ve|'d|'ll|" +
-            "[a-z]+(?:ed|s)|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote)\\b)" +
+        "^(?:(?:sorry|no|well)\\s*,\\s*)?" +
+            "(?:(?:(?:i|we|he|she|it|they|that|this|there|these|those|the|a|an|my|our|his|her|their|its)\\s+" +
+            "(?:(?:[a-z'\u2019-]+\\s+){0,4}?(?:is|are|was|were|am|has|have|had)" +
+            "|(?:[a-z]{2,}ed|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote))\\b)" +
             "|[a-z][a-z'\u2019-]*\\s+(?:is|are|was|were|has|have|had)\\b" +
-            "|(?:i|we|it|that|he|she|they|you)['\u2019](?:m|re|ve|s)\\b)",
+            "|(?:i|we|it|that|he|she|they)['\u2019](?:m|re|ve|s)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Modals, need and want verbs, "you", "please" and the other narrow vetoes: none may appear in a statement. */
+    private val NARROW_VETO_RE = Regex(
+        "\\b(?:you|please|should|could|would|must|can|will|shall|may|might|need|needs|needed|want|wants|wanted|hope|hoping|" +
+            "wish|wishes|wondering|looking|after|gonna|try|tries|has\\s+to|have\\s+to)\\b|can['\u2019]t",
         RegexOption.IGNORE_CASE,
     )
 

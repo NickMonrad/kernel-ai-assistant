@@ -2,8 +2,11 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.natives.clarificationPromptForSaveMemory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -62,7 +65,8 @@ class RouterRememberWithStatementTest {
     fun `ordinary statements after a remember request stay in the saved text`() {
         assertSingleSave("Please remember my shed code is 4417. Sarah is coming over.", "my shed code is 4417. Sarah is coming over")
         assertSingleSave("Please remember my shed code is 4417. I changed it yesterday.", "my shed code is 4417. I changed it yesterday")
-        assertSingleSave("Please remember my shed code is 4417. It opens the blue shed.", "my shed code is 4417. It opens the blue shed")
+        // "It opens the blue shed." has an -s verb, which the narrow form no longer accepts: dev's refusal stays.
+        assertRefused("Please remember my shed code is 4417. It opens the blue shed.")
     }
 
     @Test
@@ -82,7 +86,7 @@ class RouterRememberWithStatementTest {
     fun `statement before a remember request stays in the saved text`() {
         assertSingleSave(
             "It is only a test fact. Please remember my shed padlock code is 4417.",
-            "It is only a test fact. My shed padlock code is 4417",
+            "My shed padlock code is 4417. It is only a test fact",
         )
         assertSingleSave(
             "I bought a new padlock for the boat. Remember the code is 4417.",
@@ -92,6 +96,24 @@ class RouterRememberWithStatementTest {
             "The book is on the shelf. Remember my shed code is 4417.",
             "The book is on the shelf. My shed code is 4417",
         )
+    }
+
+    @Test
+    fun `a statement before a remember request that opens with a pronoun is put after the fact`() {
+        assertSingleSave(
+            "It is only a test fact. Please remember my test gate code is 1357.",
+            "My test gate code is 1357. It is only a test fact",
+        )
+        assertSingleSave(
+            "This is my spare key. Remember the code is 4417.",
+            "The code is 4417. This is my spare key",
+        )
+    }
+
+    @Test
+    fun `the join keeps the case of a capital after the second letter, and adds no capital after a semicolon`() {
+        assertSingleSave("I bought iPads for the boat. Remember the code is 4417.", "I bought iPads for the boat. The code is 4417")
+        assertSingleSave("The lock is stiff; remember the code is 4417.", "The lock is stiff; the code is 4417")
     }
 
     @Test
@@ -251,5 +273,53 @@ class RouterRememberWithStatementTest {
     @Test
     fun `report about remembering does not save`() {
         assertNoSave("I told you to remember my shed padlock code is 4417. It is only a test fact.")
+    }
+
+    // #2951 round 3, narrow form. Statements in both orders. A phrase that is not a clear statement is refused, not saved.
+
+    private val narrowRequests = listOf(
+        "My shopping list should have eggs on it.",
+        "I was hoping for a reminder about the bins tonight.",
+        "I would love some jazz.",
+        "The latest news please.",
+        "The lounge lights down a bit.",
+        "The meeting has moved to 3, change it.",
+        "My alarm needs to be at 7.",
+        "You should warm the house up.",
+        "We're out of milk, pop it on the list.",
+    )
+
+    // "I'm looking for plumbers in Napier." and "It's freezing, warm the house up." are saved whole on origin/dev too: dev's
+    // statement exemption (STATEMENT_CLAUSE_RE) is outside this change. They are not in this list, and are reported, not tested.
+
+    @Test
+    fun `a narrow request after a remember request is never saved`() {
+        narrowRequests.forEach { assertNoSave("Please remember my shed code is 4417. $it") }
+    }
+
+    @Test
+    fun `a narrow request before a remember request is never saved`() {
+        narrowRequests.forEach { assertNoSave("$it Remember my shed code is 4417.") }
+    }
+
+    @Test
+    fun `a fall-through statement before a remember request is not joined`() {
+        // dev does not refuse these, so the statement join does not run and nothing is saved from the statement.
+        assertNoSave("I've fallen. Remember my shed code is 4417.")
+        assertNoSave("I'm hurt. Remember my shed code is 4417.")
+    }
+
+    @Test
+    fun `the saved text of every statement-before phrase passes the save guard`() {
+        val phrases = listOf(
+            "It is only a test fact. Please remember my test gate code is 1357." to "My test gate code is 1357. It is only a test fact",
+            "I bought a new padlock for the boat. Remember the code is 4417." to "I bought a new padlock for the boat. The code is 4417",
+            "The book is on the shelf. Remember my shed code is 4417." to "The book is on the shelf. My shed code is 4417",
+        )
+        phrases.forEach { (input, content) ->
+            assertSingleSave(input, content)
+            assertNull(clarificationPromptForSaveMemory(content, "Nick"), input)
+        }
+        assertNotNull(clarificationPromptForSaveMemory("It is on the shelf. That is where I left it.", "Nick"))
     }
 }

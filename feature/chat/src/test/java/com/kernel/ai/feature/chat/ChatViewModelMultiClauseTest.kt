@@ -817,7 +817,7 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     fun `a statement before a remember request stays in the saved text, with one save and no model turn`() = runTest(dispatcher) {
         assertRememberSavesOnce(
             "It is only a test fact. Please remember my shed padlock code is 4417.",
-            "It is only a test fact. My shed padlock code is 4417",
+            "My shed padlock code is 4417. It is only a test fact",
         )
     }
 }
