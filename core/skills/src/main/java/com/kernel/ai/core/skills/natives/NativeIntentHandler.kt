@@ -2106,10 +2106,7 @@ class NativeIntentHandler @Inject constructor(
                     Log.d(TAG, "Email resolved via alias")
                     return selected.emailAddress
                 }
-                Log.d(
-                    TAG,
-                    "Alias '${aliasMatch.alias}' found but no deterministic email found for contactId=${aliasMatch.contactId}",
-                )
+                Log.d(TAG, "Alias found, no single email")
             }
 
             val nameLookups = buildList {

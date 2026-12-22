@@ -57,5 +57,6 @@ Report the probe results in the PR body: each probe, the phrases tried, and whet
 ## Logging (#3000)
 
 - Never log other people's details (contact names, numbers, emails, nicknames) in release code: log a count or outcome such as "Contact resolved: 1 match".
+- Never put a name, number or address in an exception message either: log the exception class only.
 - Own content (chats, memories, places, transcripts) may be logged only where `DiagnosticLogPersonalContentTest` covers it: add the new format there with made-up content, and extend `DiagnosticLogRedactor` if it gets through.
 - Debug-only detail goes behind `DebugVerboseLog.active()`.
