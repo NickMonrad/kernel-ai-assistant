@@ -801,6 +801,9 @@ dependencies {
     androidTestImplementation(libs.litert)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
+    // #2878: debug-only chat seeder uses Room's transaction and raw-query API. Not in the release classpath.
+    debugImplementation(libs.room.runtime)
+    debugImplementation(libs.room.ktx)
     // Keep LeakCanary's debug-only providers/watchers out of the isolated probe package.
     if (!isolatedInflectProbe) {
         debugImplementation(libs.leakcanary)
