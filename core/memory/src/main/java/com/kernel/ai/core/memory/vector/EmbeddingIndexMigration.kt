@@ -262,76 +262,94 @@ class EmbeddingIndexMigration @Inject constructor(
         runIntegrity()
     }
 
+    /** Drift between one memory vec table and Room: rows whose vector is missing, and vectors whose row is gone. */
+    private class TableDrift(val lost: List<Long>, val strays: List<Long>)
+
+    /** Message rows whose vector is missing, and vectors whose row is gone. */
+    private class MessageDrift(val lostRows: List<MessageEmbeddingEntity>, val strays: List<Long>)
+
     /**
-     * One pass of the once-per-process check (#2940 B4). Each vec table is compared with Room in this order:
-     * - Room's rowids are read before the vec table is scanned, so a row added during the scan is not "lost".
-     * - A row Room says is vectorized but whose vector is missing is marked unvectorized, so the repair embeds it.
-     * - A vector whose row was absent before the scan is removed only if the row is still absent (re-checked).
-     * - A message row whose vector is missing is repaired at its own rowId; a row whose message is gone is deleted.
-     *
-     * Needs the embedder first: without it the check is left not done and retried later.
+     * One pass of the once-per-process check (#2940 B4). It works in three steps (#2940 round 5):
+     * 1. Read only: compare each vec table's rowids with Room's ids. Nothing is written.
+     * 2. The model is probed only when some row needs an embedding. If the probe fails, nothing is written and the
+     *    check stays not done. A healthy start loads no model and reads no message text.
+     * 3. Write: mark the lost memory rows unvectorized, remove stray vectors, repair lost message rows in place, and
+     *    embed the unvectorized memory rows.
      */
     private suspend fun runIntegrity(): Boolean {
         val state = inspect()
         if (state == State.REBUILD || state == State.UNKNOWN) return false
-        if (!embeddingReady()) return false
 
-        for (access in rowTables) {
-            val vectorizedBefore = access.vectorizedRowIds()
-            val rowsBefore = access.allRowIds().toSet()
-            val present = vectorStore.rowIds(access.table)
-            val lost = vectorizedBefore.filter { it !in present && access.contentOf(it) != null }
-            if (lost.isNotEmpty()) lost.chunked(IN_LIST_CHUNK).forEach { access.markUnvectorized(it) }
-            present.filter { it !in rowsBefore && access.contentOf(it) == null }
-                .forEach { dropVector(access.table, it) }
+        val memoryDrift = rowTables.map { it to memoryDrift(it) }
+        val messageDrift = messageDrift()
+        val needsEmbedding = memoryDrift.any { it.second.lost.isNotEmpty() } ||
+            messageDrift.lostRows.isNotEmpty() ||
+            rowTables.any { it.unvectorizedRowIds().isNotEmpty() }
+        if (needsEmbedding && !embeddingReady()) return false
+
+        for ((access, drift) in memoryDrift) {
+            if (drift.lost.isNotEmpty()) drift.lost.chunked(IN_LIST_CHUNK).forEach { access.markUnvectorized(it) }
+            drift.strays.forEach { dropVector(access.table, it) }
         }
-
-        failedMessageIds = repairMessageRows()
+        failedMessageIds = repairMessageRows(messageDrift)
+        messageDrift.strays.forEach { dropVector(MESSAGE_TABLE, it) }
         repairUnvectorizedRows()
         integrityDone.set(true)
         Log.i(TAG, "Vector index integrity check finished")
         return true
     }
 
-    /**
-     * Repairs message rows (#2940 round 4). Lost rows are found from the ids alone; message text is read only when some
-     * row is lost, so a healthy start reads no message. A lost row is repaired at its own rowId, and a row whose message is
-     * gone, blank or an interrupted-turn notice is deleted. An orphan vector (no row) is removed after a re-check.
-     * Returns the messages whose vector could not be written.
-     */
-    private suspend fun repairMessageRows(): Set<String> {
+    /** Read only: the memory table's lost rows and stray vectors. Text is read only for a candidate, one row at a time. */
+    private suspend fun memoryDrift(access: RowAccess): TableDrift {
+        val vectorizedBefore = access.vectorizedRowIds()
+        val rowsBefore = access.allRowIds().toSet()
+        val present = vectorStore.rowIds(access.table)
+        val lost = vectorizedBefore.filter { it !in present && access.contentOf(it) != null }
+        val strays = present.filter { it !in rowsBefore && access.contentOf(it) == null }
+        return TableDrift(lost, strays)
+    }
+
+    /** Read only: the message rows whose vector is missing, and the vectors whose row is gone. */
+    private suspend fun messageDrift(): MessageDrift {
         val rowIdsBefore = messageEmbeddingDao.getAllRowIds()
         val present = vectorStore.rowIds(MESSAGE_TABLE)
-        val failed = mutableSetOf<String>()
-
         val lostRowIds = rowIdsBefore.filter { it !in present }
-        if (lostRowIds.isNotEmpty()) {
-            val lostRows = lostRowIds.chunked(IN_LIST_CHUNK).flatMap { messageEmbeddingDao.getByRowIds(it) }
-            // Read after the rows, so a message added since the rows were read is found, and a row whose message is
-            // forgotten or gone is not in this map.
-            val messages = messageDao.getAllForEmbedding().associateBy { it.id }
-            for (row in lostRows) {
-                val message = messages[row.messageId]
-                if (message == null || !isIndexableText(message)) {
-                    messageEmbeddingDao.deleteByRowIds(listOf(row.rowId))
-                    continue
-                }
-                try {
-                    embedMessageRow(message, row.rowId)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    failed += row.messageId
-                    Log.w(TAG, "Message vector not repaired; the next start retries it: ${e.message}")
-                }
+        val lostRows = lostRowIds.chunked(IN_LIST_CHUNK).flatMap { messageEmbeddingDao.getByRowIds(it) }
+        val rowsBefore = rowIdsBefore.toSet()
+        val strays = present.filter { it !in rowsBefore && messageEmbeddingDao.getByRowId(it) == null }
+        return MessageDrift(lostRows, strays)
+    }
+
+    /**
+     * Repairs the lost message rows (#2940 round 4). Text is read only for the lost rows' messages, by id, in chunks.
+     * A row whose message is gone, forgotten, blank or an interrupted notice is deleted. Returns the messages whose
+     * vector could not be written.
+     */
+    private suspend fun repairMessageRows(drift: MessageDrift): Set<String> {
+        val failed = mutableSetOf<String>()
+        if (drift.lostRows.isEmpty()) return failed
+        val messages = modelFacingMessages(drift.lostRows.map { it.messageId }).associateBy { it.id }
+        for (row in drift.lostRows) {
+            val message = messages[row.messageId]
+            if (message == null || !isIndexableText(message)) {
+                messageEmbeddingDao.deleteByRowIds(listOf(row.rowId))
+                continue
+            }
+            try {
+                embedMessageRow(message, row.rowId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed += row.messageId
+                Log.w(TAG, "Message vector not repaired; the next start retries it: ${e.message}")
             }
         }
-
-        val rowsBefore = rowIdsBefore.toSet()
-        present.filter { it !in rowsBefore && messageEmbeddingDao.getByRowId(it) == null }
-            .forEach { dropVector(MESSAGE_TABLE, it) }
         return failed
     }
+
+    /** The model-facing messages for [ids], read by id in chunks: a forgotten or missing message is not returned. */
+    private suspend fun modelFacingMessages(ids: Collection<String>): List<MessageEntity> =
+        ids.toList().chunked(IN_LIST_CHUNK).flatMap { messageDao.getModelFacingByIds(it) }
 
     /** One repair pass. True when it finished with every row covered, so the indexes it covers are current. */
     private suspend fun runRepair(): Boolean = repairLock.withLock {
@@ -406,15 +424,16 @@ class EmbeddingIndexMigration @Inject constructor(
     private class MessagePass(val added: Int, val failed: Set<String>)
 
     /**
-     * Embeds messages that have no index row, optionally only the ids in [only]. A message that fails is logged and
+     * Embeds messages that have no index row, optionally only the ids in [only] (read by id). A message that fails is logged and
      * skipped, so the others still run, and its id is returned so that only it is retried.
      */
     private suspend fun indexMessages(skipIndexed: Boolean, only: Set<String>? = null): MessagePass {
         val vectorized = if (skipIndexed) vectorizedMessageIds() else emptySet()
         var added = 0
         val failed = mutableSetOf<String>()
-        for (message in messageDao.getAllForEmbedding()) {
-            if (only != null && message.id !in only) continue
+        // A retry reads only its own messages by id; a full pass reads the model-facing table once.
+        val candidates = if (only != null) modelFacingMessages(only) else messageDao.getAllForEmbedding()
+        for (message in candidates) {
             if (message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) continue
             if (message.id in vectorized) continue
             try {

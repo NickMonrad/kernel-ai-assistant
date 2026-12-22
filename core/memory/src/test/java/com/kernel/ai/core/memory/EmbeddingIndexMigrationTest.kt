@@ -207,6 +207,10 @@ class EmbeddingIndexMigrationTest {
             val rowIds = firstArg<List<Long>>()
             messageRowIds.entries.filter { it.value in rowIds }.map { MessageEmbeddingEntity(rowId = it.value, messageId = it.key, conversationId = "conversation-1") }
         }
+        coEvery { messageDao.getModelFacingByIds(any()) } answers {
+            val ids = firstArg<List<String>>()
+            messages.filter { it.id in ids && it.id !in forgottenMessageIds }
+        }
         coEvery { messageEmbeddingDao.getAllRowIds() } answers { messageRowIds.values.toList() }
         coEvery { messageEmbeddingDao.deleteByRowIds(any()) } answers {
             val rowIds = firstArg<List<Long>>()
@@ -791,11 +795,57 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
+    fun `a failed model probe changes nothing and leaves the integrity check not done`() = runTest {
+        // Regression for #2940 round 5: the probe is needed before a write, and a failed probe writes nothing.
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).remove(2L)
+        coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(0)
+
+        assertFalse(migration.awaitIntegrity())
+
+        assertTrue(messageRowIds.containsKey("message-2"))
+        assertFalse(2L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+        assertTrue(11L in coreVectorized)
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+
+        coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS)
+        assertTrue(migration.awaitIntegrity())
+        assertTrue(2L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+    }
+
+    @Test
+    fun `a stray vector is removed without loading the model`() = runTest {
+        // Regression for #2940 round 5: removing a stray needs no model, so no probe runs for it.
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).add(88L)
+
+        assertTrue(migration.awaitIntegrity())
+
+        verify(exactly = 1) { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, 88L) }
+        coVerify(exactly = 0) { embeddingEngine.embedDocument(probeText) }
+    }
+
+    @Test
+    fun `a message that keeps failing makes the retry read only its own messages`() = runTest {
+        // Regression for #2940 round 5: a retry reads its messages by id, not the whole message table.
+        var now = 0L
+        migration.elapsedMs = { now }
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).remove(2L)
+        failOnText = "second message"
+
+        assertTrue(migration.awaitIntegrity())
+        assertFalse(settle())
+        now = EmbeddingIndexMigration.RETRY_BACKOFF_MS + 1
+        assertFalse(settle())
+
+        coVerify(exactly = 0) { messageDao.getAllForEmbedding() }
+    }
+
+    @Test
     fun `a healthy start reads no message text`() = runTest {
         // Regression for #2940 round 4: the integrity pass reads message text only for a lost row.
         assertTrue(migration.awaitIntegrity())
 
         coVerify(exactly = 0) { messageDao.getAllForEmbedding() }
+        coVerify(exactly = 0) { embeddingEngine.embedDocument(any()) }
     }
 
     @Test
@@ -943,10 +993,12 @@ class EmbeddingIndexMigrationTest {
 
     @Test
     fun `integrity waits for the embedder and stays not done until it is ready`() = runTest {
+        // A lost row makes the probe necessary (round 5: a healthy start loads no model).
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).remove(2L)
         coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(0)
 
         assertFalse(migration.awaitIntegrity())
-        verify(exactly = 0) { vectorStore.rowIds(any()) }
+        assertTrue(messageRowIds.containsKey("message-2"))
 
         coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS)
         assertTrue(migration.awaitIntegrity())
