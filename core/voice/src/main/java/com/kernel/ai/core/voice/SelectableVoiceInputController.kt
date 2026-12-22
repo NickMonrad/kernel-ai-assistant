@@ -314,16 +314,42 @@ class SelectableVoiceInputController @Inject constructor(
     }
 
     /**
+     * #2944: fills the on-device language answer off the capture path, when it is due. An alert command
+     * never runs that check itself, and a Command start with an unknown answer does, so the answer is
+     * filled here for both. Skipped when the offline model wins without the online fallback, because
+     * that route never reads native.
+     */
+    private suspend fun fillNativeLocaleAnswerIfDue(allowOnlineFallback: Boolean) {
+        if (!allowOnlineFallback && asr4allVoiceInputController.isAvailable()) return
+        val languageTag = androidNativeRecognitionSupport.getCaptureAvailability().languageTag
+        if (androidNativeRecognitionSupport.localeCheckDue(languageTag)) {
+            androidNativeRecognitionSupport.getAvailability()
+        }
+    }
+
+    /**
+     * #2944: the wake service's refresh. Runs the language check only, never the offline model load that
+     * [prewarm] also does, and only for Auto. Skipped while a capture is open, because the check's throwaway
+     * recognizer would share the on-device service.
+     */
+    override suspend fun refreshLocaleAnswer() {
+        if (_captureActivity.value) return
+        if (voiceInputPreferences.selectedEngine.first() != VoiceInputEngine.Auto) return
+        fillNativeLocaleAnswerIfDue(voiceInputPreferences.allowOnlineSpeechFallback.first())
+    }
+
+    /**
      * #1850: warms the recognizer the next start will use, so the first tap does not wait for the
-     * model load. Auto warms the offline model [resolveAutoSttRoute] picks from the cached
-     * native availability; it never runs the live check. Android native has no model, but
-     * with online recognition on its start reuses the live language check's answer (#1973), so
-     * that check runs here instead of on the first tap, and again once a not-Ready answer is stale.
+     * model load. Android native has no model, but with online recognition on its start reuses the
+     * live language check's answer (#1973), so that check runs here instead of on the first tap, and
+     * again once a not-Ready answer is stale. Auto fills the same on-device answer first (#2944), then
+     * warms the offline model [resolveAutoSttRoute] picks from it.
      */
     override suspend fun prewarm() {
         when (voiceInputPreferences.selectedEngine.first()) {
             VoiceInputEngine.Auto -> {
                 val allowOnlineFallback = voiceInputPreferences.allowOnlineSpeechFallback.first()
+                fillNativeLocaleAnswerIfDue(allowOnlineFallback)
                 val cached = androidNativeRecognitionSupport.getCaptureAvailability()
                 val nativeOnDeviceReady = cached.blockingReason == null &&
                     cached.localeStatus == AndroidNativeRecognitionLocaleStatus.Ready
