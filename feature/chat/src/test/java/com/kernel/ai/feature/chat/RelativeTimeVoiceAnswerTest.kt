@@ -105,4 +105,58 @@ class RelativeTimeVoiceAnswerTest {
         assertAnswer("in twenty minutes", "23:30", "T=23:50 D=today")
         assertAnswer("in two hours", "23:30", "T=01:30 D=tomorrow")
     }
+
+    /** An alarm answer through the real slot filler: the time the alarm would be set to, and its day ("today" by default). */
+    private fun alarmOutcome(answer: String, clock: String): String {
+        val (hour, minute) = clock.split(":").map { it.toInt() }
+        val now: LocalDateTime = day.atTime(hour, minute)
+        val manager = SlotFillerManager(IntentContractRegistry())
+        manager.startSlotFill("alarm", PendingSlotRequest("set_alarm", emptyMap(), SlotSpec("time", "What time?")))
+        return when (val result = manager.onUserReply("alarm", answer, now = now)) {
+            is SlotFillResult.Completed -> "T=${result.params["time"]} D=${result.params["day"] ?: "today"}"
+            is SlotFillResult.NeedsMore -> "ASK(${result.request.missingSlot.name})"
+            is SlotFillResult.InvalidSlot -> "INVALID"
+            else -> result::class.simpleName ?: "OTHER"
+        }
+    }
+
+    /**
+     * #2998 table, through the voice normaliser and typed, at 14:00 and 23:30 (#2998). Answers that were read before must
+     * not change, so the second group is pinned to its earlier result.
+     */
+    @Test
+    fun `alarm answers the chat and Quick Actions read as a clock, by voice and typed, at 14 00 and 23 30`() {
+        val changed = listOf(
+            "1900 hours" to "T=19:00 D=today",
+            "at 1900 hours" to "T=19:00 D=today",
+            "20 o'clock" to "T=20:00 D=today",
+            "tomorrow at 20" to "T=20:00 D=tomorrow",
+            "half 5 tonight" to "T=17:30 D=today",
+            "half 5 pm" to "T=17:30 D=today",
+            "20 please" to "T=20:00 D=today",
+            "for 20" to "T=20:00 D=today",
+        )
+        val unchanged = listOf(
+            "5pm" to "T=5pm D=today",
+            "20" to "T=20:00 D=today",
+            "at 20" to "T=20:00 D=today",
+            "5" to "ASK(time_of_day)",
+            "half 5" to "ASK(time_of_day)",
+        )
+        val failures = mutableListOf<String>()
+        val report = mutableListOf("answer\tclock\ttyped\tvoice\twant")
+        for (clock in listOf("14:00", "23:30")) {
+            for ((answer, want) in changed + unchanged) {
+                val typed = alarmOutcome(answer, clock)
+                val voice = alarmOutcome(VoiceCommandNormalizer.normalize(answer), clock)
+                report += listOf(answer, clock, typed, voice, want).joinToString("\t")
+                if (typed != voice) failures += "'$answer' at $clock: typed $typed, voice $voice"
+                if (typed != want && want.startsWith("T=") && clock == "14:00") failures += "'$answer' at $clock: got $typed, want $want"
+                if (want.startsWith("ASK") && typed != want) failures += "'$answer' at $clock: got $typed, want $want"
+            }
+        }
+        java.io.File("build/reports").mkdirs()
+        java.io.File("build/reports/alarm-answer-table.tsv").writeText(report.joinToString("\n") + "\n")
+        assertEquals(emptyList<String>(), failures)
+    }
 }

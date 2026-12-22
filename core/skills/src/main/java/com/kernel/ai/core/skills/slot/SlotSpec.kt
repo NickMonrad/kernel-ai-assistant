@@ -11,6 +11,7 @@ import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.dayAfterIso
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
+import com.kernel.ai.core.skills.natives.resolveTime
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import com.kernel.ai.core.skills.reminderScheduleParams
@@ -349,7 +350,11 @@ fun bareAlarmTimeSchedule(
     }
     val lone = loneNoonOrMidnightAsDigits(trimmed)
     if (lone != trimmed) return alarmTimeParams(lone, now)
-    return alarmTimeParams(message, now).takeIf { it.containsKey(BARE_TIME_PARAM) }
+    val worked = alarmTimeParams(message, now)
+    if (worked.containsKey(BARE_TIME_PARAM)) return worked
+    // A time already worked out ("1900 hours", "20 o'clock", "half 5 pm") is kept when the reply itself is not a clock that
+    // resolveTime reads, so the alarm is set and not "Couldn't parse time" (#2998). A reply resolveTime reads keeps its path.
+    return worked.takeIf { it.containsKey("time") && resolveTime(message) == null }
 }
 
 /**
