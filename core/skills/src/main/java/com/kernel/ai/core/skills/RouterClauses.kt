@@ -64,6 +64,22 @@ internal object RouterClauses {
 
     private val HEAD_SPLIT_RE = Regex("[,;]\\s*|\\s+(?:and|then|also)\\s+", RegexOption.IGNORE_CASE)
 
+    /**
+     * #2951: a headless declarative statement, with a subject and then a verb of being or having ("It is only a test fact.",
+     * "The blue shed is by the fence."), or with a contraction ("it's", "can't"). A question starts with its verb ("is it
+     * locked"), so it is not one.
+     */
+    private val STATEMENT_RE = Regex(
+        "^(?:it|this|that|these|those|he|she|they|we|there|my|our|your|his|her|its|their|the|a|an)\\b.*?\\s" +
+            "(?:is|are|was|were|am|has|have|had)\\b" +
+            "|\\b(?:can['\u2019]?t|cannot|won['\u2019]?t|don['\u2019]?t|isn['\u2019]?t|i['\u2019]?m|i\\s+am|i['\u2019]?ve" +
+            "|it['\u2019]?s|that['\u2019]?s)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] is a statement with no command head (#2951). A clause with a head is never a statement here. */
+    fun isStatement(clause: String): Boolean = !hasHead(clause) && STATEMENT_RE.containsMatchIn(clause.trim())
+
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 
     /** Owning frames: nothing after their head is split. */
