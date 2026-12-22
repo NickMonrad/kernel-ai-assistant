@@ -140,34 +140,67 @@ object ForgetMemoryMatcher {
         text.replace('’', '\'').lowercase().replace("'s", "").replace("'", "").split(NON_WORD).filter { it.isNotEmpty() }
 
     private val ABBREVIATION = Regex("\\b(Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof)\\.")
-    private val SENTENCE_BREAK = Regex("[.!?;]+\\s*|\\n+")
-    private val SOFT_BREAK = Regex(",\\s*|\\s+but\\s+", RegexOption.IGNORE_CASE)
-    private val SUBJECTS = setOf("i", "he", "she", "they", "we", "it", "you", "there", "this", "that")
+
+    /** A stop ends a sentence only when a space or the end follows, so "7.30" stays whole (#2939). */
+    private val SENTENCE_BREAK = Regex("[.!?;]+(?=\\s|$)|\\n+")
+    private val SOFT_BREAK = Regex(",\\s*|\\s+(?:but|and)\\s+", RegexOption.IGNORE_CASE)
+
+    /** Words that start a new statement after a comma or "but" (#2939). */
+    private val SUBJECTS = setOf(
+        "i", "he", "she", "they", "we", "it", "you", "there", "this", "that",
+        "my", "our", "his", "her", "their", "the",
+    )
+
+    /** Words that start a new statement after "and" only when a verb follows them: "my new one is ..." (#2939). */
+    private val AND_OWNERS = setOf("my", "our")
+    private val VERBS = setOf(
+        "is", "are", "was", "were", "be", "has", "have", "had", "live", "lives", "lived", "work", "works", "called",
+        "got", "will", "am", "isn't", "wasn't",
+    )
 
     /**
-     * The clauses of [text] (#2939). Splits at a sentence end, and at a comma or "but" only when a new subject follows
-     * ("..., he's called Max"). Never at "and", so "my mum and dad" stays whole. "Dr." does not end a sentence.
+     * The sentences of [text], with "Dr." and similar kept whole (#2939). Shared by the request and the chat messages,
+     * so both split the same way.
      */
-    fun clauses(text: String): List<String> {
+    fun sentenceParts(text: String): List<String> {
         val withoutAbbreviationDots = ABBREVIATION.replace(text) { it.groupValues[1] }
-        return withoutAbbreviationDots.split(SENTENCE_BREAK)
-            .flatMap { splitAtNewSubject(it.trim()) }
-            .filter { it.isNotEmpty() }
+        return withoutAbbreviationDots.split(SENTENCE_BREAK).map { it.trim() }.filter { it.isNotEmpty() }
     }
+
+    /**
+     * The clauses of [text] (#2939). Splits at a sentence end, and at a comma or "but" when a new subject follows
+     * ("..., my new one is ...", "..., he's called Max", "..., Max is my brother"). "and" splits only before "my" or
+     * "our" followed by a verb ("... and my new one is ..."), so "my mum and dad" and "Hemi and Mere" stay whole.
+     */
+    fun clauses(text: String): List<String> =
+        sentenceParts(text).flatMap { splitAtNewSubject(it) }.filter { it.isNotEmpty() }
 
     private fun splitAtNewSubject(sentence: String): List<String> {
         val parts = mutableListOf<String>()
         var start = 0
         for (m in SOFT_BREAK.findAll(sentence)) {
-            val next = sentence.substring(m.range.last + 1).trimStart()
-                .takeWhile { it.isLetter() || it == '\'' }.lowercase().substringBefore('\'')
-            if (next in SUBJECTS) {
+            val separator = m.value.trim().lowercase()
+            val rest = sentence.substring(m.range.last + 1).trimStart()
+            if (startsNewStatement(separator, rest)) {
                 parts += sentence.substring(start, m.range.first).trim()
                 start = m.range.last + 1
             }
         }
         parts += sentence.substring(start).trim()
         return parts
+    }
+
+    private fun startsNewStatement(separator: String, rest: String): Boolean {
+        val words = rest.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val first = words.firstOrNull() ?: return false
+        val word = first.takeWhile { it.isLetter() || it == '\'' || it == '’' }.replace('’', '\'').lowercase().substringBefore('\'')
+        return when (separator) {
+            "and" -> word in AND_OWNERS && words.drop(1).take(4).any { it.lowercase().trim('.', ',') in VERBS }
+            // A capitalised name followed by a verb: ", Max is my brother".
+            else -> word in SUBJECTS || (
+                first.first().isUpperCase() && words.getOrNull(1)?.lowercase()?.trim('.', ',') in VERBS
+                )
+        }
     }
 
     /** The forget clause of [text]: its first clause (#2939). */
@@ -177,7 +210,10 @@ object ForgetMemoryMatcher {
     fun isSingleClause(text: String): Boolean = clauses(text).size <= 1
 
     /** A forget phrase needs two meaningful words to hide chat messages; one word ("my car") is too broad (#2939). */
-    fun isSpecificEnough(clause: String): Boolean = tokens(clause).size >= 2
+    fun isSpecificEnough(clause: String): Boolean = tokens(clause).size >= 2 || STATEMENT.containsMatchIn(clause)
+
+    /** "I'm diabetic" states a fact, and the question quotes it, so one word of it is enough to check messages (#2939). */
+    private val STATEMENT = Regex("\\b(?:i'm|i’m|i am)\\b", RegexOption.IGNORE_CASE)
 
     /** "Don't forget ..." is a reminder, not a negated fact (#2939), so "dont" before "forget" does not count. */
     private fun hasNegation(text: String): Boolean {
@@ -279,15 +315,13 @@ data class ForgetMessageCandidate(
  * the store. Known limits: paraphrases, pronouns, facts split across messages.
  */
 object ForgetMessageMatcher {
-    private val SENTENCE_END = Regex("[.!?;\\n]+")
     const val MIN_MEMORY_SHARE = 0.5
 
     /** A word must be in at least this many sentences to count as common (#2939). */
     private const val COMMON_MIN_SENTENCES = 10
 
     /** The sentences of [content], trimmed, without empty ones. */
-    fun sentences(content: String): List<String> =
-        content.split(SENTENCE_END).map { it.trim() }.filter { it.isNotEmpty() }
+    fun sentences(content: String): List<String> = ForgetMemoryMatcher.sentenceParts(content)
 
     /** Messages with a sentence that matches [query]. Empty for a blank or all-common query. Sentences are split once. */
     fun matchingMessages(query: String, messages: List<ForgetMessageSource>): List<ForgetMessageCandidate> {

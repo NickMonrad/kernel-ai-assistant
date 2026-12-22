@@ -339,6 +339,8 @@ class ChatViewModel @Inject constructor(
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
     private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
 ) : ViewModel() {
+    /** The repository's forget-mark version when this screen last copied the marks (#2939). */
+    private var seenForgetMarkVersion: Long = conversationRepository.forgetMarkVersion()
     private enum class SubmitMode { Text, Voice }
 
     init {
@@ -2456,8 +2458,10 @@ class ChatViewModel @Inject constructor(
         setIntroPending(false)
         pendingVoiceReply = submitMode == SubmitMode.Voice
         val replyId = UUID.randomUUID().toString()
+        // Both rows are saved under the ids on screen, so a later forget mark reaches the same message (#2939).
+        val userUiId = UUID.randomUUID().toString()
         _messages.update {
-            it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text)
+            it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text)
         }
         _messages.update {
             it + ChatMessage(id = replyId, role = ChatMessage.Role.ASSISTANT, content = IntroChat.SAVING_PLACEHOLDER)
@@ -2467,7 +2471,7 @@ class ChatViewModel @Inject constructor(
             try {
                 // Back during the extraction must not lose the save, so the work runs outside this scope's cancellation.
                 outcome = withContext(NonCancellable) {
-                    conversationRepository.addMessage(convId, "user", text)
+                    conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
                     val result = if (IntroChat.isSkip(text)) {
                         IntroChat.SKIP_REPLY to false
                     } else {
@@ -2480,7 +2484,7 @@ class ChatViewModel @Inject constructor(
                         val message = if (ok) IntroChat.savedReply(userProfileRepository.getName()) else IntroChat.SAVE_FAILED_REPLY
                         message to ok
                     }
-                    conversationRepository.addMessage(convId, "assistant", result.first)
+                    conversationRepository.addMessage(convId, "assistant", result.first, messageId = replyId)
                     result
                 }
             } finally {
@@ -2644,6 +2648,17 @@ class ChatViewModel @Inject constructor(
             requestHistoryReplay("forgotten")
         }
         syncForgetStateInChat()
+    }
+
+    /**
+     * True when any chat marked forget turns since this screen last copied them (#2939). A counter in the repository,
+     * so an ordinary send reads no messages.
+     */
+    private fun forgetMarksChangedSinceSync(): Boolean {
+        val version = conversationRepository.forgetMarkVersion()
+        if (version == seenForgetMarkVersion) return false
+        seenForgetMarkVersion = version
+        return true
     }
 
     /** #2939: copies the stored forget state onto the chat's messages. No history rebuild; see [recordForgetTurn]. */
@@ -3704,7 +3719,7 @@ class ChatViewModel @Inject constructor(
             forgetMemoryPending?.requestMessageId = userMsgId
             // Marks made by another chat screen reach this chat's messages before its history is built (#2939).
             // Only while a forget is in flight: an ordinary send must not read the chat's messages again.
-            if (forgetMemoryPending != null) syncForgetStateInChat()
+            if (forgetMarksChangedSinceSync()) syncForgetStateInChat()
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,

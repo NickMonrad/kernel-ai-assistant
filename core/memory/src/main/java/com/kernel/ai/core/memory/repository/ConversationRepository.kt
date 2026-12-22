@@ -113,10 +113,14 @@ class ConversationRepository @Inject constructor(
             messageDao.markForgetState(ids, ForgetState.COMMAND)
             rows
         }
+        ForgetState.changed()
         rowIds.forEach { rowId ->
             runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
         }
     }
+
+    /** See [ForgetState.version]: changes when any chat's forget marks change in this process (#2939). */
+    fun forgetMarkVersion(): Long = ForgetState.version()
 
     /**
      * Saves a user message under [userMsgId] and marks its reply in flight, in one transaction (#2389). The caller

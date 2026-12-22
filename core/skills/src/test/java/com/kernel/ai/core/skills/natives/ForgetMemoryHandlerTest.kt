@@ -324,6 +324,28 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
+    fun aStatementWithNoMemoryStillChecksTheMessages() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("I'm diabetic.")
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("I'm diabetic"))
+
+        assertTrue(asked.content.contains("I'm diabetic"), asked.content)
+        assertFalse(asked.content.contains("Tell me the whole thing"), asked.content)
+        assertEquals(ForgetOutcome.QUESTION, pending.lastOutcome)
+    }
+
+    @Test
+    fun aQuestionMarksTheEpochSoADistillationCannotStoreTheFactWhileTheUserDecides() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(coreMemory("diab", "User is diabetic"))
+        chatMessages()
+
+        forget("I'm diabetic")
+
+        io.mockk.verify(atLeast = 1) { memoryRepository.forgetAsked() }
+    }
+
+    @Test
     fun aQuestionQuotesUpToThreeMessagesAndCountsTheRest() {
         coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
         chatMessages(

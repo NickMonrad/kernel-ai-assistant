@@ -3939,6 +3939,7 @@ class NativeIntentHandler @Inject constructor(
             } else {
                 forgetMemoryPending.offer(matches, messages)
                 forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+                memoryRepository.forgetAsked()
                 SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
             }
         } catch (e: Exception) {
@@ -3966,6 +3967,7 @@ class NativeIntentHandler @Inject constructor(
         val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
             ?: run {
                 forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+                memoryRepository.forgetAsked()
                 return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
             }
         // Messages that state the chosen memories' facts; with no memory held, the messages the question found.

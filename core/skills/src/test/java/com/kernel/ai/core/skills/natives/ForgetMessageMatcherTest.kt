@@ -179,6 +179,51 @@ class ForgetMessageMatcherTest {
     }
 
     @Test
+    fun aNewStatementAfterACommaOrAndIsASecondClause() {
+        val queries = listOf(
+            "Forget my old address, my new one is 5 Kea Street" to "Forget my old address",
+            "Forget my old address, the new one is 5 Kea Street" to "Forget my old address",
+            "Forget my old address, our new place is 5 Kea Street" to "Forget my old address",
+            "Forget my old address and my new one is 5 Kea Street" to "Forget my old address",
+        )
+        for ((request, first) in queries) {
+            assertFalse(ForgetMemoryMatcher.isSingleClause(request), request)
+            assertEquals(first, ForgetMemoryMatcher.clause(request), request)
+        }
+    }
+
+    @Test
+    fun andBetweenNamesOrFamilyWordsDoesNotSplit() {
+        assertTrue(ForgetMemoryMatcher.isSingleClause("forget that my mum and dad live in Taupo"))
+        assertTrue(ForgetMemoryMatcher.isSingleClause("forget that Hemi and Mere are getting married"))
+    }
+
+    @Test
+    fun aStopWithoutASpaceAfterItIsNotASentenceEnd() {
+        assertEquals(
+            listOf("My train leaves at 7.30 tonight"),
+            ForgetMessageMatcher.sentences("My train leaves at 7.30 tonight"),
+        )
+        // The abbreviation's dot is dropped from the sentence text, but "Dr" stays with its name: one sentence.
+        assertEquals(
+            listOf("My GP is Dr Patel"),
+            ForgetMessageMatcher.sentences("My GP is Dr. Patel"),
+        )
+    }
+
+    @Test
+    fun aDrNameInAMessageMatchesTheFactAsWell() {
+        val matched = ForgetMessageMatcher.matchingMessages(
+            "my GP is Dr. Patel",
+            listOf(
+                ForgetMessageSource("gp", "c", "user", "My GP is Dr. Patel and she is lovely."),
+                ForgetMessageSource("other", "c", "user", "Dr. Smith wrote the report."),
+            ),
+        )
+        assertEquals(listOf("gp"), matched.map { it.id })
+    }
+
+    @Test
     fun theQuoteIsTheStatingSentenceAndIsShortened() {
         val long = "Had a long walk by the river today. My dog is called Biscuit and he is the best dog in the whole wide world, truly."
         val matched = ForgetMessageMatcher.matchingMessages(

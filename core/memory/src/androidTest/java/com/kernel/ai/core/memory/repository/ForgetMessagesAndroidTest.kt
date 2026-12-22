@@ -11,6 +11,8 @@ import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.SqliteVecStore
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -208,16 +210,44 @@ class ForgetMessagesAndroidTest {
 
     @Test
     fun aStoreWithARebuildAndTheRealAddPathFinishesWithinATimeout() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val source = conversations.addMessage("chat", "user", "I like tea.")
-        // A stale identity makes the index rebuild run while the store and the real add path are called.
-        ModelPreferences(ApplicationProvider.getApplicationContext<Context>()).setEmbeddingIndexIdentity("stale-for-test")
+        val engine = PausingEmbeddingEngine()
+        val pausedMigration = EmbeddingIndexMigration(
+            embeddingEngine = engine,
+            vectorStore = store,
+            messageDao = database.messageDao(),
+            messageEmbeddingDao = database.messageEmbeddingDao(),
+            coreMemoryDao = database.coreMemoryDao(),
+            episodicMemoryDao = database.episodicMemoryDao(),
+            kiwiMemoryDao = database.kiwiMemoryDao(),
+            modelPreferences = ModelPreferences(context),
+            context = context,
+        )
+        val pausedMemory = MemoryRepositoryImpl(
+            database.episodicMemoryDao(),
+            database.coreMemoryDao(),
+            database.kiwiMemoryDao(),
+            pausedMigration,
+            store,
+            database,
+            database.messageDao(),
+            database.messageEmbeddingDao(),
+        )
+        // A stale identity makes the rebuild run. The engine pauses inside it, holding the index lock, so the store and
+        // the real add path are called while a rebuild is in progress.
+        ModelPreferences(context).setEmbeddingIndexIdentity("stale-for-test")
         withTimeout(30_000) {
-            val rebuild = async(Dispatchers.Default) { runCatching { migration.ensureCurrent() } }
-            val store = async(Dispatchers.Default) {
-                memory.storeDistillation("chat", listOf(source), memory.forgetEpoch(), listOf("Nick likes tea." to floatArrayOf(0.1f)), 1L)
+            val rebuild = async(Dispatchers.Default) { runCatching { pausedMigration.ensureCurrent() } }
+            engine.paused.await()
+            val vector = FloatArray(EmbeddingIndexMigration.DIMENSIONS).also { it[0] = 1f }
+            val storing = async(Dispatchers.Default) {
+                pausedMemory.storeDistillation("chat", listOf(source), pausedMemory.forgetEpoch(), listOf("Nick likes tea." to vector), 1L)
             }
-            val add = async(Dispatchers.Default) { memory.addEpisodicMemory("chat", "Nick drinks tea daily.", floatArrayOf(0.2f)) }
-            awaitAll(rebuild, store, add)
+            val adding = async(Dispatchers.Default) { pausedMemory.addEpisodicMemory("chat", "Nick drinks tea daily.", vector) }
+            // Released only after both calls have started; on the old store code the store holds the transaction here.
+            engine.release.complete(Unit)
+            awaitAll(rebuild, storing, adding)
         }
     }
 
@@ -237,6 +267,28 @@ class ForgetMessagesAndroidTest {
 
         assertNull(database.messageEmbeddingDao().getRowIdForMessage(id))
         assertFalse(store.search(messageTable, vector, 5).any { it.rowId == rowId })
+    }
+
+    /** Returns right-sized vectors. The second call (the first message to rebuild) pauses until [release]. */
+    private class PausingEmbeddingEngine : EmbeddingEngine {
+        override val dimensions: Int = EmbeddingIndexMigration.DIMENSIONS
+        val paused = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        private val calls = AtomicInteger()
+
+        override suspend fun embedQuery(text: String): FloatArray = vector()
+
+        override suspend fun embedDocument(text: String): FloatArray {
+            if (calls.incrementAndGet() == 2) {
+                paused.complete(Unit)
+                release.await()
+            }
+            return vector()
+        }
+
+        override fun close() = Unit
+
+        private fun vector() = FloatArray(EmbeddingIndexMigration.DIMENSIONS).also { it[0] = 1f }
     }
 
     private companion object {

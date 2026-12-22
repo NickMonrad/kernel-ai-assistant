@@ -88,6 +88,12 @@ interface MemoryRepository {
     fun forgetEpoch(): Long
 
     /**
+     * A forget question was asked. Counted like a forget, so a distillation that read before the question does not
+     * store the fact while the user is still deciding (#2939).
+     */
+    fun forgetAsked()
+
+    /**
      * Stores distilled [memories] and stamps the chat, in one transaction, unless a forget ran since [forgetEpochAtRead] or
      * marked one of [sourceMessageIds]. Returns false, with nothing stored, when either holds. Vectors are written after
      * the commit.

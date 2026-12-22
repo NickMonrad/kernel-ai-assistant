@@ -10,4 +10,14 @@ object ForgetState {
 
     /** A forget request, its yes or choice, or the reply to one. Quotes or asks about a fact, so it is not memory. */
     const val COMMAND = "command"
+
+    private val version = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** Counts every change to a message's forget state in this process (#2939). A chat screen copies the marks when it changes. */
+    fun version(): Long = version.get()
+
+    /** Called after a forget state is written, in the same process. */
+    fun changed() {
+        version.incrementAndGet()
+    }
 }

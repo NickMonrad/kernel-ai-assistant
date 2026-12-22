@@ -362,6 +362,10 @@ class MemoryRepositoryImpl @Inject constructor(
 
     override fun forgetEpoch(): Long = forgetEpochCounter.get()
 
+    override fun forgetAsked() {
+        forgetEpochCounter.incrementAndGet()
+    }
+
     override suspend fun storeDistillation(
         conversationId: String,
         sourceMessageIds: List<String>,
@@ -429,6 +433,7 @@ class MemoryRepositoryImpl @Inject constructor(
         messageRows.forEach { rowId ->
             runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
         }
+        if (ids.isNotEmpty()) ForgetState.changed()
         Log.i(TAG, "Forgot ${coreRows.size} core and ${episodicRows.size} episodic memories, ${ids.size} messages")
     }
 
