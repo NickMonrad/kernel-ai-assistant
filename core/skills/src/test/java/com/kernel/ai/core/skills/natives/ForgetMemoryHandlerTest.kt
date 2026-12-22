@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test
 class ForgetMemoryHandlerTest {
 
     private val memoryRepository = mockk<MemoryRepository>(relaxed = true)
+    private val profileRepository = mockk<UserProfileRepository>(relaxed = true)
     private val pending = ForgetMemoryPending()
     private lateinit var handler: NativeIntentHandler
 
@@ -60,7 +61,7 @@ class ForgetMemoryHandlerTest {
             embeddingEngine = mockk<EmbeddingEngine>(relaxed = true),
             cookingConversionService = mockk<CookingConversionService>(relaxed = true),
             currencyConversionService = mockk<CurrencyConversionService>(relaxed = true),
-            userProfileRepository = mockk<UserProfileRepository>(relaxed = true),
+            userProfileRepository = profileRepository,
             noteDao = mockk<NoteDao>(relaxed = true),
             noteSmartTitleUseCase = mockk<NoteSmartTitleUseCase>(relaxed = true),
             listNotificationScheduler = mockk<ListNotificationScheduler>(relaxed = true),
@@ -370,5 +371,100 @@ class ForgetMemoryHandlerTest {
         val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
 
         assertTrue(asked.content.contains("1 chat message mentions it: \"Biscuit is my dog and he likes cheese\""), asked.content)
+    }
+
+    // ── #2954 summary fault: summaries (episodic rows) are found, shown and deleted with the message (design sections 3.3-3.5, 6)
+
+    private fun episodic(id: String, conversationId: String, content: String) = EpisodicMemoryEntity(
+        id = id,
+        conversationId = conversationId,
+        content = content,
+        createdAt = 0L,
+    )
+
+    private fun fishChat() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns listOf(
+            ForgetMessageSource(id = "m1", conversationId = "chatA", role = "user", content = "My fish is called Bubbles."),
+            ForgetMessageSource(id = "m2", conversationId = "chatA", role = "user", content = "I shop on Saturdays."),
+            ForgetMessageSource(id = "m3", conversationId = "chatA", role = "user", content = "The tank needs a clean every week."),
+        )
+    }
+
+    @Test
+    fun theBubblesSummaryIsOfferedWithItsChatMessageAndOneYesDeletesBoth() {
+        // The fault in #2954 run 3: the summary "The user has a fish named Bubbles." survived a forget of the fish.
+        fishChat()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(episodic("ep-fish", "chatA", "The user has a fish named Bubbles.")),
+        )
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my fish is called Bubbles"))
+
+        // The row says the same as the fact, so it is counted, not quoted (design section 4).
+        assertTrue(asked.content.contains("1 chat summary says it"), asked.content)
+        assertTrue(asked.content.contains("My fish is called Bubbles"), asked.content)
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertEquals("Okay, I deleted 1 chat summary and stopped using 1 chat message that mentions it; it stays visible in the chat.", reply.content)
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-fish"), listOf("m1")) }
+    }
+
+    @Test
+    fun aCombinedSummaryIsQuotedInFullEvenWhenLong() {
+        fishChat()
+        val row = "The user has a fish named Bubbles and shops on Saturdays at the market near the harbour every week."
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(listOf(episodic("ep-long", "chatA", row)))
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my fish is called Bubbles"))
+
+        assertTrue(asked.content.contains("\"$row\""), asked.content)
+    }
+
+    @Test
+    fun aSummaryWithNoCoreMemoryAndNoMessageIsAskedAboutAndDeletedByYes() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns emptyList()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(episodic("ep-shoe", "chatB", "The user's shoe size is nine.")),
+        )
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my shoe size is nine"))
+
+        assertTrue(asked.content.contains("1 chat summary"), asked.content)
+        assertTrue(asked.content.contains("Shall I"), asked.content)
+        confirm()
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-shoe"), emptyList()) }
+    }
+
+    @Test
+    fun aCoreMemoryMatchAndItsMessageAndRewordedSummaryAreDeletedInOneCall() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(coreMemory("core-f", "Nick has a fish, Bubbles"))
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns listOf(
+            ForgetMessageSource(id = "m1", conversationId = "chatA", role = "user", content = "My fish is called Bubbles."),
+        )
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(episodic("ep-fish", "chatA", "The user has a fish named Bubbles.")),
+        )
+
+        forget("my fish is called Bubbles")
+        confirm()
+
+        coVerify(exactly = 1) {
+            memoryRepository.forgetMemoriesAndMessages(listOf("core-f"), listOf("ep-fish"), listOf("m1"))
+        }
+    }
+
+    @Test
+    fun theProfileLineAppearsOnlyWhenTheProfileStatesTheFact() {
+        fishChat()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { profileRepository.get() } returns "Nick's fish is named Bubbles."
+
+        forget("my fish is called Bubbles")
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertTrue(reply.content.contains("Your profile still mentions it"), reply.content)
     }
 }

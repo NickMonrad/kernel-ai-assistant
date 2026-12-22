@@ -135,7 +135,20 @@ class ForgetMessageMatcherTest {
     fun queryRuleCountsOnTheMeasuredSet() {
         val (counts, falses, misses) = run()
         val detail = "false matches: $falses; misses: $misses"
-        assertEquals("tp=7,fp=6,fn=5", "tp=${counts.tp},fp=${counts.fp},fn=${counts.fn}", detail)
+        assertEquals("tp=8,fp=6,fn=4", "tp=${counts.tp},fp=${counts.fp},fn=${counts.fn}", detail)
+    }
+
+    @Test
+    fun aNegationAfterTheStatedFactDoesNotStopTheMatch() {
+        // #2954 summary fault, second leak: "so no satay" is not a negation of the peanut fact.
+        val messages = listOf(ForgetMessageSource("s", "c", "user", "I'm allergic to peanuts, so no satay please."))
+        assertEquals(listOf("s"), ForgetMessageMatcher.matchingMessages("I'm allergic to peanuts", messages).map { it.id })
+    }
+
+    @Test
+    fun aNegatedStatementStillDoesNotMatchAPositiveForget() {
+        val messages = listOf(ForgetMessageSource("n", "c", "user", "I'm not allergic to peanuts."))
+        assertTrue(ForgetMessageMatcher.matchingMessages("I'm allergic to peanuts", messages).isEmpty())
     }
 
     @Test

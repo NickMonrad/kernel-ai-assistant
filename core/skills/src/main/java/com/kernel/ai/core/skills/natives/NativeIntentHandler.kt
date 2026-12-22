@@ -46,6 +46,7 @@ import com.kernel.ai.core.memory.dao.NoteDao
 import com.kernel.ai.core.memory.entity.NoteEntity
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
@@ -3899,8 +3900,8 @@ class NativeIntentHandler @Inject constructor(
     // ── Forget memory (#2581) ─────────────────────────────────────────────
 
     /**
-     * Finds the saved user memories, and the chat messages that state the same fact, that match the phrase, and holds
-     * them for a yes. Deletes nothing (#2581, #2939).
+     * Finds the saved user memories, the chat summaries and the chat messages that match the phrase, and holds them for a
+     * yes. Deletes nothing (#2581, #2939, #2954).
      */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
         val raw = params["query"].orEmpty()
@@ -3914,33 +3915,46 @@ class NativeIntentHandler @Inject constructor(
         }
         return try {
             // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
-            val candidates = memoryRepository.getAllCoreMemories()
+            val core = memoryRepository.getAllCoreMemories()
                 .filter { it.category == "user" }
-                .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) } +
-                memoryRepository.observeEpisodicMemories().first()
-                    .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
-            val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
+                .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) }
+            val episodic = memoryRepository.observeEpisodicMemories().first().map {
+                ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false, conversationId = it.conversationId)
+            }
+            val ignore = nameStems()
             val specific = ForgetMemoryMatcher.isSpecificEnough(query)
+            val coreMatches = withContext(Dispatchers.Default) { coreMatchesFor(query, core, ignore) }
+            // A vague phrase with no core memory numbers its episodic matches, as before (#2954). Otherwise the chat
+            // summaries are found apart and are never numbered.
+            val numbered = if (!specific && coreMatches.isEmpty()) {
+                withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, episodic) }
+            } else {
+                emptyList()
+            }
+            val matches = coreMatches.ifEmpty { numbered }
             if (matches.isEmpty() && !specific) {
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
                 forgetMemoryPending.clear()
                 return SkillResult.DirectReply(ForgetMemoryReplies.NEEDS_WHOLE_FACT)
             }
             // The request itself is left out by id, so a repeated request or another message cannot match it (#2939).
-            val messages = withContext(Dispatchers.Default) {
-                ForgetMessageMatcher.matchingMessages(
-                    query,
-                    memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId),
-                )
+            val allMessages = memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId)
+            val messages = withContext(Dispatchers.Default) { ForgetMessageMatcher.matchingMessages(query, allMessages) }
+            val summaries = if (numbered.isNotEmpty()) {
+                emptyList()
+            } else {
+                withContext(Dispatchers.Default) {
+                    summariesFor(query, episodic, coreMatches, allMessages, messages.map { it.id }.toSet(), ignore)
+                }
             }
-            if (matches.isEmpty() && messages.isEmpty()) {
+            if (matches.isEmpty() && summaries.isEmpty() && messages.isEmpty()) {
                 forgetMemoryPending.clear()
                 SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
             } else {
-                forgetMemoryPending.offer(matches, messages)
+                forgetMemoryPending.offer(matches, messages, summaries, query = query)
                 forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
                 memoryRepository.forgetAsked()
-                SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
+                SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages, summaries))
             }
         } catch (e: Exception) {
             forgetMemoryPending.clear()
@@ -3948,10 +3962,68 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
+    /** The user's name in lower-case stems, left out of a summary's words: core memories say "Nick's fish" (#2954). */
+    private suspend fun nameStems(): Set<String> =
+        userProfileRepository.getName()?.takeIf { it.isNotBlank() }?.let { ForgetMemoryMatcher.tokens(it).toSet() }.orEmpty()
+
+    /** The core memories that a forget phrase names: the phrase matches them, or one of their facts states it (#2954). */
+    private fun coreMatchesFor(query: String, core: List<ForgetMemoryCandidate>, ignore: Set<String>): List<ForgetMemoryCandidate> {
+        val byWords = ForgetMemoryMatcher.matches(query, core)
+        val stated = core.filter { ForgetSummaryMatcher.states(query, it.text, emptyList(), emptyList(), ignore) }
+        return (byWords + stated).distinctBy { it.id }.take(ForgetMemoryMatcher.MAX_MATCHES)
+    }
+
     /**
-     * Forgets the memories the last forget_memory question held, and stops using the chat messages that state them, in
-     * one Room transaction. Only when the ids given are exactly those held and the hold is still live; a plain yes
-     * forgets only near-duplicates; otherwise the reply asks which one, keeping the hold.
+     * The chat summaries (episodic rows) that a forget deletes, and the held core memory each goes with (#2954). Facts: the
+     * query when no core memory matches; the matched memories and the query when there is one memory or near-duplicates;
+     * each memory's own text when the user must choose. A summary is judged with its own chat's held and other messages.
+     */
+    private fun summariesFor(
+        query: String,
+        rows: List<ForgetMemoryCandidate>,
+        coreMatches: List<ForgetMemoryCandidate>,
+        allMessages: List<ForgetMessageSource>,
+        heldMessageIds: Set<String>,
+        ignore: Set<String>,
+    ): List<ForgetSummary> {
+        if (!ForgetMemoryMatcher.isSpecificEnough(query)) return emptyList()
+        val oneFact = coreMatches.size <= 1 || ForgetMemoryMatcher.nearDuplicates(coreMatches)
+        val queryFacts = if (coreMatches.isEmpty()) listOf(query) else coreMatches.map { it.text } + query
+        return rows.mapNotNull { row ->
+            val inChat = allMessages.filter { it.conversationId == row.conversationId }
+            val marked = inChat.filter { it.id in heldMessageIds }.map { it.content }
+            val other = inChat.filter { it.id !in heldMessageIds && it.role == "user" }.map { it.content }
+            fun states(fact: String) = ForgetSummaryMatcher.states(fact, row.text, marked, other, ignore)
+            val (memoryIds, factsHit) = if (oneFact) {
+                emptySet<String>() to queryFacts.filter { states(it) }
+            } else {
+                val per = coreMatches.filter { states(it.text) }
+                per.map { it.id }.toSet() to per.map { it.text }
+            }
+            if (factsHit.isEmpty()) {
+                null
+            } else {
+                ForgetSummary(row, memoryIds, factsHit.any { ForgetSummaryMatcher.saysMore(it, row.text, ignore) })
+            }
+        }
+    }
+
+    /** True when the user's profile still states one of [chosen]'s facts or the query. The profile is never changed (#2954). */
+    private suspend fun profileStillMentions(query: String, chosen: List<ForgetMemoryCandidate>): Boolean {
+        val profile = userProfileRepository.get()
+        if (profile.isBlank()) return false
+        val ignore = nameStems()
+        val facts = chosen.map { it.text } + listOf(query).filter { ForgetMemoryMatcher.isSpecificEnough(it) }
+        return ForgetMemoryMatcher.sentenceParts(profile).any { sentence ->
+            facts.any { ForgetSummaryMatcher.states(it, sentence, emptyList(), emptyList(), ignore) }
+        }
+    }
+
+    /**
+     * Forgets the memories the last forget_memory question held, the chat summaries that state them, and the chat messages
+     * the question found, in one Room transaction. Only when the ids given are exactly those held and the hold is still
+     * live. A plain yes forgets only near-duplicates; a number, "all" or "both" picks memories. A summary that says more
+     * than the fact is asked about once more (#2954). A summary that appeared after the question is asked about again.
      * Reached only through the user's reply in chat, never from the model.
      */
     private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
@@ -3964,23 +4036,61 @@ class NativeIntentHandler @Inject constructor(
         }
         val matches = hold.candidates
         val messages = hold.messages
-        val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
+        val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
+        val chosen = (if (hold.decided && choice == null) matches else ForgetMemoryMatcher.selection(matches, choice))
             ?: run {
                 forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
                 memoryRepository.forgetAsked()
-                return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
+                return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages, hold.summaries))
             }
-        // Messages that state the chosen memories' facts; with no memory held, the messages the question found.
-        val markedMessages = if (chosen.isEmpty()) {
-            messages
-        } else {
-            messages.filter { m -> chosen.any { c -> ForgetMessageMatcher.statingFact(listOf(m), c.text).isNotEmpty() } }
+        val specific = ForgetMemoryMatcher.isSpecificEnough(hold.query)
+        val chosenIds = chosen.map { it.id }.toSet()
+        val chosenSummaries = hold.summaries.filter { s -> s.memoryIds.isEmpty() || s.memoryIds.any { it in chosenIds } }
+
+        // A number, "all" or "both" narrows the hold to those memories, and asks once about summaries that say more (#2954).
+        if (!hold.decided && choice != null && chosenSummaries.any { it.sayMore }) {
+            forgetMemoryPending.offer(chosen, messages, chosenSummaries, decided = true, query = hold.query)
+            forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+            memoryRepository.forgetAsked()
+            return SkillResult.DirectReply(ForgetMemoryReplies.question(chosen, messages, chosenSummaries))
         }
+
+        // A summary that appeared since the question was asked is asked about again, and nothing is deleted yet (#2954).
+        val allMessages = memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId)
+        val rowsNow = memoryRepository.observeEpisodicMemories().first().map {
+            ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false, conversationId = it.conversationId)
+        }
+        val matchIds = matches.map { it.id }.toSet()
+        val now = withContext(Dispatchers.Default) {
+            summariesFor(
+                hold.query,
+                rowsNow.filter { it.id !in matchIds },
+                matches.filter { it.isCore },
+                allMessages,
+                messages.map { it.id }.toSet(),
+                nameStems(),
+            )
+        }
+        if (now.any { n -> hold.summaries.none { it.row.id == n.row.id } }) {
+            forgetMemoryPending.offer(matches, messages, now, decided = hold.decided, query = hold.query)
+            forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+            memoryRepository.forgetAsked()
+            return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages, now))
+        }
+
+        // Messages that state the chosen memories' facts; a single memory (or near-duplicates) of a specific phrase takes every
+        // message the question found (#2954); with no memory held, the messages the question found.
+        val markedMessages = when {
+            chosen.isEmpty() -> messages
+            (chosen.size == 1 || ForgetMemoryMatcher.nearDuplicates(chosen)) && specific -> messages
+            else -> messages.filter { m -> chosen.any { c -> ForgetMessageMatcher.statingFact(listOf(m), c.text).isNotEmpty() } }
+        }
+        val profileStill = profileStillMentions(hold.query, chosen)
         forgetMemoryPending.clear()
         try {
             memoryRepository.forgetMemoriesAndMessages(
                 coreIds = chosen.filter { it.isCore }.map { it.id },
-                episodicIds = chosen.filterNot { it.isCore }.map { it.id },
+                episodicIds = (chosen.filterNot { it.isCore }.map { it.id } + chosenSummaries.map { it.row.id }).distinct(),
                 messageIds = markedMessages.map { it.id },
             )
         } catch (e: Exception) {
@@ -3988,7 +4098,9 @@ class NativeIntentHandler @Inject constructor(
             throw e
         }
         forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
-        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen, markedMessages.size))
+        return SkillResult.DirectReply(
+            ForgetMemoryReplies.forgotten(chosen, markedMessages.size, chosenSummaries.size, profileStill),
+        )
     }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {
