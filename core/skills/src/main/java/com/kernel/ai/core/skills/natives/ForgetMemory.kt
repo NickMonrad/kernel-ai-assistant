@@ -251,7 +251,9 @@ object ForgetMemoryMatcher {
     fun coreMatches(query: String, core: List<ForgetMemoryCandidate>, userName: Set<String>): List<ForgetMemoryCandidate> {
         val asked = ForgetText(query)
         val memories = core.map { it to ForgetText(it.text) }
-        return strictMatches(asked, memories, userName).ifEmpty { looseMatches(asked, memories, userName) }
+        val strict = strictMatches(asked, memories, userName)
+        // A request about the name itself has no looser form: "Nick's cat's name" is not Nick's name.
+        return if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
     }
 
     /** All the words count, naming words too, and a general verb is a word like any other. Never an opposite. */
@@ -618,7 +620,7 @@ object ForgetMemoryReplies {
     ): String {
         val profilePart = if (profileStillMentions) " Your profile still mentions it. You can change it in Settings, under User Profile." else ""
         val tail = profilePart +
-            (if (unlisted == 0) "" else " There ${if (unlisted == 1) "is 1 more memory" else "are $unlisted more memories"} about that. Ask again to forget ${if (unlisted == 1) "it" else "them"}.") +
+            (if (unlisted == 0) "" else " There ${if (unlisted == 1) "is 1 more memory that mentions" else "are $unlisted more memories that mention"} it. Ask again to forget ${if (unlisted == 1) "it" else "them"}.") +
             (if (changed == 0) "" else " ${changedMemories(changed)}")
         val stopped = if (markedCount == 0) "" else
             "that ${mentionVerb(markedCount)} it; ${stay(markedCount)} visible in the chat."

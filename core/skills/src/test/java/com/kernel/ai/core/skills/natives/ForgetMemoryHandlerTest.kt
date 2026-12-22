@@ -1242,7 +1242,7 @@ class ForgetMemoryHandlerTest {
     fun r2l3_moreThanFiveMemoriesSaysThereAreMore() {
         val store = Store(core = List(7) { "Nick likes tea" })
         assertHas(ask("I like tea"), "I found 5 memories", "There are 2 more. Shall I forget these 5?")
-        assertHas(answer("yes"), "Forgotten 5 memories.", "There are 2 more memories about that. Ask again to forget them.")
+        assertHas(answer("yes"), "Forgotten 5 memories.", "There are 2 more memories that mention it. Ask again to forget them.")
         assertEquals(2, store.core.size)
     }
 
@@ -1282,6 +1282,90 @@ class ForgetMemoryHandlerTest {
     fun r2q4_aSummaryThatSaysTheOppositeIsNotOffered() {
         Store(summaries = listOf("The user loves coriander."))
         assertLacks(ask("I hate coriander"), "loves")
+    }
+
+    // ── Review round 3 of #2954 (c54498298)
+
+    @Test
+    fun r3m1_theReplySaysThatAnotherMemoryMentionsItAndAskingAgainFindsIt() {
+        val store = Store(core = listOf("User has asthma", "User suffers from asthma"))
+        assertLacks(ask("I have asthma"), "suffers", "more")
+        assertEquals("Forgotten: \"User has asthma\". There is 1 more memory that mentions it. Ask again to forget it.", answer("yes"))
+        assertHas(ask("I have asthma"), "\"User suffers from asthma\"")
+        assertEquals("Forgotten: \"User suffers from asthma\".", answer("yes"))
+        assertEquals(emptyMap<String, String>(), store.core)
+
+        Store(core = listOf("User has asthma", "User suffers from asthma", "Nick uses an inhaler for asthma"))
+        ask("I have asthma")
+        assertHas(answer("yes"), "There are 2 more memories that mention it. Ask again to forget them.")
+    }
+
+    @Test
+    fun r3m1_anOppositeOrAnotherThingIsNotCounted() {
+        for ((request, forgotten, kept) in listOf(
+            Triple("I hate coriander", "User hates coriander", "User loves coriander"),
+            Triple("I'm allergic to nuts", "Nick is allergic to nuts", "Nick is allergic to nuts no longer"),
+            Triple("my cat is called Kiwi", "Nick's cat is called Kiwi", "Nick's bird is called Kiwi"),
+        )) {
+            val store = Store(core = listOf(forgotten, kept))
+            ask(request)
+            assertEquals("Forgotten: \"$forgotten\".", answer("yes"))
+            assertEquals(listOf(kept), store.core.values.toList())
+        }
+    }
+
+    @Test
+    fun r3m1_aPetsNameIsNotTheUsersName() {
+        Store(core = listOf("Nick's cat's name is Kiwi"))
+        assertLacks(ask("my name is Nick"), "Kiwi")
+
+        val store = Store(core = listOf("User's name is Nick", "Nick's cat's name is Kiwi"))
+        assertLacks(ask("my name is Nick"), "Kiwi")
+        assertEquals("Forgotten: \"User's name is Nick\".", answer("yes"))
+        assertEquals(listOf("Nick's cat's name is Kiwi"), store.core.values.toList())
+    }
+
+    @Test
+    fun r3l2_likingOneThingAndHatingAnotherIsNoOpposite() {
+        for ((request, memory) in listOf(
+            "I love my brown labrador Biscuit" to "Nick's brown labrador Biscuit hates the postie",
+            "my dog Biscuit likes cheese" to "Nick's dog Biscuit eats cheese and hates baths",
+            "my wife Ana likes the red car" to "Nick's wife Ana drives the red car and hates parking",
+        )) {
+            Store(core = listOf(memory))
+            assertHas(ask(request), "\"$memory\"")
+        }
+    }
+
+    /**
+     * The random test below seldom has two long memories, a short message and "all" at once, so it missed round 2's H1 for
+     * a which-one question. Here every round has them: after "all", nothing that states the request is left.
+     */
+    @Test
+    fun r3l3_allAfterAWhichOneQuestionLeavesNothingThatStatesTheRequest() {
+        val random = Random(2954)
+        val states = setOf("I'm allergic to peanuts.", "The user is allergic to peanuts.")
+        val messages = listOf("I'm allergic to peanuts.", "I shop on Saturdays.", "I like tea.", "Thanks, Nick!")
+        val rows = listOf("The user is allergic to peanuts.", "The user shops on Saturdays.", "The user likes tea.")
+        val others = listOf("Nick likes tea", "User's name is Nick", cake, zoo)
+        var checked = 0
+        repeat(300) { round ->
+            fun List<String>.some() = List(random.nextInt(5)) { listOf("a|", "b|").random(random) + random(random) }
+            val store = Store(longPeanuts + others.shuffled(random).take(random.nextInt(4)), messages.some(), rows.some())
+            val stating = (store.messages + store.summaries).filterValues { textOf(it) in states }.keys
+            val question = ask("I'm allergic to peanuts")
+            assertHas(question, "Which one")
+            var turns = 0
+            answer("all")
+            while (pending.isAwaitingConfirmation() && turns++ < 3) answer("yes")
+            val detail = "round $round, asked: $question, gone: ${store.calls}"
+            val (coreGone, rowsGone, messagesGone) = store.calls.single()
+            assertEquals(setOf("c1", "c2"), coreGone.toSet(), detail)
+            assertEquals(stating, (rowsGone + messagesGone).toSet(), detail)
+            if (stating.isNotEmpty()) checked++
+        }
+        println("random which-one forgets with something to leave behind: $checked")
+        assertTrue(checked > 100, "$checked")
     }
 
     /**

@@ -144,11 +144,16 @@ internal class ForgetText(val text: String) {
     fun negatedWords(userName: Set<String>): Set<String> =
         if (!hasNegation) emptySet() else content.filterTo(HashSet()) { w -> negates(userName) { it == w } }
 
-    /** One side likes what the other side hates. */
+    /** The first meaningful word after each of [verbs]: what is liked or hated. */
+    private fun after(verbs: Set<String>): List<String> = tokens.zipWithNext().filter { it.first in verbs }.map { it.second }
+
+    /**
+     * One side likes what the other side hates: the first meaningful word after both verbs is the same. "Loves the dog"
+     * and "the dog hates the postie" are not opposites.
+     */
     fun isOppositeOf(other: ForgetText): Boolean {
-        fun likes(t: ForgetText) = t.tokens.any { it in LIKING }
-        fun hates(t: ForgetText) = t.tokens.any { it in HATING }
-        return (likes(this) && !hates(this) && hates(other) && !likes(other)) || (hates(this) && !likes(this) && likes(other) && !hates(other))
+        fun clash(liked: List<String>, hated: List<String>) = liked.any { l -> hated.any { sameWord(l, it) } }
+        return clash(after(LIKING), other.after(HATING)) || clash(other.after(LIKING), after(HATING))
     }
 
     /** Lower-case words with their apostrophes. */

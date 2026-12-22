@@ -73,6 +73,8 @@ data class ForgetPlan(
     val requestMessageId: String? = null,
     /** Memories that match too, beyond the [ForgetMemoryMatcher.MAX_MATCHES] listed. */
     val unlisted: Int = 0,
+    /** Memories that the same request would find once the listed ones are gone. */
+    val left: Int = 0,
     /** Memories the last question listed that now say something else and no longer match. They are kept. */
     val changed: Set<String> = emptySet(),
 ) {
@@ -183,7 +185,7 @@ data class ForgetAsk(val plan: ForgetPlan, val picked: Set<String>? = null) {
             ForgetAnswer.Delete(
                 deletion = next.deletion,
                 changedMemories = shown.memories.count { it.id in now.changed },
-                unlisted = if (offered.all { m -> pick == null || m.id in pick }) now.unlisted else 0,
+                unlisted = if (offered.all { m -> pick == null || m.id in pick }) now.left else 0,
             )
         }
     }
@@ -216,6 +218,9 @@ object ForgetPlanner {
             name = name,
             requestMessageId = stored.requestMessageId,
             unlisted = all.size - memories.size,
+            left = if (memories.any { !it.isCore }) all.size - memories.size else {
+                ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core.filter { it.id !in listed }), name.stems).size
+            },
             changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in listed },
         )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
