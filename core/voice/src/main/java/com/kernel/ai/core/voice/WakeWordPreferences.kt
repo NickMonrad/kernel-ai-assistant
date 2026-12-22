@@ -52,8 +52,8 @@ const val WAKE_WORD_VERIFY_WINDOW_S = 3
  * RMS threshold below which a frame is treated as silence for wake-word gating (#2961).
  *
  * 300 dropped quiet wakes after about 5 s of silence: they peaked at RMS 180-205. 150 lets those
- * wakes through and keeps the gate working in a quiet room. In the diagnosis log a room above
- * about 135 holds the gate open, so the margin is smaller than it looks. Phone checks: #2961.
+ * wakes through and keeps the gate working in a quiet room. In simulation, a room above about
+ * 135 holds the gate open most of the time, so the margin is smaller than it looks. Phone checks: #2961.
  */
 const val WAKE_WORD_DEFAULT_SILENCE_RMS_THRESHOLD = 150f
 
