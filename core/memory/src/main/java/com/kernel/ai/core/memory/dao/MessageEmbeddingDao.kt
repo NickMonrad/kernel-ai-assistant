@@ -27,6 +27,10 @@ interface MessageEmbeddingDao {
     @Query("SELECT * FROM message_embeddings WHERE rowId IN (:rowIds) AND conversationId = :conversationId")
     suspend fun getByRowIdsForConversation(rowIds: List<Long>, conversationId: String): List<MessageEmbeddingEntity>
 
+    /** Every embedding row of one conversation (#2875: the candidate set for same-chat retrieval). */
+    @Query("SELECT * FROM message_embeddings WHERE conversationId = :conversationId ORDER BY rowId")
+    suspend fun getForConversation(conversationId: String): List<MessageEmbeddingEntity>
+
     /** Check whether a message has already been indexed. */
     @Query("SELECT rowId FROM message_embeddings WHERE messageId = :messageId LIMIT 1")
     suspend fun getRowIdForMessage(messageId: String): Long?

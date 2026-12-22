@@ -2272,7 +2272,7 @@ class ChatViewModelRetryStateMachineTest {
             savedContents,
         )
         coVerify(exactly = 0) { searchMemory.execute(any()) }
-        coVerify(exactly = 2) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 2) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -2362,7 +2362,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns ragText
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns ragText
         coEvery { ragRepository.getCulturalContext(query = any()) } returns ragText
         coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(

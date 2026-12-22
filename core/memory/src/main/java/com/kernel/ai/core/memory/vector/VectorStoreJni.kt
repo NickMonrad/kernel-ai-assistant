@@ -33,4 +33,10 @@ internal object VectorStoreJni {
      * Returns the k nearest neighbours as a flat [rowId0, dist0, rowId1, dist1, ...] DoubleArray.
      */
     external fun search(handle: Long, table: String, query: FloatArray, k: Int): DoubleArray
+
+    /**
+     * The k nearest neighbours among the rows in [rowIds], as a flat [rowId0, dist0, ...] DoubleArray.
+     * The rowid filter runs inside the vec0 scan (#2875). [rowIds] must stay under SQLITE_MAX_VARIABLE_NUMBER.
+     */
+    external fun searchInRowIds(handle: Long, table: String, query: FloatArray, k: Int, rowIds: LongArray): DoubleArray
 }

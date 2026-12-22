@@ -465,7 +465,7 @@ class ChatViewModelLockedActionTest {
     fun `locked with the setting OFF, RAG context does not reach the prompt`() = runTest(dispatcher) {
         optInNow = false
         prompts.clear()
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "SECRET_RAG_FACT"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "SECRET_RAG_FACT"
         scriptModel("Hi.")
         val vm = createViewModel()
         advanceUntilIdle()
@@ -473,7 +473,7 @@ class ChatViewModelLockedActionTest {
         send(vm, "tell me a short fact about Rome")
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
         assertTrue(prompts.isNotEmpty(), "the model should still run for an ordinary question")
         assertFalse(prompts.any { it.contains("SECRET_RAG_FACT") })
     }
@@ -482,7 +482,7 @@ class ChatViewModelLockedActionTest {
     fun `locked with the setting ON, RAG context does reach the prompt (control)`() = runTest(dispatcher) {
         optInNow = true
         prompts.clear()
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "SECRET_RAG_FACT"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "SECRET_RAG_FACT"
         scriptModel("Hi.")
         val vm = createViewModel()
         advanceUntilIdle()

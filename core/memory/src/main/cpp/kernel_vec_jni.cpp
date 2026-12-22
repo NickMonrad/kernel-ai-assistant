@@ -5,6 +5,7 @@
 #include "sqlite-vec.h"
 #include <cstring>
 #include <cstdlib>
+#include <vector>
 
 #define LOG_TAG "KernelVec"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -227,6 +228,61 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
         }
     }
 
+    env->ReleaseFloatArrayElements(jquery, queryFloats, JNI_ABORT);
+    env->ReleaseStringUTFChars(jtable, table);
+    return result;
+}
+
+// ── filtered search (#2875) ──────────────────────────────────────────────────
+// KNN over only the rows in [jrowIds]. vec0 applies `rowid IN (...)` inside its scan, before the top-k is kept, so the
+// result does not depend on how many other rows the table holds. The ids are bound as parameters (the caller keeps the
+// count under SQLITE_MAX_VARIABLE_NUMBER). Returns a flat double[] of [rowId0, dist0, ...], at most k pairs.
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_com_kernel_ai_core_memory_vector_VectorStoreJni_searchInRowIds(
+        JNIEnv* env, jobject, jlong handle, jstring jtable, jfloatArray jquery, jint k, jlongArray jrowIds) {
+    auto* db = reinterpret_cast<sqlite3*>(handle);
+    jdoubleArray empty = env->NewDoubleArray(0);
+    jsize nIds = env->GetArrayLength(jrowIds);
+    if (nIds == 0 || k <= 0) {
+        return empty;
+    }
+    const char* table = env->GetStringUTFChars(jtable, nullptr);
+    jsize dims = env->GetArrayLength(jquery);
+    jfloat* queryFloats = env->GetFloatArrayElements(jquery, nullptr);
+    jlong* ids = env->GetLongArrayElements(jrowIds, nullptr);
+
+    std::string sql = std::string("SELECT rowid, distance FROM ") + table
+        + " WHERE embedding MATCH ? AND k = ? AND rowid IN (?";
+    for (jsize i = 1; i < nIds; i++) {
+        sql += ",?";
+    }
+    sql += ")";
+
+    jdoubleArray result = empty;
+    sqlite3_stmt* stmt = nullptr;
+    int rc = sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr);
+    if (rc != SQLITE_OK) {
+        LOGE("filtered search prepare failed for '%s': %s", table, sqlite3_errmsg(db));
+    } else {
+        sqlite3_bind_blob(stmt, 1, queryFloats, dims * sizeof(float), SQLITE_STATIC);
+        sqlite3_bind_int(stmt, 2, k);
+        for (jsize i = 0; i < nIds; i++) {
+            sqlite3_bind_int64(stmt, 3 + i, static_cast<sqlite3_int64>(ids[i]));
+        }
+        std::vector<double> rows;
+        while (sqlite3_step(stmt) == SQLITE_ROW && static_cast<int>(rows.size() / 2) < k) {
+            rows.push_back(static_cast<double>(sqlite3_column_int64(stmt, 0)));
+            rows.push_back(sqlite3_column_double(stmt, 1));
+        }
+        sqlite3_finalize(stmt);
+
+        result = env->NewDoubleArray(static_cast<jsize>(rows.size()));
+        if (!rows.empty()) {
+            env->SetDoubleArrayRegion(result, 0, static_cast<jsize>(rows.size()), rows.data());
+        }
+    }
+
+    env->ReleaseLongArrayElements(jrowIds, ids, JNI_ABORT);
     env->ReleaseFloatArrayElements(jquery, queryFloats, JNI_ABORT);
     env->ReleaseStringUTFChars(jtable, table);
     return result;

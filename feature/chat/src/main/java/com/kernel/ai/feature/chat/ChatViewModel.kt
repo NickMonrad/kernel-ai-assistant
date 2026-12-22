@@ -820,6 +820,22 @@ class ChatViewModel @Inject constructor(
         historyReplayReason = historyReplayReason ?: reason
     }
 
+    /**
+     * #2875: the first message the native conversation holds, set by each history rebuild (the first replayed turn, or
+     * the current turn when nothing was replayed). Messages from here on are in the live window, so the same-chat RAG
+     * search leaves them out. Null means the native conversation has no history: every message of the chat is live.
+     */
+    private var liveWindowStartMessageId: String? = null
+
+    /** The messages in the live window (#2875). If the window's first message is not in the chat, all messages count as live. */
+    private fun liveWindowMessageIds(): Set<String> {
+        val all = _messages.value
+        val start = liveWindowStartMessageId
+        val from = if (start == null) -1 else all.indexOfFirst { it.id == start }
+        val live = if (from < 0) all else all.drop(from)
+        return live.mapTo(HashSet()) { it.id }
+    }
+
     /** Leaves voice mode after a failed reply, so a failure does not leave voice capture running (N10, #2410). */
     private fun exitVoiceModeAfterFailure() {
         // A held question is being spoken on this failure path; stopping playback here would cut it off (review 1).
@@ -1984,6 +2000,7 @@ class ChatViewModel @Inject constructor(
         clearContextEstimates()
         turnsSinceReset = 0
         historyReplayReason = null
+        liveWindowStartMessageId = null
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
         return try {
@@ -4689,6 +4706,7 @@ class ChatViewModel @Inject constructor(
                         query = (turnGate?.handOffText ?: text),
                         conversationId = convId,
                         maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
+                        excludeMessageIds = liveWindowMessageIds(),
                     )
                     if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
                         val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
@@ -4863,6 +4881,12 @@ class ChatViewModel @Inject constructor(
                     mode = mode,
                 )
                 val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens), conservative = true)
+                // #2875: the live window starts at the first replayed turn's user message (the last `selected.size` user
+                // messages), or at this turn's message when nothing is replayed.
+                liveWindowStartMessageId = allMessages
+                    .filter { it.role == ChatMessage.Role.USER }
+                    .takeLast(selected.size)
+                    .firstOrNull()?.id ?: userMsgId
                 Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
