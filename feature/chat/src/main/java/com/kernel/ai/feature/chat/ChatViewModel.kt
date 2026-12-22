@@ -71,6 +71,7 @@ import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
+import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -452,9 +453,10 @@ class ChatViewModel @Inject constructor(
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
         val memoryCount = forgetQuestion.params[ForgetMemoryPending.PARAM_MEMORY_COUNT]?.toIntOrNull() ?: 0
-        // #2939: a "no" marks nothing; the forget turn is dropped so no later yes can mark it.
-        forgetTurn = null
-        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(memoryCount), shouldIndex = false)
+        val keepId = appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(memoryCount), shouldIndex = false)
+        // #2939: a "no" is a forget-flow turn too, so it and its reply are commands. The stated fact stays unmarked.
+        val noId = forgetMemoryPending?.requestMessageId ?: forgetTurnUserMessageId(_messages.value)
+        conversationRepository.markForgetCommand(listOfNotNull(noId, keepId))
         syncForgetStateInChat()
         return true
     }
@@ -2427,7 +2429,7 @@ class ChatViewModel @Inject constructor(
         spokenSummary: String? = null,
         speak: Boolean = true,
         persist: Boolean = true,
-    ) {
+    ): String? {
         val msgId = UUID.randomUUID().toString()
         val msg = ChatMessage(
             id = msgId,
@@ -2435,14 +2437,15 @@ class ChatViewModel @Inject constructor(
             content = content,
         )
         _messages.update { it + msg }
+        var savedId: String? = null
         if (persist) {
-            val savedId = conversationRepository.addMessage(convId, "assistant", content)
-            adoptSavedId(msgId, savedId)
+            savedId = conversationRepository.addMessage(convId, "assistant", content, messageId = msgId)
             if (shouldIndex) ragRepository.indexMessage(savedId, convId, content)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
         }
+        return savedId
     }
 
     /**
@@ -2612,9 +2615,9 @@ class ChatViewModel @Inject constructor(
             val savedId = conversationRepository.addMessage(
                 convId, "assistant", content,
                 toolCallJson = toolCall.toJsonString(),
+                messageId = msgId,
             )
-            adoptSavedId(msgId, savedId)
-            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, content, savedId)
+            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId)
             if (shouldIndexToolCallResult(skillName)) ragRepository.indexMessage(savedId, convId, content)
         }
         if (speak) {
@@ -2623,36 +2626,20 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * #2939: the forget turn a question opened. Nothing is marked when a question is asked or answered "no"; the marks
-     * apply only when a forget is confirmed, so a cancelled, unmatched or failed forget leaves the chat's facts replayable.
+     * #2939: marks the forget-flow turn that just ran, whatever its outcome: the request (unless it has a real second
+     * statement, decided on the router's query), the reply, and for a confirm the yes or choice turn. The message that
+     * stated the fact is marked only when a forget runs, in the repository, so a "no" leaves the fact replayable.
      */
-    private data class ForgetTurn(val questionId: String?, val requestUserId: String?, val requestIsSingleClause: Boolean)
-
-    private var forgetTurn: ForgetTurn? = null
-
-    /** Records or applies the forget marks for one forget reply. A confirmed forget marks the turn and rebuilds the history. */
-    private suspend fun recordForgetTurn(skillName: String, content: String, savedId: String?) {
-        if (skillName == "forget_memory") {
-            forgetTurn = if (ForgetMemoryReplies.isQuestion(content)) {
-                val request = _messages.value.lastOrNull { it.role == ChatMessage.Role.USER }
-                ForgetTurn(
-                    questionId = savedId,
-                    requestUserId = request?.id,
-                    requestIsSingleClause = request?.content?.let { ForgetMemoryMatcher.isSingleClause(it) } ?: false,
-                )
-            } else {
-                null
-            }
-        } else if (skillName == "confirm_forget_memory" && ForgetMemoryReplies.isForgotten(content)) {
-            val turn = forgetTurn
-            forgetTurn = null
-            val ids = listOfNotNull(
-                turn?.questionId,
-                turn?.requestUserId?.takeIf { turn.requestIsSingleClause },
-                savedId,
-                forgetTurnUserMessageId(_messages.value),
-            )
-            conversationRepository.markForgetCommand(ids)
+    private suspend fun recordForgetTurn(skillName: String, savedId: String?) {
+        val pending = forgetMemoryPending ?: return
+        val turnId = pending.requestMessageId
+        val ids = when (skillName) {
+            "forget_memory" -> listOfNotNull(savedId, turnId.takeIf { ForgetMemoryMatcher.isSingleClause(pending.lastQuery) })
+            "confirm_forget_memory" -> listOfNotNull(savedId, turnId)
+            else -> emptyList()
+        }
+        conversationRepository.markForgetCommand(ids)
+        if (skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN) {
             syncForgetStateInChat()
             requestHistoryReplay("forgotten")
         }
@@ -2664,15 +2651,6 @@ class ChatViewModel @Inject constructor(
         val convId = conversationId ?: return
         val stored = conversationRepository.getMessagesOnce(convId).associate { it.id to it.forgetState }
         _messages.update { list -> list.map { if (stored[it.id] == it.forgetState) it else it.copy(forgetState = stored[it.id]) } }
-    }
-
-    /**
-     * #2939: the chat shows a reply under the id the UI made, while the store keeps its own. Adopting the stored id keeps
-     * the two the same, so a forget mark on the store reaches the message on screen.
-     */
-    private fun adoptSavedId(uiId: String, savedId: String?) {
-        if (savedId == null || savedId == uiId) return
-        _messages.update { list -> list.map { if (it.id == uiId) it.copy(id = savedId) else it } }
     }
 
     /**
@@ -3709,7 +3687,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    conversationRepository.addMessage(convId, "assistant", message, thinking)
+                    conversationRepository.addMessage(convId, "assistant", message, thinking, messageId = assistantMsgId)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
@@ -3722,6 +3700,11 @@ class ChatViewModel @Inject constructor(
             try {
             _isPreparingResponse.value = true
             val userMsgId = UUID.randomUUID().toString()
+            // #2939: the forget matcher leaves this request out by id, and the forget marks apply to it.
+            forgetMemoryPending?.requestMessageId = userMsgId
+            // Marks made by another chat screen reach this chat's messages before its history is built (#2939).
+            // Only while a forget is in flight: an ordinary send must not read the chat's messages again.
+            if (forgetMemoryPending != null) syncForgetStateInChat()
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,
@@ -5577,7 +5560,7 @@ class ChatViewModel @Inject constructor(
                                         }
                                     }
                                     if (!safeRunIntentTest) {
-                                        conversationRepository.addMessage(convId, "assistant", fallback, thinking)
+                                        conversationRepository.addMessage(convId, "assistant", fallback, thinking, messageId = assistantMsgId)
                                     }
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
@@ -5766,6 +5749,7 @@ class ChatViewModel @Inject constructor(
                                         convId, "assistant", resultContent,
                                         thinkingText = thinking,
                                         toolCallJson = toolCall.toJsonString(),
+                                        messageId = assistantMsgId,
                                     )
                                 }
                                 if (savedId != null) {
@@ -5923,9 +5907,8 @@ class ChatViewModel @Inject constructor(
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    conversationRepository.addMessage(convId, "assistant", displayContent, thinking)
+                                    conversationRepository.addMessage(convId, "assistant", displayContent, thinking, messageId = assistantMsgId)
                                 }
-                                adoptSavedId(assistantMsgId, savedAssistantMsgId)
                                 // Don't index hallucination error messages — they're noise (#614).
                                 // Don't index LLM wrappers around device actions — stale device state
                                 // ("The light's on!") poisons future RAG retrievals (#614).
@@ -6201,6 +6184,8 @@ class ChatViewModel @Inject constructor(
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
+        // The streaming message keeps its on-screen id when it is saved (#2939).
+        val partialId = _messages.value.lastOrNull { it.isStreaming }?.id ?: UUID.randomUUID().toString()
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
@@ -6211,7 +6196,7 @@ class ChatViewModel @Inject constructor(
         // Persist partial content to Room if we have anything streamed.
         if (partialContent.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             viewModelScope.launch {
-                val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking)
+                val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking, messageId = partialId)
                 ragRepository.indexMessage(savedId, convId, partialContent)
             }
         }
@@ -7042,8 +7027,9 @@ class ChatViewModel @Inject constructor(
             return false
         }
         val firstMessage = _messages.value.isEmpty()
-        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
-        conversationRepository.addMessage(convId, "user", text)
+        val userUiId = UUID.randomUUID().toString()
+        _messages.update { it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text) }
+        conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
         if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
             val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
             conversationRepository.renameConversation(convId, placeholder)

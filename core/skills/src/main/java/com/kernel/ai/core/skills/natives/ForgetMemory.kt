@@ -9,6 +9,9 @@ import javax.inject.Singleton
 /** A saved memory the forget intent can match: a core memory or an episodic one (#2581). */
 data class ForgetMemoryCandidate(val id: String, val text: String, val isCore: Boolean)
 
+/** What a forget turn did: a question to answer yes to, a forget that ran, or nothing (#2939). */
+enum class ForgetOutcome { QUESTION, FORGOTTEN, NOT_ACTED }
+
 /**
  * The memories a "forget that …" question is waiting on (#2581). Set by forget_memory when it finds matches. Held
  * for [TIMEOUT_MS] only. confirm_forget_memory acts on them only when the ids it is given are exactly the held ids, so
@@ -33,6 +36,15 @@ class ForgetMemoryPending @Inject constructor() {
     )
 
     private val held = AtomicReference<Offer?>(null)
+
+    /** What the last forget turn did. The chat reads this flag, not the reply's words (#2939). */
+    @Volatile var lastOutcome: ForgetOutcome = ForgetOutcome.NOT_ACTED
+
+    /** The router's query for the last forget request, as the handler received it (#2939). */
+    @Volatile var lastQuery: String = ""
+
+    /** The id of the user message being handled, set by the chat before a turn runs; the matcher leaves it out (#2939). */
+    @Volatile var requestMessageId: String? = null
 
     /** Holds [candidates] and the chat [messages] they came with, for a yes. Nothing held clears the hold. */
     fun offer(candidates: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate> = emptyList()) {
@@ -116,7 +128,7 @@ object ForgetMemoryMatcher {
         "a", "about", "am", "an", "and", "are", "as", "at", "be", "been", "by", "did", "do", "for", "from", "had", "has",
         "have", "he", "her", "his", "i", "im", "if", "in", "is", "it", "its", "just", "me", "my", "of", "on", "or",
         "our", "she", "so", "said", "that", "the", "their", "they", "this", "to", "us", "was", "we", "what", "with",
-        "you", "your", "please", "thanks", "thank", "ok", "okay", "now", "forget",
+        "you", "your", "please", "thanks", "thank", "ok", "okay", "now", "forget", "jandal", "kia", "ora",
     ) + NEGATION
 
     private data class Scored(val candidate: ForgetMemoryCandidate, val queryCoverage: Double, val memoryCoverage: Double, val length: Int)
@@ -127,13 +139,42 @@ object ForgetMemoryMatcher {
     private fun words(text: String): List<String> =
         text.replace('’', '\'').lowercase().replace("'s", "").replace("'", "").split(NON_WORD).filter { it.isNotEmpty() }
 
-    private val CLAUSE_END = Regex("[.!?;,\\n]| but | and | also ", RegexOption.IGNORE_CASE)
+    private val ABBREVIATION = Regex("\\b(Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof)\\.")
+    private val SENTENCE_BREAK = Regex("[.!?;]+\\s*|\\n+")
+    private val SOFT_BREAK = Regex(",\\s*|\\s+but\\s+", RegexOption.IGNORE_CASE)
+    private val SUBJECTS = setOf("i", "he", "she", "they", "we", "it", "you", "there", "this", "that")
 
-    /** The forget clause of [text]: the first clause before a stop, comma or joining word (#2939). */
-    fun clause(text: String): String = text.split(CLAUSE_END).map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+    /**
+     * The clauses of [text] (#2939). Splits at a sentence end, and at a comma or "but" only when a new subject follows
+     * ("..., he's called Max"). Never at "and", so "my mum and dad" stays whole. "Dr." does not end a sentence.
+     */
+    fun clauses(text: String): List<String> {
+        val withoutAbbreviationDots = ABBREVIATION.replace(text) { it.groupValues[1] }
+        return withoutAbbreviationDots.split(SENTENCE_BREAK)
+            .flatMap { splitAtNewSubject(it.trim()) }
+            .filter { it.isNotEmpty() }
+    }
 
-    /** True when [text] is one clause: a forget request with a second sentence or clause is not one (#2939). */
-    fun isSingleClause(text: String): Boolean = text.split(CLAUSE_END).count { it.isNotBlank() } <= 1
+    private fun splitAtNewSubject(sentence: String): List<String> {
+        val parts = mutableListOf<String>()
+        var start = 0
+        for (m in SOFT_BREAK.findAll(sentence)) {
+            val next = sentence.substring(m.range.last + 1).trimStart()
+                .takeWhile { it.isLetter() || it == '\'' }.lowercase().substringBefore('\'')
+            if (next in SUBJECTS) {
+                parts += sentence.substring(start, m.range.first).trim()
+                start = m.range.last + 1
+            }
+        }
+        parts += sentence.substring(start).trim()
+        return parts
+    }
+
+    /** The forget clause of [text]: its first clause (#2939). */
+    fun clause(text: String): String = clauses(text).firstOrNull().orEmpty()
+
+    /** True when [text] is one clause: a request with a real second statement is not one (#2939). */
+    fun isSingleClause(text: String): Boolean = clauses(text).size <= 1
 
     /** A forget phrase needs two meaningful words to hide chat messages; one word ("my car") is too broad (#2939). */
     fun isSpecificEnough(clause: String): Boolean = tokens(clause).size >= 2
@@ -291,6 +332,9 @@ object ForgetMemoryReplies {
     const val NO_QUERY = "What should I forget? You can also delete saved memories on the Memory screen in Settings."
     const val NO_MATCH =
         "I couldn't find a saved memory about that. You can see and delete saved memories on the Memory screen in Settings."
+    const val NEEDS_WHOLE_FACT =
+        "I couldn't find a saved memory about that. Tell me the whole thing, like 'forget that my dog is called Biscuit', " +
+            "and I'll check our chats too."
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
@@ -332,27 +376,24 @@ object ForgetMemoryReplies {
     /** The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. */
     fun forgotten(matches: List<ForgetMemoryCandidate>, markedCount: Int = 0): String {
         if (matches.isEmpty()) {
-            return "Okay, I stopped using ${chatMessages(markedCount)} that ${thatMention(markedCount)} it; they stay visible in the chat."
+            return "Okay, I stopped using ${chatMessages(markedCount)} that ${thatMention(markedCount)} it; ${stay(markedCount)} visible in the chat."
         }
         val head = when {
             matches.size == 1 -> "Forgotten: \"${matches[0].text}\"."
             else -> "Forgotten ${matches.size} memories."
         }
         if (markedCount == 0) return head
-        return "$head I also stopped using ${chatMessages(markedCount)} that ${thatMention(markedCount)} it; they stay visible in the chat."
+        return "$head I also stopped using ${chatMessages(markedCount)} that ${thatMention(markedCount)} it; ${stay(markedCount)} visible in the chat."
     }
-
-    /** True for the question a forget_memory turn returns when it holds memories or messages for a yes. */
-    fun isQuestion(reply: String): Boolean = reply.startsWith("I found ")
-
-    /** True for the reply a confirm_forget_memory turn returns when it forgot something. */
-    fun isForgotten(reply: String): Boolean = reply.startsWith("Forgotten") || reply.startsWith("Okay, I stopped")
 
     private fun chatMessages(count: Int): String = if (count == 1) "1 chat message" else "$count chat messages"
 
     private fun mentionVerb(count: Int): String = if (count == 1) "mentions" else "mention"
 
     private fun thatMention(count: Int): String = if (count == 1) "mentions" else "mention"
+
+    /** "it stays" for one message, "they stay" for more (#2939). */
+    private fun stay(count: Int): String = if (count == 1) "it stays" else "they stay"
 
     /** ": "x", "y" and 2 more", or an empty string when there is nothing to quote. */
     private fun mentionList(messages: List<ForgetMessageCandidate>): String {

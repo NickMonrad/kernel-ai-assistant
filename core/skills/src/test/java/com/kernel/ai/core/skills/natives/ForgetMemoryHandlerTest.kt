@@ -45,7 +45,7 @@ class ForgetMemoryHandlerTest {
     @BeforeEach
     fun setUp() {
         // No chat message states a fact in these memory-only cases (#2939).
-        coEvery { memoryRepository.messagesForForgetMatching() } returns emptyList()
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns emptyList()
         handler = NativeIntentHandler(
             context = mockk<Context>(relaxed = true),
             clockRepository = mockk<ClockRepository>(relaxed = true),
@@ -269,7 +269,7 @@ class ForgetMemoryHandlerTest {
     )
 
     private fun chatMessages(vararg texts: String) {
-        coEvery { memoryRepository.messagesForForgetMatching() } returns texts.mapIndexed { i, t ->
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns texts.mapIndexed { i, t ->
             ForgetMessageSource(id = "m$i", conversationId = "chat", role = "user", content = t)
         }
     }
@@ -291,13 +291,36 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
-    fun aOneWordForgetWithNoMemoryHidesNothingAndSaysItCouldNotFindIt() {
+    fun aOneWordForgetWithNoMemoryChecksNoMessagesAndAsksForTheWholeFact() {
         chatMessages("My car is red.", "I bought a car in May.")
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, forget("forget my car"))
 
-        assertEquals(ForgetMemoryReplies.NO_MATCH, reply.content)
+        assertEquals(ForgetMemoryReplies.NEEDS_WHOLE_FACT, reply.content)
+        assertTrue(reply.content.contains("Tell me the whole thing"))
         assertFalse(pending.isAwaitingConfirmation())
+        assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
+    }
+
+    @Test
+    fun aQuestionSetsTheOutcomeFlagAndTheRouterQuery() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("Biscuit is my dog and he likes cheese.")
+
+        forget("my dog Biscuit")
+
+        assertEquals(ForgetOutcome.QUESTION, pending.lastOutcome)
+        assertEquals("my dog Biscuit", pending.lastQuery)
+    }
+
+    @Test
+    fun aRequestForAOneWordMemoryStillChecksMessages() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(coreMemory("diab", "User is diabetic"))
+        chatMessages("I'm diabetic.")
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("diabetic"))
+
+        assertTrue(asked.content.contains("\"I'm diabetic\""), asked.content)
     }
 
     @Test

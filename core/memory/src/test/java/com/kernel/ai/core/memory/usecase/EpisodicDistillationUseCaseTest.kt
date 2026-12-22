@@ -64,14 +64,13 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns emptyList()
         coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
-        coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
         // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
         every { memoryRepository.forgetEpoch() } returns 0L
-        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any()) } coAnswers {
-            val store = arg<suspend () -> Unit>(3)
-            store()
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
+            stored += arg<List<Pair<String, FloatArray>>>(3).map { it.first }
+            distilledStamped = true
             true
         }
     }
@@ -83,15 +82,16 @@ class EpisodicDistillationUseCaseTest {
         // A forget runs while the summariser works: the epoch moves, so the store refuses and runs nothing.
         var epoch = 0L
         every { memoryRepository.forgetEpoch() } answers { epoch }
-        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any()) } coAnswers {
-            if (epoch != arg<Long>(2)) false else { arg<suspend () -> Unit>(3).invoke(); true }
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
+            if (epoch != arg<Long>(2)) false else { stored += arg<List<Pair<String, FloatArray>>>(3).map { it.first }; true }
         }
         coEvery { embeddingEngine.embedDocument(any()) } answers { epoch = 1L; floatArrayOf(0.1f) }
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
-        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+        assertEquals(emptyList<String>(), stored)
+        assertEquals(emptyList<String>(), stored)
+        assertFalse(distilledStamped)
     }
 
     @Test
@@ -99,14 +99,18 @@ class EpisodicDistillationUseCaseTest {
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
         val sources = slot<List<String>>()
-        coEvery { memoryRepository.storeDistillation(any(), capture(sources), any(), any()) } returns false
+        coEvery { memoryRepository.storeDistillation(any(), capture(sources), any(), any(), any()) } returns false
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(sources.captured.isNotEmpty(), "the store must be checked against the messages the run read")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
+
+    /** Sentences the store received, in order: the stand-in for what the repository would write (#2939). */
+    private val stored = mutableListOf<String>()
+    private var distilledStamped = false
 
     private fun msg(
         id: String,
@@ -187,7 +191,7 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
 
         assertEquals(1, useCase.sweepPending())
-        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        assertTrue(distilledStamped)
         coVerify(exactly = 2) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
     }
 
@@ -197,7 +201,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } answers {
             if (distilled) emptyList() else listOf(candidate())
         }
-        coEvery { conversationDao.updateLastDistilledAt(any(), any()) } answers { distilled = true }
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers { distilled = true; true }
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
@@ -215,7 +219,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
@@ -226,7 +230,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
@@ -238,7 +242,7 @@ class EpisodicDistillationUseCaseTest {
         }
 
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
@@ -360,12 +364,8 @@ class EpisodicDistillationUseCaseTest {
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
-        coVerify(exactly = 1) {
-            memoryRepository.addEpisodicMemory(conversationId, storedSentence, any())
-        }
-        coVerify(exactly = 0) {
-            memoryRepository.addEpisodicMemory(any(), match { it.contains("PIN") }, any())
-        }
+        assertTrue(storedSentence in stored, stored.toString())
+        assertTrue(stored.none { it.contains("PIN") }, stored.toString())
     }
 
     @Test
@@ -380,7 +380,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
@@ -395,7 +395,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     /** Long user turns whose transcript is far over the 7000-token E-2B window (#2555). */
@@ -423,7 +423,7 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(finalPrompt.contains("Summarise the key facts"), "the last call must be the normal distillation")
         assertTrue(finalPrompt.contains(SHARED_FACT), "the distillation must see the condensed summaries")
         assertFalse(finalPrompt.contains("Turn 1:"), "the distillation must not receive the raw transcript")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
@@ -455,7 +455,7 @@ class EpisodicDistillationUseCaseTest {
             assertTrue(cost <= budget, "call $i costs $cost tokens, over the $budget budget")
         }
         assertTrue(prompts.last().contains("Summarise the key facts"), "the chain must end in the normal distillation")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
@@ -471,7 +471,7 @@ class EpisodicDistillationUseCaseTest {
 
         assertEquals(1, prompts.size, "a hung chunk call must stop the chain, not let later calls run")
         assertTrue(prompts.single().contains("Summarise the facts"))
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
@@ -488,7 +488,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on an unshortened summary")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
@@ -552,7 +552,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on a partial transcript")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
@@ -575,7 +575,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(prompts.last().contains("Summarise the key facts"), "the run must reach the normal distillation")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
@@ -594,7 +594,7 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(callsAfterFailures > 0, "the failing runs must have reached the engine")
         assertEquals(0, useCase.sweepPending(), "a chat at the failed-run limit is skipped")
         assertEquals(callsAfterFailures, calls, "the skipped chat makes no engine call")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
@@ -605,7 +605,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
@@ -638,7 +638,7 @@ class EpisodicDistillationUseCaseTest {
             summaryPrompts[1].length < summaryPrompts[0].length,
             "the retry must use smaller chunks than the attempt that overflowed",
         )
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
@@ -654,7 +654,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertEquals(2, calls, "one failed call and one retry")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, storedSentence, any()) }
+        assertTrue(storedSentence in stored, stored.toString())
     }
 
     @Test
@@ -668,7 +668,7 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) {
             inferenceEngine.generateOnceOutcome(any(), any(), any(), any())
         }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test

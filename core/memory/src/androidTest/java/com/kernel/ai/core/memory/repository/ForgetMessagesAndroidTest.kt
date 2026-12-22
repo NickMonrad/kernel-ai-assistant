@@ -11,7 +11,11 @@ import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.SqliteVecStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +35,7 @@ class ForgetMessagesAndroidTest {
     private lateinit var database: KernelDatabase
     private lateinit var store: SqliteVecStore
     private lateinit var memory: MemoryRepositoryImpl
+    private lateinit var migration: EmbeddingIndexMigration
     private lateinit var conversations: ConversationRepository
     private val messageTable = EmbeddingIndexMigration.MESSAGE_TABLE
 
@@ -44,7 +49,7 @@ class ForgetMessagesAndroidTest {
         store.dropTable("episodic_memories_vec")
         val prefs = ModelPreferences(context)
         prefs.setEmbeddingIndexIdentity(EmbeddingIndexMigration.INDEX_IDENTITY)
-        val migration = EmbeddingIndexMigration(
+        migration = EmbeddingIndexMigration(
             embeddingEngine = unusedEmbeddingEngine,
             messageDao = database.messageDao(),
             messageEmbeddingDao = database.messageEmbeddingDao(),
@@ -153,14 +158,16 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
-    fun theNewestUserMessageIsTheRequestAndNeverMatchesItself() = runBlocking {
+    fun aRepeatedRequestCannotMatchItsOwnId() = runBlocking {
         conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val earlier = conversations.addMessage("chat", "user", "forget my dog's name")
         val request = conversations.addMessage("chat", "user", "forget my dog's name")
 
-        val matchable = memory.messagesForForgetMatching().map { it.id }
+        val matchable = memory.messagesForForgetMatching(excludeMessageId = request).map { it.id }
 
         assertFalse(request in matchable)
-        assertEquals(1, matchable.size)
+        assertTrue(earlier in matchable)
+        assertEquals(2, matchable.size)
     }
 
     @Test
@@ -168,13 +175,11 @@ class ForgetMessagesAndroidTest {
         val source = conversations.addMessage("chat", "user", "I'm allergic to nuts.")
         val epoch = memory.forgetEpoch()
         memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf(source))
-        // The run read the message before the forget; its store must not run.
-        var stored = false
 
-        val ran = memory.storeDistillation("chat", listOf(source), epoch) { stored = true }
+        val ran = memory.storeDistillation("chat", listOf(source), epoch, listOf("Nick is allergic to nuts." to floatArrayOf(0.1f)), 1L)
 
         assertFalse(ran)
-        assertFalse(stored)
+        assertEquals(emptyList<String>(), episodicContents())
     }
 
     @Test
@@ -183,24 +188,41 @@ class ForgetMessagesAndroidTest {
         val epoch = memory.forgetEpoch()
         // A forget that deletes a memory but marks no message still stops the run.
         memory.forgetMemoriesAndMessages(emptyList(), emptyList(), emptyList())
-        var stored = false
 
-        val ran = memory.storeDistillation("chat", listOf(source), epoch) { stored = true }
+        val ran = memory.storeDistillation("chat", listOf(source), epoch, listOf("Nick likes tea." to floatArrayOf(0.1f)), 1L)
 
         assertFalse(ran)
-        assertFalse(stored)
+        assertEquals(emptyList<String>(), episodicContents())
     }
 
     @Test
-    fun aDistillationStoresWhenNothingWasForgotten() = runBlocking {
+    fun aDistillationStoresAndStampsTheChatWhenNothingWasForgotten() = runBlocking {
         val source = conversations.addMessage("chat", "user", "I like tea.")
-        var stored = false
 
-        val ran = memory.storeDistillation("chat", listOf(source), memory.forgetEpoch()) { stored = true }
+        val ran = memory.storeDistillation("chat", listOf(source), memory.forgetEpoch(), listOf("Nick likes tea." to floatArrayOf(0.1f)), 42L)
 
         assertTrue(ran)
-        assertTrue(stored)
+        assertEquals(listOf("Nick likes tea."), episodicContents())
+        assertEquals(42L, database.conversationDao().getById("chat")?.lastDistilledAt)
     }
+
+    @Test
+    fun aStoreWithARebuildAndTheRealAddPathFinishesWithinATimeout() = runBlocking {
+        val source = conversations.addMessage("chat", "user", "I like tea.")
+        // A stale identity makes the index rebuild run while the store and the real add path are called.
+        ModelPreferences(ApplicationProvider.getApplicationContext<Context>()).setEmbeddingIndexIdentity("stale-for-test")
+        withTimeout(30_000) {
+            val rebuild = async(Dispatchers.Default) { runCatching { migration.ensureCurrent() } }
+            val store = async(Dispatchers.Default) {
+                memory.storeDistillation("chat", listOf(source), memory.forgetEpoch(), listOf("Nick likes tea." to floatArrayOf(0.1f)), 1L)
+            }
+            val add = async(Dispatchers.Default) { memory.addEpisodicMemory("chat", "Nick drinks tea daily.", floatArrayOf(0.2f)) }
+            awaitAll(rebuild, store, add)
+        }
+    }
+
+    private suspend fun episodicContents(): List<String> =
+        database.episodicMemoryDao().getAll().map { it.content }
 
     @Test
     fun aMessageIndexedBeforeItIsMarkedLosesRowAndVector() = runBlocking {

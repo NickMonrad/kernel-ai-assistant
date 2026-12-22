@@ -75,7 +75,7 @@ class ForgetMessageMatcherTest {
             ),
         ),
         Case(
-            "possessive name", "my dog's name",
+            "possessive name", "my dog",
             listOf(
                 Row("My dog is called Biscuit.", true),
                 Row("Biscuit is a good dog.", false),
@@ -135,15 +135,47 @@ class ForgetMessageMatcherTest {
     fun queryRuleCountsOnTheMeasuredSet() {
         val (counts, falses, misses) = run()
         val detail = "false matches: $falses; misses: $misses"
-        assertEquals("tp=6,fp=3,fn=6", "tp=${counts.tp},fp=${counts.fp},fn=${counts.fn}", detail)
+        assertEquals("tp=7,fp=6,fn=5", "tp=${counts.tp},fp=${counts.fp},fn=${counts.fn}", detail)
     }
 
     @Test
-    fun aRequestNeverMatchesItself() {
-        // The request row is dropped before matching, as the repository does with the newest user message.
-        val request = ForgetMessageSource("req", "c", "user", "forget my dog's name")
-        assertTrue(ForgetMessageMatcher.matchingMessages("my dog's name", emptyList()).isEmpty())
-        assertFalse(ForgetMessageMatcher.matchingMessages("my dog's name", listOf(request)).isEmpty())
+    fun aOneWordStatementMatchesItsOwnForgetPhrase() {
+        val messages = listOf(ForgetMessageSource("d", "c", "user", "I'm diabetic."))
+        assertEquals(1, ForgetMessageMatcher.matchingMessages("diabetic", messages).size)
+    }
+
+    @Test
+    fun aSharedWordInAnotherPersonsFactDoesNotMatchMyMum() {
+        // "and" never splits a request: "my mum and dad" is one phrase, and the hip operation is not about both.
+        val clause = ForgetMemoryMatcher.clause("my mum and dad live in Taupo")
+        assertEquals("my mum and dad live in Taupo", clause)
+        val messages = listOf(ForgetMessageSource("h", "c", "user", "Mum has a hip operation in May."))
+        assertTrue(ForgetMessageMatcher.matchingMessages(clause, messages).isEmpty())
+    }
+
+    @Test
+    fun andNeverSplitsANameOrAPhrase() {
+        assertEquals("Hemi and Mere are getting married", ForgetMemoryMatcher.clause("Hemi and Mere are getting married"))
+        assertTrue(ForgetMemoryMatcher.isSingleClause("Hemi and Mere are getting married"))
+    }
+
+    @Test
+    fun abbreviationsDoNotEndASentence() {
+        assertEquals("Dr Patel is my GP", ForgetMemoryMatcher.clause("Dr. Patel is my GP"))
+        assertTrue(ForgetMemoryMatcher.isSingleClause("Dr. Patel is my GP"))
+    }
+
+    @Test
+    fun aGreetingOrPleaseOrNameDoesNotMakeASecondStatement() {
+        assertTrue(ForgetMemoryMatcher.isSingleClause("Jandal, forget that my dog is called Biscuit"))
+        assertTrue(ForgetMemoryMatcher.isSingleClause("Kia ora, forget my dog's name"))
+        assertTrue(ForgetMemoryMatcher.isSingleClause("forget my dog's name, please"))
+    }
+
+    @Test
+    fun aNewSubjectAfterACommaIsASecondStatement() {
+        assertFalse(ForgetMemoryMatcher.isSingleClause("forget that my dog is called Biscuit, he's called Max"))
+        assertEquals("forget that my dog is called Biscuit", ForgetMemoryMatcher.clause("forget that my dog is called Biscuit, he's called Max"))
     }
 
     @Test

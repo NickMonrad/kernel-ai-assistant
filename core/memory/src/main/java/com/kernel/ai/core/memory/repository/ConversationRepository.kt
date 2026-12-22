@@ -72,7 +72,9 @@ class ConversationRepository @Inject constructor(
         content: String,
         thinkingText: String? = null,
         toolCallJson: String? = null,
-    ): String = insertMessage(UUID.randomUUID().toString(), conversationId, role, content, thinkingText, toolCallJson)
+        /** The id the chat shows for this message, so the store and the screen agree (#2939). */
+        messageId: String = UUID.randomUUID().toString(),
+    ): String = insertMessage(messageId, conversationId, role, content, thinkingText, toolCallJson)
 
     private suspend fun insertMessage(
         id: String,

@@ -26,10 +26,6 @@ interface MessageDao {
     @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND forget_state IS NOT NULL")
     suspend fun forgottenIdsInConversation(conversationId: String): List<String>
 
-    /** The newest user message in the store: the forget request being handled, which must not match itself (#2939). */
-    @Query("SELECT id FROM messages WHERE role = 'user' ORDER BY timestamp DESC LIMIT 1")
-    suspend fun latestUserMessageId(): String?
-
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND timestamp > :since ORDER BY timestamp ASC")
     suspend fun getByConversationSince(conversationId: String, since: Long): List<MessageEntity>
 

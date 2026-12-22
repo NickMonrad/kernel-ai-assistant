@@ -316,20 +316,19 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 return Step.Settled(generated = true)
             }
 
-            val vectors = sentences.map { embeddingEngine.embedDocument(it) }
-            // One transaction: a forget that marked a source message, or ran since the read, discards the whole run. The
-            // chat then stays eligible, so a later sweep can distil what is still unforgotten (#2939).
+            val memories = sentences.map { it to embeddingEngine.embedDocument(it) }
+            // One transaction in the repository: a forget that marked a source message, or ran since the read, discards the
+            // whole run and the chat stays eligible for a later sweep (#2939). A discarded run still used the engine.
             val stored = memoryRepository.storeDistillation(
                 conversationId = conversationId,
                 sourceMessageIds = messages.map { it.id },
                 forgetEpochAtRead = forgetEpochAtRead,
-            ) {
-                sentences.forEachIndexed { i, sentence -> memoryRepository.addEpisodicMemory(conversationId, sentence, vectors[i]) }
-                conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
-            }
+                memories = memories,
+                distilledAtMs = System.currentTimeMillis(),
+            )
             if (!stored) {
                 Log.i(TAG, "Episodic distillation discarded for $conversationId: a forget ran during the run")
-                return Step.Settled(generated = false)
+                return Step.Settled(generated = true)
             }
             Log.i(TAG, "Episodic distillation complete for $conversationId: ${sentences.size} memories stored")
             return Step.Settled(generated = true)

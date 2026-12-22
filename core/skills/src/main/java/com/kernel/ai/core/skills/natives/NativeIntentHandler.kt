@@ -3903,8 +3903,11 @@ class NativeIntentHandler @Inject constructor(
      * them for a yes. Deletes nothing (#2581, #2939).
      */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
+        val raw = params["query"].orEmpty()
+        forgetMemoryPending.lastQuery = raw
+        forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
-        val query = ForgetMemoryMatcher.clause(params["query"].orEmpty())
+        val query = ForgetMemoryMatcher.clause(raw)
         if (ForgetMemoryMatcher.tokens(query).isEmpty()) {
             forgetMemoryPending.clear()
             return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
@@ -3917,19 +3920,25 @@ class NativeIntentHandler @Inject constructor(
                 memoryRepository.observeEpisodicMemories().first()
                     .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
             val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
-            // A one-word phrase with no memory matched hides nothing: it would hide every message with that word (#2939).
-            val messages = if (matches.isNotEmpty() || ForgetMemoryMatcher.isSpecificEnough(query)) {
-                withContext(Dispatchers.Default) {
-                    ForgetMessageMatcher.matchingMessages(query, memoryRepository.messagesForForgetMatching())
-                }
-            } else {
-                emptyList()
+            val specific = ForgetMemoryMatcher.isSpecificEnough(query)
+            if (matches.isEmpty() && !specific) {
+                // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
+                forgetMemoryPending.clear()
+                return SkillResult.DirectReply(ForgetMemoryReplies.NEEDS_WHOLE_FACT)
+            }
+            // The request itself is left out by id, so a repeated request or another message cannot match it (#2939).
+            val messages = withContext(Dispatchers.Default) {
+                ForgetMessageMatcher.matchingMessages(
+                    query,
+                    memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId),
+                )
             }
             if (matches.isEmpty() && messages.isEmpty()) {
                 forgetMemoryPending.clear()
                 SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
             } else {
                 forgetMemoryPending.offer(matches, messages)
+                forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
                 SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
             }
         } catch (e: Exception) {
@@ -3945,6 +3954,7 @@ class NativeIntentHandler @Inject constructor(
      * Reached only through the user's reply in chat, never from the model.
      */
     private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
+        forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         val requested = params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val hold = when (val peeked = forgetMemoryPending.peek(requested)) {
             is ForgetMemoryPending.Hold.Held -> peeked
@@ -3954,7 +3964,10 @@ class NativeIntentHandler @Inject constructor(
         val matches = hold.candidates
         val messages = hold.messages
         val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
-            ?: return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
+            ?: run {
+                forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+                return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
+            }
         // Messages that state the chosen memories' facts; with no memory held, the messages the question found.
         val markedMessages = if (chosen.isEmpty()) {
             messages
@@ -3972,6 +3985,7 @@ class NativeIntentHandler @Inject constructor(
             forgetMemoryPending.clear()
             throw e
         }
+        forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
         return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen, markedMessages.size))
     }
 
