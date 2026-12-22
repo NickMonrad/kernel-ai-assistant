@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.skills.QuickIntentRouter
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -20,25 +21,29 @@ class ForgetMemoryPending @Inject constructor() {
 
     /** What a confirm turn finds for the ids it was given. */
     sealed interface Hold {
-        data class Held(val candidates: List<ForgetMemoryCandidate>) : Hold
+        data class Held(val candidates: List<ForgetMemoryCandidate>, val messages: List<ForgetMessageCandidate>) : Hold
         object Expired : Hold
         object None : Hold
     }
 
-    private data class Offer(val candidates: List<ForgetMemoryCandidate>, val offeredAtMs: Long)
+    private data class Offer(
+        val candidates: List<ForgetMemoryCandidate>,
+        val messages: List<ForgetMessageCandidate>,
+        val offeredAtMs: Long,
+    )
 
     private val held = AtomicReference<Offer?>(null)
 
-    /** Holds [candidates] for a yes. An empty list clears the hold. */
-    fun offer(candidates: List<ForgetMemoryCandidate>) {
-        held.set(if (candidates.isEmpty()) null else Offer(candidates, nowMs()))
+    /** Holds [candidates] and the chat [messages] they came with, for a yes. Nothing held clears the hold. */
+    fun offer(candidates: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate> = emptyList()) {
+        held.set(if (candidates.isEmpty() && messages.isEmpty()) null else Offer(candidates, messages, nowMs()))
     }
 
     fun isAwaitingConfirmation(): Boolean = live() != null
 
-    /** The params the chat turn passes to confirm_forget_memory: the held ids, or null when nothing is held. */
+    /** The params the chat turn passes to confirm_forget_memory: the held ids (memories, then messages), or null. */
     fun pendingParams(): Map<String, String>? =
-        live()?.let { mapOf(PARAM_IDS to it.candidates.joinToString(",") { c -> c.id }) }
+        live()?.let { mapOf(PARAM_IDS to (it.candidates.map { c -> c.id } + it.messages.map { m -> m.id }).joinToString(",")) }
 
     fun clear() = held.set(null)
 
@@ -53,11 +58,11 @@ class ForgetMemoryPending @Inject constructor() {
             return Hold.Expired
         }
         val wanted = requestedIds.toSet()
-        if (wanted.isEmpty() || wanted != h.candidates.map { it.id }.toSet()) {
+        if (wanted.isEmpty() || wanted != (h.candidates.map { it.id } + h.messages.map { it.id }).toSet()) {
             held.compareAndSet(h, null)
             return Hold.None
         }
-        return Hold.Held(h.candidates)
+        return Hold.Held(h.candidates, h.messages)
     }
 
     private fun live(): Offer? {
@@ -124,12 +129,24 @@ object ForgetMemoryMatcher {
      * The candidates that match [query], best first, at most [MAX_MATCHES]. Empty when nothing clears both coverage bars,
      * when the phrase has no meaningful word left (or only words shared by most memories), or when negation differs.
      */
-    fun matches(query: String, candidates: List<ForgetMemoryCandidate>): List<ForgetMemoryCandidate> {
+    fun matches(query: String, candidates: List<ForgetMemoryCandidate>): List<ForgetMemoryCandidate> =
+        allMatches(query, candidates).take(MAX_MATCHES)
+
+    /**
+     * Every candidate that matches [query], best first, with no cap. A word counts as common when it is in more than
+     * [COMMON_SHARE] of the candidates and in at least [commonMinDocuments] of them (#2939: chat sentences need the
+     * absolute floor, so a name used a few times is not treated as common).
+     */
+    fun allMatches(
+        query: String,
+        candidates: List<ForgetMemoryCandidate>,
+        commonMinDocuments: Int = 0,
+    ): List<ForgetMemoryCandidate> {
         val memories = candidates.map { Triple(it, tokens(it.text).toSet(), hasNegation(it.text)) }
         val common = if (candidates.size >= COMMON_MIN_CANDIDATES) {
             val documentFrequency = HashMap<String, Int>()
             memories.forEach { (_, words, _) -> words.forEach { documentFrequency[it] = (documentFrequency[it] ?: 0) + 1 } }
-            documentFrequency.filterValues { it > candidates.size * COMMON_SHARE }.keys
+            documentFrequency.filterValues { it > candidates.size * COMMON_SHARE && it >= commonMinDocuments }.keys
         } else {
             emptySet()
         }
@@ -153,7 +170,6 @@ object ForgetMemoryMatcher {
                     .thenByDescending { it.memoryCoverage }
                     .thenBy { it.length },
             )
-            .take(MAX_MATCHES)
             .map { it.candidate }
     }
 
@@ -184,6 +200,55 @@ object ForgetMemoryMatcher {
     }
 }
 
+/** One chat message with the stated text split into sentences; [sentenceTokens] keeps each sentence's stems (#2939). */
+data class ForgetMessageCandidate(
+    val id: String,
+    val conversationId: String,
+    val sentenceTokens: List<Set<String>>,
+)
+
+/**
+ * Finds the chat messages that state a forgotten fact (#2939). A message counts when one of its sentences passes the
+ * memory matcher's rules, applied to the whole corpus of sentences, so words shared by most messages are ignored.
+ * A message that states a saved memory's fact shares at least half of that memory's words in one sentence.
+ * Lexical only: it works without the embedding model. Forget requests are not candidates: they are marked "command" in
+ * the store. Known limits: paraphrases, pronouns, facts split across messages.
+ */
+object ForgetMessageMatcher {
+    private val SENTENCE_END = Regex("[.!?;\\n]+")
+    const val MIN_MEMORY_SHARE = 0.5
+
+    /** A word must be in at least this many sentences to count as common (#2939). */
+    private const val COMMON_MIN_SENTENCES = 10
+
+    /** The sentences of [content], trimmed, without empty ones. */
+    fun sentences(content: String): List<String> =
+        content.split(SENTENCE_END).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Messages with a sentence that matches [query]. Empty for a blank or all-common query. */
+    fun matchingMessages(query: String, messages: List<ForgetMessageSource>): List<ForgetMessageCandidate> {
+        // Forget requests are marked in the store (ForgetCommandRule), so they are not in [messages].
+        val eligible = messages.filter { it.content.isNotBlank() }
+        val perMessage = eligible.map { m -> sentences(m.content).map { ForgetMemoryMatcher.tokens(it).toSet() } }
+        val corpus = eligible.indices.flatMap { i ->
+            perMessage[i].indices.map { j -> ForgetMemoryCandidate(id = "$i|$j", text = sentences(eligible[i].content)[j], isCore = false) }
+        }
+        val matchedKeys = ForgetMemoryMatcher.allMatches(query, corpus, commonMinDocuments = COMMON_MIN_SENTENCES).map { it.id.substringBefore('|').toInt() }.toSet()
+        return eligible.indices.filter { it in matchedKeys }.map { i ->
+            ForgetMessageCandidate(eligible[i].id, eligible[i].conversationId, perMessage[i].filter { it.isNotEmpty() })
+        }
+    }
+
+    /** The held messages that state [memoryText]'s fact. */
+    fun statingFact(messages: List<ForgetMessageCandidate>, memoryText: String): List<ForgetMessageCandidate> {
+        val words = ForgetMemoryMatcher.tokens(memoryText).toSet()
+        if (words.isEmpty()) return emptyList()
+        return messages.filter { m ->
+            m.sentenceTokens.any { sentence -> sentence.count { it in words }.toDouble() / words.size >= MIN_MEMORY_SHARE }
+        }
+    }
+}
+
 /** Reply text for the forget intent (#2581). Says where to manage memories when there is no match. */
 object ForgetMemoryReplies {
     const val NO_QUERY = "What should I forget? You can also delete saved memories on the Memory screen in Settings."
@@ -192,20 +257,49 @@ object ForgetMemoryReplies {
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
-    fun question(matches: List<ForgetMemoryCandidate>): String = when {
-        matches.size == 1 -> "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it."
-        ForgetMemoryMatcher.nearDuplicates(matches) ->
-            "I found ${matches.size} memories about that: ${numbered(matches)} Shall I forget them all? Say yes to delete them."
-        else ->
-            "I found ${matches.size} memories about that: ${numbered(matches)} Which one should I forget? " +
-                "Say the number, or say all of them."
+    /**
+     * The question before a yes (#2581, #2939). Says how many chat messages a yes will stop using, so the count is known
+     * before the user answers. Messages are counted per the rule in [ForgetMessageMatcher.statingFact].
+     */
+    fun question(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate> = emptyList()): String {
+        if (matches.isEmpty()) {
+            return "I found no saved memory about that, but ${chatMessages(messages.size)} say it. " +
+                "Shall I stop using them? Say yes."
+        }
+        val chatNote = " It also stops using ${chatMessages(statingAny(matches, messages).size)} that say it."
+        return when {
+            matches.size == 1 -> "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$chatNote"
+            ForgetMemoryMatcher.nearDuplicates(matches) ->
+                "I found ${matches.size} memories about that: ${numbered(matches, messages)} " +
+                    "Shall I forget them all? Say yes to delete them.$chatNote"
+            else ->
+                "I found ${matches.size} memories about that: ${numbered(matches, messages)} Which one should I forget? " +
+                    "Say the number, or say all of them."
+        }
     }
 
-    private fun numbered(matches: List<ForgetMemoryCandidate>): String =
-        matches.withIndex().joinToString(" ") { "${it.index + 1}. \"${it.value.text}\"." }
+    private fun numbered(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate>): String =
+        matches.withIndex().joinToString(" ") {
+            val count = ForgetMessageMatcher.statingFact(messages, it.value.text).size
+            "${it.index + 1}. \"${it.value.text}\" (${chatMessages(count)})."
+        }
 
-    fun forgotten(matches: List<ForgetMemoryCandidate>): String =
-        if (matches.size == 1) "Forgotten: \"${matches[0].text}\"." else "Forgotten ${matches.size} memories."
+    /** The chat messages that state at least one of [matches]' facts. */
+    fun statingAny(matches: List<ForgetMemoryCandidate>, messages: List<ForgetMessageCandidate>): List<ForgetMessageCandidate> =
+        messages.filter { m -> matches.any { ForgetMessageMatcher.statingFact(listOf(m), it.text).isNotEmpty() } }
+
+    /** The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. */
+    fun forgotten(matches: List<ForgetMemoryCandidate>, markedCount: Int = 0): String {
+        if (matches.isEmpty()) return "Okay, I stopped using ${chatMessages(markedCount)} that say it; they stay visible in the chat."
+        val head = when {
+            matches.size == 1 -> "Forgotten: \"${matches[0].text}\"."
+            else -> "Forgotten ${matches.size} memories."
+        }
+        if (markedCount == 0) return head
+        return "$head I also stopped using ${chatMessages(markedCount)} that say it; they stay visible in the chat."
+    }
+
+    private fun chatMessages(count: Int): String = if (count == 1) "1 chat message" else "$count chat messages"
 
     /** The fixed reply to "no" on a forget question: the memories are kept and nothing goes to the model. */
     fun keepReply(count: Int): String = if (count > 1) "Okay, I'll keep them." else "Okay, I'll keep it."

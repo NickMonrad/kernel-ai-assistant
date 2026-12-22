@@ -216,6 +216,8 @@ internal const val THERMAL_DRAIN_WAIT_MS = 15_000L
 /** Shown when heat ends a reply (#2324). */
 internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal has paused. Try again when it cools down."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
+/** #2939: the forget intents. Their replies are forget commands, and a confirm refreshes the chat's forget state. */
+private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory")
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
@@ -2092,6 +2094,7 @@ class ChatViewModel @Inject constructor(
                         toolCall = entity.toolCallJson?.let(::toolCallInfoFromJson),
                         // ADR 0023: the engine keeps a framed message's hand-off, saved at send time (#2668).
                         engineContent = entity.engineContent,
+                        forgetState = entity.forgetState,
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -2603,11 +2606,27 @@ class ChatViewModel @Inject constructor(
                 convId, "assistant", content,
                 toolCallJson = toolCall.toJsonString(),
             )
+            if (skillName in FORGET_INTENTS) {
+                // #2939: the reply quotes the fact it acts on, so it is a command: never indexed, distilled or replayed.
+                conversationRepository.markForgetCommand(savedId)
+            }
             if (shouldIndexToolCallResult(skillName)) ragRepository.indexMessage(savedId, convId, content)
+            if (skillName == "confirm_forget_memory") refreshForgetStateInChat()
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
         }
+    }
+
+    /**
+     * #2939: after a forget, copies the stored forget state onto the chat's messages and asks for one history rebuild, so
+     * the live conversation drops the forgotten exchanges. The messages stay visible.
+     */
+    private suspend fun refreshForgetStateInChat() {
+        val convId = conversationId ?: return
+        val stored = conversationRepository.getMessagesOnce(convId).associate { it.id to it.forgetState }
+        _messages.update { list -> list.map { it.copy(forgetState = stored[it.id]) } }
+        requestHistoryReplay("forgotten")
     }
     /**
      * Re-executes a QIR call (weather or calendar) after its permission is granted. The user message was
@@ -6312,8 +6331,9 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        // #2939: a forgotten or forget-command message is not title input.
         val userMessages = _messages.value
-            .filter { it.role == ChatMessage.Role.USER }
+            .filter { it.role == ChatMessage.Role.USER && it.forgetState == null }
             .take(2)
             .joinToString(" / ") { it.content.take(100) }
 
@@ -7723,6 +7743,7 @@ private fun shouldIndexToolCallResult(skillName: String): Boolean {
     // Recovered intents are device actions (transient) — never indexable.
     if (skillName.startsWith("Recovered: ")) return false
     return when (skillName) {
+        "forget_memory", "confirm_forget_memory",  // #2939: forget replies quote the fact they act on
         "run_intent",       // device actions — transient state, not facts
         "get_weather",      // ephemeral — must always call live
         "get_system_info",  // ephemeral — time/date always stale
@@ -7842,7 +7863,26 @@ internal fun clauseSpeechLine(parts: List<String>): String =
 internal fun priorHistory(messages: List<ChatMessage>, userMsgId: String): List<ChatMessage> {
     val index = messages.indexOfFirst { it.id == userMsgId }
     val before = if (index < 0) messages.dropLast(2) else messages.take(index)
-    return before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE }
+    return dropForgottenExchanges(before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE })
+}
+
+/**
+ * #2939: an exchange (a user message and the replies after it) is dropped from the replay when any of its messages is
+ * forgotten or a forget command. Whole exchanges go, so the replayed roles still alternate and no reply repeats the fact.
+ */
+internal fun dropForgottenExchanges(turns: List<ChatMessage>): List<ChatMessage> {
+    val kept = mutableListOf<ChatMessage>()
+    var exchange = mutableListOf<ChatMessage>()
+    fun flush() {
+        if (exchange.none { it.forgetState != null }) kept += exchange
+        exchange = mutableListOf()
+    }
+    for (message in turns) {
+        if (message.role == ChatMessage.Role.USER && exchange.isNotEmpty()) flush()
+        exchange += message
+    }
+    flush()
+    return kept
 }
 
 /** The hint the model gets when a weather or date phrase could not be resolved (ADR 0023; #2431, #2436). Null for other intents. */

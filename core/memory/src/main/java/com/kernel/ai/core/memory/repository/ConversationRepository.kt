@@ -92,10 +92,21 @@ class ConversationRepository @Inject constructor(
                 thinkingText = thinkingText,
                 timestamp = now,
                 toolCallJson = toolCallJson,
+                // #2939: a user message that asks to forget is never indexed, distilled or replayed.
+                forgetState = if (role == "user" && ForgetCommandRule.isForgetCommand(content)) {
+                    ForgetCommandRule.COMMAND_STATE
+                } else {
+                    null
+                },
             )
         )
         conversationDao.touchUpdatedAt(conversationId, now)
         return id
+    }
+
+    /** Marks a saved assistant reply to a forget request as a command (#2939): it may quote a forgotten fact. */
+    suspend fun markForgetCommand(messageId: String) {
+        messageDao.markForgetState(listOf(messageId), ForgetCommandRule.COMMAND_STATE)
     }
 
     /**

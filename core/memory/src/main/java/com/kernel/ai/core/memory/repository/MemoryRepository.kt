@@ -77,4 +77,21 @@ interface MemoryRepository {
     fun observeAllKiwiMemories(): Flow<List<KiwiMemoryEntity>>
     /** Return all kiwi memories as a snapshot list. */
     suspend fun getAllKiwiMemories(): List<KiwiMemoryEntity>
+
+    /** Messages the forget intent may match: not forgotten and not forget commands (#2939). */
+    suspend fun messagesForForgetMatching(): List<ForgetMessageSource>
+
+    /**
+     * Forgets the given core and episodic memories and marks [messageIds] as forgotten, in one Room transaction, so a
+     * crash cannot leave a memory deleted while its message stays searchable (#2939). Vectors go after the commit.
+     */
+    suspend fun forgetMemoriesAndMessages(coreIds: List<String>, episodicIds: List<String>, messageIds: List<String>)
 }
+
+/** A chat message the forget intent can match, with the text it states (#2939). */
+data class ForgetMessageSource(
+    val id: String,
+    val conversationId: String,
+    val role: String,
+    val content: String,
+)

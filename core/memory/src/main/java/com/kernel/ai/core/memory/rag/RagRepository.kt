@@ -107,11 +107,15 @@ class RagRepository @Inject constructor(
         ensureTable(vector.size)
 
         val entity = MessageEmbeddingEntity(messageId = messageId, conversationId = conversationId)
-        val rowId = embeddingDao.insert(entity)
-        if (rowId > 0) {
-            vectorStore.upsert(TABLE, rowId, vector)
-            Log.d(TAG, "Indexed message $messageId → rowId=$rowId")
+        // The row is written only while the message is model-facing (#2939). A forget that lands during the embedding
+        // leaves no row, and the check below drops a vector written before it.
+        val rowId = embeddingDao.insertIfModelFacing(entity) ?: return@withContext
+        vectorStore.upsert(TABLE, rowId, vector)
+        if (embeddingDao.messageForgetStateById(messageId)?.isNotEmpty() != false) {
+            runCatching { vectorStore.delete(TABLE, rowId) }
+            return@withContext
         }
+        Log.d(TAG, "Indexed message $messageId → rowId=$rowId")
     }
 
     /**
@@ -275,7 +279,7 @@ class RagRepository @Inject constructor(
                     val filteredEntities = chatFiltered.take(topK)
 
                     val fetchedMsgIds = filteredEntities.map { it.messageId }
-                    val fetchedMsgMap = messageDao.getByIds(fetchedMsgIds).associateBy { it.id }
+                    val fetchedMsgMap = messageDao.getModelFacingByIds(fetchedMsgIds).associateBy { it.id }
                     val messages = filteredEntities.mapNotNull { fetchedMsgMap[it.messageId] }
 
                     val episodicHeader = "[Episodic Memories — recalled from a past conversation]\n"
@@ -439,7 +443,7 @@ class RagRepository @Inject constructor(
                 .take(topK)
 
             val messageIds = entities.map { it.messageId }
-            val fetchedMessages = messageDao.getByIds(messageIds).associateBy { it.id }
+            val fetchedMessages = messageDao.getModelFacingByIds(messageIds).associateBy { it.id }
 
             entities.mapNotNull { entity ->
                 val msg = fetchedMessages[entity.messageId] ?: return@mapNotNull null

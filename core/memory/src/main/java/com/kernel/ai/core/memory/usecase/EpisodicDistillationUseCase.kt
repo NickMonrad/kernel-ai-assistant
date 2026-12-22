@@ -229,9 +229,9 @@ Return only standalone memory sentences, one per line, with no bullets or number
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
                 if (lastDistilledAt != null) {
-                    messageDao.getByConversationSince(conversationId, lastDistilledAt)
+                    messageDao.getModelFacingByConversationSince(conversationId, lastDistilledAt)
                 } else {
-                    messageDao.getByConversation(conversationId)
+                    messageDao.getModelFacingByConversation(conversationId)
                 }
                 ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
 
