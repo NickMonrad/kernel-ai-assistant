@@ -368,10 +368,19 @@ fun bareAlarmTimeSchedule(
  */
 fun refusesAlarmTimeReply(intentName: String, missingSlot: String, message: String, now: LocalDateTime): Boolean {
     if (intentName != "set_alarm" || missingSlot != "time") return false
+    // A reply with no number in it ("what's the weather", "never mind") has no wrong time to refuse: it takes the path it
+    // takes on dev, so its wording and state do not change.
+    if (!NUMBER_IN_REPLY.containsMatchIn(message)) return false
     val spoken = normalizeSpokenClock(message.trim())
     if (RouterFrames.refusesTimeAnswer(spoken) || relativeClockAnswer(spoken, now) != null) return false
     return !isWholeClockAnswer(message.trim().trimEnd('.', '!', '?'))
 }
+
+/** A digit or a number word (one to twelve, twenty to fifty, hundred): a reply that gives a time or a count. */
+private val NUMBER_IN_REPLY = Regex(
+    "\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred)\\b",
+    RegexOption.IGNORE_CASE,
+)
 
 /** A reply that starts with a cancel word, so "stop, 8pm" and "cancel the 8pm one" cancel the question. */
 fun isCancelLedAlarmReply(message: String): Boolean = CANCEL_LED_REPLY.containsMatchIn(message.trim())
