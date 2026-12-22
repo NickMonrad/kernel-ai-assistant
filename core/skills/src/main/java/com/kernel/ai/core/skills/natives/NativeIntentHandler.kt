@@ -2220,7 +2220,7 @@ class NativeIntentHandler @Inject constructor(
             requestedTokens.all { token -> candidateTokens.contains(token) } -> 320
             singleWordStartMatch(requestedTokens, candidateTokens) -> 260
             compactWordStartMatch(requestedTokens, candidateTokens) -> 220
-            fuzzyTokenScore != null -> fuzzyTokenScore
+            requestedTokens.size > 1 && fuzzyTokenScore != null -> fuzzyTokenScore
             else -> null
         }
     }
@@ -2232,15 +2232,14 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Spacing-insensitive start: the request "Ann Marie" (joined "annmarie") matches the name "Annmarie Lee".
-     * The joined request must begin at a name word, and every part is 3+ letters.
+     * Spacing-insensitive start: the request "Ann Marie" (joined "annmarie") matches the name word "Annmarie" in
+     * "Annmarie Lee". The joined request must be the start of one name word, never run over into the next word
+     * ("Joan Nash" does not match "Joanna Shaw"). Every part is 3+ letters.
      */
     private fun compactWordStartMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
         if (requestedTokens.size < 2 || requestedTokens.any { it.length < 3 }) return false
         val compact = requestedTokens.joinToString("")
-        return candidateTokens.indices.any { start ->
-            candidateTokens.subList(start, candidateTokens.size).joinToString("").startsWith(compact)
-        }
+        return candidateTokens.any { it.startsWith(compact) }
     }
 
     /**

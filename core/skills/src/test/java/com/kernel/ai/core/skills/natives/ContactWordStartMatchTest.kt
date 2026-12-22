@@ -32,9 +32,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
 /**
- * Word-start contact matching (#2975). Every name here is made up and no call, text or email is sent:
- * the phone and email lookups run against a fake ContentResolver that returns every row, so the scoring
- * alone decides which contact (if any) matches.
+ * Word-start contact matching (#2975). Every name here is made up and no call, text or email is sent.
+ * The phone and email lookups run against a fake ContentResolver that applies the same SQL LIKE prefilter as
+ * the lookup (AND or OR, case-insensitive, ASCII only), then the scorer decides which contact (if any) matches.
  */
 class ContactWordStartMatchTest {
 
@@ -65,6 +65,14 @@ class ContactWordStartMatchTest {
         NameCase("Jo", listOf("Joanne Bloggs"), null),
         NameCase("Ed Ward", listOf("Edward Lee"), null),
         NameCase("J Smith", listOf("John Smith"), null),
+        // Several words never run over into the next word, and a fragment never matches inside a word (#2977 round 3).
+        NameCase("Joan Nash", listOf("Joanna Shaw"), null),
+        NameCase("Paul Ash", listOf("Paula Shaw"), null),
+        NameCase("Eric Ash", listOf("Erica Shaw"), null),
+        NameCase("Robert Adams", listOf("Roberta Damson"), null),
+        NameCase("Ann Abel", listOf("Anna Bell"), null),
+        NameCase("Hēmi", listOf("Remi Hale"), null),
+        NameCase("Tāne", listOf("Jane Thornton"), null),
         // Several words match whole words only: a word start never picks a person (#2975 round 2).
         NameCase("Sam Lee", listOf("Samantha Leeson"), null),
         NameCase("Ann Lee", listOf("Annabel Leeton"), null),
