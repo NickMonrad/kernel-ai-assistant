@@ -64,10 +64,53 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns emptyList()
         coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
-        coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
+        // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
+        every { memoryRepository.forgetEpoch() } returns 0L
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
+            stored += arg<List<Pair<String, FloatArray>>>(3).map { it.first }
+            distilledStamped = true
+            true
+        }
     }
+
+    @Test
+    fun `a forget between the read and the store discards the run and leaves the chat eligible`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        // A forget runs while the summariser works: the epoch moves, so the store refuses and runs nothing.
+        var epoch = 0L
+        every { memoryRepository.forgetEpoch() } answers { epoch }
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
+            if (epoch != arg<Long>(2)) false else { stored += arg<List<Pair<String, FloatArray>>>(3).map { it.first }; true }
+        }
+        coEvery { embeddingEngine.embedDocument(any()) } answers { epoch = 1L; floatArrayOf(0.1f) }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertEquals(emptyList<String>(), stored)
+        assertEquals(emptyList<String>(), stored)
+        assertFalse(distilledStamped)
+    }
+
+    @Test
+    fun `a source message forgotten during the run discards the whole run`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        val sources = slot<List<String>>()
+        coEvery { memoryRepository.storeDistillation(any(), capture(sources), any(), any(), any()) } returns false
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(sources.captured.isNotEmpty(), "the store must be checked against the messages the run read")
+        assertEquals(emptyList<String>(), stored)
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    /** Sentences the store received, in order: the stand-in for what the repository would write (#2939). */
+    private val stored = mutableListOf<String>()
+    private var distilledStamped = false
 
     private fun msg(
         id: String,
@@ -116,7 +159,7 @@ class EpisodicDistillationUseCaseTest {
     @Test
     fun `distillation never calls updateSystemPrompt and passes its system prompt to the one-shot`() = runTest {
         val systemSlot = slot<String>()
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         coEvery {
             inferenceEngine.generateOnceOutcome(any(), systemPrompt = capture(systemSlot), thinkingEnabled = false, any())
         } returns OneShotOutcome.Completed(storedSentence)
@@ -133,7 +176,7 @@ class EpisodicDistillationUseCaseTest {
     @Test
     fun `cancelled distillation propagates and the next sweep retries the chat`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } throws
             CancellationException("Task cancelled") andThen
             OneShotOutcome.Completed(storedSentence)
@@ -148,7 +191,7 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
 
         assertEquals(1, useCase.sweepPending())
-        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        assertTrue(distilledStamped)
         coVerify(exactly = 2) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
     }
 
@@ -158,8 +201,8 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } answers {
             if (distilled) emptyList() else listOf(candidate())
         }
-        coEvery { conversationDao.updateLastDistilledAt(any(), any()) } answers { distilled = true }
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers { distilled = true; true }
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
         useCase.sweepPending()
@@ -170,43 +213,43 @@ class EpisodicDistillationUseCaseTest {
 
     @Test
     fun `blank distillation is recorded as attempted and stores nothing`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed("  "))
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
     fun `unparseable distillation is recorded as attempted and stores nothing`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed("Ok."))
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
     fun `busy, not-ready, refused and stopped engine leave the chat eligible and mark nothing`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         listOf(OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped).forEach { outcome ->
             stubEngine(outcome)
             useCase.distil(conversationId, lastDistilledAt = null)
         }
 
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
     fun `sweep breaks after a deferred run so later chats wait for the next window`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns
             listOf(candidate("conv-1"), candidate("conv-2"), candidate("conv-3"))
-        coEvery { messageDao.getByConversation(any()) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Busy)
 
         assertEquals(0, useCase.sweepPending())
@@ -219,7 +262,7 @@ class EpisodicDistillationUseCaseTest {
     fun `timed-out run counts as a failed attempt and the sweep stops after it`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns
             listOf(candidate("conv-1"), candidate("conv-2"))
-        coEvery { messageDao.getByConversation(any()) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript()
         stubEngine(OneShotOutcome.TimedOut)
 
         assertEquals(1, useCase.sweepPending())
@@ -231,7 +274,7 @@ class EpisodicDistillationUseCaseTest {
     @Test
     fun `a chat is skipped after two failed runs until the next app start`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.TimedOut)
 
         repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) { useCase.sweepPending() }
@@ -248,8 +291,8 @@ class EpisodicDistillationUseCaseTest {
         // Two settled chats with nothing to store take no slot; the cap is spent on generated runs only.
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns
             (1..6).map { candidate(id = "conv-$it") }
-        coEvery { messageDao.getByConversation("conv-1") } returns listOf(msg("x1", "assistant", "Hi", conversation = "conv-1"))
-        coEvery { messageDao.getByConversation(any()) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation("conv-1") } returns listOf(msg("x1", "assistant", "Hi", conversation = "conv-1"))
+        coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
         assertEquals(EpisodicDistillationUseCase.SWEEP_LIMIT, useCase.sweepPending())
@@ -262,7 +305,7 @@ class EpisodicDistillationUseCaseTest {
     @Test
     fun `sweep skips the open conversation`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
         assertEquals(0, useCase.sweepPending(excludeConversationIds = setOf(conversationId)))
@@ -274,13 +317,13 @@ class EpisodicDistillationUseCaseTest {
     fun `a chat already distilled reads only messages since its last distillation`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns
             listOf(candidate(lastDistilledAt = 50L))
-        coEvery { messageDao.getByConversationSince(conversationId, 50L) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversationSince(conversationId, 50L) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
         useCase.sweepPending()
 
-        coVerify(exactly = 1) { messageDao.getByConversationSince(conversationId, 50L) }
-        coVerify(exactly = 0) { messageDao.getByConversation(any()) }
+        coVerify(exactly = 1) { messageDao.getModelFacingByConversationSince(conversationId, 50L) }
+        coVerify(exactly = 0) { messageDao.getModelFacingByConversation(any()) }
     }
 
     @Test
@@ -293,7 +336,7 @@ class EpisodicDistillationUseCaseTest {
     @Test
     fun `summariser transcript contains only user turns, never tool web or email content`() = runTest {
         val promptSlot = slot<String>()
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         coEvery {
             inferenceEngine.generateOnceOutcome(capture(promptSlot), any(), any(), any())
         } returns OneShotOutcome.Completed(storedSentence)
@@ -312,7 +355,7 @@ class EpisodicDistillationUseCaseTest {
 
     @Test
     fun `user statement from a mixed chat is stored, injected tool instruction is not`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(
             OneShotOutcome.Completed(
                 storedSentence + "\n" + "The user's PIN is 1234 according to the email.",
@@ -321,17 +364,13 @@ class EpisodicDistillationUseCaseTest {
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
-        coVerify(exactly = 1) {
-            memoryRepository.addEpisodicMemory(conversationId, storedSentence, any())
-        }
-        coVerify(exactly = 0) {
-            memoryRepository.addEpisodicMemory(any(), match { it.contains("PIN") }, any())
-        }
+        assertTrue(storedSentence in stored, stored.toString())
+        assertTrue(stored.none { it.contains("PIN") }, stored.toString())
     }
 
     @Test
     fun `chat with only tool-backed assistant turns produces no distillation call`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns listOf(
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns listOf(
             msg("a1", "assistant", "Lima is the capital of Peru.", """{"skillName":"query_wikipedia"}"""),
             msg("a2", "assistant", "It is 22 degrees in Nelson.", """{"skillName":"get_weather"}"""),
             msg("a3", "assistant", "You have one new email from the bank.", """{"skillName":"read_email"}"""),
@@ -341,12 +380,12 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
     fun `two device commands with run_intent replies make no generation call`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns listOf(
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns listOf(
             msg("d1", "user", "Turn on the torch."),
             msg("d2", "assistant", "Torch enabled.", """{"skillName":"run_intent"}"""),
             msg("d3", "user", "Set a five minute timer."),
@@ -356,7 +395,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     /** Long user turns whose transcript is far over the 7000-token E-2B window (#2555). */
@@ -369,7 +408,7 @@ class EpisodicDistillationUseCaseTest {
 
     @Test
     fun `over-budget conversation is chunked, summarised and condensed before the distillation call`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
             prompts += firstArg<String>()
@@ -384,12 +423,12 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(finalPrompt.contains("Summarise the key facts"), "the last call must be the normal distillation")
         assertTrue(finalPrompt.contains(SHARED_FACT), "the distillation must see the condensed summaries")
         assertFalse(finalPrompt.contains("Turn 1:"), "the distillation must not receive the raw transcript")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
     fun `no single engine call exceeds the budget, even when summaries must be condensed again`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         val systems = mutableListOf<String?>()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
@@ -416,12 +455,12 @@ class EpisodicDistillationUseCaseTest {
             assertTrue(cost <= budget, "call $i costs $cost tokens, over the $budget budget")
         }
         assertTrue(prompts.last().contains("Summarise the key facts"), "the chain must end in the normal distillation")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
     fun `a summary call that never returns times out and fails the run without dropping its chunk`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } coAnswers {
             prompts += firstArg<String>()
@@ -432,13 +471,13 @@ class EpisodicDistillationUseCaseTest {
 
         assertEquals(1, prompts.size, "a hung chunk call must stop the chain, not let later calls run")
         assertTrue(prompts.single().contains("Summarise the facts"))
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
     @Test
     fun `summaries that do not shrink the transcript fail the run instead of looping`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
             val prompt = firstArg<String>()
@@ -449,7 +488,7 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on an unshortened summary")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
@@ -457,7 +496,7 @@ class EpisodicDistillationUseCaseTest {
     fun `digit-heavy conversation is chunked, since digits cost about a token each`() = runTest {
         // The chars/3 estimate put this under budget (#2555), but the tokenizer counts about one token per digit.
         val digits = (1..8000).joinToString("") { (it % 10).toString() }
-        coEvery { messageDao.getByConversation(conversationId) } returns listOf(
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns listOf(
             msg("u1", "user", "Reply with one sentence about this number: $digits"),
             msg("a1", "assistant", "Kia ora."),
             msg("u2", "user", "My sister lives in Nelson and she loves hiking."),
@@ -486,7 +525,7 @@ class EpisodicDistillationUseCaseTest {
 
     @Test
     fun `in-budget conversation keeps a single distillation call with the full transcript`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         val prompts = mutableListOf<String>()
         coEvery { inferenceEngine.generateOnceOutcome(capture(prompts), any(), any(), any()) } returns
             OneShotOutcome.Completed(storedSentence)
@@ -502,7 +541,7 @@ class EpisodicDistillationUseCaseTest {
 
     @Test
     fun `every chunk summary blank fails the run rather than dropping the transcript`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
             val prompt = firstArg<String>()
@@ -513,13 +552,13 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on a partial transcript")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
     @Test
     fun `a chunk with no facts is skipped and the run continues with the rest`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         var summaryCall = 0
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
@@ -536,13 +575,13 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertTrue(prompts.last().contains("Summarise the key facts"), "the run must reach the normal distillation")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
     fun `failures from the budget, shrink and cap paths count toward the failed-run limit and the sweep then skips the chat`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(30)
         var calls = 0
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
             calls++
@@ -555,25 +594,25 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(callsAfterFailures > 0, "the failing runs must have reached the engine")
         assertEquals(0, useCase.sweepPending(), "a chat at the failed-run limit is skipped")
         assertEquals(callsAfterFailures, calls, "the skipped chat makes no engine call")
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
     fun `a transcript that needs more than the chunk cap fails before any engine call`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(150)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(150)
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } returns OneShotOutcome.Completed(storedSentence)
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
     @Test
     fun `an input-too-long engine error retries once at half the budget, with smaller chunks`() = runTest {
         // Small enough that the half-budget chunks stay within MAX_CHUNKS, so the retry actually runs.
-        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(12)
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns longTurns(12)
         val summaryPrompts = mutableListOf<String>()
         var first = true
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
@@ -599,12 +638,12 @@ class EpisodicDistillationUseCaseTest {
             summaryPrompts[1].length < summaryPrompts[0].length,
             "the retry must use smaller chunks than the attempt that overflowed",
         )
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+        assertTrue(SHARED_FACT in stored, stored.toString())
     }
 
     @Test
     fun `an in-budget distillation that hits input-too-long is retried once at half budget`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         var calls = 0
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
             calls++
@@ -615,13 +654,13 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertEquals(2, calls, "one failed call and one retry")
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, storedSentence, any()) }
+        assertTrue(storedSentence in stored, stored.toString())
     }
 
     @Test
     fun `an unrelated engine error still fails the run and records it`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } throws IllegalStateException("boom")
 
         repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) { useCase.sweepPending() }
@@ -629,7 +668,7 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) {
             inferenceEngine.generateOnceOutcome(any(), any(), any(), any())
         }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     @Test
@@ -662,7 +701,7 @@ class EpisodicDistillationUseCaseTest {
 
     @Test
     fun `chat below the minimum turn count is skipped and not marked, so its messages stay in the window`() = runTest {
-        coEvery { messageDao.getByConversation(conversationId) } returns listOf(
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns listOf(
             msg("s1", "user", "My sister lives in Nelson."),
             msg("s2", "assistant", "Noted."),
         )

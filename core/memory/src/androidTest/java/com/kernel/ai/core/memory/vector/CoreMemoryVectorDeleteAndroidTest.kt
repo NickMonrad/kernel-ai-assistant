@@ -60,6 +60,9 @@ class CoreMemoryVectorDeleteAndroidTest {
             database.kiwiMemoryDao(),
             migration,
             store,
+            database,
+            database.messageDao(),
+            database.messageEmbeddingDao(),
         )
     }
 

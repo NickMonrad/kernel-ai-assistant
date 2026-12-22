@@ -1,11 +1,13 @@
 package com.kernel.ai.core.memory
 
+import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
+import com.kernel.ai.core.memory.dao.MessageMarker
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.rag.RagRepository
@@ -65,10 +67,16 @@ class RagSameChatRetrievalTest {
         coEvery { embeddingDao.getRowIdForMessage(any()) } answers {
             entities.firstOrNull { it.messageId == firstArg<String>() }?.rowId
         }
-        coEvery { embeddingDao.insert(any()) } answers {
-            val row = entities.size + 1L
-            entities.add(firstArg<MessageEmbeddingEntity>().copy(rowId = row))
-            row
+        // The guarded insert (#2939): a message marked as forgotten gets no row.
+        coEvery { embeddingDao.insertIfModelFacing(any()) } answers {
+            val entity = firstArg<MessageEmbeddingEntity>()
+            if (messages[entity.messageId]?.forgetState != null) {
+                null
+            } else {
+                val row = entities.size + 1L
+                entities.add(entity.copy(rowId = row))
+                row
+            }
         }
         coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } answers {
             val rowIds = firstArg<List<Long>>().toSet()
@@ -78,8 +86,16 @@ class RagSameChatRetrievalTest {
         coEvery { embeddingDao.getForConversation(any()) } answers {
             entities.filter { it.conversationId == firstArg<String>() }
         }
-        coEvery { messageDao.getByIds(any()) } answers {
-            firstArg<List<String>>().mapNotNull { messages[it] }
+        coEvery { embeddingDao.messageForgetStateById(any()) } answers {
+            messages[firstArg<String>()]?.forgetState ?: ""
+        }
+        coEvery { messageDao.getModelFacingByIds(any()) } answers {
+            firstArg<List<String>>().mapNotNull { messages[it] }.filter { it.forgetState == null }
+        }
+        coEvery { messageDao.chatMarkers(any()) } answers {
+            messages.values.filter { it.conversationId == firstArg<String>() }
+                .sortedBy { it.timestamp }
+                .map { MessageMarker(it.id, it.role, it.forgetState) }
         }
         coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns emptyList()
         rag = RagRepository(
@@ -95,16 +111,25 @@ class RagSameChatRetrievalTest {
     }
 
     /** Index one message. [angle] is its angle from the query: small means close, so it ranks high. */
-    private suspend fun seed(messageId: String, conversationId: String, content: String, angle: Double) {
+    private suspend fun seed(
+        messageId: String,
+        conversationId: String,
+        content: String,
+        angle: Double,
+        forgetState: String? = null,
+        timestamp: Long = messages.size.toLong(),
+        role: String = "user",
+    ) {
         val vector = floatArrayOf(cos(angle).toFloat(), (sin(angle) * 0.6).toFloat(), (sin(angle) * 0.8).toFloat())
         vectorByContent[content] = vector
         messages[messageId] = MessageEntity(
             id = messageId,
             conversationId = conversationId,
-            role = "user",
+            role = role,
             content = content,
             thinkingText = null,
-            timestamp = messages.size.toLong(),
+            timestamp = timestamp,
+            forgetState = forgetState,
         )
         rag.indexMessage(messageId, conversationId, content)
     }
@@ -169,6 +194,89 @@ class RagSameChatRetrievalTest {
         assertTrue(result.contains("[Message History"), "history got no budget share:\n$result")
         assertTrue(result.contains("I told you my dog is called Biscuit"))
     }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 40, 200])
+    fun `a chat with one indexed message is found, the single candidate case (B1)`(chats: Int) = runTest {
+        seedCompetingChats(chats)
+        seedThisChatFact()
+
+        val result = rag.getRelevantContext("what is my dog called", conversationId = "this-chat", maxTokens = 1000)
+
+        assertTrue(result.contains("I told you my dog is called Biscuit"), "single candidate lost with $chats other chats:\n$result")
+    }
+
+    @Test
+    fun `the unmarked reply of a forgotten exchange does not return the fact (#2939)`() = runTest {
+        seedCompetingChats(40)
+        val forgottenAt = messages.size.toLong()
+        seed("q-forgotten", "this-chat", "Where do I live?", angle = 0.5, forgetState = "forgotten", timestamp = forgottenAt)
+        seed("a-reply", "this-chat", "You live in Otahuhu in Auckland", angle = 0.3, role = "assistant", timestamp = forgottenAt + 1)
+
+        val result = rag.getRelevantContext("where do I live", conversationId = "this-chat", maxTokens = 1000)
+
+        assertFalse(result.contains("Otahuhu"), "the reply of a forgotten exchange came back:\n$result")
+    }
+
+    @Test
+    fun `a marked message that still has an embedding row is not injected (#2939)`() = runTest {
+        seedThisChatFact()
+        // Indexed before it was marked, so its row is still there.
+        messages["fact"] = messages.getValue("fact").copy(forgetState = "command")
+
+        val result = rag.getRelevantContext("what is my dog called", conversationId = "this-chat", maxTokens = 1000)
+
+        assertFalse(result.contains("Biscuit"), "a marked message was injected:\n$result")
+    }
+
+    @Test
+    fun `a long hit is shortened to fit a 350 budget instead of dropped (B4)`() = runTest {
+        val long = "I told you my dog is called Biscuit and " + "she likes long walks by the sea. ".repeat(9)
+        seed("fact", "this-chat", long, angle = 0.45)
+
+        val result = rag.getRelevantContext("what is my dog called", conversationId = "this-chat", maxTokens = 350)
+
+        assertTrue(result.contains("[Message History"), "history share was lost at 350:\n$result")
+        assertTrue(result.contains("I told you my dog is called Biscuit"), "shortened hit missing:\n$result")
+    }
+
+    @Test
+    fun `a 300-character hit is kept whole at the 4,096 window (B4)`() = runTest {
+        val long = "I told you my dog is called Biscuit and " + "she likes long walks by the sea. ".repeat(7)
+        val kept = long.take(300)
+        seed("fact", "this-chat", long, angle = 0.45)
+
+        val result = rag.getRelevantContext(
+            "what is my dog called",
+            conversationId = "this-chat",
+            maxTokens = ContextWindowManager.episodicBudget(4096),
+        )
+
+        assertTrue(result.contains("User: $kept"), "full hit missing at 4,096:\n$result")
+    }
+
+    @Test
+    fun `unused history share goes to core memories (B4)`() = runTest {
+        seed("fact", "this-chat", "I told you my dog is called Biscuit", angle = 0.45)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns List(6) { i ->
+            MemorySearchResult(id = "core-$i", content = "core fact $i ".repeat(25), source = "core", score = 0.9f)
+        }
+
+        val result = rag.getRelevantContext("what is my dog called", conversationId = "this-chat", maxTokens = 350)
+
+        val coreCount = Regex("core fact \\d").findAll(result).count()
+        assertTrue(coreCount >= 2, "a short history hit should leave core two lines, got $coreCount:\n$result")
+    }
+
+    @Test
+    fun `history lines are injected in time order, so a correction follows the old statement (B4)`() = runTest {
+        seed("old", "this-chat", "Note: my dog is called Rex", angle = 0.3, timestamp = 1L)
+        seed("fix", "this-chat", "Correction: my dog is called Biscuit", angle = 0.4, timestamp = 2L)
+
+        val result = rag.getRelevantContext("what is my dog called", conversationId = "this-chat", maxTokens = 1000)
+
+        assertTrue(result.indexOf("Rex") in 0 until result.indexOf("Biscuit"), "correction must come after the old statement:\n$result")
+    }
 }
 
 /** Brute-force cosine index over every chat, like the sqlite-vec table. Vectors are unit length. */
@@ -190,8 +298,10 @@ private class FakeVectorStore : VectorStore {
             .sortedBy { it.distance }
             .take(k)
 
+    // The trap (#2875): SQLite plans `rowid IN (?)` as `rowid = ?`, and vec0 returns nothing for that in a KNN query. The
+    // repository passes a single candidate twice, so a lost workaround shows up here.
     override fun searchInRowIds(tableName: String, query: FloatArray, k: Int, rowIds: List<Long>): List<VectorSearchResult> =
-        vectors.filterKeys { it in rowIds.toSet() }
+        if (rowIds.size == 1) emptyList() else vectors.filterKeys { it in rowIds.toSet() }
             .map { (rowId, v) -> VectorSearchResult(rowId, distance(query, v)) }
             .sortedBy { it.distance }
             .take(k)

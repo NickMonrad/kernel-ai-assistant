@@ -715,7 +715,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), any()) }
         coVerify(exactly = 0) { conversationRepository.renameConversation(any(), any()) }
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), any(), any(), any(), any())
+            conversationRepository.addMessage(any(), any(), any(), any(), any(), any())
         }
 
         val safeSystemPrompt = systemPrompts.last()
@@ -730,7 +730,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         assertTrue(chatText.contains("12:00"))
         viewModelStore.clear()
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), any(), any(), any(), any())
+            conversationRepository.addMessage(any(), any(), any(), any(), any(), any())
         }
         coVerify(exactly = 0) { mealPlanSessionRepository.hasAnySessionForConversation(any()) }
         coVerify(exactly = 0) { episodicDistillationUseCase.distil(any(), any()) }

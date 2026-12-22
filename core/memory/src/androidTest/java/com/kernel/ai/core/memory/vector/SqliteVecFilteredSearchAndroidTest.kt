@@ -65,6 +65,27 @@ class SqliteVecFilteredSearchAndroidTest {
         }
     }
 
+    /**
+     * B1: one candidate. SQLite plans `rowid IN (?)` as `rowid = ?`, which vec0 ignores in a KNN plan, so the search used to
+     * return nothing. Rows outside the set are nearer the query, so a lost filter would return them instead.
+     */
+    @Test
+    fun `a single candidate row is returned even when other rows are nearer`() {
+        val store = SqliteVecStore(ApplicationProvider.getApplicationContext<Context>())
+        val table = "filtered_one_${UUID.randomUUID().toString().replace('-', '_')}"
+        try {
+            store.createTable(table, dimensions = dims)
+            val query = unit(1_000L)
+            // Rows 1..5 are nearer the query than row 6, the single candidate.
+            for (rowId in 1L..5L) store.upsert(table, rowId, query.copyOf().also { it[0] += 0.001f * rowId })
+            store.upsert(table, 6L, unit(6L))
+            val hits = store.searchInRowIds(table, query, k = 3, rowIds = listOf(6L))
+            assertEquals(listOf(6L), hits.map { it.rowId })
+        } finally {
+            store.dropTable(table)
+        }
+    }
+
     /** A deterministic unit vector for [seed], spread over [dims] dimensions. */
     private fun unit(seed: Long): FloatArray {
         val raw = FloatArray(dims) { i -> (((seed * 31 + i * 17) % 97) - 48).toFloat() + 0.5f * i }

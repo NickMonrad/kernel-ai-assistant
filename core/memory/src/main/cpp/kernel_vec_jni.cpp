@@ -251,9 +251,12 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_searchInRowIds(
     jfloat* queryFloats = env->GetFloatArrayElements(jquery, nullptr);
     jlong* ids = env->GetLongArrayElements(jrowIds, nullptr);
 
+    // SQLite rewrites `rowid IN (?)` with one item into `rowid = ?`, and vec0 ignores an equality on rowid in a KNN
+    // plan. So a single candidate is bound twice: the list keeps its IN form (#2875). The extra bind has the same value.
+    const jsize nBound = nIds < 2 ? 2 : nIds;
     std::string sql = std::string("SELECT rowid, distance FROM ") + table
         + " WHERE embedding MATCH ? AND k = ? AND rowid IN (?";
-    for (jsize i = 1; i < nIds; i++) {
+    for (jsize i = 1; i < nBound; i++) {
         sql += ",?";
     }
     sql += ")";
@@ -266,13 +269,17 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_searchInRowIds(
     } else {
         sqlite3_bind_blob(stmt, 1, queryFloats, dims * sizeof(float), SQLITE_STATIC);
         sqlite3_bind_int(stmt, 2, k);
-        for (jsize i = 0; i < nIds; i++) {
-            sqlite3_bind_int64(stmt, 3 + i, static_cast<sqlite3_int64>(ids[i]));
+        for (jsize i = 0; i < nBound; i++) {
+            sqlite3_bind_int64(stmt, 3 + i, static_cast<sqlite3_int64>(ids[i < nIds ? i : 0]));
         }
         std::vector<double> rows;
-        while (sqlite3_step(stmt) == SQLITE_ROW && static_cast<int>(rows.size() / 2) < k) {
+        int stepRc = SQLITE_DONE;
+        while ((stepRc = sqlite3_step(stmt)) == SQLITE_ROW && static_cast<int>(rows.size() / 2) < k) {
             rows.push_back(static_cast<double>(sqlite3_column_int64(stmt, 0)));
             rows.push_back(sqlite3_column_double(stmt, 1));
+        }
+        if (stepRc != SQLITE_ROW && stepRc != SQLITE_DONE) {
+            LOGE("filtered search step failed for '%s': rc=%d %s", table, stepRc, sqlite3_errmsg(db));
         }
         sqlite3_finalize(stmt);
 

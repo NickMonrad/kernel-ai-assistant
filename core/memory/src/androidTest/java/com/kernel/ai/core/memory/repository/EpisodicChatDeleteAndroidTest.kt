@@ -67,6 +67,9 @@ class EpisodicChatDeleteAndroidTest {
             database.kiwiMemoryDao(),
             migration,
             store,
+            database,
+            database.messageDao(),
+            database.messageEmbeddingDao(),
         )
         conversations = ConversationRepository(
             database,

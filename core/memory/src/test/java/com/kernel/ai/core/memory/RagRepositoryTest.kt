@@ -52,6 +52,7 @@ class RagRepositoryTest {
     fun setUp() {
         every { jandalPersona.currentPersonaMode } returns PersonaMode.HALF
         coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { messageDao.chatMarkers(any()) } returns emptyList()
         ragRepository = RagRepository(
             embeddingEngine = embeddingEngine,
             vectorStore = vectorStore,
@@ -73,7 +74,8 @@ class RagRepositoryTest {
         coEvery { embeddingDao.getRowIdForMessage(any()) } returns null
         coEvery { embeddingEngine.embedDocument(any()) } returns vector
         every { vectorStore.createTable(any(), any()) } just Runs
-        coEvery { embeddingDao.insert(any()) } returns 1L
+        coEvery { embeddingDao.insertIfModelFacing(any()) } returns 1L
+        coEvery { embeddingDao.messageForgetStateById(any()) } returns ""
         every { vectorStore.upsert(any(), any(), any()) } just Runs
 
         ragRepository.indexMessage("prime-msg", "prime-conv", "priming content")
@@ -226,7 +228,7 @@ class RagRepositoryTest {
         every { vectorStore.searchInRowIds(any(), any(), any(), any()) } returns listOf(VectorSearchResult(rowId = 1L, distance = 0.1f))
         coEvery { embeddingDao.getForConversation(any()) } returns listOf(embeddingEntity)
         coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } returns listOf(embeddingEntity)
-        coEvery { messageDao.getByIds(any()) } returns listOf(messageEntity)
+        coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(messageEntity)
 
         val result = ragRepository.getRelevantContext("tell me about preferences", conversationId = "conv-1")
 
@@ -289,22 +291,22 @@ class RagRepositoryTest {
                 VectorSearchResult(rowId = 40L, distance = 0.20f),
             )
             coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } returns listOf(thisChat[0], thisChat[2])
-            coEvery { messageDao.getByIds(any()) } returns listOf(
+            coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(
                 MessageEntity(id = "msg-a", conversationId = "conv-1", role = "user", content = "Short note about the shed.",
                     thinkingText = null, timestamp = 1L),
                 MessageEntity(id = "msg-c", conversationId = "conv-1", role = "assistant", content = "Long SECRETBODY " + "x".repeat(400),
                     thinkingText = null, timestamp = 2L),
             )
-            // Budget: this chat keeps 40% of the ~150 left after framing (#2875). Core and distilled lines use the other 60%
-            // and their leftover goes back to history. The short line fits that share and the long one does not.
+            // Budget: this chat keeps its share of the ~150 left after framing (#2875). The long hit is shortened to fit
+            // what is left of it, so both hits are injected (B4).
             ragRepository.getRelevantContext("shed", conversationId = "conv-1", maxTokens = 200)
 
             val logged = mutableListOf<String>()
             verify { Log.d("RagRepository", capture(logged)) }
             val traces = logged.last { it.startsWith("rag_trace ") }
             assertEquals(
-                "rag_trace status=ok core=1 cultural=1 distilled=1 distilled_other_chats=1 messages=1 within_distance=2 " +
-                    "raw_message_hits=3 after_chat_filter=2 budget_dropped=1 injected_message_ids=msg-a",
+                "rag_trace status=ok core=1 cultural=1 distilled=1 distilled_other_chats=1 messages=2 within_distance=2 " +
+                    "raw_message_hits=3 after_chat_filter=2 budget_dropped=0 injected_message_ids=msg-a,msg-c",
                 traces,
             )
             assertFalse(traces.contains("SECRETBODY"))
@@ -366,7 +368,7 @@ class RagRepositoryTest {
             thinkingText = null,
             timestamp = System.currentTimeMillis(),
         )
-        coEvery { messageDao.getByIds(any()) } returns listOf(conv1Message)
+        coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(conv1Message)
 
         val result = ragRepository.getRelevantContext("some query", conversationId = "conv-1")
 
@@ -399,7 +401,7 @@ class RagRepositoryTest {
         every { vectorStore.searchInRowIds(any(), any(), any(), any()) } returns listOf(VectorSearchResult(rowId = 2L, distance = 0.15f))
         coEvery { embeddingDao.getForConversation(any()) } returns listOf(embeddingEntity)
         coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } returns listOf(embeddingEntity)
-        coEvery { messageDao.getByIds(any()) } returns listOf(messageEntity)
+        coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(messageEntity)
 
         // Must not throw
         val result = ragRepository.getRelevantContext("what did the user say earlier", conversationId = "conv-2")

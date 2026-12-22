@@ -70,6 +70,8 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
+import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -216,6 +218,8 @@ internal const val THERMAL_DRAIN_WAIT_MS = 15_000L
 /** Shown when heat ends a reply (#2324). */
 internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal has paused. Try again when it cools down."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
+/** #2939: the forget intents. Their replies are forget commands, and a confirm refreshes the chat's forget state. */
+private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory")
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
@@ -335,6 +339,8 @@ class ChatViewModel @Inject constructor(
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
     private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
 ) : ViewModel() {
+    /** The repository's forget-mark version when this screen last copied the marks (#2939). */
+    private var seenForgetMarkVersion: Long = conversationRepository.forgetMarkVersion()
     private enum class SubmitMode { Text, Voice }
 
     init {
@@ -448,8 +454,12 @@ class ChatViewModel @Inject constructor(
         if (forgetQuestion.intentName != "confirm_forget_memory" || !ForgetMemoryReplies.isNegation(text)) return false
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
-        val count = forgetQuestion.params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").count { it.isNotBlank() }
-        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(count), shouldIndex = false)
+        val memoryCount = forgetQuestion.params[ForgetMemoryPending.PARAM_MEMORY_COUNT]?.toIntOrNull() ?: 0
+        val keepId = appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(memoryCount), shouldIndex = false)
+        // #2939: a "no" is a forget-flow turn too, so it and its reply are commands. The stated fact stays unmarked.
+        val noId = forgetMemoryPending?.requestMessageId ?: forgetTurnUserMessageId(_messages.value)
+        conversationRepository.markForgetCommand(listOfNotNull(noId, keepId))
+        syncForgetStateInChat()
         return true
     }
 
@@ -674,6 +684,8 @@ class ChatViewModel @Inject constructor(
         navConversationId == null && !savedStateHandle.get<String>("initialQuery").isNullOrBlank()
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    /** The chat's messages as shown, for tests of the forget marks (#2939). */
+    internal val messagesSnapshot: List<ChatMessage> get() = _messages.value
     // Saved with the replacement so a restored composer and the ViewModel agree after process
     // death; otherwise the field would show restored text while sendMessage sees "" (#1747).
     private val _inputText = MutableStateFlow(savedStateHandle["inputText"] ?: "")
@@ -827,13 +839,34 @@ class ChatViewModel @Inject constructor(
      */
     private var liveWindowStartMessageId: String? = null
 
+    /**
+     * #2875 (B2): ids saved and indexed since the last rebuild. A saved reply can carry an id other than the one on screen,
+     * so the window also lists these ids by value, not only by position in [_messages].
+     */
+    private val liveWindowSavedIds = mutableSetOf<String>()
+
+    /** The RAG tokens the previous turn injected: the reset projection uses them, since this turn's RAG is not built yet (B3). */
+    private var lastRagTokenCost = 0
+
+    /** Starts a new live window at [messageId] (or at nothing, when the native conversation holds no history). */
+    private fun startLiveWindow(messageId: String?) {
+        liveWindowStartMessageId = messageId
+        liveWindowSavedIds.clear()
+    }
+
     /** The messages in the live window (#2875). If the window's first message is not in the chat, all messages count as live. */
     private fun liveWindowMessageIds(): Set<String> {
         val all = _messages.value
         val start = liveWindowStartMessageId
         val from = if (start == null) -1 else all.indexOfFirst { it.id == start }
         val live = if (from < 0) all else all.drop(from)
-        return live.mapTo(HashSet()) { it.id }
+        return live.mapTo(HashSet()) { it.id } + liveWindowSavedIds
+    }
+
+    /** Indexes a saved message for RAG and records it as live (#2875, B2). */
+    private suspend fun indexForRag(messageId: String, convId: String, text: String) {
+        liveWindowSavedIds += messageId
+        ragRepository.indexMessage(messageId, convId, text)
     }
 
     /** Leaves voice mode after a failed reply, so a failure does not leave voice capture running (N10, #2410). */
@@ -2000,7 +2033,7 @@ class ChatViewModel @Inject constructor(
         clearContextEstimates()
         turnsSinceReset = 0
         historyReplayReason = null
-        liveWindowStartMessageId = null
+        startLiveWindow(null)
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
         return try {
@@ -2109,6 +2142,7 @@ class ChatViewModel @Inject constructor(
                         toolCall = entity.toolCallJson?.let(::toolCallInfoFromJson),
                         // ADR 0023: the engine keeps a framed message's hand-off, saved at send time (#2668).
                         engineContent = entity.engineContent,
+                        forgetState = entity.forgetState,
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -2435,7 +2469,7 @@ class ChatViewModel @Inject constructor(
         spokenSummary: String? = null,
         speak: Boolean = true,
         persist: Boolean = true,
-    ) {
+    ): String? {
         val msgId = UUID.randomUUID().toString()
         val msg = ChatMessage(
             id = msgId,
@@ -2443,13 +2477,15 @@ class ChatViewModel @Inject constructor(
             content = content,
         )
         _messages.update { it + msg }
+        var savedId: String? = null
         if (persist) {
-            val savedId = conversationRepository.addMessage(convId, "assistant", content)
-            if (shouldIndex) ragRepository.indexMessage(savedId, convId, content)
+            savedId = conversationRepository.addMessage(convId, "assistant", content, messageId = msgId)
+            if (shouldIndex) indexForRag(savedId, convId, content)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
         }
+        return savedId
     }
 
     /**
@@ -2460,8 +2496,10 @@ class ChatViewModel @Inject constructor(
         setIntroPending(false)
         pendingVoiceReply = submitMode == SubmitMode.Voice
         val replyId = UUID.randomUUID().toString()
+        // Both rows are saved under the ids on screen, so a later forget mark reaches the same message (#2939).
+        val userUiId = UUID.randomUUID().toString()
         _messages.update {
-            it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text)
+            it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text)
         }
         _messages.update {
             it + ChatMessage(id = replyId, role = ChatMessage.Role.ASSISTANT, content = IntroChat.SAVING_PLACEHOLDER)
@@ -2471,7 +2509,7 @@ class ChatViewModel @Inject constructor(
             try {
                 // Back during the extraction must not lose the save, so the work runs outside this scope's cancellation.
                 outcome = withContext(NonCancellable) {
-                    conversationRepository.addMessage(convId, "user", text)
+                    conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
                     val result = if (IntroChat.isSkip(text)) {
                         IntroChat.SKIP_REPLY to false
                     } else {
@@ -2484,7 +2522,7 @@ class ChatViewModel @Inject constructor(
                         val message = if (ok) IntroChat.savedReply(userProfileRepository.getName()) else IntroChat.SAVE_FAILED_REPLY
                         message to ok
                     }
-                    conversationRepository.addMessage(convId, "assistant", result.first)
+                    conversationRepository.addMessage(convId, "assistant", result.first, messageId = replyId)
                     result
                 }
             } finally {
@@ -2619,13 +2657,55 @@ class ChatViewModel @Inject constructor(
             val savedId = conversationRepository.addMessage(
                 convId, "assistant", content,
                 toolCallJson = toolCall.toJsonString(),
+                messageId = msgId,
             )
-            if (shouldIndexToolCallResult(skillName)) ragRepository.indexMessage(savedId, convId, content)
+            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId)
+            if (shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
         }
     }
+
+    /**
+     * #2939: marks the forget-flow turn that just ran, whatever its outcome: the request (unless it has a real second
+     * statement, decided on the router's query), the reply, and for a confirm the yes or choice turn. The message that
+     * stated the fact is marked only when a forget runs, in the repository, so a "no" leaves the fact replayable.
+     */
+    private suspend fun recordForgetTurn(skillName: String, savedId: String?) {
+        val pending = forgetMemoryPending ?: return
+        val turnId = pending.requestMessageId
+        val ids = when (skillName) {
+            "forget_memory" -> listOfNotNull(savedId, turnId.takeIf { ForgetMemoryMatcher.isSingleClause(pending.lastQuery) })
+            "confirm_forget_memory" -> listOfNotNull(savedId, turnId)
+            else -> emptyList()
+        }
+        conversationRepository.markForgetCommand(ids)
+        if (skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN) {
+            syncForgetStateInChat()
+            requestHistoryReplay("forgotten")
+        }
+        syncForgetStateInChat()
+    }
+
+    /**
+     * True when any chat marked forget turns since this screen last copied them (#2939). A counter in the repository,
+     * so an ordinary send reads no messages.
+     */
+    private fun forgetMarksChangedSinceSync(): Boolean {
+        val version = conversationRepository.forgetMarkVersion()
+        if (version == seenForgetMarkVersion) return false
+        seenForgetMarkVersion = version
+        return true
+    }
+
+    /** #2939: copies the stored forget state onto the chat's messages. No history rebuild; see [recordForgetTurn]. */
+    private suspend fun syncForgetStateInChat() {
+        val convId = conversationId ?: return
+        val stored = conversationRepository.getMessagesOnce(convId).associate { it.id to it.forgetState }
+        _messages.update { list -> list.map { if (stored[it.id] == it.forgetState) it else it.copy(forgetState = stored[it.id]) } }
+    }
+
     /**
      * Re-executes a QIR call (weather or calendar) after its permission is granted. The user message was
      * already persisted by [sendMessage], so this path appends only the resulting assistant message.
@@ -3588,6 +3668,8 @@ class ChatViewModel @Inject constructor(
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
             var wasConversationReset = false
+            // Set by an independent-command reset: the live window then starts at this turn's message (#2875, B3).
+            var liveWindowRestartsAtTurn = false
             // Reset LiteRT conversation for independent commands (ADB test, widget, side-key)
             // to prevent stale KV-cache carryover between invocations (#1190).
             // Also clear all ViewModel-level mutable state that could leak:
@@ -3610,6 +3692,8 @@ class ChatViewModel @Inject constructor(
                 } else {
                     historyReplayReason = null
                 }
+                // The reset leaves the native conversation without history, so this turn's message starts the live window (B3).
+                liveWindowRestartsAtTurn = true
                 clearContextEstimates()
                 turnsSinceReset = 0
                 // A replay this turn rebuilds the conversation, so it is the reset. Otherwise a fresh
@@ -3660,7 +3744,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    conversationRepository.addMessage(convId, "assistant", message, thinking)
+                    conversationRepository.addMessage(convId, "assistant", message, thinking, messageId = assistantMsgId)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
@@ -3673,6 +3757,12 @@ class ChatViewModel @Inject constructor(
             try {
             _isPreparingResponse.value = true
             val userMsgId = UUID.randomUUID().toString()
+            if (liveWindowRestartsAtTurn) startLiveWindow(userMsgId)
+            // #2939: the forget matcher leaves this request out by id, and the forget marks apply to it.
+            forgetMemoryPending?.requestMessageId = userMsgId
+            // Marks made by another chat screen reach this chat's messages before its history is built (#2939).
+            // Only while a forget is in flight: an ordinary send must not read the chat's messages again.
+            if (forgetMarksChangedSinceSync()) syncForgetStateInChat()
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,
@@ -4680,46 +4770,13 @@ class ChatViewModel @Inject constructor(
             val preferImmediateContext =
                 !safeRunIntentTest && prefersImmediateConversationContext(turnGate?.handOffText ?: text) && priorMessages.isNotEmpty()
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
-            var effectiveRagContext: String
-            when {
-                isToolQuery -> {
-                    effectiveRagContext = ""
-                    effectiveRagTokenCost = 0
-                }
-                preferImmediateContext -> {
-                    // Short pronoun follow-ups normally skip RAG to stay anchored to the live
-                    // conversation. But a cultural/geographic follow-up ("what are they called in
-                    // New Zealand?") needs the NZ corpus, which the bare-pronoun query can't surface
-                    // on its own. Resolve the anaphor from the previous user turn and pull ONLY the
-                    // small cultural-context block so the prompt stays lean (#kumara recall).
-                    if (hasCulturalContextCue((turnGate?.handOffText ?: text)) && !previousUser.isNullOrBlank()) {
-                        val resolvedQuery = "${previousUser.take(120)} ${turnGate?.handOffText ?: text}"
-                        effectiveRagContext = ragRepository.getCulturalContext(query = resolvedQuery)
-                        effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
-                    } else {
-                        effectiveRagContext = ""
-                        effectiveRagTokenCost = 0
-                    }
-                }
-                else -> {
-                    effectiveRagContext = if (!personalAllowed) "" else ragRepository.getRelevantContext(
-                        query = (turnGate?.handOffText ?: text),
-                        conversationId = convId,
-                        maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
-                        excludeMessageIds = liveWindowMessageIds(),
-                    )
-                    if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
-                        val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
-                        if (nzMentions.isNotBlank()) {
-                            effectiveRagContext = listOf(effectiveRagContext, nzMentions)
-                                .filter { it.isNotBlank() }
-                                .joinToString("\n")
-                        }
-                    }
-                    effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
-                }
+            // #2875 (B3): the RAG block runs after any replay rebuild, so the replay sizing reserves the whole RAG budget
+            // instead of the real RAG text, which does not exist yet. The reset projection keeps the previous turn's RAG cost.
+            val ragReserveTokens = if (personalAllowed && !safeRunIntentTest) {
+                ContextWindowManager.episodicBudget(activeContextWindowSize)
+            } else {
+                0
             }
-
             // Proactive reset (#2409): project the native context after this turn's prompt so the reset fires
             // before the prefill overflows. Turns without a native count fall back to the app estimate.
             val replayTriggerTokens = ContextWindowManager.resetTriggerTokens(activeContextWindowSize)
@@ -4786,10 +4843,10 @@ class ChatViewModel @Inject constructor(
                 if (isToolQuery) {
                     // The prompt the pre-send gate sends this turn, plus the load_skill envelope the turn reserves (#2410, F2).
                     contextWindowManager.estimateTokens(
-                        composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules),
+                        composePrompt("", anaphoraContext, includeToolUseRules, includeToolUseRules),
                     ) + ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS
                 } else {
-                    contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) + effectiveRagTokenCost
+                    contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) + lastRagTokenCost
                 },
             )
             // Plain turns reset when the projection passes the 0.75 trigger or would not fit with the reply reserve.
@@ -4816,7 +4873,7 @@ class ChatViewModel @Inject constructor(
             // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
             val currentPromptTokens = contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) +
                 contextWindowManager.conservativeTokenEstimate(anaphoraContext) +
-                contextWindowManager.conservativeTokenEstimate(effectiveRagContext) +
+                ragReserveTokens +
                 toolPromptTokens
 
             if (safeRunIntentTest) {
@@ -4883,10 +4940,12 @@ class ChatViewModel @Inject constructor(
                 val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens), conservative = true)
                 // #2875: the live window starts at the first replayed turn's user message (the last `selected.size` user
                 // messages), or at this turn's message when nothing is replayed.
-                liveWindowStartMessageId = allMessages
-                    .filter { it.role == ChatMessage.Role.USER }
-                    .takeLast(selected.size)
-                    .firstOrNull()?.id ?: userMsgId
+                startLiveWindow(
+                    allMessages
+                        .filter { it.role == ChatMessage.Role.USER }
+                        .takeLast(selected.size)
+                        .firstOrNull()?.id ?: userMsgId,
+                )
                 Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
@@ -5004,8 +5063,52 @@ class ChatViewModel @Inject constructor(
                     shouldMeasureToolDeclarations = true
                     estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPromptForPrefill)
                 }
-                estimatedTokensUsed += effectiveRagTokenCost
             }
+
+            // The RAG block runs here, after the replay decision, so its history section sees the live window the rebuild
+            // just set (#2875, B3).
+            var effectiveRagContext: String
+            when {
+                isToolQuery -> {
+                    effectiveRagContext = ""
+                    effectiveRagTokenCost = 0
+                }
+                preferImmediateContext -> {
+                    // Short pronoun follow-ups normally skip RAG to stay anchored to the live
+                    // conversation. But a cultural/geographic follow-up ("what are they called in
+                    // New Zealand?") needs the NZ corpus, which the bare-pronoun query can't surface
+                    // on its own. Resolve the anaphor from the previous user turn and pull ONLY the
+                    // small cultural-context block so the prompt stays lean (#kumara recall).
+                    if (hasCulturalContextCue((turnGate?.handOffText ?: text)) && !previousUser.isNullOrBlank()) {
+                        val resolvedQuery = "${previousUser.take(120)} ${turnGate?.handOffText ?: text}"
+                        effectiveRagContext = ragRepository.getCulturalContext(query = resolvedQuery)
+                        effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
+                    } else {
+                        effectiveRagContext = ""
+                        effectiveRagTokenCost = 0
+                    }
+                }
+                else -> {
+                    effectiveRagContext = if (!personalAllowed) "" else ragRepository.getRelevantContext(
+                        query = (turnGate?.handOffText ?: text),
+                        conversationId = convId,
+                        maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
+                        excludeMessageIds = liveWindowMessageIds(),
+                    )
+                    if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
+                        val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
+                        if (nzMentions.isNotBlank()) {
+                            effectiveRagContext = listOf(effectiveRagContext, nzMentions)
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n")
+                        }
+                    }
+                    effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
+                }
+            }
+
+            estimatedTokensUsed += effectiveRagTokenCost
+            lastRagTokenCost = effectiveRagTokenCost
 
             recordConversationEpoch()
 
@@ -5535,12 +5638,12 @@ class ChatViewModel @Inject constructor(
                                         }
                                     }
                                     if (!safeRunIntentTest) {
-                                        conversationRepository.addMessage(convId, "assistant", fallback, thinking)
+                                        conversationRepository.addMessage(convId, "assistant", fallback, thinking, messageId = assistantMsgId)
                                     }
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
+                                        indexForRag(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
                                     finalizeVoicePlaybackForResponse(spokenFallback)
                                     // Clear streaming tracking — mirrors the normal Complete path.
@@ -5724,6 +5827,7 @@ class ChatViewModel @Inject constructor(
                                         convId, "assistant", resultContent,
                                         thinkingText = thinking,
                                         toolCallJson = toolCall.toJsonString(),
+                                        messageId = assistantMsgId,
                                     )
                                 }
                                 if (savedId != null) {
@@ -5741,7 +5845,7 @@ class ChatViewModel @Inject constructor(
                                 // Only index knowledge results (e.g. Wikipedia) — not device
                                 // actions, weather, or system info which are ephemeral (#614).
                                 if (savedId != null && !resultClaimReplaced && shouldIndexToolCallResult(toolCall.skillName)) {
-                                    ragRepository.indexMessage(savedId, convId, resultContent)
+                                    indexForRag(savedId, convId, resultContent)
                                 } else {
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
@@ -5881,7 +5985,7 @@ class ChatViewModel @Inject constructor(
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    conversationRepository.addMessage(convId, "assistant", displayContent, thinking)
+                                    conversationRepository.addMessage(convId, "assistant", displayContent, thinking, messageId = assistantMsgId)
                                 }
                                 // Don't index hallucination error messages — they're noise (#614).
                                 // Don't index LLM wrappers around device actions — stale device state
@@ -5896,9 +6000,9 @@ class ChatViewModel @Inject constructor(
                                     !isLoadSkillAbortProbeFollowUp
                                 ) {
                                     if (savedUserMsgId.isNotBlank()) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
+                                        indexForRag(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
-                                    ragRepository.indexMessage(savedAssistantMsgId, convId, displayContent)
+                                    indexForRag(savedAssistantMsgId, convId, displayContent)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6158,6 +6262,8 @@ class ChatViewModel @Inject constructor(
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
+        // The streaming message keeps its on-screen id when it is saved (#2939).
+        val partialId = _messages.value.lastOrNull { it.isStreaming }?.id ?: UUID.randomUUID().toString()
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
@@ -6168,8 +6274,8 @@ class ChatViewModel @Inject constructor(
         // Persist partial content to Room if we have anything streamed.
         if (partialContent.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             viewModelScope.launch {
-                val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking)
-                ragRepository.indexMessage(savedId, convId, partialContent)
+                val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking, messageId = partialId)
+                indexForRag(savedId, convId, partialContent)
             }
         }
 
@@ -6336,8 +6442,9 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        // #2939: a forgotten or forget-command message is not title input.
         val userMessages = _messages.value
-            .filter { it.role == ChatMessage.Role.USER }
+            .filter { it.role == ChatMessage.Role.USER && it.forgetState == null }
             .take(2)
             .joinToString(" / ") { it.content.take(100) }
 
@@ -6907,7 +7014,7 @@ class ChatViewModel @Inject constructor(
         if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_reply: ${localReply.take(1000).replace('\n', ' ')}")
         // Index user message — normally deferred to LLM Complete handler
         if (savedUserMsgId.isNotBlank()) {
-            ragRepository.indexMessage(savedUserMsgId, convId, indexText)
+            indexForRag(savedUserMsgId, convId, indexText)
         }
         appendAssistantMessage(convId, localReply)
         return true
@@ -6998,8 +7105,9 @@ class ChatViewModel @Inject constructor(
             return false
         }
         val firstMessage = _messages.value.isEmpty()
-        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
-        conversationRepository.addMessage(convId, "user", text)
+        val userUiId = UUID.randomUUID().toString()
+        _messages.update { it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text) }
+        conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
         if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
             val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
             conversationRepository.renameConversation(convId, placeholder)
@@ -7383,6 +7491,8 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             _isApplyingSettings.value = true
             try {
+                // The conversation is recreated, so no history is in it: the live window starts empty (#2875).
+                startLiveWindow(null)
                 val model = activeModel ?: run {
                     _error.value = "Cannot apply settings: no active model"
                     _settingsApplyCompleted.emit(false)
@@ -7747,6 +7857,7 @@ private fun shouldIndexToolCallResult(skillName: String): Boolean {
     // Recovered intents are device actions (transient) — never indexable.
     if (skillName.startsWith("Recovered: ")) return false
     return when (skillName) {
+        "forget_memory", "confirm_forget_memory",  // #2939: forget replies quote the fact they act on
         "run_intent",       // device actions — transient state, not facts
         "get_weather",      // ephemeral — must always call live
         "get_system_info",  // ephemeral — time/date always stale
@@ -7866,7 +7977,30 @@ internal fun clauseSpeechLine(parts: List<String>): String =
 internal fun priorHistory(messages: List<ChatMessage>, userMsgId: String): List<ChatMessage> {
     val index = messages.indexOfFirst { it.id == userMsgId }
     val before = if (index < 0) messages.dropLast(2) else messages.take(index)
-    return before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE }
+    return dropForgottenExchanges(before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE })
+}
+
+/** #2939: the user message of the turn a forget flow handled: the last user message in the chat. */
+internal fun forgetTurnUserMessageId(messages: List<ChatMessage>): String? =
+    messages.lastOrNull { it.role == ChatMessage.Role.USER }?.id
+
+/**
+ * #2939: an exchange (a user message and the replies after it) is dropped from the replay when any of its messages is
+ * forgotten or a forget command. Whole exchanges go, so the replayed roles still alternate and no reply repeats the fact.
+ */
+internal fun dropForgottenExchanges(turns: List<ChatMessage>): List<ChatMessage> {
+    val kept = mutableListOf<ChatMessage>()
+    var exchange = mutableListOf<ChatMessage>()
+    fun flush() {
+        if (exchange.none { it.forgetState != null }) kept += exchange
+        exchange = mutableListOf()
+    }
+    for (message in turns) {
+        if (message.role == ChatMessage.Role.USER && exchange.isNotEmpty()) flush()
+        exchange += message
+    }
+    flush()
+    return kept
 }
 
 /** The hint the model gets when a weather or date phrase could not be resolved (ADR 0023; #2431, #2436). Null for other intents. */

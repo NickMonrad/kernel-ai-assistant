@@ -13,6 +13,8 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
@@ -27,6 +29,7 @@ import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.natives.ForgetMemoryCandidate
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
+import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -166,8 +169,11 @@ class ChatViewModelForgetMemoryTest {
             intentCalls += call.arguments
             return when (call.arguments["intent_name"]) {
                 "forget_memory" -> {
-                    val matches = ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories)
+                    val query = call.arguments["query"].orEmpty()
+                    val matches = ForgetMemoryMatcher.matches(query, memories)
                     forgetPending.offer(matches)
+                    forgetPending.lastQuery = query
+                    forgetPending.lastOutcome = if (matches.isEmpty()) ForgetOutcome.NOT_ACTED else ForgetOutcome.QUESTION
                     SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
                 }
                 "confirm_forget_memory" -> {
@@ -178,10 +184,12 @@ class ChatViewModelForgetMemoryTest {
                         is ForgetMemoryPending.Hold.Held -> {
                             val chosen = ForgetMemoryMatcher.selection(hold.candidates, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
                             if (chosen == null) {
+                                forgetPending.lastOutcome = ForgetOutcome.QUESTION
                                 SkillResult.DirectReply(ForgetMemoryReplies.question(hold.candidates))
                             } else {
                                 forgetPending.clear()
                                 deletedIds += chosen.map { it.id }
+                                forgetPending.lastOutcome = ForgetOutcome.FORGOTTEN
                                 SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
                             }
                         }
@@ -229,7 +237,7 @@ class ChatViewModelForgetMemoryTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -609,5 +617,79 @@ class ChatViewModelForgetMemoryTest {
         assertEquals(emptyList<Map<String, String>>(), confirmCalls())
         assertTrue(forgetPending.isAwaitingConfirmation())
         coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    /**
+     * Saved messages get ids "id-N" as the store would give them; marks and reads go through those ids (#2939). Returns
+     * the set of ids marked as forget commands or forgotten.
+     */
+    private fun trackSavedMessages(): MutableSet<String> {
+        val saved = mutableListOf<String>()
+        val marked = mutableSetOf<String>()
+        var next = 0
+        // The store keeps the id the chat passes (#2939): the saved message is the on-screen message.
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } answers {
+            (arg<String?>(5) ?: "id-${++next}").also { saved += it }
+        }
+        coEvery { conversationRepository.markForgetCommand(any()) } answers { marked += firstArg<List<String>>() }
+        coEvery { conversationRepository.getMessagesOnce(any()) } answers {
+            saved.map { savedId ->
+                mockk<MessageEntity>(relaxed = true) {
+                    every { id } returns savedId
+                    every { forgetState } returns if (savedId in marked) "command" else null
+                }
+            }
+        }
+        return marked
+    }
+
+    @Test
+    fun `a no marks the forget turns and never the fact`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "no")
+
+        // The request, the question, the no and the kept reply: four forget-flow turns. No fact message is among them.
+        assertEquals(4, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a forget that matched nothing marks only its own request and reply`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I have a boat")
+
+        assertEquals(2, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a confirmed single-clause forget marks the request, the question, the yes and the reply`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+
+        assertEquals(4, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a confirmed forget is shown as forgotten on the chat's own messages, so replay drops it (#2939)`() = runTest(dispatcher) {
+        // The stored reply id must be the id on screen; otherwise the mark never reaches the message the chat replays.
+        trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+
+        val shown = vm.messagesSnapshot.filter { it.role == ChatMessage.Role.ASSISTANT && it.forgetState == "command" }
+        assertTrue(shown.isNotEmpty(), "no assistant reply on screen carries the forget mark")
     }
 }
