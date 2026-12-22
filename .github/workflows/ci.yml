@@ -146,9 +146,9 @@ jobs:
           fi
 
       # Restore-only in every job except release, which saves this key (it runs on
-      # every push to dev or main, so it has the widest dependency set). Same paths as play-release.yml. The key is
-      # gradle-v3 (#2983): a key is saved once, and the v2 entry on dev lacks the runtime test jars, so it cannot be
-      # overwritten. The v2 restore-key is kept as a fallback. play-release.yml and play-promote.yml keep v2.
+      # every push to dev or main, so it has the widest dependency set). Same paths and key as play-release.yml and
+      # play-promote.yml (restore-only there). The key is gradle-v3 (#2983): a key is saved once, and the v2 entry on
+      # dev lacks the runtime test jars, so it cannot be overwritten. gradle-v2 stays as a restore-key fallback.
       - name: Cache Gradle packages
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
@@ -670,25 +670,24 @@ jobs:
         run: |
           # #2983: compiling resolves only compile classpaths. Runtime-only test jars (JUnit engine and launcher,
           # kotlin-reflect) were never saved, so unit-test runs fetched them from Maven Central and got 429. The init
-          # script adds a task that resolves every project's test runtime classpath, so those jars are saved. This is
-          # a cache warm-up: a classpath that cannot be resolved is logged and skipped, never a failure of this job.
+          # script adds a task that resolves each project's external test runtime dependencies, so those jars are saved.
+          # No try/catch: if a resolution fails, this step fails and no v3 cache is saved. The command runs through
+          # the 429 retry script, so a transient 429 is retried; a test failure is not (there are no tests here).
           cat > "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" <<'EOF'
           allprojects {
               tasks.register('resolveUnitTestClasspaths') {
                   doLast {
                       def configuration = project.configurations.findByName('debugUnitTestRuntimeClasspath')
                       if (configuration != null) {
-                          try {
-                              configuration.files
-                          } catch (Exception e) {
-                              logger.warn("resolveUnitTestClasspaths: ${project.path} runtime classpath not cached (#2983)")
-                          }
+                          configuration.incoming.artifactView { view ->
+                              view.componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                          }.files.files
                       }
                   }
               }
           }
           EOF
-          ./gradlew -I "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac resolveUnitTestClasspaths
+          bash scripts/retry_gradle_on_429.sh ./gradlew -I "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac resolveUnitTestClasspaths
 
       - name: Build release and instrumentation APKs for 16 KB checks
         run: |
