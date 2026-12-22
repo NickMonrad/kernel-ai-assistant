@@ -85,6 +85,27 @@ class RelativeTimeDaylightAndSecondsTest {
     }
 
     @Test
+    fun `a time with seconds rounds to the nearest whole minute (#2982 review)`() {
+        // 14:00:10 + 20 minutes is 14:20:10, which rounds down to 14:20; 14:00:45 + 20 is 14:20:45, which rounds up to 14:21.
+        assertEquals("14:20" to "today", reminderAnswer("in 20 minutes", LocalDateTime.of(2026, 11, 27, 14, 0, 10)))
+        assertEquals("14:21" to "today", reminderAnswer("in 20 minutes", LocalDateTime.of(2026, 11, 27, 14, 0, 45)))
+    }
+
+    @Test
+    fun `a target past tomorrow is its real date, not tomorrow (#2982 review)`() {
+        // 23:59:45 on 27 November + 24 hours is 23:59:45 on 28 November, which rounds to 00:00 on 29 November.
+        assertEquals("00:00" to "2026-11-29", reminderAnswer("in 24 hours", LocalDateTime.of(2026, 11, 27, 23, 59, 45)))
+    }
+
+    @Test
+    fun `in 8 hours is 8 elapsed hours across both 2027 clock changes`() {
+        // 22:00 NZDT on 3 April is 09:00 UTC; +8 hours is 17:00 UTC, which is 05:00 NZST on 4 April.
+        assertEquals("05:00" to "tomorrow", reminderAnswer("in 8 hours", LocalDateTime.of(2027, 4, 3, 22, 0)))
+        // 22:00 NZST on 25 September is 10:00 UTC; +8 hours is 18:00 UTC, which is 07:00 NZDT on 26 September.
+        assertEquals("07:00" to "tomorrow", reminderAnswer("in 8 hours", LocalDateTime.of(2027, 9, 25, 22, 0)))
+    }
+
+    @Test
     fun `an alarm relative time on a day already set is not read, so the alarm asks again`() {
         assertEquals(null, bareAlarmTimeSchedule("set_alarm", "time", "in 20 minutes", LocalDateTime.of(2027, 4, 4, 2, 50), mapOf("day" to "tomorrow")))
         assertEquals(null, bareAlarmTimeSchedule("set_alarm", "time", "in 2 days", LocalDateTime.of(2027, 4, 4, 2, 50)))

@@ -71,6 +71,16 @@ class RelativeTimeVoiceAnswerTest {
     }
 
     @Test
+    fun `spoken 24-hour times and unreadable hour-minute lengths at 14 00 (#2982 review)`() {
+        // 24-hour times keep working as on dev, by voice and typed (the table test pins the typed answers).
+        assertAnswer("at nineteen hundred hours", "14:00", "T=19:00 D=today")
+        assertAnswer("1900 hrs", "14:00", "T=19:00 D=today")
+        // Hour-and-minute shorthand is a length the parser does not read: asked again.
+        assertAnswer("1h30", "14:00", "INVALID")
+        assertAnswer("in 5 from now", "14:00", "INVALID")
+    }
+
+    @Test
     fun `spoken lengths it must refuse at 14 00`() {
         assertAnswer("in one twenty minutes", "14:00", "INVALID")
         assertAnswer("a ten minutes", "14:00", "INVALID")

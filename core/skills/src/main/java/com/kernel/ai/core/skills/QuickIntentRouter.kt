@@ -7111,7 +7111,7 @@ class QuickIntentRouter(
         if (relative is RouterFrames.RelativeWhen.Minutes) {
             // The shared reading (#2982): real elapsed time in the phone's zone, rounded up to the minute.
             val at = RouterFrames.relativeClockOf(clock(), relative.minutes)
-            val day = at.day.takeIf { it == "tomorrow" }
+            val day = at.day.takeIf { it != "today" }
             day?.let { params["day"] = it }
             params.putAll(reminderTimeParams(at.clock, day, clause))
         }

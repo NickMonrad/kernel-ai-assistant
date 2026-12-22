@@ -1300,8 +1300,9 @@ internal object RouterFrames {
         val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase()
             ?.replace(RELATIVE_POLITE_ENDING, "")?.trim() ?: return null
         if (text == "later") return RelativeWhen.Unclear
-        val hasIn = text.startsWith("in ") || text.startsWith("after ")
-        var body = if (hasIn) text.substringAfter(' ').trim() else text
+        // "5 from now" is an "in" reading with no amount: the reminder asks when (#2982 review).
+        val hasIn = text.startsWith("in ") || text.startsWith("after ") || text.endsWith(" from now")
+        var body = if (text.startsWith("in ") || text.startsWith("after ")) text.substringAfter(' ').trim() else text
         body = body.removePrefix("about ").removePrefix("around ").trim()
         repeat(RELATIVE_SUFFIXES) { body = RELATIVE_SUFFIX.replace(body, "").trim() }
         val minutes = relativeMinutes(body)
@@ -1369,11 +1370,14 @@ internal object RouterFrames {
     private val DIGIT_AMOUNT_RE = Regex("""\d{1,4}""")
     private val WRITTEN_COUNT_RE = Regex("^$WRITTEN_AMOUNT$")
 
-    /** A length unit: "10 seconds", "20 minutes", "2 days", "20m", "2h". */
-    private val LENGTH_UNIT_RE = Regex("""\d\s*[mh]\b|\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b""")
+    /** A length unit: "10 seconds", "20 minutes", "2 days", "20m", "2h", "1h30", "8h30". */
+    private val LENGTH_UNIT_RE = Regex("""\d\s*[mh](?![a-z])|\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b""")
 
-    /** A 24-hour time written with "hours", "1900 hours": a clock, not a length (exempt from [refusesTimeAnswer]). */
-    private val MILITARY_HOURS_RE = Regex("""^\d{4}\s*hours?$""")
+    /**
+     * A 24-hour time written with "hours" or "hrs", as "at 1900 hours", "1900 hrs", "0700 hrs", "19:00 hours": a clock, not a
+     * length, as on dev (#2982 review). "20h" alone is not exempt, so it is asked again.
+     */
+    private val MILITARY_HOURS_RE = Regex("""^(?:at\s+)?(?:\d{4}|\d{1,2}:\d{2})\s*(?:hours?|hrs?)$""")
 
     /**
      * True when a reminder or alarm time reply must be refused and asked again, never read as a clock (#2982 review): a
@@ -1397,15 +1401,21 @@ internal object RouterFrames {
 
     /**
      * The day and clock that [minutes] after [now] reads in [zone] (#2982 review). The minutes are real elapsed time, so the
-     * clock change at 3 am moves the clock as it does on the phone. A target with seconds rounds up to the next whole minute,
-     * so a reminder is never early. The one function for relative times: the reminder answer, the alarm answer and the
+     * clock change at 3 am moves the clock as it does on the phone. A target with seconds rounds to the nearest whole minute. The one function for relative times: the reminder answer, the alarm answer and the
      * remind sentence all use it.
      */
     fun relativeClockOf(now: LocalDateTime, minutes: Int, zone: ZoneId = ZoneId.systemDefault()): RelativeClock {
         var target = now.atZone(zone).plusMinutes(minutes.toLong())
-        if (target.second != 0 || target.nano != 0) target = target.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+        // Nearest whole minute: 14:00:10 + 20 minutes is 14:20, 14:00:45 + 20 minutes is 14:21 (#2982 review).
+        if (target.second != 0 || target.nano != 0) target = target.plusSeconds(30).truncatedTo(ChronoUnit.MINUTES)
         val local = target.toLocalDateTime()
-        val day = if (local.toLocalDate() == now.toLocalDate()) "today" else "tomorrow"
+        val date = local.toLocalDate()
+        // A day past tomorrow is its real date, as an ISO date the reminder and alarm resolvers read.
+        val day = when (date) {
+            now.toLocalDate() -> "today"
+            now.toLocalDate().plusDays(1) -> "tomorrow"
+            else -> date.toString()
+        }
         return RelativeClock(day, amPmClock(local.hour, local.minute))
     }
 
