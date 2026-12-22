@@ -58,6 +58,7 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.slot.WHICH_REMINDER_CANDIDATES
@@ -471,7 +472,7 @@ class NativeIntentHandler @Inject constructor(
         // Self-references ("me", "my number") never name a contact, so they skip the contacts lookup entirely.
         // A named contact that exists but has no single address (ambiguous, no primary, no email) opens the
         // composer with no recipient, as before #1859, so the user can pick one there. Recovery is only for no match.
-        val choiceId = params[CONTACT_CHOICE_ID]
+        val choiceId = pairedChoiceId(params)
         // Self-references and addresses never reach Contacts here, as before: only a named contact is looked up.
         val emailMatch = when {
             looksLikeEmailAddress(contact) || !isNamedContactLookup(contact) -> null
@@ -480,6 +481,7 @@ class NativeIntentHandler @Inject constructor(
             else -> resolveContactEmailMatch(contact)
         }
         if (choiceId == null && emailMatch?.strength == ContactMatchStrength.CLOSE && emailMatch.contactId.isNotEmpty()) {
+            closeMatchRefusal("send_email", contact, params, emailMatch.displayName, route)?.let { return it }
             return contactChoiceQuestionFor(
                 "send_email", params, emailMatch.contactId, emailMatch.displayName, fromModel = route == IntentRoute.LLM_TOOL,
             )
@@ -523,6 +525,27 @@ class NativeIntentHandler @Inject constructor(
     /** A model-route call never supplies the choice params: they are only set by this handler's own question. */
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
         if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME else params
+
+    /** The bound contact id, honoured only together with its name (review r1 H6): an id alone never dials. */
+    private fun pairedChoiceId(params: Map<String, String>): String? =
+        params[CONTACT_CHOICE_ID]?.takeIf { params[CONTACT_CHOICE_NAME] != null }
+
+    /**
+     * What a close match gets when it is not asked (review r1 H6, M2): a name the user already refused, or a model
+     * call, which never names a contact. Null means the question is asked.
+     */
+    private fun closeMatchRefusal(
+        skillName: String,
+        said: String,
+        params: Map<String, String>,
+        displayName: String,
+        route: IntentRoute,
+    ): SkillResult.Failure? = when {
+        params[CONTACT_CHOICE_REFUSED]?.equals(displayName, ignoreCase = true) == true ->
+            SkillResult.Failure(skillName, "I couldn't find $said.")
+        route == IntentRoute.LLM_TOOL -> SkillResult.Failure(skillName, "I couldn't find that contact.")
+        else -> null
+    }
 
     /**
      * Asks "Did you mean X?" for a close match (#2980). The bound contact id and name are kept in the pending params;
@@ -619,13 +642,14 @@ class NativeIntentHandler @Inject constructor(
         // A named contact that doesn't resolve gets an in-app recovery result, not a blank composer.
         // A contact that exists but has no single number opens the composer blank, as before #1859.
         // Self-terms may legitimately resolve to null when the own number is unknown.
-        val choiceId = params[CONTACT_CHOICE_ID]
+        val choiceId = pairedChoiceId(params)
         val byChoice = choiceId?.let {
             resolveContactById(it, params[CONTACT_CHOICE_NAME])
                 ?: return SkillResult.Failure("send_sms", "I can't find that contact now. Say the name again.")
         }
         val match = byChoice ?: contact?.takeIf { choiceId == null }?.let { resolveContactMatch(it) }
         if (choiceId == null && match?.strength == ContactMatchStrength.CLOSE && match.contactId.isNotEmpty()) {
+            closeMatchRefusal("send_sms", contact.orEmpty(), params, match.displayName, route)?.let { return it }
             return contactChoiceQuestion("send_sms", params, match, fromModel = route == IntentRoute.LLM_TOOL)
         }
         val resolved = match?.phoneNumber
@@ -641,7 +665,7 @@ class NativeIntentHandler @Inject constructor(
         }
         return try {
             context.startActivity(intent)
-            SkillResult.Success("SMS composer opened${contact?.let { " for $it" } ?: ""}.")
+            SkillResult.Success("SMS composer opened${(byChoice?.displayName ?: contact)?.let { " for $it" } ?: ""}.")
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure("send_sms", "No SMS app available")
         }
@@ -1760,7 +1784,7 @@ class NativeIntentHandler @Inject constructor(
         }
         
         // A yes to "Did you mean ...?" carries the bound contact id: dial that contact, and only if it still has the name (#2980).
-        val choiceId = params[CONTACT_CHOICE_ID]
+        val choiceId = pairedChoiceId(params)
         val match = if (choiceId != null) {
             resolveContactById(choiceId, params[CONTACT_CHOICE_NAME])
                 ?: return SkillResult.Failure("make_call", "I can't find that contact now. Say the name again.")
@@ -1768,6 +1792,7 @@ class NativeIntentHandler @Inject constructor(
             resolveContactMatch(contact)
         }
         if (choiceId == null && !looksLikeNumber && match?.strength == ContactMatchStrength.CLOSE && match.contactId.isNotEmpty()) {
+            closeMatchRefusal("make_call", contact, params, match.displayName, route)?.let { return it }
             return contactChoiceQuestion("make_call", params, match, fromModel = route == IntentRoute.LLM_TOOL)
         }
         val phoneNumber = match?.phoneNumber
@@ -1984,6 +2009,14 @@ class NativeIntentHandler @Inject constructor(
     private fun resolveContactNumber(name: String): String? = resolveContactMatch(name)?.phoneNumber
 
     @SuppressLint("MissingPermission")
+    /** Only the EXACT candidates when there are any: a CLOSE one never outranks an exact name (review r1 L2). */
+    private fun <T> List<Pair<T, ScoredContactName>>.preferExact(): List<Pair<T, ScoredContactName>> =
+        if (any { it.second.strength == ContactMatchStrength.EXACT }) {
+            filter { it.second.strength == ContactMatchStrength.EXACT }
+        } else {
+            this
+        }
+
     private fun resolveContactMatch(name: String): ContactMatch? {
         // 0. Self-referential aliases — resolve to device's own phone number
         val normalised0 = name.trim().lowercase()
@@ -2053,8 +2086,9 @@ class NativeIntentHandler @Inject constructor(
                     null
                 }
                 else -> {
-                    val bestScore = rankedMatches.maxOf { it.second.score }
-                    val topMatches = rankedMatches.filter { it.second.score == bestScore }
+                    val preferred = rankedMatches.preferExact()
+                    val bestScore = preferred.maxOf { it.second.score }
+                    val topMatches = preferred.filter { it.second.score == bestScore }
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
@@ -2324,8 +2358,9 @@ class NativeIntentHandler @Inject constructor(
                     null
                 }
                 else -> {
-                    val bestScore = rankedMatches.maxOf { it.second.score }
-                    val topMatches = rankedMatches.filter { it.second.score == bestScore }
+                    val preferred = rankedMatches.preferExact()
+                    val bestScore = preferred.maxOf { it.second.score }
+                    val topMatches = preferred.filter { it.second.score == bestScore }
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()

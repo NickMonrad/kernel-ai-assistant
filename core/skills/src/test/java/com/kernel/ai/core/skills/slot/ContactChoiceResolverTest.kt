@@ -33,6 +33,26 @@ class ContactChoiceResolverTest {
         Case("", Outcome.AskAgain),
         Case("Did you mean Mary Smith?", Outcome.AskAgain),
         Case("Mark Smith", Outcome.NewName("Mark Smith")),
+        // Review r1 M1: whole-phrase yes and no forms, "I meant" and "call" stripped, a leading filler dropped.
+        Case("yes that's right", Outcome.UseSuggested),
+        Case("that's right", Outcome.UseSuggested),
+        Case("correct", Outcome.UseSuggested),
+        Case("yes call her", Outcome.UseSuggested),
+        Case("yes that's her", Outcome.UseSuggested),
+        Case("ok yes", Outcome.UseSuggested),
+        Case("oh yes", Outcome.UseSuggested),
+        Case("um yes", Outcome.UseSuggested),
+        Case("nope, Tom Hale", Outcome.NewName("Tom Hale")),
+        // Review r1 H4: a reply made only of the suggested name's words, with no yes, is not an answer.
+        Case("Mary Smith", Outcome.AskAgain),
+        Case("Mary", Outcome.AskAgain),
+        Case("yes, Mary Smith", Outcome.UseSuggested),
+        Case("nah", Outcome.End),
+        Case("no thank you", Outcome.End),
+        Case("not her", Outcome.End),
+        Case("wrong", Outcome.End),
+        Case("I meant Tom Hale", Outcome.NewName("Tom Hale")),
+        Case("call Tom Hale", Outcome.NewName("Tom Hale")),
     )
 
     @TestFactory

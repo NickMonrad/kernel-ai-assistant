@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.SpeechPause
 import com.kernel.ai.core.skills.ToolPresentationJson
@@ -105,7 +106,7 @@ class VoiceCommandHandler @Inject constructor(
         }
         // #2980: a did-you-mean question (a close contact match) needs the sheet's mic and its reply; the widget
         // opens no mic and writes no history row for an unanswered question.
-        if (skillResult is SkillResult.SlotQuestion) {
+        if (skillResult is SkillResult.SlotQuestion && skillResult.request.missingSlot.name == CONTACT_CHOICE_SLOT) {
             Log.d(TAG, "VoiceCommandHandler: '$intentName' asked a question → opening ActionsScreen")
             navigator.navigateToActions(context, transcript)
             return

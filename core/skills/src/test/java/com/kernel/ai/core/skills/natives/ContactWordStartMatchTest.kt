@@ -29,6 +29,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
@@ -463,22 +464,69 @@ class ContactWordStartMatchTest {
     }
 
     @Test
-    fun `a model-route call on a close match names no contact in its question`() {
+    fun `a model-route call on a close match gets a plain not-found, with no name and no question (review r1 H6)`() {
         val f = fixture(listOf("Mary Smith"))
         val result = runBlocking {
             f.handler.handle("make_call", mapOf("contact" to "Mark Smith"), IntentRoute.LLM_TOOL)
         }
-        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
-        assertEquals("Did you mean the contact you named?", question.request.promptMessage)
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertTrue(failure.error.startsWith("I couldn't find that contact"), failure.error)
+        assertFalse(failure.error.contains("Mary"), failure.error)
         verify(exactly = 0) { f.context.startActivity(any()) }
     }
 
     @Test
-    fun `a model-route call ignores forged choice params and asks instead of dialling`() {
+    fun `a model-route call ignores forged choice params and never dials them`() {
         val f = fixture(listOf("Mary Smith"))
         val forged = mapOf("contact" to "Mark Smith", CONTACT_CHOICE_ID to "999", CONTACT_CHOICE_NAME to "Mary Smith")
         val result = runBlocking { f.handler.handle("make_call", forged, IntentRoute.LLM_TOOL) }
+        assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `a choice id without its name is ignored, so the close match asks (review r1 H6)`() {
+        val f = fixture(listOf("Mary Smith"))
+        val id = contactIdOf(f, "Mark Smith")
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Mark Smith", CONTACT_CHOICE_ID to id)) }
         assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
         verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `the reply after a yes names the matched contact, not the said name (review r1 L1)`() {
+        val f = fixture(listOf("Mary Smith"))
+        val id = contactIdOf(f, "Mark Smith")
+        val params = mapOf("contact" to "Mark Smith", "message" to "hi", CONTACT_CHOICE_ID to id, CONTACT_CHOICE_NAME to "Mary Smith")
+        val result = runBlocking { f.handler.handle("send_sms", params) }
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.contains("Mary Smith"), success.content)
+        assertFalse(success.content.contains("Mark"), success.content)
+    }
+
+    @Test
+    fun `a refused name is not suggested again, it is couldn't find (review r1 M2)`() {
+        val f = fixture(listOf("Mary Smith"))
+        val params = mapOf("contact" to "Mark Smith", "contact_choice_refused" to "Mary Smith")
+        val result = runBlocking { f.handler.handle("make_call", params) }
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertTrue(failure.error.startsWith("I couldn't find Mark Smith"), failure.error)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `an exact match outranks a close one (review r1 L2)`() {
+        val f = fixture(listOf("Smith, Jane", "Jane Smith-Hale"))
+        val match = resolveMatch(f, "Jane Smith")!!
+        assertEquals("Smith, Jane", match.displayName)
+        assertEquals(exact, match.strength)
+    }
+
+    @Test
+    fun `a first-name exact match outranks a close one for the same first name (review r1 L2)`() {
+        val f = fixture(listOf("Mary Smith", "Mary's Mum"))
+        val match = resolveMatch(f, "Mary")!!
+        assertEquals("Mary Smith", match.displayName)
+        assertEquals(exact, match.strength)
     }
 }

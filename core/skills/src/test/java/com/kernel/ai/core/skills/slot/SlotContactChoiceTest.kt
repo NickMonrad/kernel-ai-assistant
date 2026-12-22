@@ -79,4 +79,32 @@ class SlotContactChoiceTest {
         val again = assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
         assertEquals(1, again.request.misses)
     }
+
+    @Test
+    fun `a yes with an asked-at time in the future is expired, not dialled (review r1 M5)`() {
+        // The clock was set back: the age is negative, so the question asks again.
+        start("n1", at = asked.plusHours(1))
+        val result = manager.onUserReply("n1", "yes", registry, asked)
+        assertInstanceOf(SlotFillResult.NeedsMore::class.java, result)
+    }
+
+    @Test
+    fun `a refused name is remembered so it is not suggested again (review r1 M2)`() {
+        start("n2")
+        val done = manager.onUserReply("n2", "no, Mark Smith", registry, asked)
+        val completed = assertInstanceOf(SlotFillResult.Completed::class.java, done)
+        assertEquals("Mary Smith", completed.params["contact_choice_refused"])
+    }
+
+    @Test
+    fun `locked with the setting off, the quiet re-ask says no name (review r1 L3)`() {
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { true }, optIn = { false })
+        try {
+            start("n3")
+            val again = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onUserReply("n3", "um", registry, asked))
+            assertFalse(again.request.promptMessage.contains("Mary"), again.request.promptMessage)
+        } finally {
+            com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
 }

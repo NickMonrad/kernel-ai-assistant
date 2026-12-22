@@ -461,4 +461,107 @@ class ChatContactChoiceTest {
         advanceUntilIdle()
         assertEquals(listOf<Any?>("7"), smsRuns.drop(1).map { it.arguments[CONTACT_CHOICE_ID] })
     }
+
+    /**
+     * Review r1 H1: a locked yes re-runs the held call through run_intent. The real handler's question has no intent_name,
+     * so the re-run must take the held call's arguments and add the question's params, or run_intent refuses it.
+     */
+    @Test
+    fun `a locked run_intent close match re-runs with intent_name and then dials the bound id`() = runTest(dispatcher) {
+        LockedActionGate.install(locked = { true }, optIn = { true })
+        val runIntentRuns = mutableListOf<SkillCall>()
+        val runIntentWithQuestion = object : Skill {
+            override val name = "run_intent"
+            override val description = "Run intent"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult {
+                runIntentRuns += call
+                if (call.arguments["intent_name"] != "send_sms") return SkillResult.Failure("run_intent", "no intent_name")
+                if (call.arguments[CONTACT_CHOICE_ID] == null) {
+                    // The handler's question: the said params and the bound id, with no intent_name.
+                    val params = mapOf(
+                        "contact" to "Mark Smith",
+                        "message" to "hi",
+                        CONTACT_CHOICE_ID to "7",
+                        CONTACT_CHOICE_NAME to "Mary Smith",
+                    )
+                    return SkillResult.SlotQuestion(
+                        com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                            intentName = "send_sms",
+                            existingParams = params,
+                            missingSlot = com.kernel.ai.core.skills.slot.SlotSpec(
+                                name = CONTACT_CHOICE_SLOT,
+                                promptTemplate = "Did you mean {$CONTACT_CHOICE_NAME}?",
+                            ),
+                        ),
+                    )
+                }
+                return SkillResult.Success("sent to Mary Smith")
+            }
+        }
+        every { skillRegistry.get("run_intent") } returns runIntentWithQuestion
+        router = spyk(QuickIntentRouter())
+        every { router.route("text Mark Smith hi") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(
+                intentName = "run_intent",
+                params = mapOf("intent_name" to "send_sms", "contact" to "Mark Smith", "message" to "hi"),
+            ),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+        send(vm, "yes")
+        advanceUntilIdle()
+        // The re-run asks through the gate again on a locked phone; the second yes dials the bound id.
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        // Call 1 is the first yes (the question). The re-run is held by the gate, so only the second yes runs call 2.
+        assertEquals(2, runIntentRuns.size)
+        assertEquals("send_sms", runIntentRuns.last().arguments["intent_name"])
+        assertEquals("7", runIntentRuns.last().arguments[CONTACT_CHOICE_ID])
+        assertTrue(vm.getConversationAsText().contains("sent to Mary Smith"), vm.getConversationAsText())
+    }
+
+    /**
+     * Review r1 M1 / H3: a command the router recognises ends an open did-you-mean question. The command runs, and a
+     * later yes does not dial the bound contact.
+     */
+    @Test
+    fun `a typed command ends an open did-you-mean question, runs, and a later yes dials nobody`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val torchRuns = mutableListOf<SkillCall>()
+        val torch = object : Skill {
+            override val name = "toggle_flashlight"
+            override val description = "Torch"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult {
+                torchRuns += call
+                return SkillResult.DirectReply("Torch on.")
+            }
+        }
+        every { skillRegistry.get("toggle_flashlight") } returns torch
+        every { router.route("turn on the torch") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent("toggle_flashlight", mapOf("state" to "on")),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+        assertTrue(vm.getConversationAsText().contains("Did you mean Mary Smith?"), vm.getConversationAsText())
+
+        send(vm, "turn on the torch")
+        advanceUntilIdle()
+        assertEquals(1, torchRuns.size)
+        assertTrue(vm.getConversationAsText().contains("Torch on."), vm.getConversationAsText())
+
+        send(vm, "yes")
+        advanceUntilIdle()
+        // The question ran the said name once; the later yes found no open question, so nothing was dialled.
+        assertEquals(1, smsRuns.size)
+    }
 }

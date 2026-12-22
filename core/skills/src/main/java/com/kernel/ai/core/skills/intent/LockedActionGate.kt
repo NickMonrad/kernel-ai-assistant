@@ -418,8 +418,9 @@ object LockedActionGate {
         return when (decision) {
             is LockedActionDecision.Run -> null
             is LockedActionDecision.AskByVoice -> {
-                // A model-route call never names a contact: its choice params (#2980) are ignored in the question too.
-                val questionArgs = if (call.route == IntentRoute.LLM_TOOL) {
+                // A model-route call never names a contact, and a choice id without its name is no choice (#2980, review r1 H6).
+                val pairedChoice = call.arguments[CONTACT_CHOICE_ID] != null && call.arguments[CONTACT_CHOICE_NAME] != null
+                val questionArgs = if (call.route == IntentRoute.LLM_TOOL || !pairedChoice) {
                     call.arguments - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME
                 } else {
                     call.arguments

@@ -2628,7 +2628,8 @@ class ActionsViewModel @Inject constructor(
      * written until the question has an answer. Returns true when it opened one; the caller then writes nothing.
      */
     private fun openSlotQuestionIfAsked(result: ExecutedAction, query: String, inputMode: InputMode): Boolean {
-        val request = result.slotQuestion ?: return false
+        // Only the did-you-mean contact question opens here; other questions keep their existing path (review r1 M3).
+        val request = result.slotQuestion?.takeIf { it.missingSlot.name == CONTACT_CHOICE_SLOT } ?: return false
         pendingPlaceQuestion = null
         primePendingSlot(
             intentName = request.intentName,

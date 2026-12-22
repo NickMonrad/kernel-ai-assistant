@@ -175,6 +175,29 @@ class VoiceCommandServiceTest {
     }
 
     @Test
+    fun `a which-one reminder question is not opened in Quick Actions by the widget (review r1 M3)`() = runTest {
+        val transcript = "delete the reminder"
+        val matchedIntent = QuickIntentRouter.MatchedIntent("delete_reminder", mapOf("title" to "Dentist"))
+        every { quickIntentRouter.route(transcript) } returns QuickIntentRouter.RouteResult.RegexMatch(matchedIntent)
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "delete_reminder"
+        every { skillRegistry.get("delete_reminder") } returns skill
+        coEvery { skill.execute(any()) } returns SkillResult.SlotQuestion(
+            com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                intentName = "delete_reminder",
+                existingParams = mapOf("title" to "Dentist"),
+                missingSlot = com.kernel.ai.core.skills.slot.SlotSpec("which_reminder", "Which reminder?"),
+            ),
+        )
+
+        handler.handle(transcript, context)
+
+        // Only the did-you-mean question opens the sheet from the widget; the reminder question keeps its old path.
+        verify(exactly = 0) { navigator.navigateToActions(context, transcript) }
+        coVerify { quickActionDao.insert(any()) }
+    }
+
+    @Test
     fun `a place offer left by an earlier turn does not prompt an unrelated command`() = runTest {
         val transcript = "turn on flashlight"
         val matchedIntent = QuickIntentRouter.MatchedIntent("toggle_flashlight", mapOf("state" to "on"))
