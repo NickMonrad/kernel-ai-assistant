@@ -397,6 +397,109 @@ class SelectableVoiceInputHandoffTest {
         assertFalse(seen.any { it is VoiceInputEvent.Transcript && it.text == "late native text" })
     }
 
+    /** asr4all start that returns first; its readiness is emitted later, as on a device after the model loads. */
+    private fun asr4allStartsSilently(id: Long) {
+        coEvery { asr4all.startListening(any(), any(), any()) } coAnswers {
+            thirdArg<(Long) -> Unit>().invoke(id)
+            VoiceInputStartResult.Started(id)
+        }
+    }
+
+    @Test
+    fun `after a stall after speech the offline model's readiness reaches consumers so the UI shows Listening again (#2944)`() =
+        runTest(dispatcher) {
+            asr4allStartsSilently(2L)
+            val c = controller()
+            val seen = eventsOf(c)
+
+            c.startListening(mode)
+            nativeEvents.emit(VoiceInputEvent.ListeningStarted(mode, 1L))
+            nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+            nativeEvents.emit(VoiceInputEvent.SpeechEnded(mode, 1L))
+            nativeEvents.emit(afterSpeechStall(1L))
+            advanceUntilIdle()
+            asr4allEvents.emit(VoiceInputEvent.ListeningStarted(mode, 2L))
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(
+                    VoiceInputEvent.ListeningStarted(mode, 1L),
+                    VoiceInputEvent.SpeechDetected(mode, 1L),
+                    VoiceInputEvent.SpeechEnded(mode, 1L),
+                    VoiceInputEvent.ListeningStarted(mode, 1L),
+                ),
+                seen,
+            )
+        }
+
+    @Test
+    fun `cancel while the offline model loads after a stall after speech starts nothing (#2944)`() = runTest(dispatcher) {
+        val cancelled = asr4allLoadHangs()
+        val c = controller()
+        val seen = eventsOf(c)
+        val notices = noticesOf(c)
+
+        c.startListening(mode)
+        nativeEvents.emit(VoiceInputEvent.ListeningStarted(mode, 1L))
+        nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+        nativeEvents.emit(afterSpeechStall(1L))
+        advanceUntilIdle()
+        c.stopListening()
+        advanceUntilIdle()
+
+        assertTrue(cancelled.await())
+        assertEquals(emptyList<VoiceNotice>(), notices)
+        assertEquals(1, seen.count { it is VoiceInputEvent.ListeningStarted })
+        assertFalse(seen.any { it is VoiceInputEvent.Error })
+    }
+
+    // #2944: the hand-off is the request's one retry. A retry start never hands off, so a request listens at most twice.
+    @Test
+    fun `a retry start that stalls after speech ends with the error and starts no offline model (#2944)`() =
+        runTest(dispatcher) {
+            asr4allStartsAs(2L)
+            val c = controller()
+            val seen = eventsOf(c)
+
+            withVoiceRetryAttempt(retry = true) { c.startListening(mode) }
+            nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+            nativeEvents.emit(afterSpeechStall(1L))
+            advanceUntilIdle()
+
+            assertTrue(seen.contains(afterSpeechStall(1L)))
+            coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
+        }
+
+    @Test
+    fun `a retry start that stalls before speech ends with the error and starts no offline model (#2944)`() =
+        runTest(dispatcher) {
+            asr4allStartsAs(2L)
+            val c = controller()
+            val seen = eventsOf(c)
+
+            withVoiceRetryAttempt(retry = true) { c.startListening(mode) }
+            nativeEvents.emit(stalled(1L))
+            advanceUntilIdle()
+
+            assertTrue(seen.contains(stalled(1L)))
+            coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
+        }
+
+    @Test
+    fun `the retry marker ends with its start, so the next first listen may still hand off (#2944)`() = runTest(dispatcher) {
+        asr4allStartsAs(2L)
+        val c = controller()
+
+        withVoiceRetryAttempt(retry = true) { c.startListening(mode) }
+        nativeEvents.emit(VoiceInputEvent.ListeningStopped(mode, 1L))
+        advanceUntilIdle()
+        c.startListening(mode)
+        nativeEvents.emit(afterSpeechStall(1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { asr4all.startListening(any(), any(), any()) }
+    }
+
     @Test
     fun `cancel during a stall after speech starts no offline model (#2944)`() = runTest(dispatcher) {
         asr4allStartsAs(2L)

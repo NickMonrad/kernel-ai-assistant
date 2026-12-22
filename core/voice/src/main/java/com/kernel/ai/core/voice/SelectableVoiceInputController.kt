@@ -291,6 +291,12 @@ class SelectableVoiceInputController @Inject constructor(
     private var nativeFacts: NativeSessionFacts? = null
     private var handoff: Asr4allHandoff? = null
 
+    /**
+     * #2944: whether the open capture may hand a stall to the offline model. False for a retry start: the hand-off is
+     * the request's one retry, so a retry that stalls ends with the normal error.
+     */
+    private var openStallHandoffAllowed = true
+
     private val pipelineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val outbound = voiceEventFlow()
     private val micLifecycle = voiceEventFlow()
@@ -709,6 +715,7 @@ class SelectableVoiceInputController @Inject constructor(
             withContext(Dispatchers.Main.immediate) {
                 startMutex.withLock {
                     if (gen != generation.get()) return@withLock VoiceInputStartResult.Cancelled()
+                    val isRetryStart = currentCoroutineContext()[VoiceRetryAttempt] != null
                     val selectedBeforeTeardown = voiceInputPreferences.selectedEngine.first()
                     val settleNativeToLocal =
                         selectedBeforeTeardown.isSherpaFamily || selectedBeforeTeardown.usesAsr4all()
@@ -724,6 +731,7 @@ class SelectableVoiceInputController @Inject constructor(
                     }
                     openGeneration = -1L
                     handoff = null
+                    openStallHandoffAllowed = !isRetryStart
                     nativeFacts = null
                     expectedNativeSessionId = null
                     if (engine != VoiceInputEngine.Auto) {
@@ -1298,7 +1306,8 @@ class SelectableVoiceInputController @Inject constructor(
         val facts = nativeFacts ?: return false
         // #2944: release builds hand off too. The offline model's readiness is checked in handOffToAsr4all,
         // so a missing model surfaces the native error as before.
-        return openGeneration != -1L &&
+        return openStallHandoffAllowed &&
+            openGeneration != -1L &&
             openGeneration == generation.get() &&
             error.captureSessionId == expectedNativeSessionId &&
             facts.sessionId == error.captureSessionId &&
@@ -1316,7 +1325,10 @@ class SelectableVoiceInputController @Inject constructor(
         val gen = openGeneration
         val nativeId = error.captureSessionId
         val reason = error.category.orEmpty()
-        val readinessAnnounced = nativeFacts?.readinessAnnounced == true
+        // #2944: after speech the consumers show Processing, so the offline model's own readiness must reach them
+        // ("Listening" again). Before speech, native's readiness already announced the open mic and the cue stays single.
+        val readinessAnnounced = nativeFacts?.readinessAnnounced == true &&
+            error.category != NATIVE_STALLED_AFTER_SPEECH
         // Tear native down first, then let its shared on-device service settle.
         nativeAndroidVoiceInputController.stopListening()
         val offline = runAsr4allStart(gen) {

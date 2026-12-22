@@ -28,6 +28,7 @@ import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
 import com.kernel.ai.core.voice.NATIVE_NOT_READY
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.NATIVE_STALLED
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.PLATFORM_NOT_READY
 import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.ForegroundAppMonitor
@@ -293,7 +294,10 @@ internal suspend fun runWakeAttempt(
                 AcousticEventType.STT_START_REQUESTED,
                 metadata = { mapOf("attempt" to attempt.toString()) },
             )
-            val startResult = voiceInputController.startListening(VoiceCaptureMode.AlertCommand)
+            // #2944: attempt 2 is the request's retry, so a stall in it ends with the error and never hands off.
+            val startResult = withVoiceRetryAttempt(retry = attempt > 1) {
+                voiceInputController.startListening(VoiceCaptureMode.AlertCommand)
+            }
             if (startResult !is VoiceInputStartResult.Started) {
                 journal.record(
                     AcousticEventType.STT_ERROR,
@@ -358,11 +362,25 @@ internal suspend fun runWakeAttempt(
                     playWakeCue(journal, cuePlayer)
                     // #1930: the overlay launches only after the mic-ready cue has played.
                     onCaptureReady()
-                    awaitEvent {
+                    // #2944: after a stall after speech the offline model takes over and reports readiness again. Its
+                    // cue plays once more, so the user knows to repeat. No other second readiness is expected.
+                    var readyAgainCueDone = false
+                    var terminal: VoiceInputEvent = awaitEvent {
                         it is VoiceInputEvent.Transcript ||
                             it is VoiceInputEvent.Error ||
-                            it is VoiceInputEvent.ListeningStopped
+                            it is VoiceInputEvent.ListeningStopped ||
+                            it is VoiceInputEvent.ListeningStarted
                     }
+                    while (terminal is VoiceInputEvent.ListeningStarted && !readyAgainCueDone) {
+                        readyAgainCueDone = true
+                        playWakeCue(journal, cuePlayer)
+                        terminal = awaitEvent {
+                            it is VoiceInputEvent.Transcript ||
+                                it is VoiceInputEvent.Error ||
+                                it is VoiceInputEvent.ListeningStopped
+                        }
+                    }
+                    terminal
                 }
                 else -> startupEvent
             }

@@ -2,6 +2,7 @@ package com.kernel.ai.core.voice
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -14,6 +15,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -255,6 +257,26 @@ const val NATIVE_STALLED = "native_stalled"
  * the native route, so the offline model cannot re-run the words).
  */
 const val NATIVE_STALLED_AFTER_SPEECH = "native_stalled_after_speech"
+
+/** Debug builds only: a file in the app's files directory whose text forces a native stall (#2944). */
+const val DEBUG_FORCED_STALL_FILE = "debug_force_stall"
+
+/** Where a debug build forces a native stall: before the recognizer is ready, or after the user spoke. */
+enum class DebugForcedStall { BeforeSpeech, AfterSpeech }
+
+/** Parses the debug stall switch: "before" or "after" (surrounding whitespace ignored), anything else is off. */
+fun parseDebugForcedStall(text: String?): DebugForcedStall? = when (text?.trim()) {
+    "before" -> DebugForcedStall.BeforeSpeech
+    "after" -> DebugForcedStall.AfterSpeech
+    else -> null
+}
+
+/** The forced stall for this process, or null. Always null in a release build (not debuggable). */
+internal fun debugForcedStall(context: Context): DebugForcedStall? {
+    if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+    val text = runCatching { File(context.filesDir, DEBUG_FORCED_STALL_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
+    return parseDebugForcedStall(text)
+}
 
 /**
  * The category for a native stall with no result (#1433, #1853, #2944). Speech or a partial seen gives
@@ -996,32 +1018,32 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     return@launch
                 }
 
-                sessionCompleted = true
-                Log.w(
-                    TAG,
-                    "Android native STT stopped responding before returning a result: " +
-                        "sessionId=$sessionId mode=$mode backend=$backend heardSpeech=$heardSpeech " +
-                        "sawPartialTranscript=$sawPartialTranscript",
-                )
-                _events.tryEmit(
-                    VoiceInputEvent.Error(
-                        mode = mode,
-                        captureSessionId = sessionId,
-                        message = "Android speech recognition stopped responding before it returned a result.",
-                        // #1433: when the refreshed recognizer's own no-speech watchdog
-                        // expires (alert command, refreshed recognizer, no speech, no
-                        // partials), the entire command window has elapsed — classify it
-                        // as NO_SPEECH_WINDOW_EXHAUSTED so the wake session skips the
-                        // pointless attempt-2 and re-arms.  #1853: any other stall before
-                        // speech progress is NATIVE_STALLED, which the selectable controller
-                        // may hand to asr4all.  #2944: a stall after speech progress is
-                        // NATIVE_STALLED_AFTER_SPEECH, with its own hand-off rule.
-                        category = nativeStallCategory(mode, heardSpeech, sawPartialTranscript, isRefreshed),
-                    ),
-                )
-                _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
-                stopListeningInternal(emitStopped = false, expectedSessionId = sessionId)
+                emitStallWithoutResult()
             }
+        }
+
+        /**
+         * #2944: ends this session with the stall error (category from [nativeStallCategory]) and stops it. The watchdog
+         * and the debug stall switch both end a session here.
+         */
+        private fun emitStallWithoutResult() {
+            sessionCompleted = true
+            Log.w(
+                TAG,
+                "Android native STT stopped responding before returning a result: " +
+                    "sessionId=$sessionId mode=$mode backend=$backend heardSpeech=$heardSpeech " +
+                    "sawPartialTranscript=$sawPartialTranscript",
+            )
+            _events.tryEmit(
+                VoiceInputEvent.Error(
+                    mode = mode,
+                    captureSessionId = sessionId,
+                    message = "Android speech recognition stopped responding before it returned a result.",
+                    category = nativeStallCategory(mode, heardSpeech, sawPartialTranscript, isRefreshed),
+                ),
+            )
+            _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
+            stopListeningInternal(emitStopped = false, expectedSessionId = sessionId)
         }
 
         private fun cancelSessionWatchdog() {
@@ -1032,6 +1054,12 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
         override fun onReadyForSpeech(params: Bundle?) {
             if (sessionCompleted || activeSessionId != sessionId) return
+            if (debugForcedStall(context) == DebugForcedStall.BeforeSpeech) {
+                Log.w(TAG, "Debug forced stall before speech: sessionId=$sessionId")
+                cancelStartupFallback()
+                emitStallWithoutResult()
+                return
+            }
             cancelStartupFallback()
             resetSessionWatchdog()
             Log.i(TAG, "Android native STT ready: sessionId=$sessionId mode=$mode backend=$backend")
@@ -1064,6 +1092,10 @@ class NativeAndroidVoiceInputController @Inject constructor(
             resetSessionWatchdog()
             Log.d(TAG, "Android native STT speech began: sessionId=$sessionId mode=$mode backend=$backend")
             _events.tryEmit(VoiceInputEvent.SpeechDetected(mode, sessionId))
+            if (debugForcedStall(context) == DebugForcedStall.AfterSpeech) {
+                Log.w(TAG, "Debug forced stall after speech: sessionId=$sessionId")
+                emitStallWithoutResult()
+            }
         }
 
         override fun onRmsChanged(rmsdB: Float) {
