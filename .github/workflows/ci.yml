@@ -352,7 +352,7 @@ jobs:
           fi
 
       - name: Lint
-        run: ./gradlew lint
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew lint
 
   build:
     name: Debug build & androidTest compile
@@ -427,11 +427,11 @@ jobs:
           fi
 
       - name: Build (debug)
-        run: ./gradlew assembleDebug -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew assembleDebug -PversionCode=${{ github.run_number }}
 
       # Compile every androidTest source set (instrumented tests are not run in CI).
       - name: Compile androidTest sources
-        run: ./gradlew compileDebugAndroidTestKotlin -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew compileDebugAndroidTestKotlin -PversionCode=${{ github.run_number }}
 
       - name: Upload APK
         if: success() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))
@@ -691,7 +691,7 @@ jobs:
 
       - name: Build release and instrumentation APKs for 16 KB checks
         run: |
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
+          bash scripts/retry_gradle_on_429.sh ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
             :feature:settings:assembleDebugAndroidTest :app:assembleRelease \
             :app:bundleRelease :app:verifyReleaseJniKeepRules :app:verifyReleaseNetworkSecurity -PversionCode=${{ github.run_number }}
 
@@ -786,10 +786,10 @@ jobs:
           fi
 
       - name: Verify release licence metadata and generate SBOM
-        run: ./gradlew :app:verifyReleaseAttributionMetadata -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew :app:verifyReleaseAttributionMetadata -PversionCode=${{ github.run_number }}
 
       - name: Verify single ExecuTorch runtime version
-        run: ./gradlew :app:verifyExecuTorchSingleVersion -PversionCode=${{ github.run_number }}
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew :app:verifyExecuTorchSingleVersion -PversionCode=${{ github.run_number }}
 
       - name: Upload release attribution artifacts
         if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))
