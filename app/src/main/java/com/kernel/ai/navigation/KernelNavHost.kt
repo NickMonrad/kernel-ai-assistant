@@ -1,5 +1,7 @@
 package com.kernel.ai.navigation
 
+import com.kernel.ai.ExternalChatRequest
+import com.kernel.ai.takeUnhandled
 import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.rememberScrollState
@@ -465,7 +467,8 @@ private fun ChatHandoffCover(pending: Boolean, content: @Composable () -> Unit) 
 
 @Composable
 fun KernelNavHost(
-    initialChatQuery: String? = null,
+    /** #2959: a chat question from outside the app; each delivery has its own serial. */
+    chatRequest: ExternalChatRequest? = null,
     initialQuickActionQuery: String? = null,
     initialQuickActionIsVoice: Boolean = false,
     initialQuickActionHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
@@ -500,12 +503,14 @@ fun KernelNavHost(
     val quickActionHandoffPending = !initialQuickActionQuery.isNullOrBlank() &&
         quickActionSerial != handledQuickActionSerial
 
-    // ADB test harness: navigate to chat from any screen when chat_input extra is delivered
-    LaunchedEffect(initialChatQuery) {
-        if (!initialChatQuery.isNullOrBlank()) {
-            navController.navigate(buildChatRoute(initialQuery = initialChatQuery)) {
-                popUpTo(ROUTE_LIST)
-            }
+    // ADB test harness and widget/intent: navigate to chat from any screen when chat_input is delivered.
+    // Keyed on the delivery, not the text, so the same question sent twice opens two chats (#2959).
+    var handledChatSerial by remember { mutableIntStateOf(0) }
+    LaunchedEffect(chatRequest) {
+        val request = chatRequest.takeUnhandled(handledChatSerial) ?: return@LaunchedEffect
+        handledChatSerial = request.serial
+        navController.navigate(buildChatRoute(initialQuery = request.query)) {
+            popUpTo(ROUTE_LIST)
         }
     }
 
