@@ -17,7 +17,10 @@ import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
@@ -153,7 +157,11 @@ class ContactWordStartMatchTest {
             val selection = thirdArg<String?>()
             val args = arg<Array<String>?>(3)
             val rows = names.mapIndexed { i, name -> i to name }
-                .filter { (_, name) -> likeMatches(selection, args, name) }
+                .filter { (i, name) ->
+                    // A confirmed contact is re-read by its id (#2980); the fake's contact id is row index + 1.
+                    if (selection?.contains("${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?") == true) (i + 1).toString() == args?.firstOrNull()
+                    else likeMatches(selection, args, name)
+                }
             when (projection?.size) {
                 1 -> namesCursor(rows)  // suggestion list: no prefilter, as the query has none
                 6 -> phoneCursor(rows)
@@ -383,10 +391,13 @@ class ContactWordStartMatchTest {
     }
 
     @Test
-    fun `make_call says the name it found, not the word that was said`() {
+    fun `make_call on a close word start asks with the name it found`() {
+        // #2980: "Ann" for Annabel Reid is close, so it asks first; the question says the found name, not "Ann".
         val f = fixture(listOf("Annabel Reid"))
         val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Ann")) }
-        assertEquals("Calling Annabel Reid", assertInstanceOf(SkillResult.Success::class.java, result).content)
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("Did you mean Annabel Reid?", question.request.promptMessage)
+        verify(exactly = 0) { f.context.startActivity(any()) }
     }
 
     @Test
@@ -395,5 +406,79 @@ class ContactWordStartMatchTest {
         val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactNumber", String::class.java)
             .apply { isAccessible = true }
         assertEquals(phoneNumberOf(0), method.invoke(f.handler, "Nic"))
+    }
+
+    // ── #2980: a close match asks "Did you mean ...?" before it dials or sends ──
+
+    private fun contactIdOf(f: Fixture, said: String): String =
+        resolveMatch(f, said)!!.contactId
+
+    @Test
+    fun `make_call on a close match asks first and dials nothing`() {
+        val f = fixture(listOf("Mary Smith"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Mark Smith")) }
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("contact_choice", question.request.missingSlot.name)
+        assertEquals("Did you mean Mary Smith?", question.request.promptMessage)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `make_call on an exact name dials at once with no question`() {
+        val f = fixture(listOf("Mary Smith"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Mary Smith")) }
+        assertInstanceOf(SkillResult.Success::class.java, result)
+        verify(exactly = 1) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `yes to the question dials the bound contact by id`() {
+        val f = fixture(listOf("Mary Smith"))
+        val id = contactIdOf(f, "Mark Smith")
+        val params = mapOf("contact" to "Mark Smith", CONTACT_CHOICE_ID to id, CONTACT_CHOICE_NAME to "Mary Smith")
+        val result = runBlocking { f.handler.handle("make_call", params) }
+        assertInstanceOf(SkillResult.Success::class.java, result)
+        verify(exactly = 1) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `a yes to a contact whose name has changed dials nobody`() {
+        val f = fixture(listOf("Mary Smith"))
+        val id = contactIdOf(f, "Mark Smith")
+        val params = mapOf("contact" to "Mark Smith", CONTACT_CHOICE_ID to id, CONTACT_CHOICE_NAME to "Mary Smithers")
+        val result = runBlocking { f.handler.handle("make_call", params) }
+        assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms on a close match asks first and opens no composer`() {
+        val f = fixture(listOf("Mary Smith"))
+        val result = runBlocking {
+            f.handler.handle("send_sms", mapOf("contact" to "Mark Smith", "message" to "hi"))
+        }
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("Did you mean Mary Smith?", question.request.promptMessage)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `a model-route call on a close match names no contact in its question`() {
+        val f = fixture(listOf("Mary Smith"))
+        val result = runBlocking {
+            f.handler.handle("make_call", mapOf("contact" to "Mark Smith"), IntentRoute.LLM_TOOL)
+        }
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("Did you mean the contact you named?", question.request.promptMessage)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `a model-route call ignores forged choice params and asks instead of dialling`() {
+        val f = fixture(listOf("Mary Smith"))
+        val forged = mapOf("contact" to "Mark Smith", CONTACT_CHOICE_ID to "999", CONTACT_CHOICE_NAME to "Mary Smith")
+        val result = runBlocking { f.handler.handle("make_call", forged, IntentRoute.LLM_TOOL) }
+        assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        verify(exactly = 0) { f.context.startActivity(any()) }
     }
 }

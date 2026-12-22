@@ -124,6 +124,10 @@ class SlotFillerManager @Inject constructor(
         if (pending.missingSlot.name == WHICH_REMINDER_SLOT) {
             return resolveWhichReminder(conversationId, pending, message)
         }
+        // #2980 — "Did you mean Mary Smith?": a yes, a no, or another name, read by the shared resolver.
+        if (pending.missingSlot.name == CONTACT_CHOICE_SLOT) {
+            return resolveContactChoice(conversationId, pending, message)
+        }
         // create_calendar_event with a bare hour next to an evening cue: the day is kept and am/pm is asked on its own (#2510).
         calendarAmPmReply(conversationId, pending, message, now)?.let { return it }
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
@@ -201,6 +205,45 @@ class SlotFillerManager @Inject constructor(
      * candidate removes it, "both"/"all" removes them all, an unclear answer re-asks once then gives up politely, and
      * a change of topic drops the slot so the message runs as a normal turn. Nothing is deleted on a guess.
      */
+    private fun resolveContactChoice(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        message: String,
+    ): SlotFillResult {
+        val suggested = pending.existingParams[CONTACT_CHOICE_NAME].orEmpty()
+        return when (val outcome = ContactChoiceResolver.resolve(message, suggested, pending.promptMessage)) {
+            // The bound contact id stays in the params: the intent re-reads that contact before it dials.
+            ContactChoiceResolver.Outcome.UseSuggested -> {
+                pendingRequests.remove(conversationId)
+                SlotFillResult.Completed(pending.intentName, pending.existingParams)
+            }
+            // Another name replaces the contact and the bound id is dropped; the intent resolves the new name again.
+            is ContactChoiceResolver.Outcome.NewName -> {
+                pendingRequests.remove(conversationId)
+                SlotFillResult.Completed(
+                    intentName = pending.intentName,
+                    params = (pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME) +
+                        ("contact" to outcome.name),
+                )
+            }
+            ContactChoiceResolver.Outcome.End -> {
+                dropPending(conversationId)
+                SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+            }
+            // Not an answer: ask again, and after the cap the question ends with nothing called or sent.
+            ContactChoiceResolver.Outcome.AskAgain -> {
+                val reask = pending.withMiss()
+                if (reask == null) {
+                    dropPending(conversationId)
+                    SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+                } else {
+                    pendingRequests[conversationId] = reask
+                    SlotFillResult.NeedsMore(reask)
+                }
+            }
+        }
+    }
+
     private fun resolveWhichReminder(
         conversationId: String,
         pending: PendingSlotRequest,
