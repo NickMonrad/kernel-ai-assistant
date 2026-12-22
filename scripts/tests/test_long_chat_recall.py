@@ -748,9 +748,12 @@ class BatteryAndAppTest(unittest.TestCase):
 class RecallArgumentsTest(unittest.TestCase):
     def setUp(self) -> None:
         import unittest.mock as mock
-        patcher = mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (
+            mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb),
+            mock.patch.object(driver, "db_preflight", return_value={"chats": 0, "messages": 0, "episodic_rows": 0, "core_rows": 0}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     """Recall mode is started through the real parser. The phone call is faked, so nothing runs on a device."""
 
@@ -903,6 +906,53 @@ class SendTurnTest(unittest.TestCase):
 
 
 
+class PlantedDatabaseTest(unittest.TestCase):
+    """The preflight refuses a database with planted subjects; each planted sentence gives back its own value."""
+
+    def test_each_planted_sentence_reads_back_its_expected_value(self) -> None:
+        for seed in (3001, 7, 12345):
+            for fact in driver.build_facts(seed):
+                match = driver.VALUE_PATTERNS[fact.key].search(fact.sentence)
+                self.assertIsNotNone(match, fact.key)
+                self.assertEqual(match.group(1), fact.expected, fact.key)
+
+    def _db_with(self, rows_messages, rows_episodic=(), rows_core=()):
+        import sqlite3
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "kernel_db")
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE conversations (id TEXT, title TEXT)")
+        con.execute("CREATE TABLE messages (id INTEGER, conversationId TEXT, role TEXT, content TEXT)")
+        con.execute("CREATE TABLE episodic_memories (id INTEGER, conversationId TEXT, content TEXT)")
+        con.execute("CREATE TABLE core_memories (id INTEGER, content TEXT)")
+        con.execute("INSERT INTO conversations VALUES ('c1', 'Fence fixing'), ('s1', 'Seed 3001-1: workshop')")
+        con.executemany("INSERT INTO messages VALUES (?,?,?,?)", rows_messages)
+        con.executemany("INSERT INTO episodic_memories VALUES (?,?,?)", rows_episodic)
+        con.executemany("INSERT INTO core_memories VALUES (?,?)", rows_core)
+        con.commit()
+        con.close()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        return path
+
+    def test_a_clean_database_has_no_hits(self) -> None:
+        path = self._db_with([(1, "c1", "user", "What is the weather?")])
+        self.assertEqual(driver.planted_db_hits(path, allow_seeded=False), [])
+
+    def test_a_stale_chat_message_is_a_hit(self) -> None:
+        path = self._db_with([(1, "c1", "user", "The trial folder is named Bramble-Trial. The dry run was yesterday.")])
+        self.assertEqual(driver.planted_db_hits(path, allow_seeded=False), [("messages", 1, "dry_run")])
+
+    def test_seeded_chats_are_allowed_only_when_asked(self) -> None:
+        path = self._db_with([(1, "s1", "user", "The cold room set point ended up at 2.41 degrees.")],
+                             rows_episodic=[(5, "c1", "dry run note")])
+        self.assertEqual(driver.planted_db_hits(path, allow_seeded=True), [("episodic_memories", 5, "dry_run")])
+        self.assertEqual(len(driver.planted_db_hits(path, allow_seeded=False)), 2)
+
+    def test_core_memories_count_too(self) -> None:
+        path = self._db_with([], rows_core=[(9, "Remember the spare key cabinet at the depot.")])
+        self.assertEqual(driver.planted_db_hits(path, allow_seeded=False), [("core_memories", 9, "depot_cabinet")])
+
+
 class FakeClock:
     """Time for the restart waits: sleep moves the clock on, so the 30 s and 300 s limits run instantly."""
 
@@ -978,7 +1028,9 @@ class AppRestartTest(unittest.TestCase):
 
         for patcher in (
             mock.patch.object(driver.subprocess, "run", side_effect=no_real_adb),
-            mock.patch.object(driver, "read_db_snapshot", return_value={"chats": 3, "episodic_rows": 34, "core_rows": 0}),
+            mock.patch.object(driver, "read_db_snapshot", side_effect=lambda _serial: {"chats": 3, "episodic_rows": 34, "core_rows": 0}),
+            mock.patch.object(driver, "db_preflight", return_value={"chats": 0, "messages": 0, "episodic_rows": 0, "core_rows": 0}),
+            mock.patch.object(driver, "db_stale_values", return_value=set()),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1040,8 +1092,7 @@ class AppRestartTest(unittest.TestCase):
                     mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
                     mock.patch.object(driver, "adb", side_effect=phone.adb), \
                     mock.patch.object(driver.time, "sleep", side_effect=phone.clock.sleep), \
-                    mock.patch.object(driver, "read_db_snapshot", return_value={"chats": 3, "episodic_rows": 34,
-                                                                                "core_rows": 0}), \
+                    mock.patch.object(driver, "read_db_snapshot", side_effect=lambda _serial: {"chats": 3, "episodic_rows": 34, "core_rows": 0}), \
                     mock.patch.object(driver, "wait_turn", return_value=""):
                 driver.main()
             with open(os.path.join(tmp, "run.csv"), encoding="utf8") as fh:

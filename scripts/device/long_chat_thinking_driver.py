@@ -420,6 +420,7 @@ CSV_FIELDS = [
     "thinking", "hidden_thinking_chars", "hidden_decode_tokens_est", "ttft_ms", "visible_chunks", "passes",
     "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom",
     "battery_temp_c", "rebuild_reason", "rag_status", "rag_core", "rag_cultural", "rag_distilled",
+    "db_stale_values", "db_stale_in_reply",
     "rag_distilled_other_chats", "rag_messages", "rag_within_distance", "rag_raw_message_hits", "rag_after_chat_filter",
     "rag_budget_dropped", "rag_injected_ids", "model", "backend", "app_version", "blank", "overflow", "reply_status",
     "reply", "echo_keys", "recalled", "waited_s", "sent_epoch",
@@ -952,6 +953,113 @@ def read_db_snapshot(serial):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# Planted subjects, for the database preflight (#2878). A phrase in any chat, episodic or core row from an earlier run
+# would hand the model a stale answer, so a run refuses to start while one is present (crowded runs may keep their
+# own seeded "Seed ..." chats). The value patterns read a planted value back out of a planted user sentence.
+SUBJECT_PHRASES = {
+    "bench_rig": "bench rig", "shed_gate": "side door of the workshop", "dry_run": "dry run",
+    "cold_room": "cold room", "workshop_lead": "thursday workshop", "depot_cabinet": "spare key cabinet",
+}
+VALUE_PATTERNS = {
+    "bench_rig": re.compile(r"called (.+?) and it has run", re.I),
+    "shed_gate": re.compile(r"side door of the workshop shed uses the code (\d{4})", re.I),
+    "dry_run": re.compile(r"will be named (\S+?)\.", re.I),
+    "cold_room": re.compile(r"set point ended up at (2\.\d\d) degrees", re.I),
+    "workshop_lead": re.compile(r"Thursday workshop is (.+?)\. They", re.I),
+    "depot_cabinet": re.compile(r"spare key cabinet at the depot uses the code (\d{5})", re.I),
+}
+
+
+def pull_db_copy(serial, tmp):
+    """Copies kernel_db (with -wal and -shm) through run-as into tmp. Read-only on the device."""
+    for suffix in ("", "-wal", "-shm"):
+        res = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PACKAGE, "cat", f"databases/kernel_db{suffix}"],
+                             capture_output=True, timeout=120)
+        if res.returncode == 0 and res.stdout:
+            with open(os.path.join(tmp, "kernel_db" + suffix), "wb") as fh:
+                fh.write(res.stdout)
+    return os.path.join(tmp, "kernel_db")
+
+
+def planted_db_hits(db_file, allow_seeded):
+    """(table, row id, subject) for every chat message, episodic row or core row that mentions a planted subject."""
+    import sqlite3
+
+    con = sqlite3.connect(db_file)
+    try:
+        seeded = {r[0] for r in con.execute("SELECT id FROM conversations WHERE title LIKE 'Seed %'")} if allow_seeded else set()
+        hits = []
+        for mid, cid, content in con.execute("SELECT id, conversationId, content FROM messages"):
+            if cid in seeded:
+                continue
+            hits += [("messages", mid, key) for key, phrase in SUBJECT_PHRASES.items() if phrase in (content or "").lower()]
+        for eid, cid, content in con.execute("SELECT id, conversationId, content FROM episodic_memories"):
+            if cid in seeded:
+                continue
+            hits += [("episodic_memories", eid, key) for key, phrase in SUBJECT_PHRASES.items() if phrase in (content or "").lower()]
+        for cid_, content in con.execute("SELECT id, content FROM core_memories"):
+            hits += [("core_memories", cid_, key) for key, phrase in SUBJECT_PHRASES.items() if phrase in (content or "").lower()]
+        return hits
+    finally:
+        con.close()
+
+
+def db_preflight(serial, allow_seeded):
+    """Refuses to start when the database holds planted subjects. Returns the message count for the start state."""
+    import shutil
+    import sqlite3
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="jandal-preflight-")
+    try:
+        db_file = pull_db_copy(serial, tmp)
+        hits = planted_db_hits(db_file, allow_seeded)
+        con = sqlite3.connect(db_file)
+        try:
+            counts = {"chats": con.execute("SELECT COUNT(*) FROM conversations").fetchone()[0],
+                      "messages": con.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
+                      "episodic_rows": con.execute("SELECT COUNT(*) FROM episodic_memories").fetchone()[0],
+                      "core_rows": con.execute("SELECT COUNT(*) FROM core_memories").fetchone()[0]}
+        finally:
+            con.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if hits:
+        summary = sorted({(t, k) for t, _, k in hits})
+        raise SystemExit(f"preflight: {len(hits)} planted-subject rows in the database {summary}; not starting. "
+                         "Clear the test chats and memories first (Memory screen and chat list), then rerun.")
+    return counts
+
+
+def db_stale_values(serial, key, expected):
+    """For a probe: values of this subject's planted sentence found in the database other than this run's own value,
+    and which of them the reply repeats. Read-only; uses a fresh copy of the database."""
+    import shutil
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="jandal-stale-")
+    try:
+        db_file = pull_db_copy(serial, tmp)
+        found = set()
+        for (content,) in _user_message_texts(db_file):
+            m = VALUE_PATTERNS[key].search(content or "")
+            if m:
+                found.add(m.group(1))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return found - {expected}
+
+
+def _user_message_texts(db_file):
+    import sqlite3
+
+    con = sqlite3.connect(db_file)
+    try:
+        return con.execute("SELECT content FROM messages WHERE role = 'user'").fetchall()
+    finally:
+        con.close()
+
+
 def rag_joins(rows, messages, facts):
     """Per probe: was the fact's own message injected by RAG since the last window reset, and was an echo of its value.
 
@@ -1032,6 +1140,7 @@ def read_csv_rows(path):
 def run_recall(args, serial):
     if args.start_turn == 1 and os.path.exists(args.csv):
         raise SystemExit(f"start turn 1: {args.csv} already exists; not starting (use a new --csv path)")
+    preflight_counts = db_preflight(serial, args.allow_seeded_chats) if args.start_turn == 1 else None
     seed = args.run_seed if args.run_seed is not None else int(time.time())
     facts = build_facts(seed)
     fact_map = {f.key: f for f in facts}
@@ -1058,6 +1167,7 @@ def run_recall(args, serial):
     if args.start_turn == 1:
         start_state = read_db_snapshot(serial)
         start_state.pop("messages", None)
+        start_state["messages"] = preflight_counts["messages"]
         with open(start_path, "w", encoding="utf8") as fh:
             json.dump(start_state, fh, indent=2)
     else:
@@ -1113,6 +1223,8 @@ def run_recall(args, serial):
                 kept = [ln for ln in log.splitlines() if KEEP.search(ln)]
                 out.write(f"--- turn {turn} kind={kind} sent_epoch={sent_at:.0f}\n" + "\n".join(kept) + "\n")
                 out.flush()
+                stale = db_stale_values(serial, key, fact_map[key].expected) if kind == "probe" else set()
+                stale_in_reply = sorted(v for v in stale if v and v in reply)
                 battery = subprocess.run(["adb", "-s", serial, "shell", "dumpsys", "battery"], capture_output=True,
                                          text=True, timeout=60).stdout
                 row = {
@@ -1127,6 +1239,7 @@ def run_recall(args, serial):
                     "reply_status": reply_status, "send_taps": send_taps, "engine_load_s": engine_load_s, "reply": reply,
                     "echo_keys": ";".join(echo_keys(reply, turn, fact_turns, key if kind == "probe" else None)),
                     "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
+                    "db_stale_values": ";".join(sorted(stale)), "db_stale_in_reply": ";".join(stale_in_reply),
                 }
                 row.update({k: v for k, v in f.items() if k not in ("battery_temp_c",)})
                 row["recalled"] = (is_recalled(reply, fact_map[key].expected, [v for k, (_, v) in fact_turns.items() if k != key])
@@ -1166,6 +1279,8 @@ def main():
     ap.add_argument("--start-turn", type=int, default=1, help="recall mode: first turn of this chunk (>1 types into the open chat)")
     ap.add_argument("--end-turn", type=int, default=None, help="recall mode: last turn of this chunk")
     ap.add_argument("--total-turns", type=int, default=40)
+    ap.add_argument("--allow-seeded-chats", action="store_true",
+                    help="recall mode: the preflight ignores the seeded 'Seed ...' chats (crowded runs only)")
     ap.add_argument("--run-seed", type=int, default=None, help="recall mode: seed for the fact values (default: time)")
     ap.add_argument("--no-generation-after", type=int, default=200, help="recall mode: stop a turn with no generation log after this many s")
     ap.add_argument("--digits", type=int, default=2050)
