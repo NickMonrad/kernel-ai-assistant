@@ -2086,7 +2086,9 @@ class NativeIntentHandler @Inject constructor(
         val normalised = name.trim().lowercase()
             .removePrefix("my ").removePrefix("the ")
             .trim()
+        // #3004: a nickname matched only by accents yields to a contact with exactly the spoken name.
         val aliasMatch = runBlocking { contactAliasRepository.getByAlias(normalised) }
+            ?.takeIf { it.alias == normalised || !contactNamedExactly(normalised) }
         if (aliasMatch != null) {
             Log.d(TAG, "Alias resolved to a saved contact")
             // A saved nickname always dials at once (#2980).
@@ -2098,6 +2100,31 @@ class NativeIntentHandler @Inject constructor(
             )
         }
 
+        return resolveContactByName(name)
+    }
+
+    /** Lowercase, trimmed, with the leading "my " or "the " removed: the nickname key the repository looks up. */
+    private fun aliasKey(name: String): String =
+        name.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
+
+    /** #3004: true when a contact is named exactly [name], ignoring case. Needs READ_CONTACTS; false without it. */
+    private fun contactNamedExactly(name: String): Boolean {
+        val tokens = tokenizeContactLookupTerms(name)
+        if (tokens.isEmpty()) return false
+        return try {
+            contactCandidates(
+                tokens = tokens,
+                column = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                read = { selection, args -> queryContactDisplayNames(selection, args) },
+                scores = { it.equals(name, ignoreCase = true) },
+            ).any { it.equals(name, ignoreCase = true) }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** #3004: the contact lookup for [name] alone: the step after the nickname check. */
+    private fun resolveContactByName(name: String): ContactMatch? {
         val requestedKey = normalizeScoringKey(name)
         val requestedTokens = tokenizeContactLookupTerms(name)
 
@@ -2406,7 +2433,9 @@ class NativeIntentHandler @Inject constructor(
     /** Resolves a name to an email with its strength (#2980). A nickname, or the name of a saved nickname, is EXACT. */
     private fun resolveContactEmailMatch(name: String): EmailMatch? {
         return try {
+            // #3004: a nickname matched only by accents yields to a contact with exactly the spoken name.
             val aliasMatch = runBlocking { contactAliasRepository.getByAlias(name) }
+                ?.takeIf { it.alias == aliasKey(name) || !contactNamedExactly(aliasKey(name)) }
             if (aliasMatch != null) {
                 val aliasEmails = queryContactEmailCandidates(
                     selection = "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",

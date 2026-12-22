@@ -943,4 +943,50 @@ class ContactWordStartMatchTest {
         assertEquals("Did you mean Mārama Hill?", question.request.promptMessage)
         verify(exactly = 0) { f.context.startActivity(any()) }
     }
+
+    /** #3004: a nickname that matches only by accents dials its contact when no contact has the spoken name. */
+    @Test
+    fun `a nickname typed with accents dials its contact when no contact has that name (#3004)`() {
+        val f = fixture(listOf("Someone Else"))
+        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+            alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
+        )
+        val match = resolveMatch(f, "Nānā")
+        assertEquals("0299000007", match?.phoneNumber)
+        assertEquals(exact, match?.strength)
+    }
+
+    /** #3004: a contact with exactly the spoken name beats a nickname that matches only by accents. */
+    @Test
+    fun `a contact with the exact spoken name beats a nickname that matches only by accents (#3004)`() {
+        val f = fixture(listOf("Nānā"))
+        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+            alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
+        )
+        val match = resolveMatch(f, "Nānā")
+        assertEquals("Nānā", match?.displayName)
+        assertEquals(phoneNumberOf(0), match?.phoneNumber)
+    }
+
+    /** #3004: an exact nickname spelling wins even when a contact has the spoken name. */
+    @Test
+    fun `an exact nickname spelling wins over a contact with the same spoken name (#3004)`() {
+        val f = fixture(listOf("Nānā"))
+        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+            alias = "nānā", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
+        )
+        assertEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
+    }
+
+    /** #3004: an email to a folded nickname goes to that nickname's contact, when no contact has the spoken name. */
+    @Test
+    fun `an email to a folded nickname goes to its contact when no contact has the spoken name (#3004)`() {
+        val f = fixture(listOf("Someone Else", "Nana Person"))
+        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+            alias = "nana", displayName = "Nana Person", contactId = "2", phoneNumber = "0211000002",
+        )
+        val match = resolveEmailMatch(f, "Nānā")
+        assertEquals("Nana Person", match?.displayName)
+        assertEquals(exact, match?.strength)
+    }
 }
