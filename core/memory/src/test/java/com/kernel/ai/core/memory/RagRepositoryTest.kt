@@ -15,7 +15,11 @@ import com.kernel.ai.core.memory.repository.MemorySearchResult
 import com.kernel.ai.core.memory.vector.VectorSearchResult
 import com.kernel.ai.core.memory.vector.VectorStore
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
+import android.util.Log
 import io.mockk.Runs
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -251,6 +255,84 @@ class RagRepositoryTest {
         val result = ragRepository.getRelevantContext("unknown topic", conversationId = "test-conv")
 
         assertEquals("", result, "Should return empty string when both tiers are empty")
+    }
+
+    @Test
+    fun `rag trace counts every path - other chat, beyond the distance cut, budget drop, distilled and kiwi`() = runTest {
+        mockkStatic(Log::class)
+        try {
+            every { Log.d(any<String>(), any<String>()) } returns 0
+            every { Log.w(any<String>(), any<String>()) } returns 0
+            every { Log.i(any<String>(), any<String>()) } returns 0
+            every { Log.e(any<String>(), any<String>()) } returns 0
+            every { Log.e(any<String>(), any<String>(), any()) } returns 0
+            val queryVector = floatArrayOf(0.7f, 0.3f, 0.0f)
+            primeEpisodicTable(queryVector)
+            coEvery { embeddingEngine.embedQuery(any()) } returns queryVector
+            coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+                MemorySearchResult(id = "core-1", content = "User prefers tea", source = "core", score = 0.9f),
+                MemorySearchResult(id = "kiwi-1", content = "Kiwi cultural fact", source = "kiwi", score = 0.8f, term = "kumara", definition = "sweet potato"),
+                MemorySearchResult(id = "ep-1", content = "Summary from another chat", source = "episodic", score = 0.7f, conversationId = "conv-9"),
+            )
+            // Four vector hits: this chat (10), another chat (20), beyond the distance cut (30), this chat but over budget (40).
+            every { vectorStore.search(any(), any(), any()) } returns listOf(
+                VectorSearchResult(rowId = 10L, distance = 0.05f),
+                VectorSearchResult(rowId = 20L, distance = 0.10f),
+                VectorSearchResult(rowId = 30L, distance = 0.90f),
+                VectorSearchResult(rowId = 40L, distance = 0.20f),
+            )
+            // The SQL chat filter keeps this chat's rows only: 10 and 40.
+            coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } returns listOf(
+                MessageEmbeddingEntity(rowId = 10L, messageId = "msg-a", conversationId = "conv-1"),
+                MessageEmbeddingEntity(rowId = 40L, messageId = "msg-c", conversationId = "conv-1"),
+            )
+            coEvery { messageDao.getByIds(any()) } returns listOf(
+                MessageEntity(id = "msg-a", conversationId = "conv-1", role = "user", content = "Short note about the shed.",
+                    thinkingText = null, timestamp = 1L),
+                MessageEntity(id = "msg-c", conversationId = "conv-1", role = "assistant", content = "Long SECRETBODY " + "x".repeat(400),
+                    thinkingText = null, timestamp = 2L),
+            )
+            // Budget: core and distilled lines take ~130 tokens of 200 first; the message budget left (~40) fits the
+            // short line (~13) and not the long one (~105).
+            ragRepository.getRelevantContext("shed", conversationId = "conv-1", maxTokens = 200)
+
+            val logged = mutableListOf<String>()
+            verify { Log.d("RagRepository", capture(logged)) }
+            val traces = logged.last { it.startsWith("rag_trace ") }
+            assertEquals(
+                "rag_trace status=ok core=1 cultural=1 distilled=1 distilled_other_chats=1 messages=1 within_distance=3 " +
+                    "raw_message_hits=4 after_chat_filter=2 budget_dropped=1 injected_message_ids=msg-a",
+                traces,
+            )
+            assertFalse(traces.contains("SECRETBODY"))
+            assertFalse(traces.contains("Short note"))
+            assertFalse(traces.contains("tea"))
+        } finally {
+            unmockkStatic(Log::class)
+        }
+    }
+
+    @Test
+    fun `rag trace reports index_not_ready and no_query_vector as their own status`() = runTest {
+        mockkStatic(Log::class)
+        try {
+            every { Log.d(any<String>(), any<String>()) } returns 0
+            every { Log.w(any<String>(), any<String>()) } returns 0
+            coEvery { indexMigration.ensureCurrent() } returns false
+            ragRepository.getRelevantContext("anything", conversationId = "conv-1")
+            val first = mutableListOf<String>()
+            verify { Log.d("RagRepository", capture(first)) }
+            assertEquals("rag_trace status=index_not_ready", first.last().substringBefore(" core="))
+
+            coEvery { indexMigration.ensureCurrent() } returns true
+            coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf()
+            ragRepository.getRelevantContext("anything", conversationId = "conv-1")
+            val second = mutableListOf<String>()
+            verify { Log.d("RagRepository", capture(second)) }
+            assertEquals("rag_trace status=no_query_vector", second.last().substringBefore(" core="))
+        } finally {
+            unmockkStatic(Log::class)
+        }
     }
 
     @Test
