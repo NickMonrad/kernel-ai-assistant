@@ -95,6 +95,17 @@ internal object RouterClauses {
         return EXPLICIT_SAVE_HEAD_RE.containsMatchIn(text) && !RECALL_RE.containsMatchIn(text)
     }
 
+    /**
+     * #2957: [tail] opens with an explicit save ("Remember my shed code is 4417.") as its first sentence. That sentence is a
+     * command to Jandal, so a text message before it does not keep it in the message body. A question is never one.
+     */
+    fun opensWithSave(tail: String): Boolean {
+        val first = tail.trim().split(FIRST_SENTENCE_STOP_RE, limit = 2).first()
+        return !first.contains('?') && isExplicitSave(first)
+    }
+
+    private val FIRST_SENTENCE_STOP_RE = Regex("[.!?](?:\\s+|$)")
+
     /** "remember when we went to Taupo", "remember what I said": recall, not a save (#2951). */
     private val RECALL_RE = Regex(
         "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?remember\\s+(?:when|how|what|where|who|whom|whose|if|whether|why)\\b",

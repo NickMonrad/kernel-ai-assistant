@@ -6195,10 +6195,38 @@ class QuickIntentRouter(
      * each with its own confirmation.
      */
     private fun routeClauses(input: String): RouteResult? = try {
-        routeClausesUnchecked(input, allowStatementJoin = true)
+        routeMessageThenSave(input) ?: routeClausesUnchecked(input, allowStatementJoin = true)
     } catch (_: StackOverflowError) {
         null
     }
+
+    /**
+     * #2957: a text or message whose body is followed by a remember command ("Text Mum I'm running late. Remember my shed
+     * code is 4417.") routes as two clauses: the message to the recipient, then the save. The second sentence is only split
+     * off when it opens with an explicit save (RouterClauses.opensWithSave); any other second sentence stays in the message
+     * body, as before. Both clauses keep their own routes, so each runs with its own confirmation. A message is never sent
+     * here: the text opens as a draft, as before.
+     */
+    private fun routeMessageThenSave(input: String): RouteResult? {
+        val text = input.trim()
+        for (stop in SENTENCE_STOP_RE.findAll(text)) {
+            val head = text.substring(0, stop.range.first + 1).trim()
+            val tail = text.substring(stop.range.last + 1).trim()
+            if (tail.isEmpty() || !RouterClauses.opensWithSave(tail)) continue
+            val headRoute = withoutSlotPunctuation(routeSingle(head), head) as? RouteResult.RegexMatch ?: continue
+            if (headRoute.intent.intentName != "send_sms") continue
+            val tailRoute = withoutSlotPunctuation(routeClauses(tail) ?: routeSingle(tail), tail) as? RouteResult.RegexMatch ?: continue
+            if (tailRoute.intent.intentName != "save_memory") continue
+            return RouteResult.Clauses(
+                input = text,
+                clauses = listOf(RouteResult.Clauses.Clause(head, headRoute), RouteResult.Clauses.Clause(tail, tailRoute)),
+                handOff = null,
+            )
+        }
+        return null
+    }
+
+    private val SENTENCE_STOP_RE = Regex("[.!?]\\s+")
 
     private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
         if (frameBypass()) return null
