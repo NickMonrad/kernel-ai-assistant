@@ -277,6 +277,7 @@ class VoicePresynthesisTest {
         val claim = "I've saved that for you now, so please stay still and keep as warm as you can."
         assertTrue(streams(claim, saved = true))
         assertTrue(!streams(claim, saved = false))
+        assertTrue(!streams("I've saved your reminder for you now, so please stay still and keep as warm as you can.", saved = true))
         assertTrue(!streams("I've turned on the heater for you now, so please stay still and keep warm.", saved = true))
     }
 }

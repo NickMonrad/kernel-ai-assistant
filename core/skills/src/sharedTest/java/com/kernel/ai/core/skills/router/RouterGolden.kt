@@ -34,6 +34,8 @@ object RouterGolden {
         /** True when the row asserts `bestGuess` (only `null` is allowed). */
         val bestGuessNull: Boolean,
         val clauses: List<Expect>,
+        /** True when the model must also answer beside a one-clause joined request (`"handOff": true`, #2956). */
+        val handOff: Boolean = false,
     )
 
     data class GoldenRow(
@@ -59,7 +61,7 @@ object RouterGolden {
 
     /** Keys an `expect` object may carry. */
     private val EXPECT_KEYS = setOf(
-        "route", "intent", "slots", "missing", "forbidden", "allowed", "frame", "bestGuess", "clauses",
+        "route", "intent", "slots", "missing", "forbidden", "allowed", "frame", "bestGuess", "clauses", "handOff",
     )
 
     private val ROUTE_KINDS = setOf("intent", "intent_or_slot", "slot", "classifier", "fallthrough", "not", "clauses")
@@ -163,6 +165,7 @@ object RouterGolden {
             frame = if (obj.has("frame") && !obj.isNull("frame")) obj.getString("frame") else null,
             bestGuessNull = obj.has("bestGuess") && obj.isNull("bestGuess"),
             clauses = clauses,
+            handOff = obj.optBoolean("handOff", false),
         )
     }
 
@@ -228,6 +231,9 @@ object RouterGolden {
         val result = (raw as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 }
             ?.clauses?.single()?.result ?: raw
         val got = describe(result)
+        // A model turn beside the clause is part of the verdict: a row names it, or it is a failure.
+        val handedOff = raw is RouteResult.Clauses && raw.handOff != null
+        if (handedOff != expect.handOff) return "hand-off beside the clause is $handedOff, expected ${expect.handOff}, got $got"
         val seen = intentOf(result)
         if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"
         // The forbidden list covers every clause of a joined request, not only the first.

@@ -11,35 +11,45 @@ internal object MemoryFactKey {
 
     private const val USER = "@user"
     private val LINKING = setOf("am", "is", "are")
-    private val USER_LEAD = Regex("^ user(?='s |\\s)")
-    private val REMEMBER_LEAD = Regex("^ (?:please )?remember ")
+    private val USER_LEAD = Regex("^ user(?='s |\\s)", RegexOption.IGNORE_CASE)
+    private val REMEMBER_LEAD = Regex("^ (?:please )?remember ", RegexOption.IGNORE_CASE)
 
     /** One key per sentence of [content], so a repeat of only one of the stored sentences is found too. */
     fun sentenceKeys(content: String, userName: String?): Set<String> =
         RememberTurn.sentences(content).map { key(it.text, userName) }.filterTo(mutableSetOf()) { it.isNotEmpty() }
 
     private fun key(sentence: String, userName: String?): String {
-        var text = " " + sentence.lowercase().replace('\u2019', '\'').replace(Regex("\\s+"), " ") + " "
-        text = text.replace(REMEMBER_LEAD, " ")
-        text = text.replace(USER_LEAD, " the user")
-        text = text.replace(" i'm ", " i am ").replace(" i've ", " i have ")
-        for (name in listOfNotNull(userName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }, "the user")) {
-            text = text.replace(" $name's ", " my ").replace(" $name ", " i ")
+        fun String.swap(from: String, to: String) = replace(from, to, ignoreCase = true)
+        var text = " " + sentence.replace('\u2019', '\'').replace(Regex("\\s+"), " ") + " "
+        text = text.replace(REMEMBER_LEAD, " ").replace(USER_LEAD, " the user")
+        text = text.swap(" i'm ", " i am ").swap(" i've ", " i have ")
+        for (name in listOfNotNull(userName?.trim()?.takeIf { it.isNotEmpty() }, "the user")) {
+            text = text.swap(" $name's ", " my ").swap(" $name ", " i ")
         }
         val out = mutableListOf<String>()
-        var afterUser = false
+        var afterSubject = false
         for (raw in text.trim().split(' ')) {
-            // Only closing and wrapping marks go: "-5", "$5" and "7-7-1-9" keep theirs.
-            val word = raw.trimStart('"', '(', '\u201C').trimEnd('.', ',', '!', '?', ';', ':', '"', ')', '\u201D', '\u2026')
+            if (raw.any { it.isDigit() }) {
+                // A code or a password: its case and its marks count. Only the full stop or comma of the sentence goes.
+                out += raw.removeSuffix(".").removeSuffix(",")
+                afterSubject = false
+                continue
+            }
+            val word = raw.lowercase().trimStart('"', '(', '\u201C').trimEnd('.', ',', '!', '?', ';', ':', '"', ')', '\u201D', '\u2026')
             when {
                 word.isEmpty() || word in LINKING || (word == "that" && out.isEmpty()) -> Unit
-                word == "i" || word == "me" -> { out += USER; afterUser = true; continue }
+                word == "i" || word == "me" -> {
+                    // Only a sentence that opens with "I" has the user as its subject: "call me James" has no verb after "me".
+                    afterSubject = word == "i" && out.isEmpty()
+                    out += USER
+                    continue
+                }
                 word == "my" -> out += USER
                 // "I like" and "Nick likes", "I have" and "Nick has", "I don't" and "Nick doesn't".
-                afterUser -> out += thirdPersonStem(word)
+                afterSubject -> out += thirdPersonStem(word)
                 else -> out += word.removeSuffix("'s")
             }
-            afterUser = false
+            afterSubject = false
         }
         return out.joinToString(" ")
     }

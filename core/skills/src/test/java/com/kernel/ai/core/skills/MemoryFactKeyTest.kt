@@ -24,6 +24,7 @@ class MemoryFactKeyTest {
             "my gate code is 7719" to "Kiri's gate code is 7719",
             "my gate code is 7719" to "User's gate code is 7719",
             "I like tea" to "Kiri likes tea",
+            "my wifi password is Kiwi23" to "Kiri's wifi password is Kiwi23.",
             "I don't eat fish" to "Kiri doesn't eat fish",
             "my gate code is 7719. I've fallen" to "My gate code is 7719.",
         ).forEach { (first, again) -> assertTrue(gate(first).isRepeatSave(again), "$first / $again") }
@@ -39,6 +40,10 @@ class MemoryFactKeyTest {
             "the freezer is at -5" to "the freezer is at 5",
             "I like tea" to "I don't like tea",
             "I'm allergic to nuts" to "I'm allergic to nuts. I'm on blood thinners",
+            "my wifi password is Kiwi23" to "my wifi password is kiwi23",
+            "my wifi password is Kiwi23" to "my wifi password is Kiwi23!",
+            "call me James" to "call me Jame",
+            "Mum calls me James" to "Mum calls Kiri Jame",
             "Mum owes Dad $5" to "Dad owes Mum $5",
         ).forEach { (first, other) -> assertFalse(gate(first).isRepeatSave(other), "$first / $other") }
     }

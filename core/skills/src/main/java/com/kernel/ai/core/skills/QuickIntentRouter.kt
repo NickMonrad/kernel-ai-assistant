@@ -6120,44 +6120,33 @@ class QuickIntentRouter(
         }
     }
 
-    /** "remember X. Don't save that.": nothing is saved, the reply says so, and anything else said is still routed or answered. */
+    /**
+     * "remember X. Don't save that.": nothing is saved and the reply says so. Nothing after a take-back runs or is saved
+     * either: a second take-back may mean that part. The model hears all of it, read-only, and only thanks are left out.
+     */
     private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>): RouteResult? {
-        val at = sentences.indices.drop(1).firstOrNull { RememberTurn.takeBack(sentences[it].text) != null } ?: return null
+        // A lead word ("Actually.") says nothing, so it is not a sentence in between.
+        val firstOther = sentences.indices.drop(1).firstOrNull { !RememberTurn.isLeadWord(sentences[it].text) } ?: return null
+        val at = (firstOther..sentences.lastIndex).firstOrNull {
+            // With a sentence in between, "Never mind." may be about that one. Only "don't save that" is clearly about the save.
+            RememberTurn.takeBack(sentences[it].text) != null && (it == firstOther || RememberTurn.isExplicitTakeBack(sentences[it].text))
+        } ?: return null
         if (!isMemorySave(routeTurn(sentences.first().text))) return null
         // A command or a second remember request in between may be what is taken back, so the route stands.
         val between = sentences.subList(1, at).map { it.text }
         if (between.any { RouterClauses.isExplicitSave(it) || routeSingle(it).let { r -> r !is RouteResult.FallThrough && !isMemorySave(r) } }) return null
-        val skipped = listOf(TAKEN_BACK)
-        val before = between.filter { RememberTurn.needsAnswer(it) } +
-            listOfNotNull(RememberTurn.takeBack(sentences[at].text)?.takeIf { it.isNotBlank() })
-        val after = sentences.drop(at + 1).dropWhile { isSpent(it.text) }.dropLastWhile { isSpent(it.text) }
-        if (before.isEmpty() && after.isNotEmpty()) {
-            // What follows is a new request: it routes as it would alone.
-            when (val next = route(input.substring(after.first().range.first, after.last().range.last + 1).trim())) {
-                is RouteResult.Clauses -> return next.copy(input = input.trim(), skipped = skipped + next.skipped)
-                is RouteResult.FallThrough -> Unit
-                else -> {
-                    val text = after.joinToString(" ") { it.text }
-                    // "My baby is choking." is a save on this route too. An explicit "remember Y" was asked for, so it is only saved.
-                    val answers = isMemorySave(next) && !RouterClauses.isExplicitSave(text) && after.any { RememberTurn.needsAnswer(it.text) }
-                    val handOff = if (answers) modelHandOff(listOf(text), input) else null
-                    return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(text, next)), handOff, skipped)
-                }
-            }
-        }
-        val answer = before + after.map { it.text }
+        val left = between.filter { RememberTurn.needsAnswer(it) } +
+            listOfNotNull(RememberTurn.takeBack(sentences[at].text)?.takeIf { it.isNotBlank() }) +
+            sentences.drop(at + 1).map { it.text }.filterNot { RememberTurn.isThanks(it) }
+        val text = left.joinToString(" ")
         val note = "The user took back a request to remember \"${sentences.first().text.take(TAKEN_BACK_NOTE_CHARS)}\". It was not saved."
         return RouteResult.Clauses(
             input = input.trim(),
             clauses = emptyList(),
-            handOff = answer.takeIf { it.isNotEmpty() }?.let { modelHandOff(it, input).copy(handOffNote = note) },
-            skipped = skipped,
+            handOff = if (left.isEmpty()) null else RouteResult.FallThrough(text, frame = FallThroughFrame.UnsafeClauses, handOff = text, handOffNote = note),
+            skipped = listOf(TAKEN_BACK),
         )
     }
-
-    /** True for a sentence after a take-back that needs nothing more: thanks, a lead word, or the take-back said again. */
-    private fun isSpent(sentence: String): Boolean =
-        RememberTurn.isThanks(sentence) || RememberTurn.isLeadWord(sentence) || RememberTurn.takeBack(sentence) == ""
 
     private fun isMemorySave(result: RouteResult?): Boolean =
         (result as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"

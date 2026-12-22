@@ -786,11 +786,27 @@ private val MEMORY_CLAIM = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+/** Things that are kept somewhere other than memory. "I've saved your reminder" is not a claim of a memory save (#2956). */
+private val KEPT_ELSEWHERE =
+    Regex("\\b(?:calendar|appointment|event|reminder|alarm|timer|list|contact|note)s?\\b", RegexOption.IGNORE_CASE)
+private val SENTENCE_STOP = Regex("[.!?](?=\\s|$)|\\n")
+private val AM_PM = Regex("\\b([ap])\\.m\\.", RegexOption.IGNORE_CASE)
+
 /**
  * [response] without its claims of a memory save (#2956). Used only when a memory was really stored this turn. Every other
- * claim in the reply stays, so "I've saved that and turned on the heater" is still caught.
+ * claim in the reply stays, so "I've saved that and turned on the heater" is still caught. A claim whose sentence names
+ * something kept elsewhere stays too, in the one form the checks know: "I've also saved your contact details."
  */
-private fun withoutMemoryClaims(response: String): String = MEMORY_CLAIM.replace(response, " ")
+private fun withoutMemoryClaims(response: String): String {
+    // The stops in "5 p.m." end no sentence. The length stays the same, so the ranges match.
+    val text = AM_PM.replace(response) { "${it.groupValues[1]}_m_" }
+    val stops = SENTENCE_STOP.findAll(text).map { it.range.first }.toList()
+    return MEMORY_CLAIM.replace(text) { claim ->
+        val start = (stops.lastOrNull { it < claim.range.last } ?: -1) + 1
+        val end = stops.firstOrNull { it >= claim.range.last } ?: text.length
+        if (KEPT_ELSEWHERE.containsMatchIn(text.substring(minOf(start, end), end))) "i've saved" else " "
+    }
+}
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {

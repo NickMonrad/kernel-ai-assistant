@@ -86,7 +86,7 @@ class RouterRememberAndAnswerTest {
         listOf(
             "Don't save that.", "Actually, don't save that.", "Actually, don\u2019t save that please.", "Scrap that.", "scratch that",
             "Actually no.", "Actually, no", "No, don't.", "Never mind.", "Forget it.", "Forget I said that.", "Just kidding.",
-            "Wait, don't save that yet.", "I don't want you to save that.", "Actually. Don't save that.", "It's 4418. Scrap that.",
+            "Wait, don't save that yet.", "I don't want you to save that.", "Actually. Don't save that.", "Actually. Never mind.", "It's 4418. Don't save that.", "No, don't bother.", "Actually, don't bother.",
             "Don't save that. Thanks.", "nah don't save that", "On second thoughts, don't.",
         ).forEach { said ->
             val result = router.route("$gate $said") as? RouteResult.Clauses
@@ -97,18 +97,66 @@ class RouterRememberAndAnswerTest {
         }
     }
 
+    /** A take-back ends the turn's actions: whatever follows, nothing runs, nothing is saved, and the model hears all of it. */
     @Test
-    fun `what is said beside a take-back still reaches the model or runs`() {
-        assertEquals("I've fallen.", handOff("$gate Scrap that. I've fallen."))
+    fun `after a take-back nothing runs or is saved, and the model gets all the later text read-only`() {
+        val later = listOf(
+            "Call 111.", "Call Mum.", "Cancel all my alarms.", "Delete all my alarms.", "Text Sarah I'm late.", "Turn on the torch.",
+            "Turn off the heater.", "Set a timer for 5 minutes.", "Set a timer.", "Remember my shed code is 3302.", "My shed code is 3302.",
+            "I've fallen.", "It's 4418.", "Turn on the torch. Set a timer for 5 minutes.",
+        )
+        for (first in listOf("Scrap that.", "Never mind.", "Don't save that.", "Actually, don't save that.")) {
+            for (said in later) for (second in listOf("", " Never mind.", " Scrap that.", " Don't save that.", " No, don't.")) {
+                val input = "$gate $first $said$second"
+                val result = router.route(input) as RouteResult.Clauses
+                assertEquals(emptyList<RouteResult.Clauses.Clause>(), result.clauses, input)
+                assertEquals("$said$second", result.handOff?.handOff, input)
+                assertNotNull(result.handOff?.frame, input)
+            }
+        }
         assertEquals("I've fallen.", handOff("$gate Actually, don't save that, I've fallen."))
         assertEquals("I've fallen.", handOff("$gate I've fallen. Don't save that."))
-        val next = router.route("$gate Scrap that. Remember my shed code is 3302.")
-        assertEquals(listOf("my shed code is 3302"), saves(next))
-        assertNull(handOff("$gate Scrap that. Remember my shed code is 3302."), "the second save needs no answer")
-        assertEquals("My baby is choking.", handOff("$gate Scrap that. My baby is choking."))
-        listOf("$gate Scrap that. I've fallen.", "$gate I've fallen. Don't save that.").forEach {
-            assertEquals(emptyList<String>(), saves(router.route(it)), it)
+        assertEquals("I've fallen.", handOff("$gate Scrap that. Thanks. I've fallen. Cheers."))
+    }
+
+    @Test
+    fun `a sentence about the thing in the fact is not a take-back`() {
+        listOf(
+            "Remember the milk is off. Please don't keep it.", "Remember the milk is off. Don't store it.",
+            "Remember the meeting is private. Don't record it.", "Remember the shop is shut on Mondays. Don't bother.",
+            "Remember the shop is shut on Mondays. Please don't bother.",
+        ).forEach { input ->
+            val result = router.route(input)
+            assertTrue(result is RouteResult.FallThrough || saves(result).single().startsWith("the "), "$input: $result")
+            assertTrue(result !is RouteResult.Clauses || result.clauses.isNotEmpty(), input)
         }
+        assertEquals("the milk is off", saves(router.route("Remember the milk is off. Please don't keep it.")).single())
+    }
+
+    @Test
+    fun `with a sentence in between, only an explicit take-back cancels the save`() {
+        listOf(
+            "Remember I'm allergic to nuts. Can I eat satay? Never mind.",
+            "Remember I'm allergic to nuts. My brother thinks it's funny. I'm joking.",
+            "Remember I'm allergic to nuts. It's 4418. Scrap that.",
+        ).forEach { input ->
+            val result = router.route(input)
+            assertTrue(result !is RouteResult.Clauses || result.clauses.isNotEmpty(), "$input: $result")
+        }
+        listOf("Don't save that.", "Don't remember that.", "I don't want you to save that.").forEach { said ->
+            val result = router.route("Remember I'm allergic to nuts. Can I eat satay? $said") as RouteResult.Clauses
+            assertEquals(emptyList<RouteResult.Clauses.Clause>(), result.clauses, said)
+            assertEquals("Can I eat satay?", result.handOff?.handOff, said)
+        }
+    }
+
+    @Test
+    fun `a long run of take-backs and remembers stays fast`() {
+        val started = System.nanoTime()
+        val result = router.route("$gate " + "Scrap that. Remember my gate code is 7719. ".repeat(500)) as RouteResult.Clauses
+        assertTrue(result.clauses.isEmpty())
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue(ms < 2_000, "$ms ms")
     }
 
     @Test

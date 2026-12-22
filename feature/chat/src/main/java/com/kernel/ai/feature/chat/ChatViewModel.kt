@@ -720,7 +720,7 @@ class ChatViewModel @Inject constructor(
     private data class ModelTurnCalendarRequest(val capability: CapabilityKey, val voice: Boolean)
     private var modelTurnCalendarRequest: ModelTurnCalendarRequest? = null
 
-    /** The question or card line of a joined turn that stopped while the model still answers (#2956). Spoken after the reply. */
+    /** The question or card line of a joined turn that stopped while the model still answers (#2956). [speakAssistantReplyIfNeeded] says it last. */
     private var pendingStopSpeech = ""
     private var awaitingWeatherLocationSettingsReturn = false
     private val denialClassifier = PermissionDenialClassifier()
@@ -6642,9 +6642,13 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        // Every end of the turn speaks here, so a question left open is said after a failure or a fallback reply too (#2956).
+        val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
         // The chunker normalises the whole text once before splitting it; the blank check uses the same
         // normalised form, so a reply that normalises to nothing is never sent to the chunker.
-        val spokenText = spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim()
+        val spokenText = listOf(spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim(), stopLine)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
         if (normalizeChatTextForSpeech(spokenText).isBlank()) {
             voicePresynthesis.discard()
             awaitingVoicePlaybackCompletion = false
@@ -6829,10 +6833,9 @@ class ChatViewModel @Inject constructor(
         val calendarLine = modelTurnCalendarRequest
             ?.takeIf { it.voice && (it.capability == CapabilityKey.CalendarLookup || it.capability == CapabilityKey.CalendarWrite) }
             ?.let { calendarPermissionReply(it.capability, retryOnGrant = false) }
-        val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
-        if (calendarLine == null && stopLine.isEmpty()) return spoken
+            ?: return spoken
         val turnText = if (rawForSpeech(spoken, shapeOnly)) "" else spoken
-        return listOf(turnText, calendarLine.orEmpty(), stopLine)
+        return listOf(turnText, calendarLine)
             .filter { it.isNotBlank() }
             .joinToString(" ")
     }

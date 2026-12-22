@@ -192,7 +192,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a true claim of the save is shown`() = runTest(dispatcher) {
-        for (claim in listOf("I've saved that. $advice", "Got it, I've noted your gate code. $advice")) {
+        for (claim in listOf("I've saved that. $advice", "Got it, I've noted your gate code. $advice", "I've saved that. Want a reminder too?")) {
             shown.clear()
             model(claim)
             send(remember)
@@ -216,7 +216,13 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a claim of another action after a real save is not shown`() = runTest(dispatcher) {
-        for (claim in listOf("I've turned on the heater.", "I've saved that and I've added milk to your list.")) {
+        val claims = listOf(
+            "I've turned on the heater.", "I've saved that and I've added milk to your list.",
+            "I've saved your appointment to your calendar.", "I've saved your reminder for 5pm.",
+            "I've also saved your contact details for Tama.", "I've saved your 5 p.m. appointment.", "I've saved the event.",
+            "I've noted your alarm.", "I've saved your timer.", "I've saved your list.", "Got it, I've saved your note.",
+        )
+        for (claim in claims) {
             shown.clear()
             model(claim)
             send("Remember my gate code is 7719. It's freezing, warm the house up.")
@@ -259,25 +265,39 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf(advice), spoken)
     }
 
+    /** The router is real, so this is the whole way: an alarm delete between two take-backs must reach no skill. */
+    @Test
+    fun `a command after a take-back runs no skill and the model may not run or save anything`() = runTest(dispatcher) {
+        model("Okay.") { kernelAIToolSet.saveMemory("my shed code is 3302") }
+        for (said in listOf("Cancel all my alarms. Scrap that.", "Call 111. Never mind.", "Turn on the torch.", "Remember my shed code is 3302.")) {
+            send("Remember my gate code is 7719. Scrap that. $said")
+        }
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(4, prompts.size)
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
     private val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
 
     /** A save, then a clause that stops the turn, then the router's hand-off. Spoken, so the order of the speech is checked. */
-    private fun TestScope.assertHelpAnsweredBeside(stop: RouteResult, cardWords: String) {
+    private fun TestScope.assertHelpAnsweredBeside(stop: RouteResult, cardWords: String, reply: String = advice) {
         val save = RouteResult.Clauses.Clause(
             "Remember my gate code is 7719.",
             RouteResult.RegexMatch(MatchedIntent("save_memory", mapOf("content" to "my gate code is 7719"))),
         )
-        model(advice)
+        model(reply)
         val text = "a joined turn that stops"
         send(text, voice = true, route = RouteResult.Clauses(text, listOf(save, RouteResult.Clauses.Clause("the stop", stop)), help))
 
         assertEquals(listOf("my gate code is 7719"), contents)
         assertTrue(shown.any { it.contains(cardWords, ignoreCase = true) }, "$shown")
-        assertEquals(advice, shown.last())
-        assertEquals(1, prompts.size)
+        if (reply == advice) {
+            assertEquals(advice, shown.last())
+            assertEquals(1, prompts.size)
+        }
         // One speech: the answer first, then the question, so a mic that reopens for it never opens over the answer.
         val speech = spoken.single()
-        assertTrue(speech.startsWith("Stay still"), speech)
+        assertTrue(speech.startsWith(shown.last().take(20)), "$speech / $shown")
         assertTrue(speech.contains(cardWords, ignoreCase = true), speech)
     }
 
@@ -292,5 +312,17 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `after a question for a missing detail, the call for help is answered and the question is said last`() = runTest(dispatcher) {
         val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
         assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?")
+    }
+
+    @Test
+    fun `when the model says nothing twice, the open question is still spoken`() = runTest(dispatcher) {
+        val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
+        assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?", reply = "")
+    }
+
+    @Test
+    fun `when the reply is a false claim twice, the open question is still spoken`() = runTest(dispatcher) {
+        val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
+        assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?", reply = "I've turned on the heater.")
     }
 }

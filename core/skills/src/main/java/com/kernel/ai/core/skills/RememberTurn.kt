@@ -62,21 +62,25 @@ internal object RememberTurn {
 
     // ── Take-backs: matched as a whole sentence ──────────────────────────────────────────────────────────────────────
 
-    private const val SAVE_VERB = "(?:save|remember|store|keep|record)"
+    /** Not "keep", "store" or "record": "The milk is off. Don't keep it." is part of the fact. */
+    private const val SAVE_VERB = "(?:save|remember)"
     private const val DONT_SAVE = "(?:please )?(?:don't|dont|do not) $SAVE_VERB (?:that|it|this)"
     private const val TAKE_BACK_CORE =
         "(?:$DONT_SAVE" +
             "|i don't want you to $SAVE_VERB (?:that|it|this)" +
             "|(?:scrap|scratch) that|forget (?:it|that|this)|forget (?:that )?i said (?:that|it|anything)" +
-            "|never ?mind(?: that| it)?|(?:please )?(?:don't|dont) bother" +
+            "|never ?mind(?: that| it)?" +
             "|(?:i'm |i am |i was )?(?:just |only )?(?:kidding|joking))"
     private const val TAKE_BACK_LEAD = "(?:(?:actually|oh|no|nah|wait|sorry|hang on|hold on|um|ok|okay|on second thoughts?),? )*"
     private const val TAKE_BACK_TAIL = "(?:,? (?:please|thanks|sorry|yet|anywhere|any ?more|after all|jandal))*"
     private val TAKE_BACK_RE = Regex(
         "^$TAKE_BACK_LEAD$TAKE_BACK_CORE(?:, $TAKE_BACK_CORE)*$TAKE_BACK_TAIL$" +
             // "Actually no" and "No, don't" have no verb: they are take-backs on their own.
-            "|^(?:oh,? |wait,? )?(?:actually,? (?:no|don't)|(?:no|nah),? don't|on second thoughts?,? (?:no|don't))$TAKE_BACK_TAIL$",
+            // "Don't bother" is one only with such a lead: "The shop is shut on Mondays. Don't bother." is part of the fact.
+            "|^(?:oh,? |wait,? )?(?:actually,? (?:no|don't)|(?:no|nah),? don't|on second thoughts?,? (?:no|don't)" +
+            "|(?:actually|no|on second thoughts?),? (?:please )?(?:don't|dont) bother)$TAKE_BACK_TAIL$",
     )
+    private val EXPLICIT_TAKE_BACK_RE = Regex("^$TAKE_BACK_LEAD(?:$DONT_SAVE|i don't want you to $SAVE_VERB (?:that|it|this))(?:,.*|$TAKE_BACK_TAIL)$")
 
     /** "Don't save that, I've fallen": the words after the comma are something else, and the model answers them. */
     private val TAKE_BACK_THEN_RE = Regex("^$TAKE_BACK_LEAD$DONT_SAVE(?: yet)?, ")
@@ -93,6 +97,10 @@ internal object RememberTurn {
         // The same number of commas is dropped from the typed text, so its case is kept.
         return sentence.split(",").drop(match.value.count { it == ',' }).joinToString(",").trim()
     }
+
+    /** A take-back that names the save itself: "don't save that", "I don't want you to remember it". */
+    fun isExplicitTakeBack(sentence: String): Boolean =
+        takeBack(sentence) != null && EXPLICIT_TAKE_BACK_RE.containsMatchIn(plainText(sentence))
 
     // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
 

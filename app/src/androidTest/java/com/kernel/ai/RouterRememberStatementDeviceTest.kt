@@ -62,6 +62,27 @@ class RouterRememberStatementDeviceTest {
     }
 
     @Test
+    fun nothingRunsOrIsSavedAfterATakeBack() {
+        listOf(
+            "Scrap that. Cancel all my alarms. Scrap that.", "Never mind. Call 111. Never mind.", "Scrap that. Text Sarah I'm late.",
+            "Scrap that. Turn on the torch. Never mind.", "Scrap that. Remember my shed code is 3302.",
+        ).forEach { said ->
+            val result = router.route("Remember my gate code is 7719. $said") as RouteResult.Clauses
+            assertTrue(said, result.clauses.isEmpty() && result.handOff?.frame != null)
+            assertEquals(said.substringAfter(". "), result.handOff?.handOff)
+        }
+    }
+
+    @Test
+    fun aSentenceAboutTheThingInTheFactKeepsTheSave() {
+        assertEquals("the milk is off", saveContent(router.route("Remember the milk is off. Please don't keep it.")))
+        listOf(
+            "Remember the milk is off. Don't store it.", "Remember the meeting is private. Don't record it.",
+            "Remember the shop is shut on Mondays. Don't bother.",
+        ).forEach { assertTrue(it, (router.route(it) as? RouteResult.Clauses)?.clauses?.isEmpty() != true) }
+    }
+
+    @Test
     fun bareStatementsAreStillRefused() {
         val result = router.route("It is raining. My washing is outside.")
         assertEquals(FallThroughFrame.UnsafeClauses, (result as RouteResult.FallThrough).frame)
