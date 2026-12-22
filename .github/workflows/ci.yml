@@ -146,15 +146,18 @@ jobs:
           fi
 
       # Restore-only in every job except release, which saves this key (it runs on
-      # every push to dev or main, so it has the widest dependency set). Same key and paths as play-release.yml.
+      # every push to dev or main, so it has the widest dependency set). Same paths as play-release.yml. The key is
+      # gradle-v3 (#2983): a key is saved once, and the v2 entry on dev lacks the runtime test jars, so it cannot be
+      # overwritten. The v2 restore-key is kept as a fallback. play-release.yml and play-promote.yml keep v2.
       - name: Cache Gradle packages
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -193,7 +196,26 @@ jobs:
       - name: Unit tests
         # --continue (#2706): one failing module no longer hides the others' failures. Every module with src/test is
         # listed; scripts/check_unit_test_modules.py fails the job if one is missing.
-        run: ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+        # #2983: a 429 from Maven Central is retried after a wait (60 s, then 120 s). A run is retried only when its log
+        # shows a 429 and no test failed ("tests completed" or "There were failing tests"), so a real failure fails at once.
+        run: |
+          set -o pipefail
+          TASKS=":core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest"
+          for attempt in 1 2 3; do
+            LOG="$RUNNER_TEMP/unit-tests-attempt-$attempt.log"
+            status=0
+            ./gradlew --continue $TASKS 2>&1 | tee "$LOG" || status=$?
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -q "status code 429" "$LOG" && ! grep -q "tests completed\|There were failing tests" "$LOG"; then
+              WAIT=$((attempt * 60))
+              echo "::warning::Maven Central answered 429 on attempt $attempt of 3; retrying after ${WAIT}s"
+              sleep "$WAIT"
+              continue
+            fi
+            exit "$status"
+          done
 
       - name: Count downloaded jars during unit tests (#2983)
         if: always()
@@ -312,8 +334,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -386,8 +409,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -617,8 +641,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
@@ -655,8 +680,23 @@ jobs:
       # ~/.gradle/caches, so the cache-save step stores them and PR unit-test runs restore
       # them instead of fetching from Maven Central, which rate-limits shared runner IPs
       # with 429. The unit-tests job still runs the tests.
-      - name: Resolve unit-test dependencies into the Gradle cache (#2738)
-        run: ./gradlew compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac
+      - name: Resolve unit-test dependencies into the Gradle cache (#2738, #2983)
+        run: |
+          # #2983: compiling resolves only compile classpaths. Runtime-only test jars (JUnit engine and launcher,
+          # kotlin-reflect) were never saved, so unit-test runs fetched them from Maven Central and got 429. The init
+          # script adds a task that resolves every project's test compile and runtime classpaths, so those jars are saved.
+          cat > "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" <<'EOF'
+          allprojects {
+              tasks.register('resolveUnitTestClasspaths') {
+                  doLast {
+                      ['debugUnitTestCompileClasspath', 'debugUnitTestRuntimeClasspath'].each { name ->
+                          project.configurations.findByName(name)?.files
+                      }
+                  }
+              }
+          }
+          EOF
+          ./gradlew -I "$RUNNER_TEMP/resolve-unit-test-classpaths.init.gradle" compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac resolveUnitTestClasspaths
 
       - name: Build release and instrumentation APKs for 16 KB checks
         run: |
@@ -723,8 +763,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          key: gradle-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: |
+            gradle-v3-${{ runner.os }}-
             gradle-v2-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
