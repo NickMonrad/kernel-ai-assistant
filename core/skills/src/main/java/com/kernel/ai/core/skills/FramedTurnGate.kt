@@ -53,8 +53,12 @@ class FramedTurnGate(
         else -> null
     }
 
-    /** True when a memory was really stored this turn, by a clause or by the model (#2956). */
-    val memorySaved: Boolean get() = savedFacts.isNotEmpty()
+    /** The words of the memories really stored this turn, by a clause or by the model. Null when none was (#2956). */
+    var savedMemory: String? = savedMemories.joinToString("\n").takeIf { it.isNotBlank() }
+        private set
+
+    /** True when a memory was really stored this turn (#2956). */
+    val memorySaved: Boolean get() = savedMemory != null
 
     /** True when every sentence of [content] was already stored this turn, so the model's call is a repeat (#2956). */
     fun isRepeatSave(content: String): Boolean {
@@ -65,6 +69,7 @@ class FramedTurnGate(
     /** Records a memory the model stored. Call it only for a real [SkillResult.Success]. */
     fun recordSave(content: String) {
         savedFacts += MemoryFactKey.sentenceKeys(content, userName)
+        if (content.isNotBlank()) savedMemory = listOfNotNull(savedMemory, content).joinToString("\n")
     }
 
     /** The turn's own words for the search index: the hand-off without its system note (#2956). */

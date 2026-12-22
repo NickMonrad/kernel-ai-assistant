@@ -102,6 +102,14 @@ internal object RememberTurn {
     fun isExplicitTakeBack(sentence: String): Boolean =
         takeBack(sentence) != null && EXPLICIT_TAKE_BACK_RE.containsMatchIn(plainText(sentence))
 
+    private val BARE_DONT_RE = Regex("^(?:please )?(?:don't|dont)(?: bother| do (?:that|it))?(?:,? please)?$")
+
+    /**
+     * "Don't.", "Don't bother.", "Please don't do that.": may take back a command just before it. It is not a [takeBack]: after a
+     * fact it may be part of the fact.
+     */
+    fun isBareDont(sentence: String): Boolean = BARE_DONT_RE.containsMatchIn(plainText(sentence))
+
     // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
 
     private val THANKS_RE = Regex(

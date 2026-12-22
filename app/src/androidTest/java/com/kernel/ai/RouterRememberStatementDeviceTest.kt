@@ -69,6 +69,7 @@ class RouterRememberStatementDeviceTest {
             "Scrap that. Cancel all my alarms. Scrap that.", "Never mind. Call 111. Never mind.", "Scrap that. Text Sarah I'm late.",
             "Scrap that. Turn on the torch. Never mind.", "Scrap that. Remember my shed code is 3302.",
             "Don't save that. Set a timer for 5 minutes. Actually no.",
+            "Don't save that. Text Sarah I'm late. Don't bother.",
         ).forEach { said ->
             val result = router.route("Remember my gate code is 7719. $said") as RouteResult.Clauses
             assertTrue(said, result.clauses.isEmpty() && result.handOff?.frame != null)

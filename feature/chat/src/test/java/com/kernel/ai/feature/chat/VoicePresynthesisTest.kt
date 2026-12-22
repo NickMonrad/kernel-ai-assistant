@@ -267,7 +267,7 @@ class VoicePresynthesisTest {
         suspend fun streams(text: String, saved: Boolean): Boolean {
             queued.clear()
             val presynthesis = VoicePresynthesis(controller, this)
-            presynthesis.startTurn(userAskedForDataChange = true, memorySaved = saved)
+            presynthesis.startTurn(userAskedForDataChange = true, savedMemory = "my gate code is 7719".takeIf { saved })
             presynthesis.onStreamedText("$text Stay", eligible = true, toolCalled = false)
             advanceUntilIdle()
             presynthesis.discard()

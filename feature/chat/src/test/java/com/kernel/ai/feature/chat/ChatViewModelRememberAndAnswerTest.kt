@@ -24,7 +24,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -230,6 +232,47 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** #2956: the word only counts as the thing saved or the place it went, so these help replies stay visible. */
+    @Test
+    fun `a true claim of the save beside help advice is shown`() = runTest(dispatcher) {
+        val contact = "Remember my emergency contact is Tama. I've fallen."
+        val rows = listOf(
+            remember to "I've saved that, now please contact 111. Stay still.",
+            remember to "I've noted that, and in the event of pain call 111.",
+            remember to "I've saved your gate code - contact a neighbour if you can't get up.",
+            remember to "I've saved that and please note the time you fell.",
+            remember to "I've noted that you should contact a doctor today.",
+            remember to "I've saved that in the event you need it. $advice",
+            contact to "I've saved your emergency contact. Stay still and call 111.",
+            contact to "Got it, I\u2019ve noted your emergency contacts. $advice",
+        )
+        for ((said, claim) in rows) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(claim, shown.last(), claim)
+        }
+    }
+
+    @Test
+    fun `a claim that something else was saved is not shown when the saved memory does not name it`() = runTest(dispatcher) {
+        val contact = "Remember my emergency contact is Tama. I've fallen."
+        val rows = listOf(
+            remember to "I've saved your emergency contact. Stay still and call 111.",
+            remember to "I've saved that to your calendar. $advice",
+            remember to "I've saved it as a reminder. $advice",
+            remember to "I've saved Tama's contact details. $advice",
+            remember to "I've saved your gate code in your contacts. $advice",
+            contact to "I've saved your emergency contact to your calendar. $advice",
+        )
+        for ((said, claim) in rows) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertTrue(shown.none { it.contains(claim) }, "$claim: $shown")
+        }
+    }
+
     @Test
     fun `a take-back stores nothing, says so and starts no model turn`() = runTest(dispatcher) {
         model(advice)
@@ -312,6 +355,42 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             assertEquals(listOf("My baby is choking."), contents, text)
             assertEquals(advice, shown.last(), text)
         }
+    }
+
+    /** A spoken turn: a save, a calendar card, then a model reply that [end]s badly. Then the user grants the permission. */
+    private fun TestScope.assertOldLineNotSpokenAfter(end: (ChatViewModel) -> Unit, reply: suspend FlowCollector<GenerationResult>.() -> Unit) {
+        every { skillRegistry.get("create_calendar_event") } returns calendarNeedsPermission
+        val event = MatchedIntent("create_calendar_event", mapOf("title" to "dentist", "date" to "2027-01-05"))
+        val text = "a joined turn that stops"
+        val clauses = listOf(
+            RouteResult.Clauses.Clause("Remember my gate code is 7719.", RouteResult.RegexMatch(MatchedIntent("save_memory", mapOf("content" to "my gate code is 7719")))),
+            RouteResult.Clauses.Clause("the stop", RouteResult.RegexMatch(event)),
+        )
+        every { inferenceEngine.generate(capture(prompts)) } answers { flow { reply() } }
+        val vm = send(text, voice = true, route = RouteResult.Clauses(text, clauses, help))
+        end(vm)
+        advanceUntilIdle()
+        assertEquals(1, prompts.size)
+        assertTrue(shown.any { it.contains("calendar", ignoreCase = true) }, "$shown")
+        spoken.clear()
+
+        every { skillRegistry.get("create_calendar_event") } returns object : Skill by calendarNeedsPermission {
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.DirectReply("Dentist booked.")
+        }
+        vm.onCalendarPermissionGranted()
+        advanceUntilIdle()
+        assertEquals(listOf("Dentist booked."), spoken)
+    }
+
+    @Test
+    fun `after a model turn that ends in an error, the old card line is not spoken later`() = runTest(dispatcher) {
+        assertOldLineNotSpokenAfter(end = {}) { emit(GenerationResult.Error("engine failed")) }
+    }
+
+    @Test
+    fun `after the user stops the model turn, the old card line is not spoken later`() = runTest(dispatcher) {
+        val stopped = CompletableDeferred<Unit>()
+        assertOldLineNotSpokenAfter(end = { it.cancelGeneration(); stopped.complete(Unit) }) { stopped.await() }
     }
 
     private val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")

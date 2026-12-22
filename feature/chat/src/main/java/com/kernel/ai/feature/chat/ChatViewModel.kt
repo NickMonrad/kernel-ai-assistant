@@ -5149,7 +5149,7 @@ class ChatViewModel @Inject constructor(
                     modelText,
                     _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
                 )
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, memorySaved = turnGate?.memorySaved == true)
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5664,7 +5664,7 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                        memorySaved = turnGate?.memorySaved == true,
+                                        savedMemory = turnGate?.savedMemory,
                                     )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -5748,7 +5748,7 @@ class ChatViewModel @Inject constructor(
                                 // native tool calls and forcing a replay drops prior turns from the
                                 // tight history budget, causing context amnesia (#446).
                             } else {
-                                val isHallucination = looksLikeToolConfirmation(fullContent, turnGate?.memorySaved == true)
+                                val isHallucination = looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
                                 val isRawToolCall = if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
@@ -5853,7 +5853,7 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                        memorySaved = turnGate?.memorySaved == true,
+                                        savedMemory = turnGate?.savedMemory,
                                     )
                                 }
                                 _messages.update { msgs ->
@@ -5947,6 +5947,8 @@ class ChatViewModel @Inject constructor(
                             _voiceCaptureState.value = VoiceCaptureState.Idle
                             // #2324: a heat refusal shows the notice in the bubble, not the generic error.
                             val heatRefusal = result.message == THERMAL_CRITICAL_NOTICE
+                            // Only the heat notice is spoken, so only it still says the open question (#2956).
+                            if (!heatRefusal) pendingStopSpeech = ""
                             // A heat-ended reply whose chunk still finishes keeps it; its pending notice is spoken after it (#2579).
                             if (!(heatRefusal && thermalNoticeJob?.isActive == true)) stopVoicePlayback()
                             _messages.update { msgs ->
@@ -6014,8 +6016,8 @@ class ChatViewModel @Inject constructor(
                             if (viewModelScope.isActive) {
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
-                                val unsafe = looksLikeToolConfirmation(fullContent, turnGate?.memorySaved == true) ||
-                                    (unexecutedDataChange(fullContent, dataChangeTurn, turnGate?.memorySaved == true) != null && !kernelAIToolSet.actionRanInTurn()) ||
+                                val unsafe = looksLikeToolConfirmation(fullContent, turnGate?.savedMemory) ||
+                                    (unexecutedDataChange(fullContent, dataChangeTurn, turnGate?.savedMemory) != null && !kernelAIToolSet.actionRanInTurn()) ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {
@@ -6137,6 +6139,7 @@ class ChatViewModel @Inject constructor(
 
     fun cancelGeneration() {
         setIntroPending(false)
+        pendingStopSpeech = ""
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
         pendingVoiceReply = false
@@ -6636,6 +6639,8 @@ class ChatViewModel @Inject constructor(
     private fun speakAssistantReplyIfNeeded(content: String, spokenOverride: String? = null) {
         val shouldSpeak = pendingVoiceReply
         pendingVoiceReply = false
+        // A question left open is said after a failure or a fallback reply too (#2956). A silent reply drops it.
+        val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
         _voiceCaptureState.value = VoiceCaptureState.Idle
         if (!shouldSpeak || !autoSpeakEnabled) {
             voicePresynthesis.discard()
@@ -6644,8 +6649,6 @@ class ChatViewModel @Inject constructor(
             return
         }
 
-        // Every end of the turn speaks here, so a question left open is said after a failure or a fallback reply too (#2956).
-        val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
         // The chunker normalises the whole text once before splitting it; the blank check uses the same
         // normalised form, so a reply that normalises to nothing is never sent to the chunker.
         val spokenText = listOf(spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim(), stopLine)
@@ -7201,7 +7204,7 @@ class ChatViewModel @Inject constructor(
                 val note = (notes + hints).joinToString(" ").takeIf { it.isNotBlank() }
                 // The question or card is on screen now. In voice it is spoken after the model's reply, as one speech, so the mic
                 // that reopens for a question never opens over the reply (#2956).
-                pendingStopSpeech = clauseSpeechLine(stopSpeech)
+                pendingStopSpeech = if (activeTurnCancellationRequest.get()) "" else clauseSpeechLine(stopSpeech)
                 val saved = report.ran.mapNotNull { (it as? ClauseOutcome.Done)?.savedMemory }
                 ClauseContinuation(handOff.copy(handOffNote = note), report.ranIntents, report.failedIntents, saved)
             }
@@ -7385,8 +7388,8 @@ class ChatViewModel @Inject constructor(
         previousAssistant: String?,
     ): Boolean = com.kernel.ai.feature.chat.looksLikeToolFollowUp(text, previousUser, previousAssistant)
 
-    private fun looksLikeToolConfirmation(response: String, memorySaved: Boolean): Boolean =
-        com.kernel.ai.feature.chat.looksLikeToolConfirmation(response, memorySaved)
+    private fun looksLikeToolConfirmation(response: String, savedMemory: String?): Boolean =
+        com.kernel.ai.feature.chat.looksLikeToolConfirmation(response, savedMemory)
 
     private fun looksLikeRawToolCall(response: String): Boolean =
         com.kernel.ai.feature.chat.looksLikeRawToolCall(response)

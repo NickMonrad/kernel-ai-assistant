@@ -6181,7 +6181,8 @@ class QuickIntentRouter(
     }
 
     /** True for a sentence that may take back the one before it, or that says nothing yet ("Never mind.", "Actually."). */
-    private fun isSpent(sentence: String): Boolean = RememberTurn.takeBack(sentence) == "" || RememberTurn.isLeadWord(sentence)
+    private fun isSpent(sentence: String): Boolean =
+        RememberTurn.takeBack(sentence) == "" || RememberTurn.isBareDont(sentence) || RememberTurn.isLeadWord(sentence)
 
     private fun isMemorySave(result: RouteResult?): Boolean =
         (result as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"

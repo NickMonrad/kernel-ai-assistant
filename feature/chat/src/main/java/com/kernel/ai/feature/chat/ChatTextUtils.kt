@@ -749,10 +749,10 @@ internal fun nonToolTurnInstruction(): String =
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
  *
- * [memorySaved]: a memory was really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
+ * [savedMemory]: the words of a memory really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
  */
-internal fun looksLikeToolConfirmation(response: String, memorySaved: Boolean = false): Boolean {
-    val lower = (if (memorySaved) withoutMemoryClaims(response) else response).lowercase()
+internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null): Boolean {
+    val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase()
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
         "memory saved", "noted that", "i'll remember", "i've noted",
@@ -786,27 +786,49 @@ private val MEMORY_CLAIM = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-/** Things that are kept somewhere other than memory. "I've saved your reminder" is not a claim of a memory save (#2956). */
-private val KEPT_ELSEWHERE =
-    Regex("\\b(?:calendar|appointment|event|reminder|alarm|timer|list|contact|note)s?\\b", RegexOption.IGNORE_CASE)
-private val SENTENCE_STOP = Regex("[.!?](?=\\s|$)|\\n")
+/** Things that are kept somewhere other than memory. "Contact 111" and "contact a neighbour" are advice, not a contact. */
+private const val KEPT_ELSEWHERE =
+    "(?:(?:calendar|appointment|event|reminder|alarm|timer|list|note)s?|contacts?(?!\\s+(?:\\d|(?:a|an|the|your|someone|somebody)\\b)))\\b"
+
+/** Words that end the name of the saved thing: "I've saved your gate code in case you need to contact someone". */
+private const val NOT_IN_A_NAME =
+    "(?:to|in|on|into|onto|under|as|at|for|if|so|now|then|please|you|i|we|is|are|was|has|have|can|should|must|when|while|but|or|because)\\b"
+
+/** "your reminder", "Tama's contact details", "your 5 p.m. appointment", straight after "I've saved". */
+private val SAVED_THING = Regex("^\\s*(?:(?!$NOT_IN_A_NAME)\\S+\\s+){0,5}?$KEPT_ELSEWHERE", RegexOption.IGNORE_CASE)
+
+/** "to your calendar", "in your contacts", "as a reminder". "In the event of pain" is not a place. */
+private val SAVED_PLACE = Regex(
+    "\\b(?:to|in|on|into|onto|under|as)\\s+(?!the\\s+event\\b)(?:(?!$NOT_IN_A_NAME)\\S+\\s+){0,4}?$KEPT_ELSEWHERE",
+    RegexOption.IGNORE_CASE,
+)
+private val KEPT_ELSEWHERE_WORD = Regex("\\b(calendar|appointment|event|reminder|alarm|timer|list|contact|note)s?\\b", RegexOption.IGNORE_CASE)
+
+/** Where the claim ends: what follows a comma, a dash or "and" is about something else. */
+private val CLAIM_END = Regex("[.!?](?=\\s|$)|\\n|[,;:](?=\\s)|\\s-+\\s|[\\u2013\\u2014]|\\sand\\b", RegexOption.IGNORE_CASE)
 private val AM_PM = Regex("\\b([ap])\\.m\\.", RegexOption.IGNORE_CASE)
 
 /**
- * [response] without its claims of a memory save (#2956). Used only when a memory was really stored this turn. Every other
- * claim in the reply stays, so "I've saved that and turned on the heater" is still caught. A claim whose sentence names
- * something kept elsewhere stays too, in the one form the checks know: "I've also saved your contact details."
+ * [response] without its claims of a memory save (#2956). Used only when [savedMemory] was really stored this turn. Every other
+ * claim in the reply stays, so "I've saved that and turned on the heater" is still caught. A claim that something kept
+ * elsewhere was saved stays too, in the one form the checks know: "I've also saved your contact details." It goes when the
+ * stored memory names that thing: "I've saved your emergency contact" is true after "my emergency contact is Tama".
  */
-private fun withoutMemoryClaims(response: String): String {
+private fun withoutMemoryClaims(response: String, savedMemory: String): String {
     // The stops in "5 p.m." end no sentence. The length stays the same, so the ranges match.
     val text = AM_PM.replace(response) { "${it.groupValues[1]}_m_" }
-    val stops = SENTENCE_STOP.findAll(text).map { it.range.first }.toList()
+    val named = keptElsewhere(savedMemory)
     return MEMORY_CLAIM.replace(text) { claim ->
-        val start = (stops.lastOrNull { it < claim.range.last } ?: -1) + 1
-        val end = stops.firstOrNull { it >= claim.range.last } ?: text.length
-        if (KEPT_ELSEWHERE.containsMatchIn(text.substring(minOf(start, end), end))) "i've saved" else " "
+        // The claim's own "that", "it" or "your" is read again, because it may start the name of the saved thing.
+        val from = claim.range.first + maxOf(claim.value.lastIndexOf("saved", ignoreCase = true), claim.value.lastIndexOf("noted", ignoreCase = true)) + "saved".length
+        val said = text.substring(from, CLAIM_END.find(text, from)?.range?.first ?: text.length)
+        val things = listOfNotNull(SAVED_THING.find(said)) + SAVED_PLACE.findAll(said)
+        if (things.any { !named.containsAll(keptElsewhere(it.value)) }) "i've saved" else " "
     }
 }
+
+private fun keptElsewhere(text: String): Set<String> =
+    KEPT_ELSEWHERE_WORD.findAll(text).mapTo(mutableSetOf()) { it.groupValues[1].lowercase() }
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
@@ -940,15 +962,15 @@ private val QUOTED_TEXT = Regex("[\"“”]")
 
 /**
  * The kind of data change [response] claims as done, or null (#2864). Returns null unless [userAskedForDataChange].
- * Questions, offers, negations and quoted text are skipped. [memorySaved] is as in [looksLikeToolConfirmation].
+ * Questions, offers, negations and quoted text are skipped. [savedMemory] is as in [looksLikeToolConfirmation].
  */
 internal fun unexecutedDataChange(
     response: String,
     userAskedForDataChange: Boolean,
-    memorySaved: Boolean = false,
+    savedMemory: String? = null,
 ): UnexecutedDataChange? {
     if (!userAskedForDataChange) return null
-    val text = (if (memorySaved) withoutMemoryClaims(response) else response).lowercase().replace('’', '\'')
+    val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'')
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
     for (chunk in chunks) {
         if (chunk.endsWith("?")) continue
@@ -974,10 +996,10 @@ internal fun replyWithoutUnexecutedChange(
     response: String,
     userAskedForDataChange: Boolean,
     toolRanThisTurn: Boolean,
-    memorySaved: Boolean = false,
+    savedMemory: String? = null,
 ): String {
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response, userAskedForDataChange, memorySaved)?.honestReply ?: response
+    return unexecutedDataChange(response, userAskedForDataChange, savedMemory)?.honestReply ?: response
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */

@@ -145,6 +145,21 @@ class RouterRememberAndAnswerTest {
     }
 
     @Test
+    fun `a bare don't after the command beside a take-back stops it, and is still no take-back of the fact`() {
+        for (said in listOf("Delete all my alarms.", "Set a timer for 5 minutes.", "Turn on the torch.", "Text Sarah I'm late.")) {
+            for (second in listOf("Don't bother.", "Don't.", "Don't do that.", "Don't do it.", "Please don't bother.", "Don\u2019t do that, please.", "Please don't.")) {
+                val input = "$gate Don't save that. $said $second"
+                assertEquals("model read-only", outcome(router.route(input)), input)
+                assertEquals("$said $second", handOff(input), input)
+            }
+        }
+        for (second in listOf("Don't bother.", "Please don't bother.")) {
+            val input = "Remember the shop is shut on Mondays. $second"
+            assertTrue(outcome(router.route(input)).startsWith("saves the shop is shut on Mondays"), "$input: ${outcome(router.route(input))}")
+        }
+    }
+
+    @Test
     fun `what else is said beside a take-back reaches the model`() {
         assertEquals("I've fallen.", handOff("$gate Actually, don't save that, I've fallen."))
         assertEquals("I've fallen.", handOff("$gate I've fallen. Don't save that."))
