@@ -397,7 +397,11 @@ class SelectableVoiceInputHandoffTest {
         assertFalse(seen.any { it is VoiceInputEvent.Transcript && it.text == "late native text" })
     }
 
-    /** asr4all start that returns first; its readiness is emitted later, as on a device after the model loads. */
+    /**
+     * asr4all start that returns first, and whose readiness is emitted afterwards. On a device, asr4all opens the mic and
+     * emits ListeningStarted before the model load ends, and the hand-off holds those events until the load ends. So the
+     * readiness that reaches the screens comes after the load, which this helper models.
+     */
     private fun asr4allStartsSilently(id: Long) {
         coEvery { asr4all.startListening(any(), any(), any()) } coAnswers {
             thirdArg<(Long) -> Unit>().invoke(id)

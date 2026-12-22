@@ -1092,10 +1092,6 @@ class NativeAndroidVoiceInputController @Inject constructor(
             resetSessionWatchdog()
             Log.d(TAG, "Android native STT speech began: sessionId=$sessionId mode=$mode backend=$backend")
             _events.tryEmit(VoiceInputEvent.SpeechDetected(mode, sessionId))
-            if (debugForcedStall(context) == DebugForcedStall.AfterSpeech) {
-                Log.w(TAG, "Debug forced stall after speech: sessionId=$sessionId")
-                emitStallWithoutResult()
-            }
         }
 
         override fun onRmsChanged(rmsdB: Float) {
@@ -1109,6 +1105,12 @@ class NativeAndroidVoiceInputController @Inject constructor(
         override fun onEndOfSpeech() {
             if (sessionCompleted || activeSessionId != sessionId) return
             _events.tryEmit(VoiceInputEvent.SpeechEnded(mode, sessionId))
+            // #2944 debug switch: the forced "after" stall fires once SpeechEnded has reached the screens, so
+            // "Processing" shows before the stall error.
+            if (debugForcedStall(context) == DebugForcedStall.AfterSpeech) {
+                Log.w(TAG, "Debug forced stall after speech: sessionId=$sessionId")
+                emitStallWithoutResult()
+            }
         }
 
         override fun onError(error: Int) {
