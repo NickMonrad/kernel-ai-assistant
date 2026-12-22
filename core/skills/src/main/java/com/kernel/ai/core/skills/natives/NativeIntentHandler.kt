@@ -59,6 +59,7 @@ import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_NANOS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NUMBER
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
@@ -468,7 +469,7 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.ContactLookup,
                 skillName = "send_email",
-                contextParams = mapOf("contact" to contact),
+                contextParams = mapOf("contact" to (params[CONTACT_CHOICE_NAME] ?: contact)),
             )
         }
         
@@ -483,14 +484,16 @@ class NativeIntentHandler @Inject constructor(
                 ?: return SkillResult.Failure("send_email", "I can't find that contact's email now. Say the name again.")
             else -> resolveContactEmailMatch(contact)
         }
-        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && emailMatch != null && emailMatch.contactId.isNotEmpty()) {
-            return confirmedNameReply("send_email", contact, params, emailMatch.contactId, emailMatch.displayName)
+        // Review r3 H1: a confirmed name that is no contact (an address, a number) never reaches the composer.
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && emailMatch?.contactId.isNullOrEmpty()) {
+            return SkillResult.Failure("send_email", unboundConfirmMessage(contact, "email", "address"))
+        }
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && emailMatch != null) {
+            return confirmedNameReply("send_email", contact, params, emailMatch.contactId, emailMatch.displayName, null)
         }
         if (choiceId == null && emailMatch?.strength == ContactMatchStrength.CLOSE && emailMatch.contactId.isNotEmpty()) {
-            closeMatchRefusal("send_email", contact, params, emailMatch.displayName, route)?.let { return it }
-            return contactChoiceQuestionFor(
-                "send_email", params, emailMatch.contactId, emailMatch.displayName, fromModel = route == IntentRoute.LLM_TOOL,
-            )
+            closeMatchRefusal("send_email", contact, route)?.let { return it }
+            return contactChoiceQuestionFor("send_email", params, emailMatch.contactId, emailMatch.displayName, null)
         }
         val recipient = when {
             looksLikeEmailAddress(contact) -> contact
@@ -530,7 +533,7 @@ class NativeIntentHandler @Inject constructor(
 
     /** A model-route call never supplies the choice params: they are only set by this handler's own question. */
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
-        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME else params
+        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_NUMBER else params
 
     /** The bound contact id, honoured only together with its name (review r1 H6): an id alone never dials. */
     private fun pairedChoiceId(params: Map<String, String>): String? =
@@ -540,37 +543,23 @@ class NativeIntentHandler @Inject constructor(
      * What a close match gets when it is not asked (review r1 H6, M2): a name the user already refused, or a model
      * call, which never names a contact. Null means the question is asked.
      */
-    private fun closeMatchRefusal(
-        skillName: String,
-        said: String,
-        params: Map<String, String>,
-        displayName: String,
-        route: IntentRoute,
-    ): SkillResult.Failure? = when {
-        params[CONTACT_CHOICE_REFUSED]?.equals(displayName, ignoreCase = true) == true ->
-            SkillResult.Failure(skillName, "I couldn't find $said.")
-        route == IntentRoute.LLM_TOOL -> SkillResult.Failure(skillName, "I couldn't find that contact.")
-        else -> null
-    }
+    private fun closeMatchRefusal(skillName: String, said: String, route: IntentRoute): SkillResult.Failure? =
+        if (route == IntentRoute.LLM_TOOL) SkillResult.Failure(skillName, "I couldn't find that contact.") else null
 
     /**
      * Asks "Did you mean X?" for a close match (#2980). The bound contact id and name are kept in the pending params;
      * a yes dials that id. A model-route question names no one, so the model never sees a contact name.
      */
-    private fun contactChoiceQuestion(
-        intentName: String,
-        params: Map<String, String>,
-        match: ContactMatch,
-        fromModel: Boolean,
-    ): SkillResult = contactChoiceQuestionFor(intentName, params, match.contactId, match.displayName, fromModel)
+    private fun contactChoiceQuestion(intentName: String, params: Map<String, String>, match: ContactMatch): SkillResult =
+        contactChoiceQuestionFor(intentName, params, match.contactId, match.displayName, match.phoneNumber)
 
+    /** Asks "Did you mean X?". The question always says "Did you mean", even for a name the user gave (review r3 H2). */
     private fun contactChoiceQuestionFor(
         intentName: String,
         params: Map<String, String>,
         contactId: String,
         displayName: String,
-        fromModel: Boolean,
-        questionTemplate: String? = null,
+        number: String?,
     ): SkillResult.SlotQuestion = SkillResult.SlotQuestion(
         PendingSlotRequest(
             intentName = intentName,
@@ -579,14 +568,21 @@ class NativeIntentHandler @Inject constructor(
                 CONTACT_CHOICE_NAME to displayName,
                 CONTACT_CHOICE_ASKED_AT to LocalDateTime.now().toString(),
                 CONTACT_CHOICE_ASKED_NANOS to ContactChoiceResolver.monotonicNanos().toString(),
-            ),
-            missingSlot = SlotSpec(
-                name = CONTACT_CHOICE_SLOT,
-                promptTemplate = questionTemplate
-                    ?: if (fromModel) "Did you mean the contact you named?" else "Did you mean {$CONTACT_CHOICE_NAME}?",
-            ),
+            ) + (number?.takeIf { it.isNotBlank() }?.let { mapOf(CONTACT_CHOICE_NUMBER to it) }.orEmpty()),
+            missingSlot = SlotSpec(name = CONTACT_CHOICE_SLOT, promptTemplate = "Did you mean {$CONTACT_CHOICE_NAME}?"),
         ),
     )
+
+    /**
+     * A confirmed name that matches no single contact (review r3 H1). A name that matches several contacts says so, and
+     * nothing is started; a number or an address says what to say instead.
+     */
+    private suspend fun unboundConfirmMessage(said: String, verb: String, target: String): String =
+        if (said.isNotBlank() && contactMatchExists(said)) {
+            "I found more than one $said. Say which one."
+        } else {
+            "Say '$verb' and the $target."
+        }
 
     /**
      * A name the user gave in a did-you-mean reply (review r2, rule 4): asked for with the action's own wording, never
@@ -598,24 +594,24 @@ class NativeIntentHandler @Inject constructor(
         params: Map<String, String>,
         contactId: String,
         displayName: String,
+        number: String?,
     ): SkillResult {
         if (params[CONTACT_CHOICE_REFUSED]?.equals(displayName, ignoreCase = true) == true) {
             return SkillResult.Failure(skillName, "I couldn't find $said.")
         }
-        val template = when (skillName) {
-            "send_sms" -> "Text {$CONTACT_CHOICE_NAME}?"
-            "send_email" -> "Email {$CONTACT_CHOICE_NAME}?"
-            else -> "Call {$CONTACT_CHOICE_NAME}?"
-        }
-        return contactChoiceQuestionFor(
-            skillName, params - CONTACT_CHOICE_CONFIRM, contactId, displayName, fromModel = false, questionTemplate = template,
-        )
+        return contactChoiceQuestionFor(skillName, params - CONTACT_CHOICE_CONFIRM, contactId, displayName, number)
     }
 
     /**
      * The contact the user confirmed, re-read by id (#2980). Null when it is gone or its name has changed, so a yes
      * never calls someone other than the person the question named.
      */
+    /** The contact a yes names, with the number its question matched (review r3 item 9). */
+    internal fun boundContactMatch(contactId: String, expectedName: String?, storedNumber: String?): ContactMatch? =
+        resolveContactById(contactId, expectedName)?.let { match ->
+            if (storedNumber.isNullOrBlank()) match else match.copy(phoneNumber = storedNumber)
+        }
+
     private fun resolveContactById(contactId: String, expectedName: String?): ContactMatch? = try {
         val phone = queryContactPhoneCandidates(
             selection = "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
@@ -668,7 +664,7 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.ContactLookup,
                 skillName = "send_sms",
-                contextParams = mapOf("contact" to contact),
+                contextParams = mapOf("contact" to (params[CONTACT_CHOICE_NAME] ?: contact)),
             )
         }
         
@@ -677,16 +673,20 @@ class NativeIntentHandler @Inject constructor(
         // Self-terms may legitimately resolve to null when the own number is unknown.
         val choiceId = pairedChoiceId(params)
         val byChoice = choiceId?.let {
-            resolveContactById(it, params[CONTACT_CHOICE_NAME])
+            boundContactMatch(it, params[CONTACT_CHOICE_NAME], params[CONTACT_CHOICE_NUMBER])
                 ?: return SkillResult.Failure("send_sms", "I can't find that contact now. Say the name again.")
         }
         val match = byChoice ?: contact?.takeIf { choiceId == null }?.let { resolveContactMatch(it) }
-        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match != null && match.contactId.isNotEmpty()) {
-            return confirmedNameReply("send_sms", contact.orEmpty(), params, match.contactId, match.displayName)
+        // Review r3 H1: a confirmed name that is no contact (a number, an address) never reaches the composer.
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match?.contactId.isNullOrEmpty()) {
+            return SkillResult.Failure("send_sms", unboundConfirmMessage(contact.orEmpty(), "text", "number"))
+        }
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match != null) {
+            return confirmedNameReply("send_sms", contact.orEmpty(), params, match.contactId, match.displayName, match.phoneNumber)
         }
         if (choiceId == null && match?.strength == ContactMatchStrength.CLOSE && match.contactId.isNotEmpty()) {
-            closeMatchRefusal("send_sms", contact.orEmpty(), params, match.displayName, route)?.let { return it }
-            return contactChoiceQuestion("send_sms", params, match, fromModel = route == IntentRoute.LLM_TOOL)
+            closeMatchRefusal("send_sms", contact.orEmpty(), route)?.let { return it }
+            return contactChoiceQuestion("send_sms", params, match)
         }
         val resolved = match?.phoneNumber
         if (contact != null && resolved == null && isNamedContactLookup(contact) && !contactMatchExists(contact)) {
@@ -1815,24 +1815,28 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.ContactLookup,
                 skillName = "make_call",
-                contextParams = mapOf("contact" to contact),
+                contextParams = mapOf("contact" to (params[CONTACT_CHOICE_NAME] ?: contact)),
             )
         }
         
         // A yes to "Did you mean ...?" carries the bound contact id: dial that contact, and only if it still has the name (#2980).
         val choiceId = pairedChoiceId(params)
         val match = if (choiceId != null) {
-            resolveContactById(choiceId, params[CONTACT_CHOICE_NAME])
+            boundContactMatch(choiceId, params[CONTACT_CHOICE_NAME], params[CONTACT_CHOICE_NUMBER])
                 ?: return SkillResult.Failure("make_call", "I can't find that contact now. Say the name again.")
         } else {
             resolveContactMatch(contact)
         }
-        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match != null && match.contactId.isNotEmpty()) {
-            return confirmedNameReply("make_call", contact, params, match.contactId, match.displayName)
+        // Review r3 H1: a confirmed number ("5", "111") is no contact: it never reaches the dialler.
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match?.contactId.isNullOrEmpty()) {
+            return SkillResult.Failure("make_call", unboundConfirmMessage(contact, "call", "number"))
+        }
+        if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match != null) {
+            return confirmedNameReply("make_call", contact, params, match.contactId, match.displayName, match.phoneNumber)
         }
         if (choiceId == null && !looksLikeNumber && match?.strength == ContactMatchStrength.CLOSE && match.contactId.isNotEmpty()) {
-            closeMatchRefusal("make_call", contact, params, match.displayName, route)?.let { return it }
-            return contactChoiceQuestion("make_call", params, match, fromModel = route == IntentRoute.LLM_TOOL)
+            closeMatchRefusal("make_call", contact, route)?.let { return it }
+            return contactChoiceQuestion("make_call", params, match)
         }
         val phoneNumber = match?.phoneNumber
             ?: if (looksLikeNumber) contact

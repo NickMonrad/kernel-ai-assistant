@@ -62,7 +62,18 @@ class ContactChoiceResolverTest {
         Case("wait", Outcome.AskAgain, Outcome.AskAgain),
         Case("go back", Outcome.AskAgain, Outcome.AskAgain),
         Case("no worries", Outcome.AskAgain, Outcome.AskAgain),
-        Case("don't call her", Outcome.AskAgain, Outcome.AskAgain),
+        Case("don't call her", Outcome.End, Outcome.End),
+        Case("don't", Outcome.End, Outcome.End),
+        Case("don't call Mary", Outcome.End, Outcome.End),
+        // Review r3 item 6: more plain yeses, and "yeah right" is not one.
+        Case("go ahead", Outcome.UseSuggested, Outcome.UseSuggested),
+        Case("do it", Outcome.UseSuggested, Outcome.UseSuggested),
+        Case("yes yes", Outcome.UseSuggested, Outcome.UseSuggested),
+        Case("yes thanks", Outcome.UseSuggested, Outcome.UseSuggested),
+        Case("yeah right", Outcome.AskAgain, Outcome.AskAgain),
+        // Review r3 item 7: a pronoun is not a name; "call" is another action for a text.
+        Case("call her", Outcome.AskAgain, Outcome.NewCommand),
+        Case("her", Outcome.AskAgain, Outcome.AskAgain),
         // Review r2 H2: accents folded on both sides before the name-words check.
         Case("Marama Hill", Outcome.AskAgain, Outcome.AskAgain, suggestedName = accented),
         Case("Mārama Hill", Outcome.AskAgain, Outcome.AskAgain, suggestedName = accented),

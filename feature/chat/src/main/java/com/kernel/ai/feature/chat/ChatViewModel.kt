@@ -637,8 +637,9 @@ class ChatViewModel @Inject constructor(
      */
     private fun acceptsPartialAnswer(text: String): Boolean {
         // Review r1 H4: a did-you-mean question takes only a yes or a no as a partial, as the confirms do.
+        // Review r3 item 2: a cut-off partial is never a yes or a no for the did-you-mean question.
         if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CONTACT_CHOICE_SLOT) {
-            return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
+            return false
         }
         if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
         if (LockedActionGate.isHeldIn(conversationId)) {
@@ -3884,6 +3885,14 @@ class ChatViewModel @Inject constructor(
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 }
+                                is SkillResult.CapabilityRequired -> presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = fillResult.intentName,
+                                    params = callParams,
+                                    submitMode = submitMode,
+                                    result = skillResult,
+                                )
                                 else -> appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
                             }
                         }

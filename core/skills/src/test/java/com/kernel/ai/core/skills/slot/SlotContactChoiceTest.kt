@@ -205,4 +205,39 @@ class SlotContactChoiceTest {
         assertInstanceOf(SlotFillResult.Abandoned::class.java, result)
         assertNull(manager.pendingRequestFor("n6"))
     }
+
+    /** Review r3 item 5: an expired question takes a non-yes reply as a new message, not as an answer. */
+    @Test
+    fun `an expired question with a name or a no is a new command, not an answer (review r3 item 5)`() {
+        val saved = ContactChoiceResolver.monotonicNanos
+        try {
+            ContactChoiceResolver.monotonicNanos = { 10_000_000_000L }
+            val pending = monotonicPending(asked, askedNanos = 0L)
+            val later = asked.plusMinutes(10)
+            assertInstanceOf(ContactChoiceStep.NewCommand::class.java, ContactChoiceResolver.step(pending, "Tom Hale", SlotValidationRegistry(), later))
+            assertInstanceOf(ContactChoiceStep.NewCommand::class.java, ContactChoiceResolver.step(pending, "no", SlotValidationRegistry(), later))
+        } finally {
+            ContactChoiceResolver.monotonicNanos = saved
+        }
+    }
+
+    /** Review r3 item 3: a rejected new name keeps the confirm flag, so the next name still asks first. */
+    @Test
+    fun `a rejected new name keeps the confirm flag for the next name (review r3 item 3)`() {
+        val pending = PendingSlotRequest(
+            intentName = "make_call",
+            existingParams = mapOf(
+                "contact" to "Mark Smith",
+                CONTACT_CHOICE_ID to "7",
+                CONTACT_CHOICE_NAME to "Mary Smith",
+                CONTACT_CHOICE_ASKED_AT to asked.toString(),
+            ),
+            missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "Did you mean {contact_choice_name}?"),
+        )
+        val invalid = assertInstanceOf(
+            ContactChoiceStep.Invalid::class.java,
+            ContactChoiceResolver.step(pending, "the", SlotValidationRegistry(), asked),
+        )
+        assertEquals("true", invalid.base["contact_choice_confirm"])
+    }
 }

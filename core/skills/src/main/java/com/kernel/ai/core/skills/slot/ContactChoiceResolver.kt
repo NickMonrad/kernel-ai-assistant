@@ -19,6 +19,12 @@ const val CONTACT_CHOICE_ASKED_AT = "contact_choice_asked_at"
 /** When the question was asked, on the monotonic clock (nanoseconds). */
 const val CONTACT_CHOICE_ASKED_NANOS = "contact_choice_asked_nanos"
 
+/**
+ * The number the question matched, for the bound contact (review r3 item 9). A yes dials this number, not the contact's
+ * primary one, so a nickname keeps its own saved number.
+ */
+const val CONTACT_CHOICE_NUMBER = "contact_choice_number"
+
 /** The name the user refused. It is never suggested again (review r1 M2). */
 const val CONTACT_CHOICE_REFUSED = "contact_choice_refused"
 
@@ -81,15 +87,17 @@ object ContactChoiceResolver {
     ).map { clean(it) }.toSet()
     private val YES_PHRASES = setOf(
         "that's right", "thats right", "correct", "that's her", "thats her", "that's him", "that's them",
+        // Review r3 item 6: plain go-aheads.
+        "go ahead", "do it", "yes yes", "yes thanks", "yes thank you",
     ).map { clean(it) }.toSet()
 
     /** Replies that are neither a name nor a command: they ask again (review r2, rule 6). */
     private val NOT_A_NAME = setOf(
-        "not now", "wait", "wait a sec", "hang on", "go back", "no worries", "don't call her",
+        "not now", "wait", "wait a sec", "hang on", "go back", "no worries", "yeah right",
     ).map { clean(it) }.toSet()
 
     /** Words a yes or a no may carry about the person: "yes that's right", "no, her". */
-    private val PERSON_WORDS = setOf("her", "him", "them", "that", "s", "is", "right", "correct", "it", "please", "the", "one")
+    private val PERSON_WORDS = setOf("her", "him", "them", "that", "s", "is", "right", "correct", "it", "please", "one")
 
     private val NAME_LEAD = Regex("(?i)^(i\\s+meant|i\\s+mean|call|ring|dial|text|message|email|mail)\\s+")
 
@@ -115,11 +123,15 @@ object ContactChoiceResolver {
         val words = cleaned.split(" ").dropWhile { it in LEAD_FILLER }
         if (words.isEmpty()) return Outcome.AskAgain
         val core = words.joinToString(" ")
+        // Review r3 item 7: "don't" and "don't call Mary" are a no.
+        if (words.first() == "dont" || words.take(2) == listOf("don", "t")) return Outcome.End
         if (core in NO_PHRASES) return Outcome.End
         if (core in YES_PHRASES || (words.size == 1 && LockedActionPolicy.isYes(core))) return Outcome.UseSuggested
         if (core in NOT_A_NAME) return Outcome.AskAgain
 
         val own = VERBS_BY_INTENT[intentName].orEmpty()
+        // Review r3 item 7: a pronoun, or "call her" with a call open, is not a name: it asks again, never looks up.
+        if (words.all { it in own || it in PERSON_WORDS }) return Outcome.AskAgain
         // Another action's verb never fills this contact: the question ends, and the reply runs as a new command.
         if (words.any { it in ALL_VERBS && it !in own }) return Outcome.NewCommand
 
@@ -181,7 +193,10 @@ object ContactChoiceResolver {
         now: LocalDateTime,
     ): ContactChoiceStep {
         val suggested = pending.existingParams[CONTACT_CHOICE_NAME].orEmpty()
-        return when (val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName)) {
+        val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName)
+        // Review r3 item 5: an expired question takes a reply other than a yes as a new message, not as an answer.
+        if (outcome != Outcome.UseSuggested && expired(pending, now)) return ContactChoiceStep.NewCommand
+        return when (outcome) {
             // A yes after the expiry asks the same question again, stamped now; nothing is dialled on the old yes.
             Outcome.UseSuggested -> if (expired(pending, now)) {
                 ContactChoiceStep.Reask(restamped(pending.existingParams, now))
@@ -191,22 +206,26 @@ object ContactChoiceResolver {
             }
             // A different name goes through the contact validator, then is asked for, never dialled (rule 4).
             is Outcome.NewName -> {
-                val base = pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_ASKED_AT -
-                    CONTACT_CHOICE_ASKED_NANOS
+                val base = pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_NUMBER -
+                    CONTACT_CHOICE_ASKED_AT - CONTACT_CHOICE_ASKED_NANOS
                 val validation = validationRegistry.validate(
                     intentName = pending.intentName,
                     slotName = "contact",
                     value = outcome.name,
                 )
+                // The name refused now is kept, so it is never suggested again (review r1 M2). The confirm flag stays
+                // on a rejected name too, so the next name, asked for after "Who would you like to call?", still asks (r3 M1).
+                val refused = if (suggested.isBlank()) emptyMap() else mapOf(CONTACT_CHOICE_REFUSED to suggested)
                 if (validation.isValid) {
-                    // The name refused now is kept, so it is never suggested again (review r1 M2).
-                    val refused = if (suggested.isBlank()) emptyMap() else mapOf(CONTACT_CHOICE_REFUSED to suggested)
                     ContactChoiceStep.NewContact(
                         base + ("contact" to (validation.correctedValue ?: outcome.name)) + refused +
                             (CONTACT_CHOICE_CONFIRM to "true"),
                     )
                 } else {
-                    ContactChoiceStep.Invalid(base, validation.errorMessage ?: "Please try again.")
+                    ContactChoiceStep.Invalid(
+                        base + refused + (CONTACT_CHOICE_CONFIRM to "true"),
+                        validation.errorMessage ?: "Please try again.",
+                    )
                 }
             }
             Outcome.End -> ContactChoiceStep.End

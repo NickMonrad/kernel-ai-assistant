@@ -596,6 +596,14 @@ class ActionsViewModel @Inject constructor(
                     is VoiceInputEvent.Transcript -> {
                         if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         actionsVoiceAwaitingFinal = false
+                        // Review r3 item 2: a cut-off partial is never a yes, a no or a command for the did-you-mean question.
+                        if (event.fromPartial && screenMode == VoiceCaptureMode.SlotReply &&
+                            _pendingSlot.value?.request?.missingSlot?.name == CONTACT_CHOICE_SLOT
+                        ) {
+                            _voiceCaptureState.value = VoiceCaptureState.Idle
+                            cancelCaptureDeadline()
+                            return@collect
+                        }
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
                         if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {

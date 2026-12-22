@@ -509,7 +509,7 @@ class ContactWordStartMatchTest {
     @Test
     fun `a refused name is not suggested again, it is couldn't find (review r1 M2)`() {
         val f = fixture(listOf("Mary Smith"))
-        val params = mapOf("contact" to "Mark Smith", "contact_choice_refused" to "Mary Smith")
+        val params = mapOf("contact" to "Mark Smith", CONTACT_CHOICE_CONFIRM to "true", CONTACT_CHOICE_REFUSED to "Mary Smith")
         val result = runBlocking { f.handler.handle("make_call", params) }
         val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
         assertTrue(failure.error.startsWith("I couldn't find Mark Smith"), failure.error)
@@ -550,7 +550,7 @@ class ContactWordStartMatchTest {
         val params = mapOf("contact" to "Tom Hale", "message" to "hi", CONTACT_CHOICE_CONFIRM to "true")
         val result = runBlocking { f.handler.handle("send_sms", params) }
         val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
-        assertEquals("Text Tom Hale?", question.request.promptMessage)
+        assertEquals("Did you mean Tom Hale?", question.request.promptMessage)
         verify(exactly = 0) { f.context.startActivity(any()) }
     }
 
@@ -561,5 +561,65 @@ class ContactWordStartMatchTest {
         val result = runBlocking { f.handler.handle("make_call", params) }
         val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
         assertTrue(failure.error.startsWith("I couldn't find Tom Hale"), failure.error)
+    }
+
+    /** Review r3 H1: a confirmed name that is no contact (a number, an address) starts nothing. */
+    @Test
+    fun `a confirmed number or address that matches no contact starts nothing (review r3 H1)`() {
+        val f = fixture(listOf("Mary Smith"))
+        for (said in listOf("5", "111", "021 555 1234", "tom@example.com")) {
+            val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to said, CONTACT_CHOICE_CONFIRM to "true")) }
+            assertEquals("Say 'call' and the number.", assertInstanceOf(SkillResult.Failure::class.java, result, said).error, said)
+        }
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `a confirmed text or email with no contact starts nothing (review r3 H1)`() {
+        val f = fixture(listOf("Mary Smith"))
+        val sms = runBlocking { f.handler.handle("send_sms", mapOf("contact" to "111", "message" to "hi", CONTACT_CHOICE_CONFIRM to "true")) }
+        assertEquals("Say 'text' and the number.", assertInstanceOf(SkillResult.Failure::class.java, sms).error)
+        for (said in listOf("5", "tom@example.com")) {
+            val mail = runBlocking {
+                f.handler.handle("send_email", mapOf("contact" to said, "subject" to "s", "body" to "b", CONTACT_CHOICE_CONFIRM to "true"))
+            }
+            assertEquals("Say 'email' and the address.", assertInstanceOf(SkillResult.Failure::class.java, mail, said).error, said)
+        }
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    /** Review r3 H1: two contacts with the same name have no single id to bind, so they say which one and start nothing. */
+    @Test
+    fun `a confirmed name shared by two contacts says which one, and starts nothing (review r3 H1)`() {
+        val f = fixture(listOf("Tom Hale", "Tom Hale"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Tom Hale", CONTACT_CHOICE_CONFIRM to "true")) }
+        assertEquals("I found more than one Tom Hale. Say which one.", assertInstanceOf(SkillResult.Failure::class.java, result).error)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    /** Review r3: an ordinary exact name with no confirm still dials at once. */
+    @Test
+    fun `an exact name with no confirm still dials at once (review r3)`() {
+        val f = fixture(listOf("Tom Hale"))
+        runBlocking { f.handler.handle("make_call", mapOf("contact" to "Tom Hale")) }
+        verify(exactly = 1) { f.context.startActivity(any()) }
+    }
+
+    /** Review r3 item 8: the permission card names the bound contact, not the word the user said. */
+    @Test
+    fun `a bound choice without contacts permission names the bound contact (review r3 item 8)`() {
+        val f = fixture(listOf("Mary Smith"))
+        every { f.context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val result = runBlocking {
+            f.handler.handle("make_call", mapOf("contact" to "Mark Smith", CONTACT_CHOICE_ID to "1", CONTACT_CHOICE_NAME to "Mary Smith"))
+        }
+        assertEquals("Mary Smith", assertInstanceOf(SkillResult.CapabilityRequired::class.java, result).contextParams["contact"])
+    }
+
+    /** Review r3 item 9: a yes keeps the number the question matched, not the contact's primary number. */
+    @Test
+    fun `a bound choice keeps the number it matched (review r3 item 9)`() {
+        val f = fixture(listOf("Tom Hale"))
+        assertEquals("0299999999", f.handler.boundContactMatch("1", "Tom Hale", "0299999999")?.phoneNumber)
     }
 }

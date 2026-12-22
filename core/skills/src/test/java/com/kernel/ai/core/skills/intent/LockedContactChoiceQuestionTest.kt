@@ -3,6 +3,8 @@ package com.kernel.ai.core.skills.intent
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -85,5 +87,24 @@ class LockedContactChoiceQuestionTest {
         assertNotNull(held)
         assertFalse(held!!.arguments.containsKey(CONTACT_CHOICE_ID), held.arguments.toString())
         assertFalse(held.arguments.containsKey(CONTACT_CHOICE_NAME), held.arguments.toString())
+    }
+
+    /** Review r3 item 10: a model call never holds the confirm or refused flags, so a yes cannot carry them. */
+    @Test
+    fun `a model call's confirm and refused flags are stripped before the gate holds it (review r3 item 10)`() {
+        LockedActionGate.cancelPending()
+        LockedActionGate.beginTurn("confirm-strip")
+        LockedActionGate.install(locked = { true }, optIn = { true })
+        LockedActionGate.check(
+            SkillCall(
+                skillName = "make_call",
+                arguments = mapOf("contact" to "Mark Smith", CONTACT_CHOICE_CONFIRM to "true", CONTACT_CHOICE_REFUSED to "Tom Hale"),
+                route = IntentRoute.LLM_TOOL,
+            ),
+        )
+        val held = LockedActionGate.takeConfirmed("yes", "confirm-strip", LockedActionGate.askedHoldId())
+        assertNotNull(held)
+        assertFalse(held!!.arguments.containsKey(CONTACT_CHOICE_CONFIRM))
+        assertFalse(held.arguments.containsKey(CONTACT_CHOICE_REFUSED))
     }
 }

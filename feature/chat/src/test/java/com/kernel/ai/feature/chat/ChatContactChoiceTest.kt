@@ -30,6 +30,7 @@ import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
@@ -40,6 +41,7 @@ import com.kernel.ai.core.skills.intent.PlaceSuggestion
 import com.kernel.ai.core.skills.intent.lookupMissQuestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
@@ -326,12 +328,34 @@ class ChatContactChoiceTest {
     // ── #2980: "Did you mean Mary Smith?" in chat. Made-up names; no call is placed. ──
 
     private val smsRuns = mutableListOf<SkillCall>()
+    private var capabilityOnYes = false
     private val smsSkill = object : Skill {
         override val name = "send_sms"
         override val description = "Send SMS"
         override val schema = SkillSchema()
         override suspend fun execute(call: SkillCall): SkillResult {
             smsRuns += call
+            if (call.arguments[CONTACT_CHOICE_CONFIRM] != null && call.arguments[CONTACT_CHOICE_ID] == null) {
+                // A name the user gave: asked as "Did you mean Tom Hale?", never run at once (review r3 H2).
+                return SkillResult.SlotQuestion(
+                    PendingSlotRequest(
+                        intentName = "send_sms",
+                        existingParams = call.arguments - CONTACT_CHOICE_CONFIRM + mapOf(
+                            CONTACT_CHOICE_ID to "9",
+                            CONTACT_CHOICE_NAME to call.arguments["contact"].orEmpty(),
+                            CONTACT_CHOICE_ASKED_AT to java.time.LocalDateTime.now().toString(),
+                        ),
+                        missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "Did you mean {contact_choice_name}?"),
+                    ),
+                )
+            }
+            if (capabilityOnYes && call.arguments[CONTACT_CHOICE_ID] != null) {
+                return SkillResult.CapabilityRequired(
+                    capabilityKey = CapabilityKey.ContactLookup,
+                    skillName = "send_sms",
+                    contextParams = mapOf("contact" to "Mary Smith"),
+                )
+            }
             return if (call.arguments[CONTACT_CHOICE_ID] == null && call.arguments["contact"] == "Mark Smith") {
                 SkillResult.SlotQuestion(
                     PendingSlotRequest(
@@ -405,7 +429,7 @@ class ChatContactChoiceTest {
     }
 
     @Test
-    fun `a new name in chat runs again with that name and no bound id`() = runTest(dispatcher) {
+    fun `a new name in chat asks Did you mean Tom Hale, and its echo calls nobody`() = runTest(dispatcher) {
         stubSmsRoute()
         val vm = createViewModel()
         advanceUntilIdle()
@@ -416,8 +440,30 @@ class ChatContactChoiceTest {
         advanceUntilIdle()
 
         val last = smsRuns.last()
-        assertEquals("Tom Hale", last.arguments["contact"])
+        assertEquals("true", last.arguments[CONTACT_CHOICE_CONFIRM])
         assertNull(last.arguments[CONTACT_CHOICE_ID])
+        assertTrue(vm.getConversationAsText().contains("Did you mean Tom Hale?"), vm.getConversationAsText())
+
+        val runs = smsRuns.size
+        send(vm, "Did you mean Tom Hale")
+        advanceUntilIdle()
+        assertEquals(runs, smsRuns.size)
+    }
+
+    /** Review r3 item 4: a yes whose skill needs a permission gets the permission card, not "Something went wrong." */
+    @Test
+    fun `a yes that needs a permission in chat shows the permission card (review r3 item 4)`() = runTest(dispatcher) {
+        stubSmsRoute()
+        capabilityOnYes = true
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "text Mark Smith hi")
+        advanceUntilIdle()
+
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertFalse(vm.getConversationAsText().contains("Something went wrong."), vm.getConversationAsText())
     }
 
     // ── #2980: a locked phone. The gate holds the action; the name is said only when the setting allows it. ──

@@ -11,6 +11,7 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
@@ -109,6 +110,20 @@ class ActionsContactChoiceTest {
         // "Mark Smith" is a close match for Mary Smith: the first call asks; a call with the bound id sends.
         coEvery { smsSkill.execute(any()) } answers {
             val call = firstArg<SkillCall>()
+            if (call.arguments[CONTACT_CHOICE_CONFIRM] != null && call.arguments[CONTACT_CHOICE_ID] == null) {
+                // A name the user gave: asked as "Did you mean Tom Hale?", never run at once (review r3 H2).
+                return@answers SkillResult.SlotQuestion(
+                    PendingSlotRequest(
+                        intentName = "send_sms",
+                        existingParams = call.arguments - CONTACT_CHOICE_CONFIRM + mapOf(
+                            CONTACT_CHOICE_ID to "9",
+                            CONTACT_CHOICE_NAME to call.arguments["contact"].orEmpty(),
+                            CONTACT_CHOICE_ASKED_AT to LocalDateTime.now().toString(),
+                        ),
+                        missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "Did you mean {contact_choice_name}?"),
+                    ),
+                )
+            }
             if (call.arguments[CONTACT_CHOICE_ID] == null && call.arguments["contact"] == "Mark Smith") {
                 SkillResult.SlotQuestion(
                     PendingSlotRequest(
@@ -194,4 +209,46 @@ class ActionsContactChoiceTest {
 
     private fun routed(intent: String, params: Map<String, String>) =
         QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent(intentName = intent, params = params))
+
+    @Test
+    fun `a new name asks Did you mean Tom Hale, and its echo calls nobody`() = runTest(dispatcher) {
+        viewModel.executeAction("text Mark Smith hi", InputMode.Text)
+        settle()
+        viewModel.onSlotReply("Tom Hale")
+        advanceUntilIdle()
+        assertEquals("Did you mean Tom Hale?", viewModel.pendingSlot.value?.request?.promptMessage)
+        viewModel.onSlotReply("Did you mean Tom Hale")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "9" }) }
+        coVerify(exactly = 0) { quickActionDao.insert(match<QuickActionEntity> { it.resultText == "SMS composer opened." }) }
+    }
+
+    /** Review r2 M2 / item 11: a command typed at the question drops it and runs; no yes can dial Mary later. */
+    @Test
+    fun `turn on the torch at the did-you-mean question drops it and dials nobody`() = runTest(dispatcher) {
+        viewModel.executeAction("text Mark Smith hi", InputMode.Text)
+        settle()
+        every { quickIntentRouter.route("turn on the torch") } returns routed("torch_on", emptyMap())
+        every { skillRegistry.get(any()) } returns null
+        viewModel.onSlotReply("turn on the torch")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "7" }) }
+    }
+
+    @Test
+    fun `set a timer at the did-you-mean question drops it and dials nobody`() = runTest(dispatcher) {
+        viewModel.executeAction("text Mark Smith hi", InputMode.Text)
+        settle()
+        every { quickIntentRouter.route("set a timer for five minutes") } returns routed(
+            "set_timer",
+            mapOf("duration" to "5 minutes"),
+        )
+        every { skillRegistry.get(any()) } returns null
+        viewModel.onSlotReply("set a timer for five minutes")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        coVerify(exactly = 0) { smsSkill.execute(match<SkillCall> { it.arguments[CONTACT_CHOICE_ID] == "7" }) }
+    }
+
 }
