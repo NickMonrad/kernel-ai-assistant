@@ -20,7 +20,7 @@ const val WORK_NAME_ARCHIVE_CLEANUP = "archive_cleanup"
  * Daily WorkManager job that auto-deletes archived conversations older than the
  * user-configured retention period (from [ChatPreferences]).
  *
- * Runs with battery-not-low constraint at most once per day.
+ * Runs with battery-not-low constraint at most once per day. Also removes orphaned episodic memories (#2941).
  */
 @HiltWorker
 class ArchiveCleanupWorker @AssistedInject constructor(
@@ -32,6 +32,8 @@ class ArchiveCleanupWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
+            // Orphan pass first (#2941): removes episodic memories whose chat is gone, even when retention is Never.
+            conversationRepository.deleteOrphanEpisodicMemories()
             val retentionDays = chatPreferences.archiveRetentionDays.first()
             if (retentionDays == -1) {
                 Log.i(TAG, "Archive retention is set to Never — skipping cleanup")

@@ -41,6 +41,7 @@ class MemoryRepositoryImplTest {
     fun setUp() {
         coEvery { indexMigration.ensureCurrent() } returns true
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
+        coEvery { episodicDao.getRowIdById(any()) } returns 1L
         repository = MemoryRepositoryImpl(episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore)
     }
 
@@ -213,6 +214,37 @@ class MemoryRepositoryImplTest {
             results.map { it.id }.toSet(),
         )
         assertEquals(results.size, results.map { it.id }.toSet().size, "A core memory must not also be returned as identity")
+    }
+
+    @Test
+    fun `addEpisodicMemory — keeps the vector when its row still exists after the write`() = runTest {
+        coEvery { episodicDao.insertIfConversationLive(any()) } returns 61L
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { episodicDao.getRowIdById(any()) } returns 61L
+        stubPrune()
+
+        repository.addEpisodicMemory("conv-live", "a long enough memory sentence", floatArrayOf(0.1f, 0.2f))
+
+        verify(exactly = 1) { vectorStore.upsert(any(), 61L, any()) }
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+    }
+
+    @Test
+    fun `addEpisodicMemory — drops the vector when its chat is deleted during the write`() = runTest {
+        // The row is gone once the vector is written, so the vector must not be left behind (#2941).
+        coEvery { episodicDao.insertIfConversationLive(any()) } returns 62L
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { episodicDao.getRowIdById(any()) } returns null
+        stubPrune()
+
+        repository.addEpisodicMemory("conv-deleting", "a long enough memory sentence", floatArrayOf(0.1f, 0.2f))
+
+        verify(exactly = 1) { vectorStore.upsert(any(), 62L, any()) }
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 62L) }
     }
 
     // ─────────────────────────────── episodic and deleted chats (#2941) ─────────────

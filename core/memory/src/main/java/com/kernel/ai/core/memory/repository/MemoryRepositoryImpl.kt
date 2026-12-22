@@ -83,6 +83,11 @@ class MemoryRepositoryImpl @Inject constructor(
             ensureEpisodicVecTable(embeddingVector.size)
             vectorStore.upsert(EPISODIC_VEC_TABLE, rowId, embeddingVector)
             episodicDao.markVectorized(rowId)
+            // The chat may have been deleted while the vector was written. Drop the vector then, so none is left behind (#2941).
+            if (episodicDao.getRowIdById(id) == null) {
+                runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, rowId) }
+                    .onFailure { Log.w(TAG, "Failed to drop vector of deleted episodic rowId=$rowId: ${it.message}") }
+            }
         }
         prune()
         Log.d(TAG, "Added episodic memory id=$id rowId=$rowId")

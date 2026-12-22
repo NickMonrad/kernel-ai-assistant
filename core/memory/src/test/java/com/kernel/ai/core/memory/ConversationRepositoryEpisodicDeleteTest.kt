@@ -1,6 +1,7 @@
 package com.kernel.ai.core.memory
 
 import com.kernel.ai.core.memory.dao.ConversationDao
+import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.ConversationEntity
@@ -14,6 +15,8 @@ import io.mockk.just
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.BeforeEach
@@ -27,6 +30,7 @@ class ConversationRepositoryEpisodicDeleteTest {
     private val conversationDao: ConversationDao = mockk()
     private val messageDao: MessageDao = mockk()
     private val embeddingDao: MessageEmbeddingDao = mockk()
+    private val episodicDao: EpisodicMemoryDao = mockk()
     private val vectorStore: VectorStore = mockk()
 
     private lateinit var repository: ConversationRepository
@@ -37,7 +41,7 @@ class ConversationRepositoryEpisodicDeleteTest {
     @BeforeEach
     fun setUp() {
         // db is only used by transactional helpers this test does not reach; the chat delete uses DAO transactions.
-        repository = ConversationRepository(mockk(), conversationDao, messageDao, embeddingDao, vectorStore)
+        repository = ConversationRepository(mockk(), conversationDao, messageDao, embeddingDao, episodicDao, vectorStore)
         coEvery { embeddingDao.getRowIdsForConversation(any()) } returns emptyList()
         every { vectorStore.delete(any(), any()) } just Runs
     }
@@ -121,6 +125,58 @@ class ConversationRepositoryEpisodicDeleteTest {
 
         coVerify(exactly = 0) { conversationDao.deleteConversationWithEpisodic(any()) }
         coVerify(exactly = 0) { conversationDao.deleteArchivedOlderThanWithEpisodic(any()) }
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+    }
+
+    @Test
+    fun `deleteConversation — vector cleanup still runs when the caller is cancelled after the Room commit`() = runTest {
+        // NonCancellable: once the chat's Room rows are committed, their vectors must still be dropped (#2941).
+        lateinit var caller: Job
+        coEvery { conversationDao.deleteConversationWithEpisodic(conversation) } coAnswers {
+            caller.cancel()
+            listOf(501L)
+        }
+
+        caller = launch { repository.deleteConversation(conversation) }
+        caller.join()
+
+        verify(exactly = 1) { vectorStore.delete(episodicTable, 501L) }
+    }
+
+    @Test
+    fun `deleteArchivedOlderThan — vector cleanup still runs when the caller is cancelled after the Room commit`() = runTest {
+        lateinit var caller: Job
+        coEvery { conversationDao.getArchivedIdsBefore(any()) } returns emptyList()
+        coEvery { conversationDao.deleteArchivedOlderThanWithEpisodic(any()) } coAnswers {
+            caller.cancel()
+            listOf(502L)
+        }
+
+        caller = launch { repository.deleteArchivedOlderThan(5_000L) }
+        caller.join()
+
+        verify(exactly = 1) { vectorStore.delete(episodicTable, 502L) }
+    }
+
+    @Test
+    fun `deleteOrphanEpisodicMemories — removes orphan rows and their vectors, and touches no chat`() = runTest {
+        coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(601L, 602L)
+
+        repository.deleteOrphanEpisodicMemories()
+
+        coVerify(exactly = 1) { episodicDao.deleteOrphansReturningRowIds() }
+        verify(exactly = 1) { vectorStore.delete(episodicTable, 601L) }
+        verify(exactly = 1) { vectorStore.delete(episodicTable, 602L) }
+        coVerify(exactly = 0) { conversationDao.deleteConversationWithEpisodic(any()) }
+        coVerify(exactly = 0) { conversationDao.deleteArchivedOlderThanWithEpisodic(any()) }
+    }
+
+    @Test
+    fun `deleteOrphanEpisodicMemories — with no orphans makes no vector calls`() = runTest {
+        coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
+
+        repository.deleteOrphanEpisodicMemories()
+
         verify(exactly = 0) { vectorStore.delete(any(), any()) }
     }
 }

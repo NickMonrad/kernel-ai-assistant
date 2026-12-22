@@ -1,8 +1,6 @@
 package com.kernel.ai.core.memory.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
@@ -10,9 +8,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EpisodicMemoryDao {
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insert(entity: EpisodicMemoryEntity): Long
 
     @Query("SELECT * FROM episodic_memories ORDER BY createdAt DESC")
     suspend fun getAll(): List<EpisodicMemoryEntity>
@@ -108,7 +103,7 @@ interface EpisodicMemoryDao {
      */
     @Query(
         "SELECT * FROM episodic_memories WHERE rowId IN (:rowIds) " +
-            "AND conversationId IN (SELECT id FROM conversations)",
+            "AND conversationId IN (SELECT id FROM conversations) ORDER BY createdAt DESC",
     )
     suspend fun getLiveByRowIds(rowIds: List<Long>): List<EpisodicMemoryEntity>
 
