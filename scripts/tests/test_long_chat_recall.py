@@ -21,6 +21,7 @@ Coverage:
 
 from __future__ import annotations
 
+import csv
 import os
 import re
 import sqlite3
@@ -119,6 +120,11 @@ def node(text="", cls="android.widget.TextView", top=0, bottom=40, rid="", desc=
 
 
 COMPOSER = node("", cls="android.widget.EditText", top=2000, bottom=2100)
+
+
+def send_center(nodes):
+    button = driver.send_button(nodes)
+    return button["center"] if button else None
 
 
 class FactLayoutTest(unittest.TestCase):
@@ -441,23 +447,23 @@ class ReaderTest(unittest.TestCase):
         send = ('<node index="0" text="" resource-id="" class="android.view.View" package="ai.jandal.assistant.debug" '
                 'content-desc="Send" checkable="false" clickable="false" bounds="[876,2101][948,2173]"/>')
         xml = ui_xml(composer, send)
-        self.assertEqual(driver.send_button_center(driver.ui_nodes(xml)), (912, 2137))
+        self.assertEqual(send_center(driver.ui_nodes(xml)), (912, 2137))
 
     def test_a_chat_bubble_saying_send_is_ignored(self) -> None:
         bubble = node("Send", cls="android.widget.TextView", top=500, bottom=540)
         composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
-        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(bubble, composer))))
+        self.assertIsNone(send_center(driver.ui_nodes(ui_xml(bubble, composer))))
         send = node("Send", cls="android.view.View", top=2101, bottom=2173)
-        self.assertEqual(driver.send_button_center(driver.ui_nodes(ui_xml(bubble, composer, send))), (540, 2137))
+        self.assertEqual(send_center(driver.ui_nodes(ui_xml(bubble, composer, send))), (540, 2137))
 
     def test_resend_and_sending_are_not_send(self) -> None:
         composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
         xml = ui_xml(composer, node("Resend", cls="android.widget.Button", top=2101, bottom=2173, clickable="true"),
                      node("Sending\u2026", cls="android.widget.Button", top=2101, bottom=2173, clickable="true"))
-        self.assertIsNone(driver.send_button_center(driver.ui_nodes(xml)))
+        self.assertIsNone(send_center(driver.ui_nodes(xml)))
 
     def test_no_composer_means_no_send_button(self) -> None:
-        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(node("Send", top=2101, bottom=2173)))))
+        self.assertIsNone(send_center(driver.ui_nodes(ui_xml(node("Send", top=2101, bottom=2173)))))
 
     def test_send_button_is_found_on_every_saved_composer_screen(self) -> None:
         # Every saved dump in the 2392 quality evidence with a Send node must yield its centre. Skipped when absent.
@@ -470,7 +476,7 @@ class ReaderTest(unittest.TestCase):
             if 'content-desc="Send"' not in text:
                 continue
             with_send += 1
-            self.assertIsNotNone(driver.send_button_center(driver.ui_nodes(text)), str(path))
+            self.assertIsNotNone(send_center(driver.ui_nodes(text)), str(path))
         self.assertEqual(with_send, 481)
 
     def test_updating_knowledge_base_is_not_the_reply(self) -> None:
@@ -811,7 +817,8 @@ class SendTurnTest(unittest.TestCase):
         taps, log = [], []
 
         def dump():
-            return driver.ui_nodes(seq.pop(0) if len(seq) > 1 else seq[0])
+            state = seq.pop(0) if len(seq) > 1 else seq[0]
+            return None if state is None else driver.ui_nodes(state)
 
         def tap(center):
             taps.append(center)
@@ -860,88 +867,218 @@ class SendTurnTest(unittest.TestCase):
         states = missed + [self.screen("", bubble=self.TYPED)]
         result, taps, log = self.run_send(states)
         self.assertEqual((result, taps), (1, [(912, 1293)]))
-        self.assertTrue(any("already in the chat" in line for line in log))
+        self.assertTrue(any("already taken" in line for line in log))
 
     def test_two_misses_stop_the_run(self) -> None:
         result, taps, _ = self.run_send([self.screen(self.TYPED)])
         self.assertIsInstance(result, RuntimeError)
         self.assertEqual(len(taps), 2)
 
-    def test_send_state_reads_the_composer_and_the_chat(self) -> None:
-        self.assertEqual(driver.send_state(driver.ui_nodes(self.screen(self.TYPED)), self.TYPED), "pending")
-        self.assertEqual(driver.send_state(driver.ui_nodes(self.screen("")), self.TYPED), "accepted")
-        self.assertEqual(driver.send_state(driver.ui_nodes(self.screen("", bubble=self.TYPED)), self.TYPED), "accepted")
+    def test_send_state_reads_the_composer_and_the_bubbles(self) -> None:
+        state = lambda xml, before=0: driver.send_state(driver.ui_nodes(xml), self.TYPED, before)
+        self.assertEqual(state(self.screen(self.TYPED)), "pending")
+        self.assertEqual(state(self.screen("")), "accepted")  # composer emptied
+        self.assertEqual(state(self.screen(self.TYPED, bubble=self.TYPED), before=1), "pending")  # bubble count not up
+        self.assertEqual(state(self.screen(self.TYPED, bubble=self.TYPED), before=0), "accepted")  # bubble went up
+        self.assertEqual(driver.send_state(None, self.TYPED, 0), "pending")  # unknown UI is never accepted
 
+    def test_an_earlier_identical_bubble_is_not_this_send(self) -> None:
+        # The filler repeats: an earlier turn with the same text is already in the chat, and the composer still holds ours.
+        earlier = self.screen(self.TYPED, bubble=self.TYPED)
+        result, taps, _ = self.run_send([earlier] * 10 + [self.screen("")])
+        self.assertEqual(result, 2)  # the first tap missed; the old bubble did not count as this send
+        self.assertEqual(taps, [(912, 1293), (912, 1293)])
+
+    def test_unknown_ui_is_never_tapped(self) -> None:
+        result, taps, _ = self.run_send([None])
+        self.assertIsInstance(result, RuntimeError)
+        self.assertEqual(taps, [])
+
+
+
+class FakeClock:
+    """Time for the restart waits: sleep moves the clock on, so the 30 s and 300 s limits run instantly."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class FakePhone:
+    """A phone that only does what the app does. The engine reports ready only after a chat intent (the start screen
+    is the chat list, which never loads the model). A force-stop clears everything. Nothing else is simulated."""
+
+    FOCUS_JANDAL = "mCurrentFocus=Window{1 u0 ai.jandal.assistant.debug/com.kernel.ai.MainActivity}"
+    VERSION = "    versionCode=6900 minSdk=35\n    versionName=0.1.0"
+
+    def __init__(self, focus=True):
+        self.calls = []
+        self.ready_logged = False
+        self.focus = focus
+        self.clock = FakeClock()
+
+    def adb(self, serial, *args, timeout=60):
+        self.calls.append(args)
+        if args[:3] == ("shell", "am", "force-stop"):
+            self.ready_logged = False
+            return ""
+        if args == ("logcat", "-c"):
+            self.ready_logged = False
+            return ""
+        if args[:3] == ("shell", "am", "start"):
+            if "chat_input" in args:
+                self.ready_logged = True  # the intent opens the chat and loads the model
+            return "Starting: Intent"
+        if args[:3] == ("shell", "dumpsys", "window"):
+            return self.FOCUS_JANDAL if self.focus else "mCurrentFocus=Window{2 u0 com.sec.launcher/Launcher}"
+        if args[:3] == ("shell", "dumpsys", "package"):
+            return self.VERSION
+        if args[:2] == ("logcat", "-d"):
+            return "LiteRtInferenceEngine: Engine ready - backend: GPU" if self.ready_logged else ""
+        return ""
+
+    def sent_chat_input(self):
+        return any("chat_input" in c for c in self.calls)
+
+    def index(self, *prefix):
+        for i, c in enumerate(self.calls):
+            if c[:len(prefix)] == prefix:
+                return i
+        return None
 
 
 class AppRestartTest(unittest.TestCase):
-    """Each run starts from a fresh app process: force-stop, start, wait for the engine, then turn 1. Phone calls faked."""
+    """Each run starts from a fresh app process; turn 1 is sent by the intent, which opens the chat and loads the model."""
 
-    def fake_adb(self, logcat_replies):
-        calls = []
-        replies = list(logcat_replies)
-
-        def adb(serial, *args, timeout=60):
-            calls.append(args)
-            if args[:2] == ("logcat", "-d"):
-                return replies.pop(0) if len(replies) > 1 else replies[0]
-            return ""
-        return adb, calls
-
-    def test_force_stop_then_start_then_wait_for_the_engine(self) -> None:
+    def phone_for(self, focus=True):
         import unittest.mock as mock
-        adb, calls = self.fake_adb(["", "some other line", "LiteRtInferenceEngine: Engine ready — backend: GPU"])
-        with mock.patch.object(driver, "adb", side_effect=adb):
-            waited = driver.restart_app_for_run("FAKE", sleep=lambda _s: None, log=lambda _m: None)
-        self.assertEqual(calls[0], ("shell", "am", "force-stop", driver.PACKAGE))
-        self.assertEqual(calls[1], ("logcat", "-c"))
-        self.assertEqual(calls[2], ("shell", "am", "start", "-n", driver.ACTIVITY))
-        self.assertEqual(sum(1 for c in calls if c[:2] == ("logcat", "-d")), 3)
+        phone = FakePhone(focus=focus)
+        patcher = mock.patch.object(driver, "adb", side_effect=phone.adb)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return phone
+
+    def test_restart_starts_the_app_without_sending_anything(self) -> None:
+        phone = self.phone_for()
+        driver.restart_app_for_run("FAKE", sleep=phone.clock.sleep, clock=phone.clock, log=lambda _m: None)
+        self.assertEqual(phone.calls[0], ("shell", "am", "force-stop", driver.PACKAGE))
+        self.assertEqual(phone.calls[1], ("logcat", "-c"))
+        self.assertEqual(phone.calls[2], ("shell", "am", "start", "-n", driver.ACTIVITY))
+        self.assertFalse(phone.sent_chat_input())
+
+    def test_waiting_for_the_engine_after_a_plain_start_times_out_so_turn_one_is_the_intent(self) -> None:
+        # The B1 bug: a plain start lands on the chat list and never loads the model, so waiting there cannot succeed.
+        phone = self.phone_for()
+        driver.restart_app_for_run("FAKE", sleep=phone.clock.sleep, clock=phone.clock, log=lambda _m: None)
+        with self.assertRaises(RuntimeError):
+            driver.wait_engine_ready("FAKE", sleep=phone.clock.sleep, clock=phone.clock, log=lambda _m: None)
+        self.assertFalse(phone.sent_chat_input())
+
+    def test_turn_one_intent_then_engine_ready_and_the_load_is_timed(self) -> None:
+        phone = self.phone_for()
+        driver.restart_app_for_run("FAKE", sleep=phone.clock.sleep, clock=phone.clock, log=lambda _m: None)
+        waited = driver.start_first_turn("FAKE", "Hello there.", sleep=phone.clock.sleep, clock=phone.clock,
+                                         log=lambda _m: None)
         self.assertIsInstance(waited, int)
+        self.assertLess(phone.index("shell", "am", "start", "-n", driver.ACTIVITY),
+                        phone.index("shell", "am", "start", "-n", driver.ACTIVITY, "--activity-clear-top"))
+        self.assertTrue(phone.sent_chat_input())
 
-    def test_nothing_is_sent_before_the_engine_is_ready(self) -> None:
-        import unittest.mock as mock
-        adb, calls = self.fake_adb([""])
-        with mock.patch.object(driver, "adb", side_effect=adb), self.assertRaises(RuntimeError):
-            driver.restart_app_for_run("FAKE", sleep=lambda _s: None, timeout=30, log=lambda _m: None)
-        self.assertFalse(any("input" in c or "text" in c for c in calls))
+    def test_no_jandal_focus_after_the_restart_stops_before_sending(self) -> None:
+        phone = self.phone_for(focus=False)
+        with self.assertRaises(RuntimeError):
+            driver.restart_app_for_run("FAKE", sleep=phone.clock.sleep, clock=phone.clock, log=lambda _m: None)
+        self.assertGreaterEqual(phone.clock.now, driver.FOCUS_TIMEOUT)  # the 30 s limit, on the fake clock
+        self.assertFalse(phone.sent_chat_input())
 
     def test_clears_no_data_and_never_uninstalls(self) -> None:
+        phone = self.phone_for()
+        driver.restart_app_for_run("FAKE", sleep=phone.clock.sleep, clock=phone.clock, log=lambda _m: None)
+        flat = [" ".join(c) for c in phone.calls]
+        self.assertFalse(any("pm clear" in f or "uninstall" in f for f in flat))
+
+    def test_recall_run_from_turn_one_restarts_then_sends_the_intent_then_waits(self) -> None:
         import unittest.mock as mock
-        adb, calls = self.fake_adb(["Engine ready"])
-        with mock.patch.object(driver, "adb", side_effect=adb):
-            driver.restart_app_for_run("FAKE", sleep=lambda _s: None, log=lambda _m: None)
-        flat = [" ".join(c) for c in calls]
-        self.assertFalse(any("pm clear" in f or "uninstall" in f or "pm uninstall" in f for f in flat))
-
-    def test_recall_run_from_turn_one_restarts_before_anything_else(self) -> None:
-        import unittest.mock as mock
-
-        class Reached(Exception):
-            pass
-
-        calls = []
-
-        def adb(serial, *args, timeout=60):
-            calls.append(args)
-            if args[:2] == ("logcat", "-d"):
-                return "Engine ready"
-            if args[:3] == ("shell", "dumpsys", "package"):
-                raise Reached()  # the first call after the restart
-            return ""
-
+        phone = self.phone_for()
         with tempfile.TemporaryDirectory() as tmp:
             argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"),
-                    "--csv", os.path.join(tmp, "run.csv"), "--run-seed", "3001", "--end-turn", "3"]
+                    "--csv", os.path.join(tmp, "run.csv"), "--run-seed", "3001", "--end-turn", "1"]
             with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
                     mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
-                    mock.patch.object(driver, "adb", side_effect=adb), mock.patch.object(driver.time, "sleep"), \
-                    self.assertRaises(Reached):
+                    mock.patch.object(driver, "adb", side_effect=phone.adb), \
+                    mock.patch.object(driver.time, "sleep", side_effect=phone.clock.sleep), \
+                    mock.patch.object(driver, "read_db_snapshot", return_value={"chats": 3, "episodic_rows": 34,
+                                                                                "core_rows": 0}), \
+                    mock.patch.object(driver, "wait_turn", return_value=""):
                 driver.main()
-        self.assertEqual(calls[0], ("shell", "am", "force-stop", driver.PACKAGE))
-        self.assertIn(("shell", "am", "start", "-n", driver.ACTIVITY), calls)
-        self.assertLess(calls.index(("shell", "am", "start", "-n", driver.ACTIVITY)),
-                        calls.index(("shell", "dumpsys", "package", driver.PACKAGE)))
+            with open(os.path.join(tmp, "run.csv"), encoding="utf8") as fh:
+                row = next(csv.DictReader(fh))
+        stop = phone.index("shell", "am", "force-stop")
+        start_plain = phone.index("shell", "am", "start", "-n", driver.ACTIVITY)
+        intent = next(i for i, c in enumerate(phone.calls) if "chat_input" in c)
+        self.assertLess(stop, start_plain)
+        self.assertLess(start_plain, intent)
+        self.assertEqual(row["send_taps"], "1")
+        self.assertNotEqual(row["engine_load_s"], "")  # the model load is recorded on turn 1 only
+
+    def test_resume_does_not_restart_the_app(self) -> None:
+        import unittest.mock as mock
+        phone = self.phone_for()
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "run.csv")
+            with open(csv_path, "w", newline="", encoding="utf8") as fh:
+                writer = csv.DictWriter(fh, fieldnames=driver.CSV_FIELDS)
+                writer.writeheader()
+                writer.writerow({"run_seed": "3001", "turn": "1", "kind": "filler", "reply": "ok"})
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"), "--csv", csv_path,
+                    "--run-seed", "3001", "--start-turn", "2", "--end-turn", "2"]
+            with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
+                    mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
+                    mock.patch.object(driver, "adb", side_effect=phone.adb), \
+                    mock.patch.object(driver.time, "sleep", side_effect=phone.clock.sleep), \
+                    mock.patch.object(driver, "type_follow_up", return_value=1) as typed, \
+                    mock.patch.object(driver, "wait_turn", return_value=""):
+                driver.main()
+        self.assertIsNone(phone.index("shell", "am", "force-stop"))
+        self.assertIsNone(phone.index("shell", "am", "start", "-n", driver.ACTIVITY))
+        self.assertTrue(typed.called)  # the open chat is typed into, not restarted
+
+    def test_resume_stops_when_the_csv_header_differs(self) -> None:
+        import unittest.mock as mock
+        phone = self.phone_for()
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = os.path.join(tmp, "run.csv")
+            with open(csv_path, "w", encoding="utf8") as fh:
+                fh.write("run_seed,turn,kind\n3001,1,filler\n")
+            argv = ["--mode", "recall", "--out", os.path.join(tmp, "o.log"), "--csv", csv_path,
+                    "--run-seed", "3001", "--start-turn", "2", "--end-turn", "2"]
+            with mock.patch.object(sys, "argv", ["long_chat_thinking_driver.py", *argv]), \
+                    mock.patch.dict(os.environ, {"ANDROID_SERIAL": "FAKE"}), \
+                    mock.patch.object(driver, "adb", side_effect=phone.adb), self.assertRaises(SystemExit):
+                driver.main()
+        self.assertEqual(phone.calls, [])  # stopped before any phone call
+
+    def test_the_dump_file_is_deleted_before_each_dump(self) -> None:
+        import unittest.mock as mock
+        phone = self.phone_for()
+        with mock.patch.object(driver, "adb", side_effect=phone.adb):
+            driver.dump_ui("FAKE")
+        self.assertLess(phone.index("shell", "rm", "-f", "/sdcard/jandal_ui.xml"),
+                        phone.index("shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml"))
+
+    def test_an_unknown_ui_is_never_tapped(self) -> None:
+        import unittest.mock as mock
+        phone = self.phone_for()  # dumps return "" (no file): the UI is unknown
+        with mock.patch.object(driver, "adb", side_effect=phone.adb):
+            self.assertFalse(driver.tap_label("FAKE", ["new chat"]))
+            with self.assertRaises(RuntimeError):
+                driver.type_follow_up("FAKE", "Hello there.")
+        self.assertFalse(any(c[:2] == ("shell", "input") for c in phone.calls))
 
 
 if __name__ == "__main__":
