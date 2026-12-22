@@ -672,4 +672,65 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
+
+    /** #2922: a chat whose only user turns are a forget, its yes and a refused reminder never reaches the engine. */
+    @Test
+    fun `a forget chat with a refused action is never distilled into a memory`() = runTest {
+        val chat = listOf(
+            stored("u1", "user", "Forget that my dog is called Biscuit", 1),
+            stored("a1", "assistant", "Forget Biscuit? Say yes to delete it.", 2, "forget_memory"),
+            stored("u2", "user", "yes", 3),
+            stored("a2", "assistant", "Deleted the memory.", 4, "confirm_forget_memory"),
+            stored("u3", "user", "Remind me to walk the dog tomorrow at 7", 5),
+            stored("a3", "assistant", "I couldn't set that reminder.", 6, "add_reminder", isSuccess = false),
+        )
+        coEvery { messageDao.getByConversation(conversationId) } returns chat
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    /** #2922: the engine transcript keeps an unrelated fact from a later turn and drops the forgotten one. */
+    @Test
+    fun `an unrelated fact after a forget is still sent to the engine`() = runTest {
+        val prompt = slot<String>()
+        val chat = listOf(
+            stored("u1", "user", "Forget that my dog is called Biscuit", 1),
+            stored("a1", "assistant", "Forget Biscuit? Say yes to delete it.", 2, "forget_memory"),
+            stored("u2", "user", "I'm allergic to nuts", 3),
+            stored("a2", "assistant", "Noted.", 4),
+            stored("u3", "user", "My sister lives in Nelson and she loves hiking.", 5),
+            stored("a3", "assistant", "Nice.", 6),
+        )
+        coEvery { messageDao.getByConversation(conversationId) } returns chat
+        coEvery { inferenceEngine.generateOnceOutcome(capture(prompt), any(), any(), any()) } returns
+            OneShotOutcome.Completed(storedSentence)
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(prompt.captured.contains("I'm allergic to nuts"))
+        assertTrue(prompt.captured.contains("Nelson"))
+        assertFalse(prompt.captured.contains("Biscuit"))
+    }
+
+    private fun stored(
+        id: String,
+        role: String,
+        content: String,
+        at: Long,
+        skillName: String? = null,
+        isSuccess: Boolean = true,
+    ) = MessageEntity(
+        id = id,
+        conversationId = conversationId,
+        role = role,
+        content = content,
+        thinkingText = null,
+        timestamp = at,
+        toolCallJson = skillName?.let {
+            """{"skillName":"$it","requestJson":"{}","resultText":"$content","isSuccess":$isSuccess}"""
+        },
+    )
 }

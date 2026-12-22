@@ -256,7 +256,10 @@ Return only standalone memory sentences, one per line, with no bullets or number
             // Only user turns feed distillation (#1823). Assistant turns, tool results and
             // tool-backed replies (Wikipedia, weather, email, ...) can state things the user never
             // said, so they stay out until #1824's explicit user-confirmation flow exists.
-            val userTurns = nonEphemeral.filter { it.role == "user" }
+            // A forget-flow or refused-action turn is left out (#2922). The rule reads the replies in the full list, so an
+            // ephemeral reply above still marks its turn.
+            val distillableIds = DistillationTurnFilter.distillableUserTurns(messages).mapTo(HashSet()) { it.id }
+            val userTurns = nonEphemeral.filter { it.role == "user" && it.id in distillableIds }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
                 markAttempted(conversationId)

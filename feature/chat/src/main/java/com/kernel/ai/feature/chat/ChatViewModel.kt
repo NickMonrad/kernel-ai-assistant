@@ -449,7 +449,14 @@ class ChatViewModel @Inject constructor(
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
         val count = forgetQuestion.params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").count { it.isNotBlank() }
-        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(count), shouldIndex = false)
+        // #2922: the keep answer is stored as a forget-flow reply, like a yes, so distillation leaves its "no" out.
+        appendAssistantMessageWithToolCall(
+            convId = convId,
+            content = ForgetMemoryReplies.keepReply(count),
+            skillName = "confirm_forget_memory",
+            requestJson = forgetQuestion.params.toString(),
+            isSuccess = true,
+        )
         return true
     }
 
@@ -7729,6 +7736,8 @@ private fun shouldIndexToolCallResult(skillName: String): Boolean {
         "load_skill",       // meta-tool — no content value
         "save_memory",      // memory system handles indexing separately
         "search_memory",    // read-only, no new content
+        "forget_memory",    // #2922: a question about a memory, or its answer; not knowledge to recall
+        "confirm_forget_memory",
         -> false
         else -> true        // run_js (wikipedia etc.) — knowledge worth recalling
     }

@@ -483,6 +483,23 @@ class ChatViewModelForgetMemoryTest {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #2922: the keep answer is stored with its forget tool call, so distillation can tell the "no" is a forget turn. */
+    @Test
+    fun `the keep answer to a no is stored as a forget-flow reply (#2922)`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "no")
+
+        coVerify {
+            conversationRepository.addMessage(
+                any(), "assistant", "Okay, I'll keep it.", any(),
+                match { it != null && it.contains("\"skillName\":\"confirm_forget_memory\"") },
+            )
+        }
+    }
+
     @Test
     fun aWhichOneQuestionKeepsTheHoldAndTheChosenNumberDeletesOnlyThatMemory() = runTest(dispatcher) {
         memories = listOf(
