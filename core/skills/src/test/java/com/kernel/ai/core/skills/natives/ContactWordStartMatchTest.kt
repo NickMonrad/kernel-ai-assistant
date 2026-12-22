@@ -1039,12 +1039,56 @@ class ContactWordStartMatchTest {
         assertEquals("The Plümber", resolveMatch(f, "The Plümber")?.displayName)
     }
 
-    /** #3013 M1: a double space in the contact name still counts as the exact name. */
+    /** #3013 L1: the exact contact "Nana Smith" beats a nickname stored as "nána smith"; the contact's own name comes back. */
     @Test
-    fun `a double space in the contact name still counts as the exact name (M1)`() {
-        val f = fixture(listOf("Nana  Smith"))
-        f.store(ContactAliasEntity(alias = "nana smith", displayName = "Pat Ray", contactId = "9", phoneNumber = "0299000009"))
-        assertEquals("Nana  Smith", resolveMatch(f, "Nána Smith")?.displayName)
+    fun `an exact contact beats a nickname stored with accents and spacing as the same spoken name (L1)`() {
+        val f = fixture(listOf("Nana Smith"))
+        f.store(ContactAliasEntity(alias = "nána smith", displayName = "Pat Ray", contactId = "9", phoneNumber = "0299000009"))
+        val match = resolveMatch(f, "Nana Smith")
+        assertEquals("Nana Smith", match?.displayName)
+        assertEquals(exact, match?.strength)
+    }
+
+    /** #3013 M1: two contacts found by name and an accent-only nickname: nobody is picked. */
+    @Test
+    fun `two contacts found by name beat an accent-only nickname, so nobody is picked (M1)`() {
+        val f = fixture(listOf("José Ruiz", "José Smith"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        assertNull(resolveMatch(f, "José"))
+    }
+
+    /** #3013 M1: the same, when the nickname's own contact is one of the two found by name. */
+    @Test
+    fun `two contacts found by name are nobody even when one is the nickname's own contact (M1)`() {
+        val f = fixture(listOf("José Ruiz", "José Smith"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "José Smith", contactId = "2", phoneNumber = "0211000002"))
+        assertNull(resolveMatch(f, "José"))
+    }
+
+    /** #3013 M1 for email: two contacts found by name and an accent-only nickname: nobody is picked. */
+    @Test
+    fun `an email to an accent-only nickname with two contacts found by name is nobody (M1)`() {
+        val f = fixture(listOf("José Ruiz", "José Smith", "Ann Ray"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "3", phoneNumber = "0299000003"))
+        assertNull(resolveEmailMatch(f, "José"))
+    }
+
+    /** #3013 M2: an empty contact "Nána" must not hand the call to "Nana Smith" through a close name. */
+    @Test
+    fun `an empty exact contact does not hand the call to a close name (M2)`() {
+        val f = fixture(listOf("Nána", "Nana Smith"), noNumber = setOf("Nána"))
+        f.store(ContactAliasEntity(alias = "nana", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        f.store(ContactAliasEntity(alias = "nānā", displayName = "Bea Lin", contactId = "10", phoneNumber = "0299000010"))
+        assertNull(resolveMatch(f, "Nána"))
+    }
+
+    /** #3013 M2 for email: the same empty "Nána" does not open a draft to "Nana Smith". */
+    @Test
+    fun `an empty exact contact does not open an email to a close name (M2)`() {
+        val f = fixture(listOf("Nána", "Nana Smith"), noNumber = setOf("Nána"), noEmail = setOf("Nána"))
+        f.store(ContactAliasEntity(alias = "nana", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        f.store(ContactAliasEntity(alias = "nānā", displayName = "Bea Lin", contactId = "10", phoneNumber = "0299000010"))
+        assertNull(resolveEmailMatch(f, "Nána"))
     }
 
     /** #3013 M2: an accent-only nickname with a different person found by name asks, and dials nothing yet. */
