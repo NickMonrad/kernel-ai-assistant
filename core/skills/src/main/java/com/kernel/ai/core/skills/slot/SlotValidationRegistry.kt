@@ -107,7 +107,13 @@ class SlotValidationRegistry @Inject constructor() {
             Triple(
                 intentName,
                 slotName,
-                NameSlotValidator(maxWords, question(intentName, slotName, fallback), acceptsPhoneNumber),
+                // A closing full stop or question mark is stripped from a contact only: "Party!" or "Mum." as a list name is kept.
+                NameSlotValidator(
+                    maxWords = maxWords,
+                    question = question(intentName, slotName, fallback),
+                    acceptsPhoneNumber = acceptsPhoneNumber,
+                    stripClosingPunctuation = slotName == "contact",
+                ),
             )
 
         private const val NAME_MAX_WORDS = 6

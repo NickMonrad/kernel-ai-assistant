@@ -12,6 +12,7 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputEvent
+import com.kernel.ai.core.skills.intent.RecoveryResult
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.spyk
@@ -495,6 +496,56 @@ class ChatViewModelValidatorQuestionTest : ChatViewModelTestFixture() {
         assertEquals("My wife", calls.single().arguments["contact"])
         assertEquals("running late", calls.single().arguments["body"])
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a confirmed recovery with a rejected contact asks for the contact, then confirmation, then dispatches once`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("make_call") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        // A recovery guess: the router finds no intent, and the orchestrator asks to confirm a call to a long contact.
+        val router = spyk(QuickIntentRouter(intentContractRegistry = IntentContractRegistry()))
+        val fallThrough = QuickIntentRouter.RouteResult.FallThrough(
+            input = "call the wife",
+            bestGuess = QuickIntentRouter.MatchedIntent("make_call", emptyMap(), source = "classifier"),
+            bestConfidence = 0.9f,
+        )
+        every { router.route(any()) } returns fallThrough
+        every { router.routePayload(any(), any()) } returns fallThrough
+        coEvery { intentRecoveryOrchestrator.recover(any(), any(), any()) } returns RecoveryResult.AskConfirmation(
+            intentName = "make_call",
+            params = mapOf("contact" to "my wife or you could do the shopping list"),
+            message = "Shall I call that?",
+        )
+        val vm = createViewModel(router)
+        advanceUntilIdle()
+
+        vm.onInputChanged("call the wife")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // "yes" confirms, but the confirmed contact is rejected: the contact question opens, as a recovery question.
+        vm.onInputChanged("yes")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertTrue(slotFillerManager.hasPendingFor(convId), vm.getConversationAsText())
+        assertTrue(slotFillerManager.isRecovery(convId), "the recovery flag is kept on the question")
+        assertEquals(0, calls.size, "nothing dispatched before the contact is answered")
+
+        // The name completes the fill; a high-risk recovered call asks for confirmation before it runs.
+        vm.onInputChanged("My wife")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertTrue(vm.getConversationAsText().contains("All set. Shall I go ahead?"), vm.getConversationAsText())
+        assertEquals(0, calls.size, "nothing dispatched before the second yes")
+
+        vm.onInputChanged("yes")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals(1, calls.size, vm.getConversationAsText())
+        assertEquals("make_call", calls.single().arguments["intent_name"])
+        assertEquals("My wife", calls.single().arguments["contact"])
     }
 
     @Test
