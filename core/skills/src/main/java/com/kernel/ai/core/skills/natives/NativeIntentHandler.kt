@@ -1651,7 +1651,8 @@ class NativeIntentHandler @Inject constructor(
             )
         }
         
-        val phoneNumber = resolveContactNumber(contact)
+        val match = resolveContactMatch(contact)
+        val phoneNumber = match?.phoneNumber
             ?: if (looksLikeNumber) contact
             else return if (isNamedContactLookup(contact)) {
                 contactNotFound("make_call", contact, callRequested = true)
@@ -1677,7 +1678,8 @@ class NativeIntentHandler @Inject constructor(
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             context.startActivity(intent)
-            SkillResult.Success("Calling $contact")
+            // Say the name that was found, not the word the user typed ("Calling Annabel Reid", not "Calling Ann").
+            SkillResult.Success("Calling ${match?.displayName?.takeIf { it.isNotBlank() } ?: contact}")
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure("make_call", "No phone app available")
         }
@@ -1744,7 +1746,7 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun contactMatchExists(name: String): Boolean {
         val aliasKey = name.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
         if (contactAliasRepository.getByAlias(aliasKey) != null) return true
-        val requestedKey = normalizeContactLookupKey(name)
+        val requestedKey = normalizeScoringKey(name)
         val requestedTokens = tokenizeContactLookupTerms(name)
         if (requestedTokens.isEmpty()) return false
         return withContext(Dispatchers.IO) {
@@ -1765,12 +1767,12 @@ class NativeIntentHandler @Inject constructor(
                         selectionArgs = requestedTokens.map { "%$it%" }.toTypedArray(),
                     )
                 }
-                names.any { scoreContactNameMatch(requestedKey, requestedTokens, it) != null }
+                names.any { scoreContactNameMatch(requestedKey, it) != null }
             } catch (e: SecurityException) {
-                Log.w(TAG, "READ_CONTACTS not granted — cannot check contact existence for '$name'", e)
+                Log.w(TAG, "READ_CONTACTS not granted — cannot check contact existence", e)
                 false
             } catch (e: Exception) {
-                Log.w(TAG, "Contact existence lookup failed for '$name'", e)
+                Log.w(TAG, "Contact existence lookup failed", e)
                 false
             }
         }
@@ -1834,8 +1836,15 @@ class NativeIntentHandler @Inject constructor(
             }
         }
     }
+
+    /** A resolved contact: the number to use, and the name it was found under ("Calling Annabel Reid"). */
+    private data class ContactMatch(val phoneNumber: String, val displayName: String)
+
     @SuppressLint("MissingPermission")
-    private fun resolveContactNumber(name: String): String? {
+    private fun resolveContactNumber(name: String): String? = resolveContactMatch(name)?.phoneNumber
+
+    @SuppressLint("MissingPermission")
+    private fun resolveContactMatch(name: String): ContactMatch? {
         // 0. Self-referential aliases — resolve to device's own phone number
         val normalised0 = name.trim().lowercase()
         if (normalised0 in selfContactTerms) {
@@ -1846,8 +1855,8 @@ class NativeIntentHandler @Inject constructor(
                 Log.w(TAG, "Could not retrieve own phone number", e)
                 null
             }
-            Log.d(TAG, "Self-referential contact '$name' → own number: $ownNumber")
-            return ownNumber  // null means SMS composer opens without pre-filled number
+            Log.d(TAG, "Self-referential contact resolved to the own number")
+            return ownNumber?.let { ContactMatch(it, name) }  // null means SMS composer opens without pre-filled number
         }
 
         // 1. Alias check — strip common prefixes, normalise, look up in DB
@@ -1856,11 +1865,11 @@ class NativeIntentHandler @Inject constructor(
             .trim()
         val aliasMatch = runBlocking { contactAliasRepository.getByAlias(normalised) }
         if (aliasMatch != null) {
-            Log.d(TAG, "Alias resolved: '$name' → '${aliasMatch.displayName}' (${aliasMatch.phoneNumber})")
-            return aliasMatch.phoneNumber
+            Log.d(TAG, "Alias resolved to a saved contact")
+            return ContactMatch(aliasMatch.phoneNumber, aliasMatch.displayName)
         }
 
-        val requestedKey = normalizeContactLookupKey(name)
+        val requestedKey = normalizeScoringKey(name)
         val requestedTokens = tokenizeContactLookupTerms(name)
 
         // 2. ContactsContract search — tokenize the request so direct contact names still
@@ -1888,13 +1897,12 @@ class NativeIntentHandler @Inject constructor(
                 .mapNotNull { candidate ->
                     scoreContactPhoneCandidate(
                         requestedKey = requestedKey,
-                        requestedTokens = requestedTokens,
                         candidate = candidate,
                     )?.let { score -> candidate to score }
                 }
             when {
                 rankedMatches.isEmpty() -> {
-                    Log.d(TAG, "Contact not found for '$name'")
+                    Log.d(TAG, "Contact not found")
                     null
                 }
                 else -> {
@@ -1904,7 +1912,7 @@ class NativeIntentHandler @Inject constructor(
                         .map { it.first.contactId }
                         .toSet()
                     if (topContactIds.size != 1) {
-                        Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating")
+                        Log.d(TAG, "Multiple contacts match at top score — not pre-populating")
                         null
                     } else {
                         val selected = topMatches
@@ -1917,16 +1925,16 @@ class NativeIntentHandler @Inject constructor(
                                     }
                             )
                             .first()
-                        Log.d(TAG, "Contact resolved: '$name' → ${selected.phoneNumber}")
-                        selected.phoneNumber
+                        Log.d(TAG, "Contact resolved: 1 match")
+                        ContactMatch(selected.phoneNumber, selected.displayName)
                     }
                 }
             }
         } catch (e: SecurityException) {
-            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve '$name'", e)
+            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve contact", e)
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Contact lookup failed for '$name'", e)
+            Log.w(TAG, "Contact lookup failed", e)
             null
         }
     }
@@ -1990,9 +1998,8 @@ class NativeIntentHandler @Inject constructor(
 
     private fun scoreContactPhoneCandidate(
         requestedKey: String,
-        requestedTokens: List<String>,
         candidate: ContactPhoneCandidate,
-    ): Int? = scoreContactNameMatch(requestedKey, requestedTokens, candidate.displayName)
+    ): Int? = scoreContactNameMatch(requestedKey, candidate.displayName)
 
     private fun scoreFuzzyContactTokens(
         requestedTokens: List<String>,
@@ -2034,6 +2041,8 @@ class NativeIntentHandler @Inject constructor(
 
     private fun scoreSimilarContactToken(requestedToken: String, candidateToken: String): Int? {
         if (requestedToken.length < 4 || candidateToken.length < 4) return null
+        // #2975: a part found inside a longer word is a fragment, not a misheard word ("umbing" in "plumbing").
+        if (candidateToken.length > requestedToken.length && candidateToken.contains(requestedToken)) return null
         val normalizedRequested = normalizePhoneticContactToken(requestedToken)
         val normalizedCandidate = normalizePhoneticContactToken(candidateToken)
         val maxLength = maxOf(normalizedRequested.length, normalizedCandidate.length)
@@ -2103,13 +2112,10 @@ class NativeIntentHandler @Inject constructor(
                     selectionArgs = arrayOf(aliasMatch.contactId),
                 )
                 selectPreferredEmailCandidate(aliasEmails)?.let { selected ->
-                    Log.d(TAG, "Email resolved via alias '$name' → ${selected.emailAddress}")
+                    Log.d(TAG, "Email resolved via alias")
                     return selected.emailAddress
                 }
-                Log.d(
-                    TAG,
-                    "Alias '${aliasMatch.alias}' found but no deterministic email found for contactId=${aliasMatch.contactId}",
-                )
+                Log.d(TAG, "Alias found, no single email")
             }
 
             val nameLookups = buildList {
@@ -2119,7 +2125,7 @@ class NativeIntentHandler @Inject constructor(
                     ?.let(::add)
             }.distinct()
             val rankedMatches = nameLookups.flatMap { lookupName ->
-                val lookupKey = normalizeContactLookupKey(lookupName)
+                val lookupKey = normalizeScoringKey(lookupName)
                 val lookupTokens = tokenizeContactLookupTerms(lookupName)
                 val exactMatches = queryContactEmailCandidates(
                     selection = lookupTokens.joinToString(" AND ") {
@@ -2142,7 +2148,6 @@ class NativeIntentHandler @Inject constructor(
                     .mapNotNull { candidate ->
                         scoreContactEmailCandidate(
                             requestedKey = lookupKey,
-                            requestedTokens = lookupTokens,
                             candidate = candidate,
                         )?.let { score -> candidate to score }
                     }
@@ -2152,7 +2157,7 @@ class NativeIntentHandler @Inject constructor(
                 .map { entries -> entries.maxBy { it.second } }
             when {
                 rankedMatches.isEmpty() -> {
-                    Log.d(TAG, "No email found for '$name'")
+                    Log.d(TAG, "No email found")
                     null
                 }
                 else -> {
@@ -2162,55 +2167,87 @@ class NativeIntentHandler @Inject constructor(
                         .map { it.first.contactId }
                         .toSet()
                     if (topContactIds.size != 1) {
-                        Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating email")
+                        Log.d(TAG, "Multiple contacts match at top score — not pre-populating email")
                         null
                     } else {
                         selectPreferredEmailCandidate(topMatches.map { it.first })?.emailAddress?.also {
-                            Log.d(TAG, "Email resolved: '$name' → $it")
+                            Log.d(TAG, "Email resolved: 1 address")
                         } ?: run {
-                            Log.d(TAG, "Multiple emails match '$name' without a primary address — not pre-populating")
+                            Log.d(TAG, "Multiple emails match without a primary address — not pre-populating")
                             null
                         }
                     }
                 }
             }
         } catch (e: SecurityException) {
-            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve email for '$name'", e)
+            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve email", e)
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Email lookup failed for '$name'", e)
+            Log.w(TAG, "Email lookup failed", e)
             null
         }
     }
 
     private fun scoreContactEmailCandidate(
         requestedKey: String,
-        requestedTokens: List<String>,
         candidate: ContactEmailCandidate,
-    ): Int? = scoreContactNameMatch(requestedKey, requestedTokens, candidate.displayName)
+    ): Int? = scoreContactNameMatch(requestedKey, candidate.displayName)
 
-    /** Ranks one contact display name against a lookup; null when it is not a match. Shared by all lookups. */
+    /**
+     * Ranks one contact display name against a lookup key; null when it is not a match. Shared by all lookups.
+     * [requestedKey] comes from [normalizeScoringKey]. Matches are whole words only (#2975).
+     */
     private fun scoreContactNameMatch(
         requestedKey: String,
-        requestedTokens: List<String>,
         displayName: String,
     ): Int? {
-        val candidateKey = normalizeContactLookupKey(displayName)
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        if (requestedTokens.isEmpty()) return null
+        val candidateKey = normalizeScoringKey(displayName)
         if (candidateKey.isBlank()) return null
         val candidateTokens = candidateKey.split(" ").filter { it.isNotBlank() }
         val requestedPhrase = requestedTokens.joinToString(" ")
         val fuzzyTokenScore = scoreFuzzyContactTokens(requestedTokens, candidateTokens)
+        // #2975: a request never matches inside a word. A part of 1-2 letters must be exactly a word.
+        // A word start counts only for a one-word request. Several words match whole words or the joined start.
         return when {
-            candidateKey == requestedKey -> 500
+            candidateKey == requestedPhrase -> 500
             candidateKey.startsWith("$requestedPhrase ") -> 420
-            candidateTokens.any { it == requestedKey } -> 380
+            candidateTokens.any { it == requestedPhrase } -> 380
             requestedTokens.all { token -> candidateTokens.contains(token) } -> 320
-            candidateKey.contains(requestedPhrase) -> 260
-            candidateKey.contains(requestedKey.replace(" ", "")) -> 220
-            fuzzyTokenScore != null -> fuzzyTokenScore
+            singleWordStartMatch(requestedTokens, candidateTokens) -> 260
+            compactWordStartMatch(requestedTokens, candidateTokens) -> 220
+            requestedTokens.size > 1 && fuzzyTokenScore != null -> fuzzyTokenScore
             else -> null
         }
     }
+
+    /** One-word request that starts a name word, with 3+ letters: "Nic" for "Nicola". Never for several words. */
+    private fun singleWordStartMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
+        val token = requestedTokens.singleOrNull() ?: return false
+        return token.length >= 3 && candidateTokens.any { it.startsWith(token) }
+    }
+
+    /**
+     * Spacing-insensitive start: the request "Ann Marie" (joined "annmarie") matches the name word "Annmarie" in
+     * "Annmarie Lee". The joined request must be the start of one name word, never run over into the next word
+     * ("Joan Nash" does not match "Joanna Shaw"). Every part is 3+ letters.
+     */
+    private fun compactWordStartMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
+        if (requestedTokens.size < 2 || requestedTokens.any { it.length < 3 }) return false
+        val compact = requestedTokens.joinToString("")
+        return candidateTokens.any { it.startsWith(compact) }
+    }
+
+    /**
+     * Lookup key used for scoring only. Accents and macrons are dropped first, so "Mārama" scores as "marama".
+     * The SQL terms still come from [tokenizeContactLookupTerms], which is unchanged (#2975).
+     */
+    private fun normalizeScoringKey(raw: String): String =
+        normalizeContactLookupKey(
+            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+                .filter { it.category != CharCategory.NON_SPACING_MARK },
+        )
 
     private fun selectPreferredEmailCandidate(candidates: List<ContactEmailCandidate>): ContactEmailCandidate? {
         val uniqueCandidates = candidates.distinctBy { "${it.contactId}:${it.emailAddress}" }
@@ -3899,8 +3936,8 @@ class NativeIntentHandler @Inject constructor(
     // ── Forget memory (#2581) ─────────────────────────────────────────────
 
     /**
-     * Finds the saved user memories, and the chat messages that state the same fact, that match the phrase, and holds
-     * them for a yes. Deletes nothing (#2581, #2939).
+     * Finds the saved user memories, the chat summaries and the chat messages that match the phrase, and holds them for a
+     * yes. Deletes nothing (#2581, #2939, #2954).
      */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
         val raw = params["query"].orEmpty()
@@ -3913,34 +3950,13 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
         }
         return try {
-            // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
-            val candidates = memoryRepository.getAllCoreMemories()
-                .filter { it.category == "user" }
-                .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) } +
-                memoryRepository.observeEpisodicMemories().first()
-                    .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
-            val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
-            val specific = ForgetMemoryMatcher.isSpecificEnough(query)
-            if (matches.isEmpty() && !specific) {
+            val plan = planForget(query)
+            if (plan.isEmpty) {
+                forgetMemoryPending.clear()
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
-                forgetMemoryPending.clear()
-                return SkillResult.DirectReply(ForgetMemoryReplies.NEEDS_WHOLE_FACT)
-            }
-            // The request itself is left out by id, so a repeated request or another message cannot match it (#2939).
-            val messages = withContext(Dispatchers.Default) {
-                ForgetMessageMatcher.matchingMessages(
-                    query,
-                    memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId),
-                )
-            }
-            if (matches.isEmpty() && messages.isEmpty()) {
-                forgetMemoryPending.clear()
-                SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
+                SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
             } else {
-                forgetMemoryPending.offer(matches, messages)
-                forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
-                memoryRepository.forgetAsked()
-                SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
+                askForget(ForgetAsk(plan))
             }
         } catch (e: Exception) {
             forgetMemoryPending.clear()
@@ -3948,47 +3964,83 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
+    /** Reads what is stored now and works out what [query] would forget (#2954). [before] is the plan last asked about. */
+    private suspend fun planForget(query: String, before: ForgetPlan? = null): ForgetPlan {
+        // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
+        val core = memoryRepository.getAllCoreMemories()
+            .filter { it.category == "user" }
+            .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) }
+        val episodic = memoryRepository.observeEpisodicMemories().first().map {
+            ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false, conversationId = it.conversationId)
+        }
+        // The request itself is left out by id, so a repeated request or another message cannot match it (#2939). At an
+        // answer the pending id is the answer's own, so the request's id comes from the plan that was asked about.
+        val answerId = forgetMemoryPending.requestMessageId
+        val requestId = if (before == null) answerId else before.requestMessageId
+        val messages = memoryRepository.messagesForForgetMatching(excludeMessageId = answerId).filter { it.id != requestId }
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userProfileRepository.getName()), requestId)
+        return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+    }
+
+    /** Asks [ask] and holds it for the answer. Deletes nothing. */
+    private fun askForget(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE): SkillResult {
+        forgetMemoryPending.offer(ask)
+        forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
+        memoryRepository.forgetAsked()
+        return SkillResult.DirectReply(ForgetMemoryReplies.question(ask, changes))
+    }
+
     /**
-     * Forgets the memories the last forget_memory question held, and stops using the chat messages that state them, in
-     * one Room transaction. Only when the ids given are exactly those held and the hold is still live; a plain yes
-     * forgets only near-duplicates; otherwise the reply asks which one, keeping the hold.
+     * Forgets what the last forget_memory question said, in one Room transaction. Only when the ids given are exactly
+     * those held and the hold is still live. The same plan is worked out again from what is stored now; when a yes would
+     * take anything the question did not mention, it asks again and deletes nothing (#2954).
      * Reached only through the user's reply in chat, never from the model.
      */
     private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         val requested = params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val hold = when (val peeked = forgetMemoryPending.peek(requested)) {
-            is ForgetMemoryPending.Hold.Held -> peeked
+        val asked = when (val peeked = forgetMemoryPending.peek(requested)) {
+            is ForgetMemoryPending.Hold.Held -> peeked.ask
             ForgetMemoryPending.Hold.Expired -> return SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
             ForgetMemoryPending.Hold.None -> return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
         }
-        val matches = hold.candidates
-        val messages = hold.messages
-        val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
-            ?: run {
-                forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
-                memoryRepository.forgetAsked()
-                return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages))
-            }
-        // Messages that state the chosen memories' facts; with no memory held, the messages the question found.
-        val markedMessages = if (chosen.isEmpty()) {
-            messages
-        } else {
-            messages.filter { m -> chosen.any { c -> ForgetMessageMatcher.statingFact(listOf(m), c.text).isNotEmpty() } }
-        }
-        forgetMemoryPending.clear()
+        val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
         try {
+            val now = planForget(asked.plan.query, before = asked.plan)
+            val answer = when (val a = asked.answer(choice, now)) {
+                is ForgetAnswer.AskAgain -> return askForget(a.ask, a.changes)
+                is ForgetAnswer.Delete -> a
+            }
+            val deletion = answer.deletion
+            forgetMemoryPending.clear()
+            if (deletion.isEmpty) {
+                val changed = answer.changedMemories
+                return SkillResult.DirectReply(
+                    if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed),
+                )
+            }
+            val profile = userProfileRepository.get()
+            val profileStill = withContext(Dispatchers.Default) { now.profileStates(profile, deletion) }
             memoryRepository.forgetMemoriesAndMessages(
-                coreIds = chosen.filter { it.isCore }.map { it.id },
-                episodicIds = chosen.filterNot { it.isCore }.map { it.id },
-                messageIds = markedMessages.map { it.id },
+                coreIds = deletion.memories.filter { it.isCore }.map { it.id },
+                episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
+                messageIds = deletion.messages.map { it.id },
+            )
+            forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
+            return SkillResult.DirectReply(
+                ForgetMemoryReplies.forgotten(
+                    deletion.memories,
+                    deletion.messages.size,
+                    deletion.summaries.size,
+                    profileStill,
+                    unlisted = answer.unlisted,
+                    changed = answer.changedMemories,
+                ),
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()
             throw e
         }
-        forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
-        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen, markedMessages.size))
     }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {

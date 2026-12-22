@@ -62,8 +62,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var favouriteShortcutRepository: com.kernel.ai.core.memory.shortcut.FavouriteShortcutRepository
     @Inject lateinit var recentShortcutTracker: com.kernel.ai.core.memory.shortcut.RecentShortcutTracker
 
-    /** Bridges ADB `--es chat_input` extras (onCreate + onNewIntent) into the nav graph. */
-    private val adbChatInput = mutableStateOf<String?>(null)
+    /** Bridges ADB `--es chat_input` extras (onCreate + onNewIntent) into the nav graph.
+     *  Each delivery is a new [ExternalChatRequest] (#2959), so the same text sent twice opens two chats. */
+    private val adbChatInput = mutableStateOf<ExternalChatRequest?>(null)
 
     /** One-shot widget/Side-key query delivered via onCreate or onNewIntent.
      *  The [serial] increments on every delivery so [LaunchedEffect] re-fires
@@ -114,7 +115,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (shouldResolvePromptExtrasOnActivityCreate(savedInstanceState != null)) {
             val delivery = resolvePromptExtras(intent, launchedFromUid)
-            adbChatInput.value = delivery.chatQuery
+            delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
             val holdSeq = startVoiceHandoffIfNeeded(delivery)
             delivery.quickActionQuery?.let {
                 adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
@@ -133,7 +134,7 @@ class MainActivity : ComponentActivity() {
                 .collectAsState(initial = USE_SYSTEM_COLORS_DEFAULT)
             KernelAITheme(dynamicColor = useSystemColorsState.value) {
                 KernelNavHost(
-                    initialChatQuery = adbChatInput.value,
+                    chatRequest = adbChatInput.value,
                     initialQuickActionQuery = adbQuickActionInput.value?.query,
                     initialQuickActionIsVoice = adbQuickActionInput.value?.isVoice ?: false,
                     quickActionSerial = adbQuickActionInput.value?.serial ?: 0,
@@ -198,7 +199,7 @@ class MainActivity : ComponentActivity() {
             val prev = adbNavigationRoute.value
             adbNavigationRoute.value = NavRouteRequest(route, (prev?.serial ?: 0) + 1)
         }
-        delivery.chatQuery?.let { adbChatInput.value = it }
+        delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
         val holdSeq = startVoiceHandoffIfNeeded(delivery)
         delivery.quickActionQuery?.let {
             adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
