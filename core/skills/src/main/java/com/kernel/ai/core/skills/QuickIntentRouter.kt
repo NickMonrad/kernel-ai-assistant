@@ -5737,6 +5737,13 @@ class QuickIntentRouter(
         params: Map<String, String>,
     ): com.kernel.ai.core.skills.slot.SlotSpec? = missingRequiredSlot(slotContract(intentName), params)
 
+    /**
+     * #2979: the question for an optional slot a validator rejected (weather place, alarm day, timer label). An optional
+     * slot is never required, so [nextMissingSlot] does not ask for it; only a rejected value opens its question.
+     */
+    private fun optionalSlotSpec(intentName: String, slotName: String): com.kernel.ai.core.skills.slot.SlotSpec? =
+        intentContractRegistry?.get(intentName)?.optionalSlots?.get(slotName)
+
     private val slotValidationRegistry by lazy { com.kernel.ai.core.skills.slot.SlotValidationRegistry() }
 
     /**
@@ -5754,7 +5761,7 @@ class QuickIntentRouter(
         for ((slotName, value) in params) {
             if (slotName == "intent_name" || slotName == "raw_query") continue
             if (slotValidationRegistry.validate(intentName, slotName, value).isValid) continue
-            val spec = slotContract(intentName)[slotName] ?: return null
+            val spec = slotContract(intentName)[slotName] ?: optionalSlotSpec(intentName, slotName) ?: return null
             // #2965: a rejected list name takes its creation name with it, so a list with that name is not made.
             val kept = if (slotName == "list_name") params - slotName - "list_name_for_creation" else params - slotName
             return com.kernel.ai.core.skills.slot.PendingSlotRequest(intentName, kept, spec)
