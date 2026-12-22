@@ -64,6 +64,104 @@ internal object RouterClauses {
 
     private val HEAD_SPLIT_RE = Regex("[,;]\\s*|\\s+(?:and|then|also)\\s+", RegexOption.IGNORE_CASE)
 
+    /** An explicit save head (#2951): "remember" or "save", after optional "please" or "can / could you". */
+    private val EXPLICIT_SAVE_HEAD_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?(?:remember|save)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A command verb anywhere in the clause: the router's command heads, plus "put" (#2951, "put it in my calendar"). */
+    private val COMMAND_CUE_RE = Regex("\\b(?:put|${RouterFrames.COMMAND_HEAD})\\b", RegexOption.IGNORE_CASE)
+
+    /** A question: a question mark, or a question or auxiliary word first ("who can't get in", "is it locked"). */
+    private val QUESTION_CUE_RE = Regex(
+        "\\?|^(?:who|whom|whose|what|which|when|where|why|how|is|are|was|were|do|does|did|can|could|would|will|should|shall" +
+            "|have|has|had|may|might|must)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A request to someone: "you to …", "you also …", or "can you …" first. */
+    private val REQUEST_CUE_RE = Regex(
+        "\\byou\\s+(?:to|also|just)\\b|^(?:please\\s+)?(?:can|could|would|will)\\s+you\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * True when [clause] opens with an explicit save head ("remember …", "save …") (#2951). "remember when / how / what / if …"
+     * is a recall or a question about remembering, not a save: it is not one.
+     */
+    fun isExplicitSave(clause: String): Boolean {
+        val text = clause.trim()
+        return EXPLICIT_SAVE_HEAD_RE.containsMatchIn(text) && !RECALL_RE.containsMatchIn(text)
+    }
+
+    /** "remember when we went to Taupo", "remember what I said": recall, not a save (#2951). */
+    private val RECALL_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?remember\\s+(?:when|how|what|where|who|whom|whose|if|whether|why)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2951: a clause that is clearly a statement, in the narrow form. All of these hold:
+     * - it opens with a subject (a pronoun or determiner, a name followed by be or have, or a contraction such as "that's"),
+     *   after an optional lead "sorry / no / well" and its comma;
+     * - its main verb is a form of be or have (after up to four words), or a clear -ed past or a listed irregular past directly
+     *   after the subject;
+     * - it has no command head, no command verb used as a verb, no question, request, want or need cue, no modal, no "you",
+     *   no "please", no connector, and no comma except after the lead.
+     * Anything else keeps the dev route: a missed statement is acceptable, a swallowed request is not.
+     */
+    fun isStatement(clause: String): Boolean {
+        val text = clause.trim()
+        if (!STATEMENT_RE.containsMatchIn(text)) return false
+        val allowedCommas = if (LEAD_COMMA_RE.containsMatchIn(text)) 1 else 0
+        if (text.count { it == ',' } > allowedCommas) return false
+        return !hasHead(text) && !commandVerbUsed(text) && !QUESTION_CUE_RE.containsMatchIn(text) &&
+            !REQUEST_CUE_RE.containsMatchIn(text) && !WANT_CUE_RE.containsMatchIn(text) &&
+            !CONNECTOR_CUE_RE.containsMatchIn(text) && !NARROW_VETO_RE.containsMatchIn(text)
+    }
+
+    /** A lead "sorry / no / well" with its comma, the only comma a statement may have. */
+    private val LEAD_COMMA_RE = Regex("^(?:sorry|no|well)\\s*,", RegexOption.IGNORE_CASE)
+
+    /** Subject, then (up to four words) a main verb: be or have, a clear -ed past, or a listed irregular past. */
+    private val STATEMENT_RE = Regex(
+        "^(?:(?:sorry|no|well)\\s*,\\s*)?" +
+            "(?:(?:(?:i|we|he|she|it|they|that|this|there|these|those|the|a|an|my|our|his|her|their|its)\\s+" +
+            "(?:(?:[a-z'\u2019-]+\\s+){0,4}?(?:is|are|was|were|am|has|have|had)" +
+            "|(?:[a-z]{2,}ed|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote))\\b)" +
+            "|[a-z][a-z'\u2019-]*\\s+(?:is|are|was|were|has|have|had)\\b" +
+            "|(?:i|we|it|that|he|she|they)['\u2019](?:m|re|ve|s)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Modals, need and want verbs, "you", "please" and the other narrow vetoes: none may appear in a statement. */
+    private val NARROW_VETO_RE = Regex(
+        "\\b(?:you|please|should|could|would|must|can|will|shall|may|might|need|needs|needed|want|wants|wanted|hope|hoping|" +
+            "wish|wishes|wonder|wonders|wondering|looking|after|gonna|try|tries|has\\s+to|have\\s+to)\\b|can['\u2019]t" +
+            "|\\b(?:is|are|was|were|am)\\s+to\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * A command verb used as a verb. "The lock is stiff" and "the book is on the shelf" use one as a noun, after a determiner, so
+     * they do not count. Any other command verb in the clause does.
+     */
+    private fun commandVerbUsed(text: String): Boolean = COMMAND_CUE_RE.findAll(text).any { match ->
+        !DETERMINER_BEFORE_RE.containsMatchIn(text.substring(0, match.range.first))
+    }
+
+    private val DETERMINER_BEFORE_RE = Regex("(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+$", RegexOption.IGNORE_CASE)
+
+    /** "I need …", "I want …", "I'd like …", "I'd love …", "we need …" (a request about what the speaker wants). */
+    private val WANT_CUE_RE = Regex(
+        "^(?:i|we)\\s+(?:need|want|would\\s+like|have\\s+to|need\\s+to)\\b|\\bi['\u2019]d\\s+(?:like|love|want|need)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A connector inside the clause ("and", "but", "then", "so", "or"): a clause with one may hold a request, so it is not a statement. */
+    private val CONNECTOR_CUE_RE = Regex("\\s(?:and|but|then|so|or)\\s", RegexOption.IGNORE_CASE)
+
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 
     /** Owning frames: nothing after their head is split. */

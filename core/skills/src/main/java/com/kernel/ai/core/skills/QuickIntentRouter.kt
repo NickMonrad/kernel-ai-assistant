@@ -6195,12 +6195,12 @@ class QuickIntentRouter(
      * each with its own confirmation.
      */
     private fun routeClauses(input: String): RouteResult? = try {
-        routeClausesUnchecked(input)
+        routeClausesUnchecked(input, allowStatementJoin = true)
     } catch (_: StackOverflowError) {
         null
     }
 
-    private fun routeClausesUnchecked(input: String): RouteResult? {
+    private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
         val parts = RouterClauses.split(text)
@@ -6223,6 +6223,35 @@ class QuickIntentRouter(
                 RouteResult.FallThrough(input = part, frame = FallThroughFrame.Negation)
             } else {
                 routeSingle(part)
+            }
+        }
+        // #2951: one direct save with a statement in the same message. Only when dev refuses the turn (devRefusesTurn): the save
+        // has an explicit "remember" or "save" head, and every other clause is a statement (RouterClauses.isStatement). A statement
+        // before or after the save is kept in the saved text. Two saves, and any turn dev does not refuse, keep the rules below.
+        if (allowStatementJoin && parts.none { RouterClauses.hasNegation(it) }) {
+            val saves = parts.indices.filter {
+                RouterClauses.isExplicitSave(parts[it]) && (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
+            }
+            val statementJoin = saves.size == 1 && parts.indices.any { it !in saves } && parts.indices.all {
+                it in saves || (results[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it]))
+            }
+            if (statementJoin && devRefusesTurn(input)) {
+                val firstSave = saves.first()
+                if (firstSave == 0) {
+                    val whole = routeSingle(input)
+                    if (whole is RouteResult.RegexMatch && whole.intent.intentName == "save_memory") return whole
+                } else {
+                    // The statements before the save are kept in the saved text, so the save is routed from its head.
+                    var cursor = 0
+                    val starts = parts.map { part -> text.indexOf(part, cursor).coerceAtLeast(0).also { cursor = it + part.length } }
+                    val head = text.substring(0, starts[firstSave]).trim()
+                    val tail = routeSingle(text.substring(starts[firstSave]))
+                    val content = (tail as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }
+                        ?.intent?.params?.get("content")
+                    if (tail is RouteResult.RegexMatch && content != null) {
+                        return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joinStatement(head, content))))
+                    }
+                }
             }
         }
         // #2815 (Opus round 1): a clause that falls through makes the whole turn fall through, so no part of the request is run
@@ -6421,6 +6450,29 @@ class QuickIntentRouter(
         val params = linkedMapOf("query" to match.groupValues[1].trim(), "artist" to match.groupValues[2].trim())
         return RouteResult.RegexMatch(MatchedIntent(intentName = "play_media", params = params))
     }
+
+    /** #2951: true when the dev route (no statement join) refuses [input] with an unsafe-clauses fall-through. */
+    private fun devRefusesTurn(input: String): Boolean {
+        val dev = runCatching { routeClausesUnchecked(input, allowStatementJoin = false) }.getOrNull() ?: routeSingle(input)
+        return dev is RouteResult.FallThrough && dev.frame == FallThroughFrame.UnsafeClauses
+    }
+
+    /**
+     * #2951: the saved text for a save with [head] (the statement before it, as typed) and [content] (the save's own text).
+     * A head that opens with it / this / that / these / those / them is put after the fact, so the saved text does not start
+     * with a pronoun. Otherwise the head comes first. A capital after a sentence stop is kept ("iPads" is not changed).
+     */
+    private fun joinStatement(head: String, content: String): String {
+        val pronounHead = Regex("^(?:it|this|that|these|those|them)\\b", RegexOption.IGNORE_CASE).containsMatchIn(head)
+        if (pronounHead) {
+            return "${startSentence(content)}. ${head.trimEnd { it in ".!?;," }}"
+        }
+        val sentenceEnd = head.last() in ".!?"
+        return "$head ${if (sentenceEnd) startSentence(content) else content}"
+    }
+
+    private fun startSentence(text: String): String =
+        if (text.length > 1 && text[1].isUpperCase()) text else text.replaceFirstChar { it.uppercaseChar() }
 
     /** A statement clause with no command head ("can't sleep", "I'm tired"): main routes it with the rest, so it is not a fall-through clause. */
     private val STATEMENT_CLAUSE_RE = Regex(
