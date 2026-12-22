@@ -59,6 +59,49 @@ internal class SilenceGateTransitionState {
 }
 
 /**
+ * Voice-activity gate that decides when Stage 2/3 may be skipped (#2961).
+ *
+ * A frame is voiced when its RMS reaches [rmsThreshold]. Fast-open: one voiced frame
+ * clears the silence count at once. Slow-close: three consecutive unvoiced frames start
+ * the count, and the gate closes once the count exceeds [hangoverFrames]. While closed,
+ * only every [maxSkipFrames]-th chunk runs Stage 2/3 (the periodic probe).
+ */
+internal class WakeSilenceGate(
+    private val rmsThreshold: Float,
+    private val hangoverFrames: Int,
+    private val maxSkipFrames: Int,
+) {
+    private var silenceFrames = 0
+    private var unvoicedStreak = 0
+
+    /** True once the silence count has passed the hangover. */
+    val isClosed: Boolean
+        get() = silenceFrames > hangoverFrames
+
+    /** Feeds one frame's RMS. Returns true when the frame is voiced. */
+    fun onFrame(rms: Double): Boolean {
+        if (rms >= rmsThreshold) {
+            silenceFrames = 0
+            unvoicedStreak = 0
+            return true
+        }
+        unvoicedStreak++
+        if (unvoicedStreak >= SLOW_CLOSE_UNVOICED_FRAMES) {
+            silenceFrames++
+        }
+        return false
+    }
+
+    /** True when this chunk should skip Stage 2/3. */
+    fun shouldSkip(chunkCount: Int): Boolean =
+        isClosed && chunkCount % maxSkipFrames != 0
+
+    private companion object {
+        const val SLOW_CLOSE_UNVOICED_FRAMES = 3
+    }
+}
+
+/**
  * Chronological embedding ring feeding the Stage 3 classifier window (#1432).
  *
  * One 96-dim embedding is appended per 80 ms inference frame; the classifier
@@ -764,8 +807,7 @@ class OnnxWakeWordDetector @Inject constructor(
             val pcmRing     = if (verifyWindow != null) ShortArray(VERIFY_RING_SAMPLES) else ShortArray(0)
             var pcmRingHead = 0
             var pcmFilled   = 0
-            var silenceFrames = 0
-            var voicedFrameStreak = 0
+            val silenceGate = WakeSilenceGate(silenceRmsThreshold, silenceHangoverFrames, maxSilenceSkipFrames)
             // stop() can land while the models were loading. Never open the capture after it (#2109).
             if (!running.get()) return
             runCatching { audioRecord.startRecording() }
@@ -831,8 +873,7 @@ class OnnxWakeWordDetector @Inject constructor(
                 // Slow-close: require 3 consecutive silent frames before the silence
                 // timer starts accumulating, so a single 80ms transient (door, tap,
                 // car passing) doesn't falsely re-enter gated mode.
-                val isFrameVoiced = rms >= silenceRmsThreshold
-                if (isFrameVoiced) {
+                if (silenceGate.onFrame(rms)) {
                     // #1432: preserve the embedding ring across silence-gate exit.
                     // The ring holds 16 chronological, same-generation embeddings
                     // (periodic silence probes + pre-onset audio) that are valid
@@ -853,13 +894,9 @@ class OnnxWakeWordDetector @Inject constructor(
                             generationId = generationId,
                         )
                         gateExitDiag?.onGateExited(chunkCount)
-                    }
-                    silenceFrames = 0
-                    voicedFrameStreak = 0
-                } else {
-                    voicedFrameStreak++
-                    if (voicedFrameStreak >= 3) {
-                        silenceFrames++
+                        if (diagnosticsEnabled) {
+                            Log.d(DIAGNOSTIC_TAG, "silence gate opened: chunk=$chunkCount rms=${rms.toInt()}")
+                        }
                     }
                 }
                 // Episode audio energy: recorded after the silence-gate transition
@@ -899,8 +936,7 @@ class OnnxWakeWordDetector @Inject constructor(
                 }
 
                 // ── Gating: skip embedding + classifier when confirmed-silent ─────
-                if (silenceFrames > silenceHangoverFrames &&
-                    chunkCount % maxSilenceSkipFrames.toLong() != 0L) {
+                if (silenceGate.shouldSkip(chunkCount)) {
                     diagnostics?.recordSilenceGateSkip()
                     if (silenceGateState.enter()) {
                         AcousticJournalBridge.record(
@@ -909,6 +945,9 @@ class OnnxWakeWordDetector @Inject constructor(
                         )
                         gateExitDiag?.onGateEntered(chunkCount)?.let { summary ->
                             Log.d(DIAGNOSTIC_TAG, summary)
+                        }
+                        if (diagnosticsEnabled) {
+                            Log.d(DIAGNOSTIC_TAG, "silence gate closed: chunk=$chunkCount threshold=$silenceRmsThreshold")
                         }
                     }
                     continue  // wake word not expected — skip expensive Stage 2/3
