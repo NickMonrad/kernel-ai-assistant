@@ -70,8 +70,6 @@ class EmbeddingIndexMigrationTest {
     /** Runs when a vec table is scanned, before the rowids are returned. */
     private var onScan: (String) -> Unit = {}
 
-    /** The once-per-install message backfill flag. True by default, so the tests start from an installed app. */
-    private var backfillDone = true
 
     /** Stand-ins for the tables: the Room rows, the rowIds whose vectorized flag is set, and the vec tables. */
     private var coreRows = listOf(
@@ -129,11 +127,6 @@ class EmbeddingIndexMigrationTest {
         vectors[EmbeddingIndexMigration.KIWI_TABLE] = mutableSetOf(13L)
 
         coEvery { modelPreferences.getEmbeddingIndexIdentity() } answers { storedIdentity }
-        coEvery { modelPreferences.isMessageIndexBackfillDone() } answers { backfillDone }
-        coEvery { modelPreferences.setMessageIndexBackfillDone() } answers {
-            backfillDone = true
-            events += "backfill-done"
-        }
         coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } answers {
             val value = firstArg<String>()
             storedIdentity = value
@@ -743,15 +736,22 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
-    fun `the once-per-install backfill indexes messages that have no row, then never again`() = runTest {
-        backfillDone = false
-        messages = messages + MessageEntity("message-old", "conversation-1", "user", "older message", null, 0L)
+    fun `an upgraded install keeps a message chat left out unindexed and gives a core memory without a vector one`() = runTest {
+        // Regression for #2940 review R1 (round 3): after an upgrade, "Torch is on" has no row and must stay out, and a
+        // core memory that has no vector must get one on the first start.
+        messages = messages + MessageEntity("message-torch", "conversation-1", "user", "Torch is on", null, 9L)
+        coreRows = coreRows + CoreMemoryEntity(rowId = 60L, id = "core-60", content = "upgraded memory", createdAt = 1L, lastAccessedAt = 1L, source = "user")
 
+        assertTrue(migration.ensureCurrent())
+        migration.joinBackground()
         assertTrue(migration.awaitIntegrity())
+        assertTrue(migration.awaitRepair())
 
-        assertTrue("older message" in embeddedDocuments())
-        assertNotNull(messageRowIds["message-old"])
-        assertTrue(backfillDone)
+        assertFalse("Torch is on" in embeddedDocuments())
+        assertFalse(messageRowIds.containsKey("message-torch"))
+        assertTrue("upgraded memory" in embeddedDocuments())
+        assertTrue(60L in coreVectorized)
+        assertTrue(60L in vectors.getValue(EmbeddingIndexMigration.CORE_TABLE))
     }
 
     @Test

@@ -41,9 +41,9 @@ import kotlinx.coroutines.withContext
  *
  * Callers never wait for a repair: work starts in the background and the chat path answers at once.
  *
- * Messages chat chose not to index (for example "Torch is on", #614) have no row and are not indexed again. The
- * integrity check re-indexes only messages whose row it removed because its vector was missing. A one-time backfill
- * indexes messages that have no row at all, once per install.
+ * Messages chat chose not to index (for example "Torch is on", #614) have no row and are never indexed by the integrity
+ * check or a repair. The integrity check re-indexes only messages whose row it removed because its vector was missing.
+ * A full rebuild still indexes every message from Room (see the Build 15 issue on #614).
  */
 @Singleton
 class EmbeddingIndexMigration @Inject constructor(
@@ -268,7 +268,6 @@ class EmbeddingIndexMigration @Inject constructor(
      * - A row Room says is vectorized but whose vector is missing is marked unvectorized, so the repair embeds it.
      * - A vector whose row was absent before the scan is removed only if the row is still absent (re-checked).
      * - A message whose row lost its vector has the row removed and is indexed again; no other message is touched.
-     * - Once per install, messages that have no row at all are indexed (see [runBackfillOnce]).
      *
      * Needs the embedder first: without it the check is left not done and retried later.
      */
@@ -298,12 +297,6 @@ class EmbeddingIndexMigration @Inject constructor(
         messagePresent.filter { it !in rowsBeforeSet && messageEmbeddingDao.getByRowId(it) == null }
             .forEach { dropVector(MESSAGE_TABLE, it) }
         var failed = if (reindexIds.isEmpty()) emptySet() else indexMessages(skipIndexed = true, only = reindexIds).failed
-
-        if (!modelPreferences.isMessageIndexBackfillDone()) {
-            val backfill = indexMessages(skipIndexed = true)
-            failed = failed + backfill.failed
-            if (backfill.failed.isEmpty()) modelPreferences.setMessageIndexBackfillDone()
-        }
 
         failedMessageIds = failed
         repairUnvectorizedRows()
