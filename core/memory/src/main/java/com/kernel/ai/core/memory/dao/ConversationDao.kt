@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,25 @@ interface ConversationDao {
 
     @Delete
     suspend fun delete(conversation: ConversationEntity)
+
+    @Query("SELECT rowId FROM episodic_memories WHERE conversationId = :conversationId")
+    suspend fun getEpisodicRowIds(conversationId: String): List<Long>
+
+    @Query("DELETE FROM episodic_memories WHERE conversationId = :conversationId")
+    suspend fun deleteEpisodicByConversation(conversationId: String)
+
+    /**
+     * Deletes a chat and its episodic memories in one transaction (#2941). Messages go with the chat by cascade. If any
+     * step fails, nothing is removed. Returns the deleted memories' row ids so the caller can drop their vector entries
+     * after the commit. Core memories are not touched.
+     */
+    @Transaction
+    suspend fun deleteConversationWithEpisodic(conversation: ConversationEntity): List<Long> {
+        val rowIds = getEpisodicRowIds(conversation.id)
+        deleteEpisodicByConversation(conversation.id)
+        delete(conversation)
+        return rowIds
+    }
 
     @Query("UPDATE conversations SET title = :title, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateTitle(id: String, title: String, updatedAt: Long)
@@ -91,6 +111,31 @@ interface ConversationDao {
 
     @Query("DELETE FROM conversations WHERE archivedAt IS NOT NULL AND archivedAt < :cutoffMs")
     suspend fun deleteArchivedOlderThan(cutoffMs: Long)
+
+    @Query(
+        "SELECT rowId FROM episodic_memories WHERE conversationId IN " +
+            "(SELECT id FROM conversations WHERE archivedAt IS NOT NULL AND archivedAt < :cutoffMs)",
+    )
+    suspend fun getArchivedEpisodicRowIds(cutoffMs: Long): List<Long>
+
+    @Query(
+        "DELETE FROM episodic_memories WHERE conversationId IN " +
+            "(SELECT id FROM conversations WHERE archivedAt IS NOT NULL AND archivedAt < :cutoffMs)",
+    )
+    suspend fun deleteArchivedEpisodicOlderThan(cutoffMs: Long)
+
+    /**
+     * Auto-clean-up of archived chats (#2941): deletes the episodic memories of every archived chat past the cutoff, and
+     * the chats, in one transaction. Returns the deleted memories' row ids for vector cleanup. Restored or active chats
+     * are not matched.
+     */
+    @Transaction
+    suspend fun deleteArchivedOlderThanWithEpisodic(cutoffMs: Long): List<Long> {
+        val rowIds = getArchivedEpisodicRowIds(cutoffMs)
+        deleteArchivedEpisodicOlderThan(cutoffMs)
+        deleteArchivedOlderThan(cutoffMs)
+        return rowIds
+    }
 
     @Query("UPDATE conversations SET pendingReplyUserMsgId = :userMsgId, pendingReplyProcessToken = :processToken WHERE id = :id")
     suspend fun setPendingReply(id: String, userMsgId: String, processToken: String)

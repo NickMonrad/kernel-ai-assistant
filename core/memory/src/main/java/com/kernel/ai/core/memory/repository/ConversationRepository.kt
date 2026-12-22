@@ -4,14 +4,17 @@ import android.util.Log
 import androidx.room.withTransaction
 import com.kernel.ai.core.memory.KernelDatabase
 import com.kernel.ai.core.memory.dao.ConversationDao
+import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
+import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -27,6 +30,7 @@ class ConversationRepository @Inject constructor(
     private val conversationDao: ConversationDao,
     private val messageDao: MessageDao,
     private val embeddingDao: MessageEmbeddingDao,
+    private val episodicDao: EpisodicMemoryDao,
     private val vectorStore: VectorStore,
 ) {
 
@@ -150,6 +154,11 @@ class ConversationRepository @Inject constructor(
         conversationDao.updateTitle(id, title, System.currentTimeMillis())
     }
 
+    /**
+     * Deletes a chat, its messages and its episodic memories (#2941). The Room rows go in one transaction, so a failed
+     * chat delete keeps its memories. The vector entries are dropped after the commit. A failed vector delete leaves
+     * only an unused vector row: recall reads the Room row, which is already gone.
+     */
     suspend fun deleteConversation(conversation: ConversationEntity) {
         // Clean up vec entries before Room cascade removes the embedding rows
         withContext(Dispatchers.IO) {
@@ -159,7 +168,34 @@ class ConversationRepository @Inject constructor(
                     .onFailure { Log.w(TAG, "Failed to delete vec entry rowId=$rowId: ${it.message}") }
             }
         }
-        conversationDao.delete(conversation)
+        // Not cancellable: once the chat's rows are committed, their vectors must follow, even if the caller is cancelled (#2941).
+        withContext(NonCancellable) {
+            val episodicRowIds = conversationDao.deleteConversationWithEpisodic(conversation)
+            deleteEpisodicVectors(episodicRowIds)
+        }
+    }
+
+    /**
+     * Orphan pass only (#2941, O1): removes episodic memories whose chat no longer exists, and their vectors. The daily
+     * archive clean-up calls this before its retention check, so it runs even when retention is Never.
+     */
+    suspend fun deleteOrphanEpisodicMemories() {
+        withContext(NonCancellable) {
+            val rowIds = episodicDao.deleteOrphansReturningRowIds()
+            if (rowIds.isNotEmpty()) Log.i(TAG, "Removed ${rowIds.size} orphaned episodic memories")
+            deleteEpisodicVectors(rowIds)
+        }
+    }
+
+    /** Drops vector entries for episodic rows already removed from Room. Best effort: failures are logged, not thrown (#2941). */
+    private suspend fun deleteEpisodicVectors(rowIds: List<Long>) {
+        if (rowIds.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            rowIds.forEach { rowId ->
+                runCatching { vectorStore.delete(EmbeddingIndexMigration.EPISODIC_TABLE, rowId) }
+                    .onFailure { Log.w(TAG, "Failed to delete episodic vec entry rowId=$rowId: ${it.message}") }
+            }
+        }
     }
 
     suspend fun togglePin(id: String) {
@@ -182,6 +218,7 @@ class ConversationRepository @Inject constructor(
         conversationDao.restoreConversations(ids)
     }
 
+    /** Auto-clean-up of archived chats past [cutoffMs]. Deletes their episodic memories too, as a chat delete does (#2941). */
     suspend fun deleteArchivedOlderThan(cutoffMs: Long) {
         val ids = conversationDao.getArchivedIdsBefore(cutoffMs)
         withContext(Dispatchers.IO) {
@@ -193,7 +230,10 @@ class ConversationRepository @Inject constructor(
                 }
             }
         }
-        conversationDao.deleteArchivedOlderThan(cutoffMs)
+        withContext(NonCancellable) {
+            val episodicRowIds = conversationDao.deleteArchivedOlderThanWithEpisodic(cutoffMs)
+            deleteEpisodicVectors(episodicRowIds)
+        }
     }
 
     suspend fun reorderConversations(pinnedIds: List<String>, unpinnedIds: List<String>) {

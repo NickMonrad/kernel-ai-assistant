@@ -1,8 +1,6 @@
 package com.kernel.ai.core.memory.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
@@ -10,9 +8,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EpisodicMemoryDao {
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insert(entity: EpisodicMemoryEntity): Long
 
     @Query("SELECT * FROM episodic_memories ORDER BY createdAt DESC")
     suspend fun getAll(): List<EpisodicMemoryEntity>
@@ -100,4 +95,55 @@ interface EpisodicMemoryDao {
     // Caller must ensure list is non-empty — Room generates invalid SQL for IN () with empty lists.
     @Query("SELECT * FROM episodic_memories WHERE conversationId IN (:conversationIds) ORDER BY createdAt DESC")
     suspend fun getByConversationIds(conversationIds: List<String>): List<EpisodicMemoryEntity>
+
+    /**
+     * Rows among [rowIds] whose conversation still exists (#2941). Recall reads through this, so a memory left behind by a
+     * deleted chat is never returned, even before the orphan clean-up in [deleteOrphansReturningRowIds] has run.
+     * Caller must ensure list is non-empty.
+     */
+    @Query(
+        "SELECT * FROM episodic_memories WHERE rowId IN (:rowIds) " +
+            "AND conversationId IN (SELECT id FROM conversations) ORDER BY createdAt DESC",
+    )
+    suspend fun getLiveByRowIds(rowIds: List<Long>): List<EpisodicMemoryEntity>
+
+    /**
+     * Inserts an episodic memory only if its conversation still exists, in one statement (#2941). A distillation that
+     * finishes after its chat was deleted writes nothing back. Returns nothing; read the row id with [getRowIdById].
+     */
+    @Query(
+        """
+        INSERT INTO episodic_memories (id, conversationId, content, createdAt, accessCount, lastAccessedAt, vectorized)
+        SELECT :id, :conversationId, :content, :createdAt, 0, 0, 0
+        WHERE EXISTS (SELECT 1 FROM conversations WHERE id = :conversationId)
+        """,
+    )
+    suspend fun insertIfConversationExists(id: String, conversationId: String, content: String, createdAt: Long)
+
+    /**
+     * Insert for a live conversation, returning the new row id, or null when the conversation is gone (#2941).
+     * Runs in one transaction, so the row id read back is the row this call wrote.
+     */
+    @Transaction
+    suspend fun insertIfConversationLive(entity: EpisodicMemoryEntity): Long? {
+        insertIfConversationExists(entity.id, entity.conversationId, entity.content, entity.createdAt)
+        return getRowIdById(entity.id)
+    }
+
+    @Query("SELECT rowId FROM episodic_memories WHERE conversationId NOT IN (SELECT id FROM conversations)")
+    suspend fun getOrphanRowIds(): List<Long>
+
+    @Query("DELETE FROM episodic_memories WHERE conversationId NOT IN (SELECT id FROM conversations)")
+    suspend fun deleteOrphans()
+
+    /**
+     * Removes episodic memories whose conversation no longer exists (#2941), and returns their row ids so the caller can
+     * drop the vector entries. Rows of a live conversation are never matched.
+     */
+    @Transaction
+    suspend fun deleteOrphansReturningRowIds(): List<Long> {
+        val rowIds = getOrphanRowIds()
+        if (rowIds.isNotEmpty()) deleteOrphans()
+        return rowIds
+    }
 }

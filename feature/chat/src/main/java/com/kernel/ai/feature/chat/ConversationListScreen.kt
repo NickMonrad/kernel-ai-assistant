@@ -667,7 +667,7 @@ fun ConversationListScreen(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete conversation?") },
             text = {
-                Text("\"${conversation.title ?: "New conversation"}\" will be permanently deleted.")
+                Text("\"${conversation.title ?: "New conversation"}\" and its episodic memories will be permanently deleted. Core memories are kept.")
             },
             confirmButton = {
                 TextButton(
@@ -722,7 +722,7 @@ fun ConversationListScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissBulkDeleteConfirmation,
             title = { Text("Delete $count ${if (count == 1) "conversation" else "conversations"}?") },
-            text = { Text("These conversations will be permanently deleted. This cannot be undone.") },
+            text = { Text("These conversations and their episodic memories will be permanently deleted. Core memories are kept. This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = viewModel::deleteSelected) { Text("Delete") }
             },
