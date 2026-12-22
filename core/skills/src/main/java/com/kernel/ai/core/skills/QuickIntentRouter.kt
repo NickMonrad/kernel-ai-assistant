@@ -6451,7 +6451,6 @@ class QuickIntentRouter(
         return RouteResult.RegexMatch(MatchedIntent(intentName = "play_media", params = params))
     }
 
-    /** A statement clause with no command head ("can't sleep", "I'm tired"): main routes it with the rest, so it is not a fall-through clause. */
     /** #2951: true when the dev route (no statement join) refuses [input] with an unsafe-clauses fall-through. */
     private fun devRefusesTurn(input: String): Boolean {
         val dev = runCatching { routeClausesUnchecked(input, allowStatementJoin = false) }.getOrNull() ?: routeSingle(input)
@@ -6475,6 +6474,7 @@ class QuickIntentRouter(
     private fun startSentence(text: String): String =
         if (text.length > 1 && text[1].isUpperCase()) text else text.replaceFirstChar { it.uppercaseChar() }
 
+    /** A statement clause with no command head ("can't sleep", "I'm tired"): main routes it with the rest, so it is not a fall-through clause. */
     private val STATEMENT_CLAUSE_RE = Regex(
         """\b(?:can['’]?t|cannot|won['’]?t|don['’]?t|isn['’]?t|i['’]?m|i\s+am|i['’]?ve|it['’]?s)\b""",
         RegexOption.IGNORE_CASE,

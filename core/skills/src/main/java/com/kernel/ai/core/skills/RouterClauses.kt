@@ -138,7 +138,8 @@ internal object RouterClauses {
     /** Modals, need and want verbs, "you", "please" and the other narrow vetoes: none may appear in a statement. */
     private val NARROW_VETO_RE = Regex(
         "\\b(?:you|please|should|could|would|must|can|will|shall|may|might|need|needs|needed|want|wants|wanted|hope|hoping|" +
-            "wish|wishes|wondering|looking|after|gonna|try|tries|has\\s+to|have\\s+to)\\b|can['\u2019]t",
+            "wish|wishes|wonder|wonders|wondering|looking|after|gonna|try|tries|has\\s+to|have\\s+to)\\b|can['\u2019]t" +
+            "|\\b(?:is|are|was|were|am)\\s+to\\b",
         RegexOption.IGNORE_CASE,
     )
 

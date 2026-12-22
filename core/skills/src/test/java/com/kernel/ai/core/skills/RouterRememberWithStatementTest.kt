@@ -13,8 +13,9 @@ import org.junit.jupiter.api.Test
 
 /**
  * #2951: a direct "remember" or "save" request with a statement in the same message. A statement after the request stays
- * in the saved text (one route). A statement before it is dropped, and the save is routed from its head. A bare statement
- * (no save head) and any clause that is a command, a question or a request keep the routing on dev.
+ * in the saved text (one route). A statement before it is kept in the saved text too, in front of the save (a pronoun-led one
+ * goes after the fact). A bare statement (no save head) and any clause that is a command, a question or a request keep the
+ * routing on dev.
  */
 class RouterRememberWithStatementTest {
 
@@ -284,6 +285,9 @@ class RouterRememberWithStatementTest {
         "The latest news please.",
         "The lounge lights down a bit.",
         "The meeting has moved to 3, change it.",
+        "I wonder what the weather is like.",
+        "Lights are to be off by ten.",
+        "The plan is to warm the house up.",
         "My alarm needs to be at 7.",
         "You should warm the house up.",
         "We're out of milk, pop it on the list.",
