@@ -1767,10 +1767,10 @@ class NativeIntentHandler @Inject constructor(
                 }
                 names.any { scoreContactNameMatch(requestedKey, requestedTokens, it) != null }
             } catch (e: SecurityException) {
-                Log.w(TAG, "READ_CONTACTS not granted — cannot check contact existence for '$name'", e)
+                Log.w(TAG, "READ_CONTACTS not granted — cannot check contact existence", e)
                 false
             } catch (e: Exception) {
-                Log.w(TAG, "Contact existence lookup failed for '$name'", e)
+                Log.w(TAG, "Contact existence lookup failed", e)
                 false
             }
         }
@@ -1846,7 +1846,7 @@ class NativeIntentHandler @Inject constructor(
                 Log.w(TAG, "Could not retrieve own phone number", e)
                 null
             }
-            Log.d(TAG, "Self-referential contact '$name' → own number: $ownNumber")
+            Log.d(TAG, "Self-referential contact resolved to the own number")
             return ownNumber  // null means SMS composer opens without pre-filled number
         }
 
@@ -1856,7 +1856,7 @@ class NativeIntentHandler @Inject constructor(
             .trim()
         val aliasMatch = runBlocking { contactAliasRepository.getByAlias(normalised) }
         if (aliasMatch != null) {
-            Log.d(TAG, "Alias resolved: '$name' → '${aliasMatch.displayName}' (${aliasMatch.phoneNumber})")
+            Log.d(TAG, "Alias resolved to a saved contact")
             return aliasMatch.phoneNumber
         }
 
@@ -1894,7 +1894,7 @@ class NativeIntentHandler @Inject constructor(
                 }
             when {
                 rankedMatches.isEmpty() -> {
-                    Log.d(TAG, "Contact not found for '$name'")
+                    Log.d(TAG, "Contact not found")
                     null
                 }
                 else -> {
@@ -1904,7 +1904,7 @@ class NativeIntentHandler @Inject constructor(
                         .map { it.first.contactId }
                         .toSet()
                     if (topContactIds.size != 1) {
-                        Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating")
+                        Log.d(TAG, "Multiple contacts match at top score — not pre-populating")
                         null
                     } else {
                         val selected = topMatches
@@ -1917,16 +1917,16 @@ class NativeIntentHandler @Inject constructor(
                                     }
                             )
                             .first()
-                        Log.d(TAG, "Contact resolved: '$name' → ${selected.phoneNumber}")
+                        Log.d(TAG, "Contact resolved: 1 match")
                         selected.phoneNumber
                     }
                 }
             }
         } catch (e: SecurityException) {
-            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve '$name'", e)
+            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve contact", e)
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Contact lookup failed for '$name'", e)
+            Log.w(TAG, "Contact lookup failed", e)
             null
         }
     }
@@ -2103,7 +2103,7 @@ class NativeIntentHandler @Inject constructor(
                     selectionArgs = arrayOf(aliasMatch.contactId),
                 )
                 selectPreferredEmailCandidate(aliasEmails)?.let { selected ->
-                    Log.d(TAG, "Email resolved via alias '$name' → ${selected.emailAddress}")
+                    Log.d(TAG, "Email resolved via alias")
                     return selected.emailAddress
                 }
                 Log.d(
@@ -2152,7 +2152,7 @@ class NativeIntentHandler @Inject constructor(
                 .map { entries -> entries.maxBy { it.second } }
             when {
                 rankedMatches.isEmpty() -> {
-                    Log.d(TAG, "No email found for '$name'")
+                    Log.d(TAG, "No email found")
                     null
                 }
                 else -> {
@@ -2162,23 +2162,23 @@ class NativeIntentHandler @Inject constructor(
                         .map { it.first.contactId }
                         .toSet()
                     if (topContactIds.size != 1) {
-                        Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating email")
+                        Log.d(TAG, "Multiple contacts match at top score — not pre-populating email")
                         null
                     } else {
                         selectPreferredEmailCandidate(topMatches.map { it.first })?.emailAddress?.also {
-                            Log.d(TAG, "Email resolved: '$name' → $it")
+                            Log.d(TAG, "Email resolved: 1 address")
                         } ?: run {
-                            Log.d(TAG, "Multiple emails match '$name' without a primary address — not pre-populating")
+                            Log.d(TAG, "Multiple emails match without a primary address — not pre-populating")
                             null
                         }
                     }
                 }
             }
         } catch (e: SecurityException) {
-            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve email for '$name'", e)
+            Log.w(TAG, "READ_CONTACTS permission not granted — cannot resolve email", e)
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Email lookup failed for '$name'", e)
+            Log.w(TAG, "Email lookup failed", e)
             null
         }
     }

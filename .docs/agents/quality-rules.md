@@ -53,3 +53,9 @@ Report the probe results in the PR body: each probe, the phrases tried, and whet
 
 - Work in the foreground.
 - If a choice is unclear after a short look, take the safe option, note it in the PR body, and move on.
+
+## Logging (#3000)
+
+- Never log other people's details (contact names, numbers, emails, nicknames) in release code: log a count or outcome such as "Contact resolved: 1 match".
+- Own content (chats, memories, places, transcripts) may be logged only where `DiagnosticLogPersonalContentTest` covers it: add the new format there with made-up content, and extend `DiagnosticLogRedactor` if it gets through.
+- Debug-only detail goes behind `DebugVerboseLog.active()`.
