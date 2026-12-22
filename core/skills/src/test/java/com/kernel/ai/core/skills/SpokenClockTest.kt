@@ -47,4 +47,19 @@ class SpokenClockTest {
         assertEquals("7 o'clock", normalizeSpokenClock("seven o'clock"))
         assertEquals("12:30", normalizeSpokenClock("twelve thirty"))
     }
+
+    @Test
+    fun `half with a digit hour is half past it in a whole reply or after at by until till around (#2993)`() {
+        assertEquals("5:30", normalizeSpokenClock("half 5"))
+        assertEquals("5:30 please", normalizeSpokenClock("half 5 please"))
+        assertEquals("at 5:30", normalizeSpokenClock("at half 5"))
+        assertEquals("by 5:30 pm", normalizeSpokenClock("by half 5 pm"))
+    }
+
+    @Test
+    fun `half with a digit in a sentence or past twelve is left as said (#2993)`() {
+        assertEquals("buy half 2 cakes", normalizeSpokenClock("buy half 2 cakes"))
+        assertEquals("half 13", normalizeSpokenClock("half 13"))
+        assertEquals("5:30", normalizeSpokenClock("half past 5"))
+    }
 }
