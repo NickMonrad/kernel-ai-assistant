@@ -448,35 +448,48 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `prune — deletes excess core memories beyond 200 limit`() = runTest {
+    fun `prune — a 201st core memory deletes nothing`() = runTest {
+        // Regression for #2940: core memories the user saved were evicted above 200.
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
         coEvery { episodicDao.deleteOlderThan(any()) } just Runs
         coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 250   // 50 over the 200 limit
-        coEvery { coreDao.getOldestRowIdsAndDelete(50) } returns listOf(3L, 4L, 5L)
-        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { coreDao.count() } returns 201
 
         repository.prune()
 
-        coVerify(exactly = 1) { coreDao.getOldestRowIdsAndDelete(50) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 3L) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 4L) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 5L) }
+        coVerify(exactly = 0) { coreDao.getOldestRowIdsAndDelete(any()) }
+        coVerify(exactly = 0) { coreDao.deleteByRowIds(any()) }
+        verify(exactly = 0) { vectorStore.delete("core_memories_vec", any()) }
     }
 
     @Test
-    fun `prune — a failing core vec delete does not throw out of prune`() = runTest {
+    fun `prune — 500 core memories delete nothing and keep their vectors`() = runTest {
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
         coEvery { episodicDao.deleteOlderThan(any()) } just Runs
         coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 201   // 1 over the 200 limit
-        coEvery { coreDao.getOldestRowIdsAndDelete(1) } returns listOf(7L, 8L)
-        every { vectorStore.delete("core_memories_vec", 7L) } throws RuntimeException("vec gone")
-        every { vectorStore.delete("core_memories_vec", 8L) } just Runs
+        coEvery { coreDao.count() } returns 500
 
         repository.prune()
 
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 8L) }
+        coVerify(exactly = 0) { coreDao.getOldestRowIdsAndDelete(any()) }
+        verify(exactly = 0) { vectorStore.delete("core_memories_vec", any()) }
+    }
+
+    @Test
+    fun `saving a core memory above 200 keeps every row`() = runTest {
+        coEvery { coreDao.insert(any()) } returns 201L
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        coEvery { coreDao.markVectorized(any()) } just Runs
+        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
+        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
+        coEvery { episodicDao.count() } returns 0
+        coEvery { coreDao.count() } returns 201
+
+        repository.addCoreMemory("content", "user", floatArrayOf(0.1f), "", "", "", "", 1, "{}")
+
+        coVerify(exactly = 0) { coreDao.getOldestRowIdsAndDelete(any()) }
+        coVerify(exactly = 0) { coreDao.deleteByRowIds(any()) }
     }
 
     @Test

@@ -146,4 +146,11 @@ interface EpisodicMemoryDao {
         if (rowIds.isNotEmpty()) deleteOrphans()
         return rowIds
     }
+
+    /** True when at least one episodic row has a vector (#2940: tells a lost index from a fresh one). */
+    @Query("SELECT EXISTS(SELECT 1 FROM episodic_memories WHERE vectorized = 1)")
+    suspend fun hasVectorized(): Boolean
+
+    @Query("UPDATE episodic_memories SET vectorized = 0")
+    suspend fun markAllUnvectorized()
 }

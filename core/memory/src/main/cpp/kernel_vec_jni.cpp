@@ -5,6 +5,7 @@
 #include "sqlite-vec.h"
 #include <cstring>
 #include <cstdlib>
+#include <vector>
 
 #define LOG_TAG "KernelVec"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -212,7 +213,8 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
         sqlite3_bind_blob(stmt, 1, queryFloats, dims * sizeof(float), SQLITE_STATIC);
         sqlite3_bind_int(stmt, 2, k);
 
-        double rows[200]; // max k=100
+        // Sized from k: a fixed buffer overflowed for k above 100 (#2940).
+        std::vector<double> rows(static_cast<size_t>(k > 0 ? k : 0) * 2);
         int count = 0;
         while (sqlite3_step(stmt) == SQLITE_ROW && count < k) {
             rows[count * 2]     = static_cast<double>(sqlite3_column_int64(stmt, 0));
@@ -223,11 +225,33 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
 
         result = env->NewDoubleArray(count * 2);
         if (count > 0) {
-            env->SetDoubleArrayRegion(result, 0, count * 2, rows);
+            env->SetDoubleArrayRegion(result, 0, count * 2, rows.data());
         }
     }
 
     env->ReleaseFloatArrayElements(jquery, queryFloats, JNI_ABORT);
+    env->ReleaseStringUTFChars(jtable, table);
+    return result;
+}
+
+// ── table exists ─────────────────────────────────────────────────────────────
+// 1 when the table is in the database, 0 when it is not, -1 when SQLite cannot answer (#2940).
+extern "C" JNIEXPORT jint JNICALL
+Java_com_kernel_ai_core_memory_vector_VectorStoreJni_tableExists(
+        JNIEnv* env, jobject, jlong handle, jstring jtable) {
+    auto* db = reinterpret_cast<sqlite3*>(handle);
+    if (!db) return -1;
+    const char* table = env->GetStringUTFChars(jtable, nullptr);
+
+    int result = -1;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, table, -1, SQLITE_TRANSIENT);
+        int rc = sqlite3_step(stmt);
+        if (rc == SQLITE_ROW) result = 1;
+        else if (rc == SQLITE_DONE) result = 0;
+        sqlite3_finalize(stmt);
+    }
     env->ReleaseStringUTFChars(jtable, table);
     return result;
 }

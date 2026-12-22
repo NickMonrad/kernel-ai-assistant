@@ -66,6 +66,12 @@ class SqliteVecStore @Inject constructor(
         execOrThrow("DROP TABLE IF EXISTS $tableName")
     }
 
+    override fun hasTable(tableName: String): Boolean {
+        val answer = synchronized(nativeLock) { VectorStoreJni.tableExists(handle, tableName) }
+        check(answer >= 0) { "VectorStore table check failed for $tableName" }
+        return answer == 1
+    }
+
     private fun execOrThrow(sql: String) {
         val failure = synchronized(nativeLock) { VectorStoreJni.exec(handle, sql) }
         failure?.let { error("VectorStore exec failed: $it\nSQL: $sql") }

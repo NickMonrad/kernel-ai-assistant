@@ -104,6 +104,9 @@ class EmbeddingIndexMigration @Inject constructor(
         }
     }
 
+    /** Temporary bridge for the red run; replaced by the real repair. */
+    suspend fun awaitRepair(): Boolean = ensureCurrent()
+
     private suspend fun requireEmbedding(content: String): FloatArray =
         embeddingEngine.embedDocument(content).also { vector ->
             check(vector.size == DIMENSIONS) { "Arctic Embed returned ${vector.size} dimensions; expected $DIMENSIONS" }
@@ -136,6 +139,10 @@ class EmbeddingIndexMigration @Inject constructor(
             "arctic-embed-m-v1.5:768:" +
                 "17c2211fbd759e769b3030837d8259a86a2f7603a0f64222fde14474e4c3054d:" +
                 "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3:cosine-v1"
+        /** Written first, before a rebuild clears anything: a rebuild that never reached the marker starts again (#2940). */
+        const val NO_INDEX_IDENTITY = ""
+        /** Written once a rebuild has cleared the indexes: a rebuild that stopped after it resumes (#2940). */
+        const val REBUILDING_IDENTITY = "rebuilding:$INDEX_IDENTITY"
         private val LEGACY_EMBEDDING_GEMMA_FILES = listOf(
             "embeddinggemma-300M_seq512_mixed-precision.tflite",
             "embeddinggemma-300M_seq512_mixed-precision.qualcomm.sm8550.tflite",

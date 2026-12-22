@@ -15,4 +15,9 @@ interface VectorStore {
 
     /** Drop the vec0 virtual table. */
     fun dropTable(tableName: String)
+
+    /**
+     * True when the table exists. Throws when the database cannot answer, so a damaged store is never read as empty (#2940).
+     */
+    fun hasTable(tableName: String): Boolean
 }

@@ -118,4 +118,8 @@ interface CoreMemoryDao {
 
     @Query("UPDATE core_memories SET vectorized = 0")
     suspend fun markAllUnvectorized()
+
+    /** True when at least one core memory row has a vector (#2940: tells a lost index from a fresh one). */
+    @Query("SELECT EXISTS(SELECT 1 FROM core_memories WHERE vectorized = 1)")
+    suspend fun hasVectorized(): Boolean
 }

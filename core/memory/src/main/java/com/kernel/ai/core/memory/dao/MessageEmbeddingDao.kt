@@ -44,4 +44,8 @@ interface MessageEmbeddingDao {
     /** Live count of distinct conversations that have at least one indexed message. */
     @Query("SELECT COUNT(DISTINCT conversationId) FROM message_embeddings")
     fun observeDistinctConversationCount(): Flow<Int>
+
+    /** True when any message has an indexed vector row (#2940: tells a lost message index from a fresh one). */
+    @Query("SELECT EXISTS(SELECT 1 FROM message_embeddings)")
+    suspend fun hasAny(): Boolean
 }

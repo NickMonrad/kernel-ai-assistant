@@ -71,4 +71,8 @@ interface KiwiMemoryDao {
 
     @Update
     suspend fun updateAllEntities(entities: List<KiwiMemoryEntity>)
+
+    /** True when at least one kiwi row has a vector (#2940: tells a lost index from a fresh one). */
+    @Query("SELECT EXISTS(SELECT 1 FROM kiwi_memories WHERE vectorized = 1)")
+    suspend fun hasVectorized(): Boolean
 }

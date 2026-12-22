@@ -26,6 +26,7 @@ import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -49,6 +50,38 @@ class EmbeddingIndexMigrationTest {
     private lateinit var internalFilesDirectory: File
     private lateinit var migration: EmbeddingIndexMigration
 
+    /** The stored identity pref, and every value written to it, in order. */
+    private var storedIdentity: String? = null
+    private val identityWrites = mutableListOf<String>()
+
+    /** Texts sent to the embedder, and the text whose embed call throws (an interruption). */
+    private val embedded = mutableListOf<String>()
+    private var failOnText: String? = null
+
+    /** Stand-ins for the tables: the Room rows, and the rowIds whose vectorized flag is set. */
+    private var coreRows = listOf(
+        CoreMemoryEntity(rowId = 11L, id = "core-1", content = "canonical core", createdAt = 1L, lastAccessedAt = 1L, source = "user"),
+    )
+    private var episodicRows = listOf(
+        EpisodicMemoryEntity(rowId = 12L, id = "episode-1", conversationId = "conversation-1", content = "canonical episode", createdAt = 1L),
+    )
+    private var kiwiRows = listOf(
+        KiwiMemoryEntity(rowId = 13L, id = "kiwi-1", content = "canonical kiwi", createdAt = 1L, lastAccessedAt = 1L, source = "persona"),
+    )
+    private val coreVectorized = mutableSetOf<Long>()
+    private val episodicVectorized = mutableSetOf<Long>()
+    private val kiwiVectorized = mutableSetOf<Long>()
+
+    /** Message ids that have a message_embeddings row, as the real table would hold them. */
+    private val indexedMessageIds = mutableSetOf<String>()
+
+    private val probeText = "semantic index migration probe"
+    private val messages = listOf(
+        MessageEntity("message-1", "conversation-1", "user", "canonical message", null, 1L),
+        MessageEntity("message-blank", "conversation-1", "user", "   ", null, 2L),
+        MessageEntity("message-2", "conversation-1", "user", "second message", null, 3L),
+    )
+
     @BeforeEach
     fun setUp() {
         temporaryRoot = File(System.getProperty("java.io.tmpdir"), "arctic-migration-${System.nanoTime()}")
@@ -67,33 +100,58 @@ class EmbeddingIndexMigrationTest {
             modelPreferences = modelPreferences,
             context = context,
         )
-        coEvery { modelPreferences.getEmbeddingIndexIdentity() } returns null
-        coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } just Runs
-        coEvery { coreMemoryDao.getUnvectorized() } returns emptyList()
-        coEvery { episodicMemoryDao.getUnvectorized() } returns emptyList()
-        coEvery { kiwiMemoryDao.getUnvectorized() } returns emptyList()
-        coEvery { embeddingEngine.embedDocument(any()) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS) { 0.25f }
-        coEvery { messageEmbeddingDao.deleteAll() } just Runs
-        coEvery { messageEmbeddingDao.insert(any()) } returns 1L
-        coEvery { messageDao.getAllForEmbedding() } returns listOf(
-            MessageEntity("message-1", "conversation-1", "user", "canonical message", null, 1L),
-            MessageEntity("message-blank", "conversation-1", "user", "   ", null, 2L),
-        )
-        coEvery { coreMemoryDao.getAll() } returns listOf(
-            CoreMemoryEntity(rowId = 11L, id = "core-1", content = "canonical core", createdAt = 1L, lastAccessedAt = 1L, source = "user"),
-        )
-        coEvery { coreMemoryDao.markVectorized(any()) } just Runs
-        coEvery { episodicMemoryDao.getAll() } returns listOf(
-            EpisodicMemoryEntity(rowId = 12L, id = "episode-1", conversationId = "conversation-1", content = "canonical episode", createdAt = 1L),
-        )
-        coEvery { episodicMemoryDao.markVectorized(any()) } just Runs
-        coEvery { kiwiMemoryDao.getAll() } returns listOf(
-            KiwiMemoryEntity(rowId = 13L, id = "kiwi-1", content = "canonical kiwi", createdAt = 1L, lastAccessedAt = 1L, source = "persona"),
-        )
-        coEvery { kiwiMemoryDao.markVectorized(any()) } just Runs
+
+        coEvery { modelPreferences.getEmbeddingIndexIdentity() } answers { storedIdentity }
+        coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } answers {
+            storedIdentity = firstArg()
+            identityWrites += firstArg<String>()
+        }
+
+        coEvery { embeddingEngine.embedDocument(any()) } answers {
+            val text = firstArg<String>()
+            if (text == failOnText) throw IllegalStateException("interrupted while embedding")
+            embedded += text
+            FloatArray(EmbeddingIndexMigration.DIMENSIONS) { 0.25f }
+        }
+
+        // Healthy defaults: every index table exists and every Room row is vectorized.
+        storedIdentity = EmbeddingIndexMigration.INDEX_IDENTITY
+        coreVectorized += coreRows.map { it.rowId }
+        episodicVectorized += episodicRows.map { it.rowId }
+        kiwiVectorized += kiwiRows.map { it.rowId }
+        every { vectorStore.hasTable(any()) } returns true
         every { vectorStore.dropTable(any()) } just Runs
         every { vectorStore.createTable(any(), any()) } just Runs
         every { vectorStore.upsert(any(), any(), any()) } just Runs
+
+        coEvery { messageDao.getAllForEmbedding() } returns messages
+        coEvery { messageEmbeddingDao.hasAny() } answers { indexedMessageIds.isNotEmpty() }
+        coEvery { messageEmbeddingDao.deleteAll() } answers { indexedMessageIds.clear() }
+        coEvery { messageEmbeddingDao.getRowIdForMessage(any()) } answers {
+            if (firstArg<String>() in indexedMessageIds) 1L else null
+        }
+        coEvery { messageEmbeddingDao.insert(any()) } answers {
+            indexedMessageIds += firstArg<MessageEmbeddingEntity>().messageId
+            1L
+        }
+
+        coEvery { coreMemoryDao.getAll() } answers { coreRows }
+        coEvery { coreMemoryDao.getUnvectorized() } answers { coreRows.filter { it.rowId !in coreVectorized } }
+        coEvery { coreMemoryDao.hasVectorized() } answers { coreVectorized.isNotEmpty() }
+        coEvery { coreMemoryDao.markVectorized(any()) } answers { coreVectorized += firstArg<Long>() }
+        coEvery { coreMemoryDao.markAllUnvectorized() } answers { coreVectorized.clear() }
+
+        coEvery { episodicMemoryDao.getAll() } answers { episodicRows }
+        coEvery { episodicMemoryDao.getUnvectorized() } answers { episodicRows.filter { it.rowId !in episodicVectorized } }
+        coEvery { episodicMemoryDao.hasVectorized() } answers { episodicVectorized.isNotEmpty() }
+        coEvery { episodicMemoryDao.markVectorized(any()) } answers { episodicVectorized += firstArg<Long>() }
+        coEvery { episodicMemoryDao.markAllUnvectorized() } answers { episodicVectorized.clear() }
+
+        coEvery { kiwiMemoryDao.getAll() } answers { kiwiRows }
+        coEvery { kiwiMemoryDao.getUnvectorized() } answers { kiwiRows.filter { it.rowId !in kiwiVectorized } }
+        coEvery { kiwiMemoryDao.hasVectorized() } answers { kiwiVectorized.isNotEmpty() }
+        coEvery { kiwiMemoryDao.markVectorized(any()) } answers { kiwiVectorized += firstArg<Long>() }
+        coEvery { kiwiMemoryDao.markAllUnvectorized() } answers { kiwiVectorized.clear() }
     }
 
     @AfterEach
@@ -101,8 +159,17 @@ class EmbeddingIndexMigrationTest {
         temporaryRoot.deleteRecursively()
     }
 
+    /** Runs [EmbeddingIndexMigration.ensureCurrent], then settles any repair it started. */
+    private suspend fun settle(): Boolean {
+        migration.ensureCurrent()
+        return migration.awaitRepair()
+    }
+
+    private fun embeddedDocuments() = embedded.filter { it != probeText }
+
     @Test
     fun `removes legacy model and tokenizer only after complete index rebuild`() = runTest {
+        storedIdentity = null
         val legacyAssets = listOf(
             File(externalModelsDirectory, "embeddinggemma-300M_seq512_mixed-precision.tflite"),
             File(externalModelsDirectory, "embeddinggemma-300M_seq512_mixed-precision.qualcomm.sm8550.tflite"),
@@ -113,110 +180,187 @@ class EmbeddingIndexMigrationTest {
             asset.writeText("legacy")
         }
         coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } answers {
-            assertFalse(legacyAssets.any { it.exists() })
+            storedIdentity = firstArg()
+            identityWrites += firstArg<String>()
+            if (firstArg<String>() == EmbeddingIndexMigration.INDEX_IDENTITY) {
+                assertFalse(legacyAssets.any { it.exists() })
+            }
         }
 
-        assertTrue(migration.ensureCurrent())
+        assertTrue(settle())
 
         assertFalse(legacyAssets.any { it.exists() })
-        coVerify(exactly = 1) { modelPreferences.setEmbeddingIndexIdentity(EmbeddingIndexMigration.INDEX_IDENTITY) }
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 
     @Test
-    fun `rebuilds all four indexes from canonical Room content before recording identity`() = runTest {
-        coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } coAnswers {
-            verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
-            verify(exactly = 4) { vectorStore.upsert(any(), any(), any()) }
-            coVerify(exactly = 1) { coreMemoryDao.markVectorized(11L) }
-            coVerify(exactly = 1) { episodicMemoryDao.markVectorized(12L) }
-            coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(13L) }
-        }
-        assertTrue(migration.ensureCurrent())
+    fun `fresh install rebuilds all indexes and records the identity only at the end`() = runTest {
+        storedIdentity = null
+
+        assertTrue(settle())
 
         verify(exactly = 4) { vectorStore.dropTable(any()) }
         verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
-        coVerify(exactly = 1) { messageEmbeddingDao.deleteAll() }
-        coVerify(exactly = 1) { messageEmbeddingDao.insert(MessageEmbeddingEntity(messageId = "message-1", conversationId = "conversation-1")) }
-        coVerify(exactly = 0) { messageEmbeddingDao.insert(match { it.messageId == "message-blank" }) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, 1L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.CORE_TABLE, 11L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.EPISODIC_TABLE, 12L, any()) }
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.KIWI_TABLE, 13L, any()) }
-        coVerify(exactly = 1) { coreMemoryDao.markVectorized(11L) }
-        coVerify(exactly = 1) { episodicMemoryDao.markVectorized(12L) }
-        coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(13L) }
-        coVerify(exactly = 1) { modelPreferences.setEmbeddingIndexIdentity(EmbeddingIndexMigration.INDEX_IDENTITY) }
+        coVerify(exactly = 0) { messageEmbeddingDao.insert(match { it.messageId == "message-blank" }) }
+        assertEquals(listOf(EmbeddingIndexMigration.REBUILDING_IDENTITY, EmbeddingIndexMigration.INDEX_IDENTITY), identityWrites.takeLast(2))
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 
     @Test
-    fun `current identity skips rebuilding when all Room rows are vectorized`() = runTest {
-        coEvery { modelPreferences.getEmbeddingIndexIdentity() } returns EmbeddingIndexMigration.INDEX_IDENTITY
-
+    fun `current identity with every row vectorized does no work`() = runTest {
         assertTrue(migration.ensureCurrent())
+        assertTrue(migration.awaitRepair())
 
         coVerify(exactly = 0) { embeddingEngine.embedDocument(any()) }
         verify(exactly = 0) { vectorStore.dropTable(any()) }
+        assertTrue(identityWrites.isEmpty())
     }
 
     @Test
-    fun `current identity rebuilds when a Room row is unvectorized`() = runTest {
-        coEvery { modelPreferences.getEmbeddingIndexIdentity() } returns EmbeddingIndexMigration.INDEX_IDENTITY
-        coEvery { kiwiMemoryDao.getUnvectorized() } returns listOf(
-            KiwiMemoryEntity(rowId = 13L, id = "kiwi-1", content = "canonical kiwi", createdAt = 1L, lastAccessedAt = 1L, source = "persona"),
-        )
+    fun `one unvectorized memory among many is embedded alone, with no rebuild`() = runTest {
+        // Regression for #2940: one row without a vector used to drop all four indexes and re-embed everything.
+        coreRows = (1L..201L).map { rowId ->
+            CoreMemoryEntity(rowId = rowId, id = "core-$rowId", content = "core $rowId", createdAt = 1L, lastAccessedAt = 1L, source = "user")
+        }
+        coreVectorized.clear()
+        coreVectorized += (1L..201L).filter { it != 42L }
 
-        assertTrue(migration.ensureCurrent())
+        assertTrue(settle())
+
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        verify(exactly = 0) { vectorStore.createTable(any(), any()) }
+        coVerify(exactly = 0) { messageEmbeddingDao.deleteAll() }
+        coVerify(exactly = 0) { messageDao.getAllForEmbedding() }
+        coVerify(exactly = 0) { coreMemoryDao.getAll() }
+        assertEquals(listOf("core 42"), embeddedDocuments())
+        verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.CORE_TABLE, 42L, any()) }
+        assertTrue(identityWrites.isEmpty())
+    }
+
+    @Test
+    fun `a vec table lost while rows still claim vectors is rebuilt`() = runTest {
+        every { vectorStore.hasTable(EmbeddingIndexMigration.CORE_TABLE) } returns false
+
+        assertFalse(migration.ensureCurrent())
+        assertTrue(migration.awaitRepair())
 
         verify(exactly = 4) { vectorStore.dropTable(any()) }
-        verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
-        coVerify(exactly = 1) { modelPreferences.setEmbeddingIndexIdentity(EmbeddingIndexMigration.INDEX_IDENTITY) }
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 
     @Test
-    fun `current unvectorized index waits for Arctic without touching existing tables`() = runTest {
-        coEvery { modelPreferences.getEmbeddingIndexIdentity() } returns EmbeddingIndexMigration.INDEX_IDENTITY
-        coEvery { kiwiMemoryDao.getUnvectorized() } returns listOf(
-            KiwiMemoryEntity(rowId = 13L, id = "kiwi-1", content = "canonical kiwi", createdAt = 1L, lastAccessedAt = 1L, source = "persona"),
+    fun `a vec table whose check fails is treated as damaged and rebuilt`() = runTest {
+        every { vectorStore.hasTable(any()) } throws IllegalStateException("sqlite error")
+
+        assertFalse(migration.ensureCurrent())
+        assertTrue(migration.awaitRepair())
+
+        verify(exactly = 4) { vectorStore.dropTable(any()) }
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
+    }
+
+    @Test
+    fun `a missing vec table with no claimed vectors is created without re-embedding`() = runTest {
+        every { vectorStore.hasTable(EmbeddingIndexMigration.CORE_TABLE) } returns false
+        coreVectorized.clear()
+
+        assertTrue(settle())
+
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        verify(exactly = 1) { vectorStore.createTable(EmbeddingIndexMigration.CORE_TABLE, EmbeddingIndexMigration.DIMENSIONS) }
+        assertEquals(listOf("canonical core"), embeddedDocuments())
+    }
+
+    @Test
+    fun `an embedding model that is not loaded keeps search usable and destroys nothing`() = runTest {
+        kiwiVectorized.clear()
+        coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(0)
+
+        assertTrue(migration.ensureCurrent())
+        assertFalse(migration.awaitRepair())
+
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        assertTrue(kiwiVectorized.isEmpty())
+        coVerify(exactly = 0) { modelPreferences.setEmbeddingIndexIdentity(any()) }
+    }
+
+    @Test
+    fun `a model that is not loaded does not start a rebuild that drops the old indexes`() = runTest {
+        storedIdentity = null
+        coEvery { embeddingEngine.embedDocument(probeText) } returns FloatArray(0)
+
+        assertFalse(migration.ensureCurrent())
+        assertFalse(migration.awaitRepair())
+
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        coVerify(exactly = 0) { messageEmbeddingDao.deleteAll() }
+        assertTrue(identityWrites.isEmpty())
+    }
+
+    @Test
+    fun `an interrupted rebuild resumes without embedding finished messages again`() = runTest {
+        // Regression for #2940: an interrupted rebuild used to start again from the first message.
+        storedIdentity = null
+        failOnText = "second message"
+
+        assertFalse(settle())
+        assertEquals(EmbeddingIndexMigration.REBUILDING_IDENTITY, storedIdentity)
+        assertEquals(listOf("canonical message"), embeddedDocuments())
+
+        failOnText = null
+        assertTrue(settle())
+
+        assertEquals(
+            listOf("canonical message", "second message", "canonical core", "canonical episode", "canonical kiwi"),
+            embeddedDocuments(),
         )
-        coEvery { embeddingEngine.embedDocument("semantic index migration probe") } returns FloatArray(0)
-
-        assertFalse(migration.ensureCurrent())
-
-        verify(exactly = 0) { vectorStore.dropTable(any()) }
-        verify(exactly = 0) { vectorStore.createTable(any(), any()) }
-        coVerify(exactly = 0) { messageEmbeddingDao.deleteAll() }
-        coVerify(exactly = 0) { modelPreferences.setEmbeddingIndexIdentity(any()) }
+        verify(exactly = 4) { vectorStore.dropTable(any()) }
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 
     @Test
-    fun `does not destroy old indexes when Arctic cannot provide a probe vector`() = runTest {
-        coEvery { embeddingEngine.embedDocument("semantic index migration probe") } returns FloatArray(0)
+    fun `an interruption before the rebuild marker restarts only the cheap reset`() = runTest {
+        // Clearing happens before the marker, so a kill there leaves no marker and the next run starts fresh.
+        storedIdentity = null
+        coEvery { messageEmbeddingDao.deleteAll() } throws IllegalStateException("killed")
 
-        assertFalse(migration.ensureCurrent())
+        assertFalse(settle())
+        assertEquals(EmbeddingIndexMigration.NO_INDEX_IDENTITY, storedIdentity)
+        assertEquals(emptyList<String>(), embeddedDocuments())
 
-        verify(exactly = 0) { vectorStore.dropTable(any()) }
-        verify(exactly = 0) { vectorStore.createTable(any(), any()) }
-        coVerify(exactly = 0) { messageEmbeddingDao.deleteAll() }
-        coVerify(exactly = 0) { modelPreferences.setEmbeddingIndexIdentity(any()) }
+        coEvery { messageEmbeddingDao.deleteAll() } answers { indexedMessageIds.clear() }
+        assertTrue(settle())
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 
     @Test
-    fun `failed partial rebuild retains legacy assets until retry succeeds`() = runTest {
-        val legacyAsset = File(
-            externalModelsDirectory,
-            "embeddinggemma-300M_seq512_mixed-precision.tflite",
-        ).apply { writeText("legacy") }
+    fun `a failed repair leaves the row unvectorized so the next attempt finds it`() = runTest {
+        kiwiVectorized.clear()
+        failOnText = "canonical kiwi"
+
+        assertTrue(migration.ensureCurrent())
+        assertFalse(migration.awaitRepair())
+        assertTrue(kiwiVectorized.isEmpty())
+
+        failOnText = null
+        assertTrue(settle())
+        assertEquals(setOf(13L), kiwiVectorized)
+    }
+
+    @Test
+    fun `a rebuild that fails before it completes is not recorded as complete`() = runTest {
+        storedIdentity = null
         every { vectorStore.createTable(any(), any()) } throws IllegalStateException("simulated table creation failure")
 
-        assertFalse(migration.ensureCurrent())
-        assertTrue(legacyAsset.exists())
-        coVerify(exactly = 0) { modelPreferences.setEmbeddingIndexIdentity(any()) }
+        assertFalse(settle())
+        assertFalse(storedIdentity == EmbeddingIndexMigration.INDEX_IDENTITY)
 
         every { vectorStore.createTable(any(), any()) } just Runs
-        assertTrue(migration.ensureCurrent())
-
-        assertFalse(legacyAsset.exists())
-        verify(exactly = 8) { vectorStore.dropTable(any()) }
-        coVerify(exactly = 1) { modelPreferences.setEmbeddingIndexIdentity(EmbeddingIndexMigration.INDEX_IDENTITY) }
+        assertTrue(settle())
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 }

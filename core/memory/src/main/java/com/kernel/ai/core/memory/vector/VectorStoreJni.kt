@@ -30,6 +30,11 @@ internal object VectorStoreJni {
     external fun deleteRow(handle: Long, table: String, rowId: Long): String?
 
     /**
+     * Returns 1 when [table] exists, 0 when it does not, or -1 when SQLite cannot answer.
+     */
+    external fun tableExists(handle: Long, table: String): Int
+
+    /**
      * Returns the k nearest neighbours as a flat [rowId0, dist0, rowId1, dist1, ...] DoubleArray.
      */
     external fun search(handle: Long, table: String, query: FloatArray, k: Int): DoubleArray
