@@ -31,7 +31,7 @@ private const val WRITTEN_TENS_COMPOUND = """(?:$WRITTEN_TENS)(?:[\s-]+(?:$WRITT
 internal const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
 
 /** A written-out set_timer amount: compounds first, so "forty five" is not cut to "forty". */
-private const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
+internal const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
 
 /**
  * A listed room after "the light": "in/at/inside/outside the|my|our <room>". Only these rooms count, so "in the tent",
@@ -7109,22 +7109,17 @@ class QuickIntentRouter(
         val params = linkedMapOf<String, String>()
         payload?.let { params["item"] = if (verbatimItem) it else normalizeReminderItem(it) }
         if (relative is RouterFrames.RelativeWhen.Minutes) {
-            val now = clock()
-            val target = now.plusMinutes(relative.minutes.toLong())
-            val day = if (target.toLocalDate() != now.toLocalDate()) "tomorrow" else null
+            // The shared reading (#2982): real elapsed time in the phone's zone, rounded up to the minute.
+            val at = RouterFrames.relativeClockOf(clock(), relative.minutes)
+            val day = at.day.takeIf { it != "today" }
             day?.let { params["day"] = it }
-            params.putAll(reminderTimeParams(amPmClock(target.hour, target.minute), day, clause))
+            params.putAll(reminderTimeParams(at.clock, day, clause))
         }
         val intent = MatchedIntent(intentName = "add_reminder", params = params)
         val missing = missingRequiredSlot(slotContract("add_reminder"), params)
         return if (missing != null) RouteResult.NeedsSlot(intent, missing) else RouteResult.RegexMatch(intent)
     }
 
-    /** A 24-hour clock as "7:05 am" or "12:05 pm", so the reading keeps the hour the clock shows (#2694). */
-    private fun amPmClock(hour: Int, minute: Int): String {
-        val hour12 = if (hour % 12 == 0) 12 else hour % 12
-        return "%d:%02d %s".format(hour12, minute, if (hour < 12) "am" else "pm")
-    }
 
     /**
      * Frames 6, 6b and 7 (ADR 0023, #2636). Frame 6 stores S verbatim. Frame 6b ("don't forget <noun phrase>") is a
