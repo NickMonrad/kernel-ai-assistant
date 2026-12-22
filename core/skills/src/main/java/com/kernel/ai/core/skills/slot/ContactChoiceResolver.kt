@@ -9,6 +9,10 @@ const val CONTACT_CHOICE_SLOT = "contact_choice"
 const val CONTACT_CHOICE_ID = "contact_choice_id"
 const val CONTACT_CHOICE_NAME = "contact_choice_name"
 
+/** When the question was asked (ISO local date-time). A yes after [CONTACT_CHOICE_EXPIRY] asks again. */
+const val CONTACT_CHOICE_ASKED_AT = "contact_choice_asked_at"
+val CONTACT_CHOICE_EXPIRY: java.time.Duration = java.time.Duration.ofMinutes(2)
+
 /**
  * Reads a reply to "Did you mean Mary Smith?" (#2980). Pure Kotlin, shared by chat ([SlotFillerManager]) and Quick
  * Actions, so both read a reply the same way. It never sees contacts: [UseSuggested] means the bound contact is

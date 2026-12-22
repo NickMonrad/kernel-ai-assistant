@@ -56,6 +56,7 @@ import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
@@ -543,7 +544,11 @@ class NativeIntentHandler @Inject constructor(
     ): SkillResult.SlotQuestion = SkillResult.SlotQuestion(
         PendingSlotRequest(
             intentName = intentName,
-            existingParams = params + mapOf(CONTACT_CHOICE_ID to contactId, CONTACT_CHOICE_NAME to displayName),
+            existingParams = params + mapOf(
+                CONTACT_CHOICE_ID to contactId,
+                CONTACT_CHOICE_NAME to displayName,
+                CONTACT_CHOICE_ASKED_AT to LocalDateTime.now().toString(),
+            ),
             missingSlot = SlotSpec(
                 name = CONTACT_CHOICE_SLOT,
                 promptTemplate = if (fromModel) "Did you mean the contact you named?" else "Did you mean {$CONTACT_CHOICE_NAME}?",

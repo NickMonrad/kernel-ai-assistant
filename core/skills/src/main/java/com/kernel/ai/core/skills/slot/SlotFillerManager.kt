@@ -6,6 +6,7 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.inject.Inject
@@ -126,7 +127,7 @@ class SlotFillerManager @Inject constructor(
         }
         // #2980 — "Did you mean Mary Smith?": a yes, a no, or another name, read by the shared resolver.
         if (pending.missingSlot.name == CONTACT_CHOICE_SLOT) {
-            return resolveContactChoice(conversationId, pending, message)
+            return resolveContactChoice(conversationId, pending, message, validationRegistry, now)
         }
         // create_calendar_event with a bare hour next to an evening cue: the day is kept and am/pm is asked on its own (#2510).
         calendarAmPmReply(conversationId, pending, message, now)?.let { return it }
@@ -209,21 +210,43 @@ class SlotFillerManager @Inject constructor(
         conversationId: String,
         pending: PendingSlotRequest,
         message: String,
+        validationRegistry: SlotValidationRegistry,
+        now: LocalDateTime,
     ): SlotFillResult {
         val suggested = pending.existingParams[CONTACT_CHOICE_NAME].orEmpty()
         return when (val outcome = ContactChoiceResolver.resolve(message, suggested, pending.promptMessage)) {
+            // A yes after the expiry asks the same question again, stamped now; nothing is dialled on the old yes.
             // The bound contact id stays in the params: the intent re-reads that contact before it dials.
-            ContactChoiceResolver.Outcome.UseSuggested -> {
+            ContactChoiceResolver.Outcome.UseSuggested -> if (contactChoiceExpired(pending, now)) {
+                val reask = pending.copy(
+                    existingParams = pending.existingParams + (CONTACT_CHOICE_ASKED_AT to now.toString()),
+                )
+                pendingRequests[conversationId] = reask
+                SlotFillResult.NeedsMore(reask)
+            } else {
                 pendingRequests.remove(conversationId)
                 SlotFillResult.Completed(pending.intentName, pending.existingParams)
             }
-            // Another name replaces the contact and the bound id is dropped; the intent resolves the new name again.
+            // A new name goes through the normal contact validator, as any spoken contact does (#2972).
             is ContactChoiceResolver.Outcome.NewName -> {
+                val base = pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_ASKED_AT
+                val validation = validationRegistry.validate(
+                    intentName = pending.intentName,
+                    slotName = "contact",
+                    value = outcome.name,
+                )
+                if (!validation.isValid) {
+                    val retry = countMiss(
+                        conversationId,
+                        pending.copy(existingParams = base),
+                        SlotSpec(name = "contact", promptTemplate = validation.errorMessage ?: "Please try again."),
+                    ) ?: return SlotFillResult.Abandoned
+                    return SlotFillResult.InvalidSlot(retry)
+                }
                 pendingRequests.remove(conversationId)
                 SlotFillResult.Completed(
                     intentName = pending.intentName,
-                    params = (pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME) +
-                        ("contact" to outcome.name),
+                    params = base + ("contact" to (validation.correctedValue ?: outcome.name)),
                 )
             }
             ContactChoiceResolver.Outcome.End -> {
@@ -242,6 +265,13 @@ class SlotFillerManager @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun contactChoiceExpired(pending: PendingSlotRequest, now: LocalDateTime): Boolean {
+        val askedAt = pending.existingParams[CONTACT_CHOICE_ASKED_AT]
+            ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+            ?: return false
+        return Duration.between(askedAt, now) >= CONTACT_CHOICE_EXPIRY
     }
 
     private fun resolveWhichReminder(
