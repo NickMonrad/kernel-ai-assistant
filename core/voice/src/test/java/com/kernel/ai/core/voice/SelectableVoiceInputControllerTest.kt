@@ -372,6 +372,192 @@ class SelectableVoiceInputControllerTest {
         coVerify(exactly = 1) { nativeAndroidVoiceInputController.startListening(VoiceCaptureMode.Command, false, any(), any()) }
     }
 
+    // ── Auto locale cache for alert commands (#2944) ────────────────────────
+
+    /**
+     * Stands in for [AndroidNativeRecognitionSupport]'s in-memory locale cache, which starts empty after a
+     * restart. A live check fills it with [liveAnswer]; a cached answer is what a capture start reads.
+     */
+    private fun stubLocaleCache(
+        initial: AndroidNativeRecognitionLocaleStatus,
+        liveAnswer: AndroidNativeRecognitionLocaleStatus,
+    ) {
+        var cached = initial
+        every { recognitionSupport.getCaptureAvailability() } answers {
+            nativeAvailability(onDevice = true, localeStatus = cached)
+        }
+        every { recognitionSupport.localeCheckDue(any()) } answers { cached != AndroidNativeRecognitionLocaleStatus.Ready }
+        coEvery { recognitionSupport.getAvailability() } answers {
+            cached = liveAnswer
+            nativeAvailability(onDevice = true, localeStatus = liveAnswer)
+        }
+    }
+
+    private fun stubAsr4allPrewarm() {
+        coEvery { asr4allVoiceInputController.prewarmIfCurrent(any()) } returns true
+    }
+
+    @Test
+    fun `alert command with an unknown cached answer starts asr4all and runs no live check`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        controller().startListening(VoiceCaptureMode.AlertCommand)
+
+        coVerify(exactly = 0) { recognitionSupport.getAvailability() }
+        coVerify(exactly = 1) { asr4allVoiceInputController.startListening(VoiceCaptureMode.AlertCommand, any(), any()) }
+    }
+
+    @Test
+    fun `alert command with a ready cached answer starts native`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Ready,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        controller().startListening(VoiceCaptureMode.AlertCommand)
+
+        coVerify(exactly = 0) { recognitionSupport.getAvailability() }
+        coVerify(exactly = 1) { nativeAndroidVoiceInputController.startListening(VoiceCaptureMode.AlertCommand, true, any(), any()) }
+    }
+
+    @Test
+    fun `alert command with a not-ready cached answer starts asr4all`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unavailable,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Unavailable,
+        )
+
+        controller().startListening(VoiceCaptureMode.AlertCommand)
+
+        coVerify(exactly = 0) { recognitionSupport.getAvailability() }
+        coVerify(exactly = 0) { nativeAndroidVoiceInputController.startListening(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { asr4allVoiceInputController.startListening(VoiceCaptureMode.AlertCommand, any(), any()) }
+    }
+
+    @Test
+    fun `prewarm fills an unknown cache so an alert command after a restart uses native`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        stubAsr4allPrewarm()
+        val c = controller()
+        c.prewarm()
+        c.startListening(VoiceCaptureMode.AlertCommand)
+
+        coVerify(exactly = 1) { recognitionSupport.getAvailability() }
+        coVerify(exactly = 1) { nativeAndroidVoiceInputController.startListening(VoiceCaptureMode.AlertCommand, true, any(), any()) }
+        coVerify(exactly = 0) { asr4allVoiceInputController.startListening(any(), any(), any()) }
+    }
+
+    @Test
+    fun `prewarm gives a command and an alert command the same recogniser after a restart`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        stubAsr4allPrewarm()
+        val c = controller()
+        c.prewarm()
+        c.startListening(VoiceCaptureMode.Command)
+        c.startListening(VoiceCaptureMode.AlertCommand)
+
+        coVerify(exactly = 2) { nativeAndroidVoiceInputController.startListening(any(), true, any(), any()) }
+        coVerify(exactly = 0) { asr4allVoiceInputController.startListening(any(), any(), any()) }
+    }
+
+    @Test
+    fun `prewarm runs the live check when the cache holds no answer for the current language`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        // The cache answered for a previous language; the locale check is due again for the current one.
+        every { recognitionSupport.getCaptureAvailability() } returns nativeAvailability(
+            onDevice = true,
+            localeStatus = AndroidNativeRecognitionLocaleStatus.Unknown,
+        )
+        every { recognitionSupport.localeCheckDue("en-NZ") } returns true
+        coEvery { recognitionSupport.getAvailability() } returns nativeAvailability(
+            onDevice = true,
+            localeStatus = AndroidNativeRecognitionLocaleStatus.NotSupported,
+        )
+
+        stubAsr4allPrewarm()
+        controller().prewarm()
+
+        coVerify(exactly = 1) { recognitionSupport.getAvailability() }
+    }
+
+    @Test
+    fun `prewarm learns a removed language pack so alert commands use asr4all`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(true)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        // Ready is final in process, so the pack removal is only seen after a restart, through a fresh unknown cache.
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Unavailable,
+        )
+        stubAsr4allPrewarm()
+        val c = controller()
+        c.prewarm()
+        c.startListening(VoiceCaptureMode.AlertCommand)
+
+        coVerify(exactly = 0) { nativeAndroidVoiceInputController.startListening(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { asr4allVoiceInputController.startListening(VoiceCaptureMode.AlertCommand, any(), any()) }
+    }
+
+    @Test
+    fun `prewarm with online off and no offline model fills the cache the native route needs`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(false)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns false
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+
+        controller().prewarm()
+
+        coVerify(exactly = 1) { recognitionSupport.getAvailability() }
+    }
+
+    @Test
+    fun `prewarm with online off and the offline model ready runs no live check`() = runTest(dispatcher) {
+        selectEngine(VoiceInputEngine.Auto)
+        every { voiceInputPreferences.allowOnlineSpeechFallback } returns MutableStateFlow(false)
+        coEvery { asr4allVoiceInputController.isAvailable() } returns true
+        stubLocaleCache(
+            initial = AndroidNativeRecognitionLocaleStatus.Unknown,
+            liveAnswer = AndroidNativeRecognitionLocaleStatus.Ready,
+        )
+        stubAsr4allPrewarm()
+
+        controller().prewarm()
+
+        coVerify(exactly = 0) { recognitionSupport.getAvailability() }
+    }
+
     @Test
     fun `auto keeps a loaded asr4all engine when its route is asr4all`() = runTest(dispatcher) {
         selectEngine(VoiceInputEngine.Auto)

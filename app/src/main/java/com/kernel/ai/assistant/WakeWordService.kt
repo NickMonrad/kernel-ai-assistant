@@ -1025,6 +1025,9 @@ class WakeWordService : Service() {
         // #2221: the listener is registered before the grant is read; watchUsageAccess reads the first state itself.
         stopUsageAccessWatch = watchUsageAccess(this, usageAccessGranted)
         startWakeCapture()
+        // #2944: fill the recogniser answer the wake command reads, in the background. Without this, a service
+        // started with no chat open would route the first wake command from an empty cache.
+        serviceScope.launch { voiceInputController.prewarm() }
 
         // Automatically yield the AudioRecord whenever another voice session is active.
         eventCollectorJob = serviceScope.launch {

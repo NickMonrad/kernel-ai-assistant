@@ -223,6 +223,39 @@ class SelectableVoiceInputHandoffTest {
     }
 
     @Test
+    fun `stall before readiness with the offline model ready hands off and asks the user to repeat (#2944)`() =
+        runTest(dispatcher) {
+            asr4allStartsAs(2L)
+            val c = controller()
+            val seen = eventsOf(c)
+            val notices = noticesOf(c)
+
+            c.startListening(mode)
+            nativeEvents.emit(stalled(1L))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { asr4all.startListening(mode, any(), any()) }
+            assertEquals(listOf(VoiceNotice(1L, ASR4ALL_STALL_NOTICE)), notices)
+            assertFalse(seen.contains(stalled(1L)))
+        }
+
+    @Test
+    fun `stall with the offline model not ready is surfaced and starts no asr4all (#2944)`() = runTest(dispatcher) {
+        coEvery { asr4all.isAvailable() } returns false
+        val c = controller()
+        val seen = eventsOf(c)
+        val notices = noticesOf(c)
+
+        c.startListening(mode)
+        nativeEvents.emit(stalled(1L))
+        advanceUntilIdle()
+
+        assertTrue(seen.contains(stalled(1L)))
+        assertEquals(emptyList<VoiceNotice>(), notices)
+        coVerify(exactly = 0) { asr4all.startListening(any(), any(), any()) }
+    }
+
+    @Test
     fun `release native failure is surfaced without an asr4all hand-off`() = runTest(dispatcher) {
         every { voiceInputPreferences.allowsSherpaRuntime() } returns false
         val c = controller()

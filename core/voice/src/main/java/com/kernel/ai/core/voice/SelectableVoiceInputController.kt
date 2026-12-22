@@ -315,8 +315,9 @@ class SelectableVoiceInputController @Inject constructor(
 
     /**
      * #1850: warms the recognizer the next start will use, so the first tap does not wait for the
-     * model load. Auto warms the offline model [resolveAutoSttRoute] picks from the cached
-     * native availability; it never runs the live check. Android native has no model, but
+     * model load. Auto runs the on-device language check here when it is due (#2944), so the cache an
+     * alert command reads is filled before the wake word, then warms the offline model
+     * [resolveAutoSttRoute] picks from that cached answer. Auto's capture start never waits for the check. Android native has no model, but
      * with online recognition on its start reuses the live language check's answer (#1973), so
      * that check runs here instead of on the first tap, and again once a not-Ready answer is stale.
      */
@@ -324,6 +325,16 @@ class SelectableVoiceInputController @Inject constructor(
         when (voiceInputPreferences.selectedEngine.first()) {
             VoiceInputEngine.Auto -> {
                 val allowOnlineFallback = voiceInputPreferences.allowOnlineSpeechFallback.first()
+                // #2944: fill the on-device locale answer here, off the capture path, so an alert command reads
+                // the same answer a command start reads (startAuto never runs the live check for AlertCommand).
+                // Skipped only when the offline model wins without the online fallback, which never checks native.
+                val offlineModelWins = !allowOnlineFallback && asr4allVoiceInputController.isAvailable()
+                if (!offlineModelWins) {
+                    val languageTag = androidNativeRecognitionSupport.getCaptureAvailability().languageTag
+                    if (androidNativeRecognitionSupport.localeCheckDue(languageTag)) {
+                        androidNativeRecognitionSupport.getAvailability()
+                    }
+                }
                 val cached = androidNativeRecognitionSupport.getCaptureAvailability()
                 val nativeOnDeviceReady = cached.blockingReason == null &&
                     cached.localeStatus == AndroidNativeRecognitionLocaleStatus.Ready
