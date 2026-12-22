@@ -3933,10 +3933,12 @@ class NativeIntentHandler @Inject constructor(
         val episodic = memoryRepository.observeEpisodicMemories().first().map {
             ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false, conversationId = it.conversationId)
         }
-        // The request itself is left out by id, so a repeated request or another message cannot match it (#2939).
-        val messages = memoryRepository.messagesForForgetMatching(excludeMessageId = forgetMemoryPending.requestMessageId)
-        val userName = userProfileRepository.getName()?.let { ForgetMemoryMatcher.tokens(it).toSet() }.orEmpty()
-        val stored = ForgetStore(core, episodic, messages, userName)
+        // The request itself is left out by id, so a repeated request or another message cannot match it (#2939). At an
+        // answer the pending id is the answer's own, so the request's id comes from the plan that was asked about.
+        val answerId = forgetMemoryPending.requestMessageId
+        val requestId = if (before == null) answerId else before.requestMessageId
+        val messages = memoryRepository.messagesForForgetMatching(excludeMessageId = answerId).filter { it.id != requestId }
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userProfileRepository.getName()), requestId)
         return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
     }
 
@@ -3965,12 +3967,18 @@ class NativeIntentHandler @Inject constructor(
         val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
         try {
             val now = planForget(asked.plan.query, before = asked.plan)
-            val deletion = when (val answer = asked.answer(choice, now)) {
-                is ForgetAnswer.AskAgain -> return askForget(answer.ask, answer.changes)
-                is ForgetAnswer.Delete -> answer.deletion
+            val answer = when (val a = asked.answer(choice, now)) {
+                is ForgetAnswer.AskAgain -> return askForget(a.ask, a.changes)
+                is ForgetAnswer.Delete -> a
             }
+            val deletion = answer.deletion
             forgetMemoryPending.clear()
-            if (deletion.isEmpty) return SkillResult.DirectReply(ForgetMemoryReplies.ALREADY_GONE)
+            if (deletion.isEmpty) {
+                val changed = answer.changedMemories
+                return SkillResult.DirectReply(
+                    if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed),
+                )
+            }
             val profile = userProfileRepository.get()
             val profileStill = withContext(Dispatchers.Default) { now.profileStates(profile, deletion) }
             memoryRepository.forgetMemoriesAndMessages(
@@ -3980,7 +3988,14 @@ class NativeIntentHandler @Inject constructor(
             )
             forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
             return SkillResult.DirectReply(
-                ForgetMemoryReplies.forgotten(deletion.memories, deletion.messages.size, deletion.summaries.size, profileStill),
+                ForgetMemoryReplies.forgotten(
+                    deletion.memories,
+                    deletion.messages.size,
+                    deletion.summaries.size,
+                    profileStill,
+                    unlisted = answer.unlisted,
+                    changed = answer.changedMemories,
+                ),
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()

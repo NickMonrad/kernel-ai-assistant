@@ -49,4 +49,25 @@ class ForgetTextDeviceTest {
         assertTrue(ForgetText("Hi I’m Nick and I live in Dunedin").statesAsProfile(fact, setOf("nick")))
         assertFalse(ForgetText("My mum lives in Dunedin").statesAsProfile(fact, setOf("nick")))
     }
+
+    @Test
+    fun onlyAProfileClauseWithNothingInBetweenCounts() {
+        val nick = setOf("nick")
+        assertFalse(ForgetText("I used to live in Dunedin").statesAsProfile(ForgetText("I live in Dunedin"), nick))
+        assertTrue(ForgetText("I like tea, and cake").statesAsProfile(ForgetText("I like tea"), nick))
+        assertFalse(ForgetText("I like tea towels").statesAsProfile(ForgetText("I like tea"), nick))
+    }
+
+    @Test
+    fun aNameIsGivenOrOnlyUsed() {
+        val hana = setOf("hana")
+        listOf("I’m Hana", "I am Hana", "This is Hana", "Call me Hana").forEach { assertTrue(it, ForgetText(it).introduces(hana)) }
+        listOf("Thanks, Hana", "Call Hana").forEach { assertFalse(it, ForgetText(it).introduces(hana)) }
+    }
+
+    @Test
+    fun aSurnameIsLeftOutOnlyAfterTheFirstName() {
+        assertEquals("Mārama's bird", ForgetUserName("Mārama Bird").shorten("Mārama Bird's bird"))
+        assertEquals("my bird", ForgetUserName("Mārama Bird").shorten("my bird"))
+    }
 }

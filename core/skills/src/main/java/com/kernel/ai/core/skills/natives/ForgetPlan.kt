@@ -2,13 +2,34 @@ package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 
-/** What is stored, read once for one forget turn (#2954). [userName] is the user's name in stems. */
+/**
+ * What is stored, read once for one forget turn (#2954). [messages] leaves out the request, whose id is
+ * [requestMessageId]. [userName] is the user's first name in stems; see [ForgetUserName].
+ */
 data class ForgetStore(
     val core: List<ForgetMemoryCandidate>,
     val summaries: List<ForgetMemoryCandidate>,
     val messages: List<ForgetMessageSource>,
-    val userName: Set<String> = emptySet(),
+    val name: ForgetUserName = ForgetUserName(null),
+    val requestMessageId: String? = null,
 )
+
+/**
+ * The user's name, which the matchers leave out. Only the first name on its own: a surname can be an ordinary word, so
+ * it is left out only directly after the first name (Nick Bird's own bird is still a bird).
+ */
+class ForgetUserName(fullName: String?) {
+    private val parts = fullName.orEmpty().trim().split(' ').filter { it.isNotEmpty() }
+    val stems: Set<String> = parts.take(1).flatMap { ForgetText(it).tokens }.toSet()
+    private val whole = if (parts.size < 2) null else Regex(
+        "(?<![\\p{L}\\p{N}])(" + Regex.escape(parts[0]) + ")" +
+            parts.drop(1).joinToString("") { "(?:\\s+" + Regex.escape(it) + ")?" } + "(?![\\p{L}\\p{N}])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** [text] with "Nick Bird" as "Nick". */
+    fun shorten(text: String): String = whole?.replace(text) { it.groupValues[1] } ?: text
+}
 
 /** A chat summary a forget deletes. [saysMore]: it says more than what is being forgotten, so it is quoted in full. */
 data class ForgetSummary(val row: ForgetMemoryCandidate, val saysMore: Boolean)
@@ -20,6 +41,10 @@ data class ForgetDeletion(
     val summaries: List<ForgetSummary>,
 ) {
     val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty()
+
+    /** The ids of what says more than the fact. A question about one choice quotes all of these. */
+    val sayingMore: Set<String>
+        get() = (summaries.filter { it.saysMore }.map { it.row.id } + messages.filter { it.saysMore }.map { it.id }).toSet()
 
     /** Every id with the text it had. */
     val texts: Map<String, String> by lazy(LazyThreadSafetyMode.NONE) {
@@ -43,8 +68,21 @@ data class ForgetPlan(
     val messageOwners: Map<String, Set<String>> = emptyMap(),
     val summaries: List<ForgetMemoryCandidate> = emptyList(),
     val summaryOwners: Map<String, Set<String>> = emptyMap(),
-    val userName: Set<String> = emptySet(),
+    val name: ForgetUserName = ForgetUserName(null),
+    /** The message with the request. No later plan may find it, whatever the user has answered since (#2939). */
+    val requestMessageId: String? = null,
+    /** Memories that match too, beyond the [ForgetMemoryMatcher.MAX_MATCHES] listed. */
+    val unlisted: Int = 0,
+    /** Memories the last question listed that now say something else and no longer match. They are kept. */
+    val changed: Set<String> = emptySet(),
 ) {
+    /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
+    val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        specific && ForgetText(name.shorten(query)).let { (it.on(it.basis) - name.stems - ForgetSummaryMatcher.GENERIC).isNotEmpty() }
+    }
+
+    private fun textOf(text: String) = ForgetText(name.shorten(text))
+
     /** No memory, one memory, or copies of one: a plain yes is enough. Otherwise the user must choose. */
     val oneFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
         memories.size <= 1 || ForgetMemoryMatcher.nearDuplicates(memories)
@@ -56,12 +94,14 @@ data class ForgetPlan(
     fun deletion(picked: Set<String>?): ForgetDeletion {
         fun goes(owners: Set<String>?) = picked == null || owners.orEmpty().any { it in picked }
         val taken = memories.filter { picked == null || it.id in picked }
-        val facts = factsFor(taken, whole = picked == null).map(::ForgetText)
+        val facts = factsFor(taken).map(::textOf)
         return ForgetDeletion(
             memories = taken,
-            messages = messages.filter { goes(messageOwners[it.id]) },
+            messages = messages.filter { goes(messageOwners[it.id]) }.map { m ->
+                m.copy(saysMore = ForgetSummaryMatcher.saysMore(facts, textOf(m.sentence), name.stems, ForgetText.OTHER_PEOPLE))
+            },
             summaries = summaries.filter { goes(summaryOwners[it.id]) }.map { row ->
-                ForgetSummary(row, ForgetSummaryMatcher.saysMore(facts, ForgetText(row.text), userName))
+                ForgetSummary(row, ForgetSummaryMatcher.saysMore(facts, textOf(row.text), name.stems, ForgetText.HE_OR_SHE))
             },
         )
     }
@@ -70,16 +110,16 @@ data class ForgetPlan(
     fun countsFor(memory: ForgetMemoryCandidate): Pair<Int, Int> =
         messages.count { memory.id in messageOwners[it.id].orEmpty() } to summaries.count { memory.id in summaryOwners[it.id].orEmpty() }
 
-    /** The texts being forgotten: the memories, and the request itself when it states a fact and nothing was left out. */
-    private fun factsFor(taken: List<ForgetMemoryCandidate>, whole: Boolean): List<String> =
-        taken.map { it.text } + listOf(query).filter { (whole && oneFact && specific) || taken.isEmpty() }
+    /** The texts being forgotten: the memories, and the request itself when it states a fact. */
+    private fun factsFor(taken: List<ForgetMemoryCandidate>): List<String> =
+        taken.map { it.text } + listOf(query).filter { statesFact || taken.isEmpty() }
 
     /** True when the user's profile still states what [deletion] forgot. The profile is never changed. */
     fun profileStates(profile: String, deletion: ForgetDeletion): Boolean {
         if (profile.isBlank()) return false
-        val facts = factsFor(deletion.memories, whole = deletion.memories.size == memories.size).map(::ForgetText)
-        return ForgetMemoryMatcher.clauses(profile).map(::ForgetText).any { clause ->
-            facts.any { clause.statesAsProfile(it, userName) }
+        val facts = factsFor(deletion.memories).map(::textOf)
+        return ForgetMemoryMatcher.clauses(profile).map(::textOf).any { clause ->
+            facts.any { clause.statesAsProfile(it, name.stems) }
         }
     }
 }
@@ -102,8 +142,11 @@ sealed interface ForgetAnswer {
     /** Ask [ask]: a choice is still open, or a yes would take something the last question did not show. */
     data class AskAgain(val ask: ForgetAsk, val changes: ForgetChanges) : ForgetAnswer
 
-    /** The last question showed all of [deletion]. */
-    data class Delete(val deletion: ForgetDeletion) : ForgetAnswer
+    /**
+     * The last question showed all of [deletion]. [changedMemories] were in it too, but now say something else and stay;
+     * [unlisted] match as well but were never listed.
+     */
+    data class Delete(val deletion: ForgetDeletion, val changedMemories: Int = 0, val unlisted: Int = 0) : ForgetAnswer
 }
 
 /** One forget question: the [plan] it was asked from, and the memories the user has [picked] so far (null: none). */
@@ -131,13 +174,17 @@ data class ForgetAsk(val plan: ForgetPlan, val picked: Set<String>? = null) {
         val shown = plan.deletion(pick)
         val next = ForgetAsk(now, pick)
         val changes = ForgetChanges.between(shown, next.deletion)
-        // A which-one question only counts the summaries, so one that says more is still to be quoted.
-        val quoted = if (mustChoose) emptySet() else deletion.summaries.filter { it.saysMore }.map { it.row.id }.toSet()
-        val unquoted = next.deletion.summaries.any { it.saysMore && it.row.id !in quoted }
+        // A which-one question only counts, so what says more, or is about someone else, is still to be quoted.
+        val quoted = if (mustChoose) emptySet() else deletion.sayingMore
+        val unquoted = (next.deletion.sayingMore - quoted).isNotEmpty()
         return if (unanswered || next.mustChoose || changes != ForgetChanges.NONE || unquoted) {
             ForgetAnswer.AskAgain(next, changes)
         } else {
-            ForgetAnswer.Delete(next.deletion)
+            ForgetAnswer.Delete(
+                deletion = next.deletion,
+                changedMemories = shown.memories.count { it.id in now.changed },
+                unlisted = if (offered.all { m -> pick == null || m.id in pick }) now.unlisted else 0,
+            )
         }
     }
 }
@@ -151,32 +198,45 @@ object ForgetPlanner {
      */
     fun plan(query: String, stored: ForgetStore, before: ForgetPlan? = null): ForgetPlan {
         val specific = ForgetMemoryMatcher.isSpecificEnough(query)
-        val texts = (stored.core + stored.summaries).associate { it.id to it.text }
-        val kept = before?.memories.orEmpty().filter { texts[it.id] == it.text }
+        val name = stored.name
+        val asked = name.shorten(query)
+        fun shortened(list: List<ForgetMemoryCandidate>) = list.map { it.copy(text = name.shorten(it.text)) }
         // A vague phrase with no core memory numbers the summaries it matches; otherwise summaries are never numbered.
-        val matched = ForgetMemoryMatcher.coreMatches(query, stored.core, stored.userName)
-            .ifEmpty { if (specific) emptyList() else ForgetMemoryMatcher.matches(query, stored.summaries) }
-        val memories = (kept + matched).distinctBy { it.id }.take(ForgetMemoryMatcher.MAX_MATCHES)
-        val empty = ForgetPlan(query, specific, memories, userName = stored.userName)
+        val matched = ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core), name.stems)
+            .ifEmpty { if (specific) emptyList() else ForgetMemoryMatcher.allMatches(asked, shortened(stored.summaries)) }
+        val current = (stored.core + stored.summaries).associateBy { it.id }
+        val kept = before?.memories.orEmpty().filter { current[it.id]?.text == it.text }
+        val all = (kept + matched.map { current.getValue(it.id) }).distinctBy { it.id }
+        val memories = all.take(ForgetMemoryMatcher.MAX_MATCHES)
+        val listed = memories.map { it.id }.toSet()
+        val empty = ForgetPlan(
+            query = query,
+            specific = specific,
+            memories = memories,
+            name = name,
+            requestMessageId = stored.requestMessageId,
+            unlisted = all.size - memories.size,
+            changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in listed },
+        )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
 
-        val found = ForgetMessageMatcher.matchingMessages(query, stored.messages)
-        val facts = memories.map { ForgetText(it.text) }
+        val found = ForgetMessageMatcher.matchingMessages(asked, stored.messages, name.stems)
+        val facts = memories.map { ForgetText(name.shorten(it.text)) }
         val messageOwners = found.associate { m ->
-            m.id to owners(memories, facts) { i ->
-                if (ForgetMessageMatcher.statingFact(listOf(m), memories[i].text).isEmpty()) null else {
-                    m.sentenceTokens.maxOf { ForgetText.similarity(it - stored.userName, facts[i].content - stored.userName) }
-                }
-            }
+            fun likeness(i: Int) = m.sentenceTokens.maxOfOrNull { ForgetText.similarity(it - name.stems, facts[i].content - name.stems) } ?: 0.0
+            val stated = owners(memories) { i -> likeness(i).takeIf { ForgetMessageMatcher.statingFact(listOf(m), facts[i].text).isNotEmpty() } }
+            // It states the request but too little of any memory, as a short message does next to a long one.
+            m.id to stated.ifEmpty { if (empty.statesFact) owners(memories, ::likeness) else stated }
         }
-        // A specific request for one fact takes every message it found; otherwise only those that state a memory.
-        val messages = if (empty.oneFact && specific) found else found.filter { messageOwners.getValue(it.id).isNotEmpty() }
+        // A request that states a fact takes every message it found; otherwise only those that state a memory.
+        val messages = found.filter { memories.isEmpty() || messageOwners.getValue(it.id).isNotEmpty() }
         val plan = empty.copy(messages = messages, messageOwners = messageOwners)
         return plan.withSummaries(stored, facts).keeping(before, stored)
     }
 
     private fun ForgetPlan.withSummaries(stored: ForgetStore, facts: List<ForgetText>): ForgetPlan {
         if (memories.any { !it.isCore }) return this
+        val userName = name.stems
         val taken = messages.map { it.id }.toSet()
         val linked = messages.map { it.conversationId }.toSet()
         // Only a chat with a message that goes can say where a summary came from, so only those chats are split into words.
@@ -194,23 +254,21 @@ object ForgetPlanner {
         val byMemory = memories.mapIndexed { i, memory ->
             traces(facts[i], messages.filter { memory.id in messageOwners[it.id].orEmpty() }.map { it.id }.toSet())
         }
-        val wholeFacts = when {
-            !oneFact -> emptyList()
-            specific -> facts + ForgetText(query)
-            else -> facts
-        }.map { it to traces(it, taken) }
+        // Copies of one fact also share their messages, so a trace of any of them counts for all.
+        val shared = if (oneFact) facts.map { it to traces(it, taken) } else emptyList()
+        val request = if (statesFact || memories.isEmpty()) ForgetText(name.shorten(query)).let { it to traces(it, taken) } else null
 
         val owners = HashMap<String, Set<String>>()
         val rows = stored.summaries.filter { row ->
-            val text = ForgetText(row.text)
-            val rowOwners = owners(memories, facts) { i ->
-                if (!ForgetSummaryMatcher.states(facts[i], text, byMemory[i][row.conversationId], userName)) null else {
-                    ForgetText.similarity(text.content - userName, facts[i].content - userName)
-                }
+            val text = ForgetText(name.shorten(row.text))
+            fun likeness(i: Int) = ForgetText.similarity(text.content - userName, facts[i].content - userName)
+            val stated = owners(memories) { i ->
+                likeness(i).takeIf { ForgetSummaryMatcher.states(facts[i], text, byMemory[i][row.conversationId], userName) }
             }
-            owners[row.id] = rowOwners
-            rowOwners.isNotEmpty() ||
-                wholeFacts.any { (fact, traces) -> ForgetSummaryMatcher.states(fact, text, traces[row.conversationId], userName) }
+            val goes = stated.isNotEmpty() ||
+                (shared + listOfNotNull(request)).any { (fact, traces) -> ForgetSummaryMatcher.states(fact, text, traces[row.conversationId], userName) }
+            if (goes) owners[row.id] = stated.ifEmpty { owners(memories, ::likeness) }
+            goes
         }
         return copy(summaries = rows, summaryOwners = owners)
     }
@@ -218,11 +276,11 @@ object ForgetPlanner {
     private class ChatWords(val id: String, val isUser: Boolean, val words: Set<String>)
 
     /**
-     * The memories an item belongs to: of those it states ([score] is not null), the best match, or all that tie. So a
+     * The memories an item belongs to: of those it fits ([score] is not null), the best match, or all that tie. So a
      * picked memory takes an item only when no memory that was not picked matches it better.
      */
-    private fun owners(memories: List<ForgetMemoryCandidate>, facts: List<ForgetText>, score: (Int) -> Double?): Set<String> {
-        val scores = facts.indices.map(score)
+    private fun owners(memories: List<ForgetMemoryCandidate>, score: (Int) -> Double?): Set<String> {
+        val scores = memories.indices.map(score)
         val best = scores.filterNotNull().maxOrNull() ?: return emptySet()
         return memories.indices.filter { scores[it] == best }.mapTo(LinkedHashSet()) { memories[it].id }
     }

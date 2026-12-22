@@ -180,7 +180,7 @@ class ChatViewModelLockedActionTest {
             intentCalls += call.arguments
             return when (call.arguments["intent_name"]) {
                 "forget_memory" -> {
-                    val matches = ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories)
+                    val matches = ForgetMemoryMatcher.coreMatches(call.arguments["query"].orEmpty(), memories, setOf("nick"))
                     val ask = ForgetAsk(ForgetPlan(call.arguments["query"].orEmpty(), memories = matches))
                     forgetPending.offer(ask)
                     SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(ask))
@@ -191,7 +191,12 @@ class ChatViewModelLockedActionTest {
                         ForgetMemoryPending.Hold.Expired -> SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
                         ForgetMemoryPending.Hold.None -> SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
                         is ForgetMemoryPending.Hold.Held -> {
-                            val chosen = ForgetMemoryMatcher.selection(hold.ask.offered, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
+                            val choice = call.arguments[ForgetMemoryPending.PARAM_CHOICE]
+                            val chosen = if (choice == null) {
+                                hold.ask.offered.takeUnless { hold.ask.mustChoose }
+                            } else {
+                                ForgetMemoryMatcher.selection(hold.ask.offered, choice)
+                            }
                             if (chosen == null) {
                                 SkillResult.DirectReply(ForgetMemoryReplies.question(hold.ask))
                             } else {

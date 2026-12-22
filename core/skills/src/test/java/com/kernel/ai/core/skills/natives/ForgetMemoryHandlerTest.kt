@@ -351,20 +351,30 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
-    fun aQuestionQuotesUpToThreeMessagesAndCountsTheRest() {
+    fun aQuestionQuotesUpToThreeMessagesThatSayTheSameAndCountsTheRest() {
         coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
-        chatMessages(
-            "Biscuit is my dog and he likes cheese.",
-            "Biscuit is a good dog for walks.",
-            "Biscuit the dog sleeps on the sofa most days.",
-            "Biscuit the dog barks at the postie every morning.",
-        )
+        chatMessages("My dog is Biscuit.", "Biscuit is my dog.", "My dog, Biscuit.", "Biscuit the dog.")
 
         val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
 
-        assertTrue(asked.content.contains(" and 1 more"), asked.content)
+        assertTrue(asked.content.contains("\"My dog is Biscuit\", \"Biscuit is my dog\", \"My dog, Biscuit\" and 1 more"), asked.content)
         assertTrue(asked.content.contains("mention it"), asked.content)
         assertFalse(asked.content.contains("(0 chat messages)"), asked.content)
+    }
+
+    @Test
+    fun messagesThatSayMoreAreAllQuotedHoweverMany() {
+        // Changed on purpose (#2954 round 2, M3): "and 1 more" hid a message that says more than the request.
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        val texts = listOf(
+            "Biscuit is my dog and he likes cheese", "Biscuit is a good dog for walks",
+            "Biscuit the dog sleeps on the sofa most days", "Biscuit the dog barks at the postie every morning",
+        )
+        chatMessages(*texts.toTypedArray())
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
+
+        texts.forEach { assertTrue(asked.content.contains("\"$it\""), asked.content) }
     }
 
     @Test
@@ -464,6 +474,7 @@ class ForgetMemoryHandlerTest {
     fun theProfileLineAppearsOnlyWhenTheProfileStatesTheFact() {
         fishChat()
         every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { profileRepository.getName() } returns "Nick"
         coEvery { profileRepository.get() } returns "Nick's fish is named Bubbles."
 
         forget("my fish is called Bubbles")
@@ -680,13 +691,27 @@ class ForgetMemoryHandlerTest {
         val messages = LinkedHashMap(messages.withIndex().associate { (i, t) -> "m${i + 1}" to t })
         val summaries = LinkedHashMap(summaries.withIndex().associate { (i, t) -> "e${i + 1}" to t })
         val calls = mutableListOf<Triple<List<String>, List<String>, List<String>>>()
+        /** Messages that Jandal wrote. */
+        val replies = mutableSetOf<String>()
+        private var turns = 0
+
+        /** As the chat does before it handles a message: the message is stored, and its id is the pending one. */
+        fun turn(said: String) {
+            val id = "t${++turns}"
+            messages[id] = said
+            pending.requestMessageId = id
+        }
 
         init {
+            pending.requestMessageId = null
             coEvery { profileRepository.getName() } returns name
             coEvery { profileRepository.get() } returns profile
             coEvery { memoryRepository.getAllCoreMemories() } answers { this@Store.core.map { (id, t) -> coreMemory(id, t) } }
             coEvery { memoryRepository.messagesForForgetMatching(any()) } answers {
-                this@Store.messages.map { (id, t) -> ForgetMessageSource(id, chatOf(t), "user", textOf(t)) }
+                val excluded = firstArg<String?>()
+                this@Store.messages.filterKeys { it != excluded }.map { (id, t) ->
+                    ForgetMessageSource(id, chatOf(t), if (id in replies) "assistant" else "user", textOf(t))
+                }
             }
             every { memoryRepository.observeEpisodicMemories() } answers {
                 flowOf(this@Store.summaries.map { (id, t) -> episodic(id, chatOf(t), textOf(t)) })
@@ -944,7 +969,8 @@ class ForgetMemoryHandlerTest {
             Triple("I live in Dunedin", "Dave lives in Dunedin", false),
             Triple("I live in Dunedin", "I live in Napier and my mum lives in Dunedin", false),
             Triple("I live in Dunedin", "I love my mum, she lives in Dunedin", false),
-            Triple("my fish is called Bubbles", "My pet fish is called Bubbles", true),
+            // An extra word before the fact: rather no line than a false one (round 2, M4).
+            Triple("my fish is called Bubbles", "My pet fish is called Bubbles", false),
             Triple("my fish is called Bubbles", "Dave's fish is called Bubbles", false),
         )
         for ((fact, profile, shown) in cases) {
@@ -1046,6 +1072,218 @@ class ForgetMemoryHandlerTest {
         assertEquals(listOf(ids("c1", "", "m5")), store.calls)
     }
 
+    // ── Review round 2 of #2954 (a4db80a7a)
+
+    private val longPeanuts = listOf(epiPen, "Nick told the school that peanuts make Nick allergic and asked for a nut free table at camp")
+
+    @Test
+    fun r2h1_aShortMessageNextToLongMemoriesIsCountedAndGoes() {
+        fun store() = Store(
+            core = longPeanuts,
+            messages = listOf("I'm allergic to peanuts."),
+            summaries = listOf("The user is allergic to peanuts.", "b|The user is allergic to peanuts."),
+        )
+        val all = store()
+        assertHas(ask("I'm allergic to peanuts"), "1 chat message", "2 chat summaries")
+        answer("all")
+        assertEquals(listOf(ids("c1 c2", "e1 e2", "m1")), all.calls)
+        assertEquals(ForgetMemoryReplies.NO_MATCH, ask("I'm allergic to peanuts"))
+
+        // The item goes to the memory it matches best; the other one keeps nothing that states the fact.
+        val one = store()
+        ask("I'm allergic to peanuts")
+        answer("1")
+        val two = store()
+        ask("I'm allergic to peanuts")
+        answer("2")
+        val gone = one.calls.single().third + two.calls.single().third
+        assertEquals(listOf("m1"), gone.distinct())
+    }
+
+    @Test
+    fun r2h2_aRequestWithASecondStatementIsNeverFoundByItsOwnYes() {
+        val cases = listOf(
+            Triple("Nick's old address is 1 Old Road", "My old address is 1 Old Road.", "my old address. My new one is 5 Kea Street."),
+            Triple("Nick's dog is called Biscuit", "My dog is called Biscuit.", "that my dog is called Biscuit, he's called Max"),
+        )
+        for ((memory, message, request) in cases) {
+            val store = Store(core = listOf(memory), messages = listOf(message))
+            store.turn("Forget $request")
+            assertLacks(ask(request), "Forget")
+            store.turn("yes")
+            assertHas(answer("yes"), "Forgotten")
+            assertEquals(listOf(ids("c1", "", "m1")), store.calls)
+            assertTrue("t1" in store.messages)
+        }
+    }
+
+    @Test
+    fun r2h2_theRequestStaysOutAfterSeveralAnswers() {
+        val store = Store(core = listOf("Nick's old address is 1 Old Road"), messages = listOf("My old address is 1 Old Road."))
+        store.turn("Forget my old address. My new one is 5 Kea Street.")
+        ask("my old address. My new one is 5 Kea Street.")
+        repeat(2) {
+            store.summaries["n$it"] = "The user's old address was 1 Old Road, number $it."
+            store.turn("yes")
+            assertLacks(answer("yes"), "Forget my", "Kea")
+        }
+        store.turn("yes")
+        answer("yes")
+        assertEquals(listOf(ids("c1", "n0 n1", "m1")), store.calls)
+    }
+
+    @Test
+    fun r2m1_aMessageThatOnlyUsesTheNameStays() {
+        val store = Store(
+            messages = listOf(
+                "I'm Hana.", "Thanks, Hana! Your dentist visit is on Friday at 3.", "Okay Hana. I've added milk to the list.",
+                "Call Hana", "Hi, this is Hana.", "Call me Hana.", "I am Hana.", "My name is Hana.", "I'm Hana.", "Hana",
+            ),
+            name = "Hana",
+        )
+        store.replies += listOf("m2", "m3", "m9")
+        assertLacks(ask("my name is Hana"), "Thanks", "Okay")
+        answer("yes")
+        assertEquals(listOf(ids("", "", "m1 m5 m6 m7 m8")), store.calls)
+    }
+
+    @Test
+    fun r2m2_withNoStrictMatchALooserOneIsOffered() {
+        val offered = listOf(
+            "I have asthma" to "User suffers from asthma",
+            "I have asthma" to "Nick uses an inhaler for asthma",
+            "I have arthritis" to "User takes tablets for arthritis",
+            "I have a boat" to "User bought a boat in May",
+            "I want a new red bike" to "User needs a new red bike",
+            "I play golf on Sundays with Tama" to "User enjoys golf on Sundays with Tama",
+        )
+        for ((request, memory) in offered) {
+            Store(core = listOf(memory))
+            assertHas(ask(request), "\"$memory\"")
+            Store(core = listOf(memory) + crowd)
+            assertHas(ask(request), "\"$memory\"")
+        }
+        Store(core = listOf("User has a boat", "User fears boats"))
+        assertLacks(ask("I have a boat"), "fears")
+        for ((request, memory) in listOf(
+            "I love golf on Sundays with Tama" to "User hates golf on Sundays with Tama",
+            "I have asthma" to "User does not have asthma",
+            "I hate coriander" to "User enjoys coriander",
+        )) {
+            Store(core = listOf(memory))
+            assertLacks(ask(request), memory)
+        }
+    }
+
+    @Test
+    fun r2m3_aMessageAboutSomeoneElseIsQuotedBeforeItGoes() {
+        val store = Store(
+            core = listOf("Nick is allergic to peanuts and penicillin", "Nick keeps peanuts for the allergic neighbour's birds"),
+            messages = listOf("Dave is allergic to peanuts."),
+        )
+        ask("allergic to peanuts")
+        assertHas(answer("1"), "\"Dave is allergic to peanuts\"")
+        assertEquals(emptyList<Any>(), store.calls)
+        answer("yes")
+        assertEquals(listOf(ids("c1", "", "m1")), store.calls)
+
+        // Behind four messages that say the same, it is still quoted, and first.
+        val many = Store(messages = List(4) { "I'm allergic to peanuts." } + "She's allergic to peanuts." + "Dave is allergic to peanuts.")
+        assertHas(ask("I'm allergic to peanuts"), ": \"She's allergic to peanuts\", \"Dave is allergic to peanuts\", \"I'm allergic to peanuts\" and 3 more")
+        answer("yes")
+        assertEquals(6, many.calls.single().third.size)
+    }
+
+    @Test
+    fun r2m4_theProfileLineAllowsNothingBetweenTheSubjectAndTheFact() {
+        val cases = listOf(
+            Triple("I'm diabetic", "I care for a diabetic child", false),
+            Triple("I'm allergic to peanuts", "I cook for a friend allergic to peanuts", false),
+            Triple("I'm a vegetarian", "I married a vegetarian", false),
+            Triple("I like tea", "I like people who hate tea", false),
+            Triple("I live in Dunedin", "I hate Dunedin but live in Napier", false),
+            Triple("I live in Dunedin", "I used to live in Dunedin", false),
+            Triple("I live in Dunedin", "My ex and his mum live in Dunedin", false),
+            Triple("I'm a vegetarian", "I was a vegetarian", false),
+            Triple("I like tea", "I like tea towels", false),
+            Triple("I'm diabetic", "I'm diabetic", true),
+            Triple("I'm a vegetarian", "Nick is a vegetarian, and lives in Napier.", true),
+            Triple("I'm allergic to peanuts", "Allergic to peanuts", true),
+        )
+        for ((fact, profile, shown) in cases) {
+            Store(messages = listOf("$fact."), profile = profile)
+            ask(fact)
+            assertEquals(shown, answer("yes").contains("Your profile still mentions it"), "$fact / $profile")
+        }
+        Store(messages = listOf("My fish is called Bubbles."), profile = "Dave's fish is called Bubbles", name = null)
+        ask("my fish is called Bubbles")
+        assertLacks(answer("yes"), "profile")
+    }
+
+    @Test
+    fun r2l1_aMemoryChangedIntoSomethingElseIsKeptAndSaidSo() {
+        val store = Store(core = listOf("Hemi likes tea"))
+        ask("Hemi likes tea")
+        store.core["c1"] = "Hemi plays golf on Mondays"
+        assertEquals("One memory changed since I asked, so I kept it.", answer("yes"))
+        assertEquals(emptyList<Any>(), store.calls)
+        assertTrue("c1" in store.core)
+    }
+
+    @Test
+    fun r2l2_aSummaryThatNegatesTheOtherWordIsNotCountedAsTheSame() {
+        val row = "The user is allergic to shellfish, not nuts."
+        Store(messages = listOf("I'm allergic to nuts, not shellfish."), summaries = listOf(row))
+        val asked = ask("I'm allergic to nuts, not shellfish")
+        assertTrue("\"$row\"" in asked || "chat summar" !in asked, asked)
+    }
+
+    @Test
+    fun r2l3_moreThanFiveMemoriesSaysThereAreMore() {
+        val store = Store(core = List(7) { "Nick likes tea" })
+        assertHas(ask("I like tea"), "I found 5 memories", "There are 2 more. Shall I forget these 5?")
+        assertHas(answer("yes"), "Forgotten 5 memories.", "There are 2 more memories about that. Ask again to forget them.")
+        assertEquals(2, store.core.size)
+    }
+
+    @Test
+    fun r2_theWordingOfAWhichOneQuestionAndTheOneAfterIt() {
+        val store = Store(
+            core = longPeanuts,
+            messages = listOf("I'm allergic to peanuts.", "Dave is allergic to peanuts."),
+            summaries = listOf("The user is allergic to peanuts."),
+        )
+        val (one, two) = longPeanuts
+        assertEquals(
+            "I found 2 memories about that: 1. \"$one\" (2 chat messages, 1 chat summary). 2. \"$two\". " +
+                "Which one should I forget? Say the number, or say all of them.",
+            ask("I'm allergic to peanuts"),
+        )
+        assertEquals(
+            "I found this memory: \"$one\". Shall I forget it? Say yes to delete it. It also deletes 1 chat summary that says the same. " +
+                "It also stops using 2 chat messages that mention it: \"Dave is allergic to peanuts\" and \"I'm allergic to peanuts\".",
+            answer("1"),
+        )
+        answer("yes")
+        assertEquals(listOf(ids("c1", "e1", "m1 m2")), store.calls)
+    }
+
+    @Test
+    fun r2l4_aSurnameThatIsAWordStillCounts() {
+        Store(core = listOf("Nick Bird's cat is called Kiwi"), name = "Nick Bird")
+        assertLacks(ask("my bird is called Kiwi"), "cat")
+        Store(core = listOf("Nick Bird's bird is called Kiwi", "Nick Bird's cat is called Kiwi"), name = "Nick Bird")
+        val asked = ask("my bird is called Kiwi")
+        assertHas(asked, "\"Nick Bird's bird is called Kiwi\"")
+        assertLacks(asked, "cat")
+    }
+
+    @Test
+    fun r2q4_aSummaryThatSaysTheOppositeIsNotOffered() {
+        Store(summaries = listOf("The user loves coriander."))
+        assertLacks(ask("I hate coriander"), "loves")
+    }
+
     /**
      * Small random sets of memories, messages, summaries and answers, with other screens adding, editing and deleting in
      * between. Judged from the question's own words, not from the planner: a forget takes only things that were stored,
@@ -1058,6 +1296,7 @@ class ForgetMemoryHandlerTest {
         var forgets = 0
         var picks = 0
         var askedAgain = 0
+        var leftoversChecked = 0
         repeat(4_000) { round ->
             fun <T> List<T>.some(max: Int): List<T> = shuffled(random).take(random.nextInt(max + 1))
             val who = listOf("cat", "bird", "fish").random(random)
@@ -1065,27 +1304,34 @@ class ForgetMemoryHandlerTest {
             val core = listOf(
                 "Nick's $who is called $name", "Nick has a $who named $name", "Nick likes tea", "Nick likes coffee",
                 "Nick's $who $name visits the vet in June", "Nick's bird $name visits the vet in July", zoo, cake, "User's name is Nick",
+                epiPen, longPeanuts[1],
             )
             val said = listOf(
                 "My $who is called $name.", "I like tea.", "Nick likes coffee.", "$zoo.", "$cake.", "$name visits the vet in June.",
                 "I shop on Saturdays.", "My bird is called $name too.", "I don't like tea.", "My name is Nick.",
+                "I'm allergic to peanuts.", "Dave is allergic to peanuts.", "She's allergic to peanuts.", "Thanks, Nick!",
             )
             val rows = listOf(
                 "The user has a $who named $name.", "The user has a $who named $name and shops on Saturdays.", "$zoo.",
                 "The user needs $cake.", "The user likes tea.", "The user likes coffee and cake.", "The user's $who visits the vet.",
                 "The user shops on Saturdays.", "The user does not like tea.", "The user's name is Nick.",
+                "The user is allergic to peanuts.",
             )
             fun List<String>.inChats() = map { listOf("a|", "b|").random(random) + it }
             val store = Store(core.some(5), said.some(6).inChats(), rows.some(6).inChats())
             val request = listOf(
                 "my $who is called $name", name, "Nick likes", "Hemi's party", "$name visits the vet", "I like tea", "my $who", "my name",
+                "I'm allergic to peanuts", "I'm allergic to peanuts. My new doctor is Priya",
             ).random(random)
 
-            fun texts() = (store.core + store.messages + store.summaries).mapValues { textOf(it.value) }
+            // The user's own turns in this exchange (t1, t2 …) are left out: they may never go.
+            fun texts() = (store.core + store.messages.filterKeys { !it.startsWith("t") } + store.summaries).mapValues { textOf(it.value) }
+            store.turn("Forget $request")
             var question = ask(request)
             var then = texts()
             var offered = pending.pendingParams()?.get(ForgetMemoryPending.PARAM_MEMORY_COUNT)?.toInt() ?: 0
             var turn = 0
+            var pickedBefore = false
             while (pending.isAwaitingConfirmation() && turn++ < 5) {
                 // Another screen changes something first, about every second time.
                 when (random.nextInt(8)) {
@@ -1106,8 +1352,10 @@ class ForgetMemoryHandlerTest {
                     break
                 }
                 val given = listOf("yes", "yes", "all", "1", "2", "last").random(random)
+                store.turn(given)
                 val reply = answer(given)
                 if (store.calls.isEmpty()) {
+                    if (given in listOf("1", "2", "last")) pickedBefore = true
                     assertEquals(before, texts())
                     assertFalse(reply.startsWith("Forgotten"), reply)
                     if (pending.isAwaitingConfirmation()) askedAgain++
@@ -1151,11 +1399,25 @@ class ForgetMemoryHandlerTest {
                     val same = Regex("(\\d+) (?:chat summar\\w+ )?(?:that )?says? (?:the same|it(?!:))").findAll(question).sumOf { it.groupValues[1].toInt() }
                     assertTrue(unquoted.size <= same, "$unquoted not mentioned. $detail")
                 }
+                // Nor is a message about someone else, whatever the kind of question.
+                messagesGone.map { then.getValue(it) }.filter { "Dave" in it || "She" in it }.forEach {
+                    assertTrue(it.removeSuffix(".") in quoted, "<$it> only counted. $detail")
+                }
+                assertFalse("t1" in messagesGone, "the request itself went. $detail")
+                assertFalse(messagesGone.any { "Thanks" in then.getValue(it) }, "a message that only uses the name went. $detail")
+                // "Forgotten" means that nothing is left which states the request in the same words,
+                // unless the user picked one memory and kept the others.
+                if (request.startsWith("I'm allergic to peanuts") && (!whichOne || given == "all") && !tookPart && !pickedBefore && before == then) {
+                    leftoversChecked++
+                    val left = (store.core + store.messages - "t1" + store.summaries).values.map(::textOf)
+                    val states = setOf("I'm allergic to peanuts.", "The user is allergic to peanuts.") + longPeanuts
+                    assertEquals(emptyList<String>(), left.filter { it in states }, "left behind. $detail")
+                }
                 unquoted.forEach { assertFalse("shops" in then.getValue(it), "$it says more and was not quoted. $detail") }
                 break
             }
         }
-        println("random forgets: $forgets, after a which-one question: $picks, asked again: $askedAgain")
-        assertTrue(forgets > 1_000 && picks > 50 && askedAgain > 200, "$forgets, $picks, $askedAgain")
+        println("random forgets: $forgets, after a which-one question: $picks, asked again: $askedAgain, checked for leftovers: $leftoversChecked")
+        assertTrue(leftoversChecked > 50 && forgets > 1_000 && picks > 50 && askedAgain > 200, "$forgets, $picks, $askedAgain")
     }
 }
