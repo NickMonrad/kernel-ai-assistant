@@ -183,10 +183,31 @@ jobs:
             echo "AAR already present (cached)"
           fi
 
+      # #2983 measurement: jars in the Gradle cache before and after the unit tests. New files are jars downloaded
+      # from Maven Central during the step.
+      - name: Snapshot Gradle jars before unit tests (#2983)
+        run: |
+          find "$HOME/.gradle/caches/modules-2/files-2.1" -name '*.jar' 2>/dev/null | sort > "$RUNNER_TEMP/jars-before.txt" || true
+          echo "Gradle jars in cache before unit tests: $(wc -l < "$RUNNER_TEMP/jars-before.txt")"
+
       - name: Unit tests
         # --continue (#2706): one failing module no longer hides the others' failures. Every module with src/test is
         # listed; scripts/check_unit_test_modules.py fails the job if one is missing.
         run: ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+
+      - name: Count downloaded jars during unit tests (#2983)
+        if: always()
+        run: |
+          find "$HOME/.gradle/caches/modules-2/files-2.1" -name '*.jar' 2>/dev/null | sort > "$RUNNER_TEMP/jars-after.txt" || true
+          NEW="$RUNNER_TEMP/jars-new.txt"
+          comm -13 "$RUNNER_TEMP/jars-before.txt" "$RUNNER_TEMP/jars-after.txt" > "$NEW"
+          echo "Gradle jars in cache after unit tests: $(wc -l < "$RUNNER_TEMP/jars-after.txt")"
+          echo "Jars downloaded during unit tests: $(wc -l < "$NEW")"
+          {
+            echo "### Gradle jars downloaded during unit tests (#2983)"
+            echo "Before: $(wc -l < "$RUNNER_TEMP/jars-before.txt") · after: $(wc -l < "$RUNNER_TEMP/jars-after.txt") · downloaded: $(wc -l < "$NEW")"
+            sed 's|.*/files-2.1/||' "$NEW" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Failing unit tests (#2706)
         if: failure()
