@@ -672,6 +672,9 @@ class OnnxWakeWordDetector @Inject constructor(
             return
         }
         activeAudioRecord = audioRecord
+        if (isWakeWordDiagnosticLoggingEnabled()) {
+            Log.d(DIAGNOSTIC_TAG, "WakeWordDetector: AudioRecord bufferSizeInFrames=${audioRecord.bufferSizeInFrames}")
+        }
 
 
         // ── Closeable ORT resources (nullable vars so finally covers all paths) ──
