@@ -6218,39 +6218,43 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A clause with a negation anywhere ("stop, don't cancel the alarm") never runs: it is dropped, never routed.
-        val routed = parts.map { part ->
+        val results = parts.map { part ->
             if (RouterClauses.hasNegation(part)) {
                 RouteResult.FallThrough(input = part, frame = FallThroughFrame.Negation)
             } else {
                 routeSingle(part)
             }
         }
-        // #2951: a headless statement said with a direct "remember" save in the same message ("Please remember my code is 4417.
-        // It is only a test fact.") is talk, not a joined command. The save runs with its own fact, and the statement is handed
-        // on framed as a statement (read only). Before this, the statement made the whole turn UnsafeClauses, and the gate
-        // refused the save. A statement joined to any other command keeps the rules below: only a save may sit beside it.
-        val savesMemory = parts.indices.any {
-            !RouterClauses.hasNegation(parts[it]) && (routed[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
-        }
-        val otherCommand = parts.indices.any {
-            !RouterClauses.hasNegation(parts[it]) && when (val r = routed[it]) {
-                is RouteResult.RegexMatch -> r.intent.intentName != "save_memory"
-                is RouteResult.NeedsSlot -> true
-                else -> false
+        // #2951: a direct save with a statement in the same message. The save has an explicit "remember" or "save" head, and
+        // every other clause is a statement (RouterClauses.isStatement). Only then does the statement stop the joined turn:
+        // a statement after the save stays in the saved text (one route, no split); a statement before it is dropped, and
+        // the save is routed from its head. Any other clause keeps the rules below, so the refusal is unchanged.
+        if (parts.none { RouterClauses.hasNegation(it) }) {
+            val saves = parts.indices.filter {
+                RouterClauses.isExplicitSave(parts[it]) && (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
             }
-        }
-        val statements = if (!savesMemory || otherCommand) emptySet() else parts.indices.filter {
-            !RouterClauses.hasNegation(parts[it]) && routed[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it])
-        }.toSet()
-        val results = parts.indices.map { index ->
-            if (index in statements) RouteResult.FallThrough(input = parts[index], frame = FallThroughFrame.Statement) else routed[index]
+            val statementJoin = saves.isNotEmpty() && parts.indices.any { it !in saves } && parts.indices.all {
+                it in saves || (results[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it]))
+            }
+            if (statementJoin) {
+                val firstSave = saves.first()
+                if (firstSave == 0) {
+                    val whole = routeSingle(input)
+                    if (whole is RouteResult.RegexMatch && whole.intent.intentName == "save_memory") return whole
+                } else {
+                    var cursor = 0
+                    val starts = parts.map { part -> text.indexOf(part, cursor).coerceAtLeast(0).also { cursor = it + part.length } }
+                    val tail = routeSingle(text.substring(starts[firstSave]))
+                    if (tail is RouteResult.RegexMatch && tail.intent.intentName == "save_memory") return tail
+                }
+            }
         }
         // #2815 (Opus round 1): a clause that falls through makes the whole turn fall through, so no part of the request is run
         // alone ("dim the lights and turn on the fan" must not run the fan). A remind-that clause is kept as before.
         // A self-correction fragment ("Actually 7") and a one-word interjection ("What? Turn on the light") are read by the
         // correction and lead steps, not as a clause that falls through.
         val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
-        if (commandKept && parts.indices.any { it !in statements && !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
+        if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
                 !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
                 parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
                 !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
@@ -6259,7 +6263,7 @@ class QuickIntentRouter(
         }
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
-        if (parts.indices.any { it !in statements && !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
+        if (parts.indices.any { !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
         if (parts.indices.any { (results[it] as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses }) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
@@ -6270,8 +6274,8 @@ class QuickIntentRouter(
         val remindThat = parts.indices.filter { RouterFrames.isRemindThat(parts[it]) }.toSet()
         val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
-        // one request, exactly as before. Only joined commands join. A saved statement (#2951) is handed on, as remind-that is.
-        if (kept.any { it !in remindThat && it !in statements && results[it] is RouteResult.FallThrough }) return null
+        // one request, exactly as before. Only joined commands join.
+        if (kept.any { it !in remindThat && results[it] is RouteResult.FallThrough }) return null
         // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
         if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null

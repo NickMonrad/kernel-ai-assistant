@@ -64,21 +64,40 @@ internal object RouterClauses {
 
     private val HEAD_SPLIT_RE = Regex("[,;]\\s*|\\s+(?:and|then|also)\\s+", RegexOption.IGNORE_CASE)
 
-    /**
-     * #2951: a headless declarative statement, with a subject and then a verb of being or having ("It is only a test fact.",
-     * "The blue shed is by the fence."), or with a contraction ("it's", "can't"). A question starts with its verb ("is it
-     * locked"), so it is not one.
-     */
-    private val STATEMENT_RE = Regex(
-        "^(?:it|this|that|these|those|he|she|they|we|there|my|our|your|his|her|its|their|the|a|an)\\b.*?\\s" +
-            "(?:is|are|was|were|am|has|have|had)\\b" +
-            "|\\b(?:can['\u2019]?t|cannot|won['\u2019]?t|don['\u2019]?t|isn['\u2019]?t|i['\u2019]?m|i\\s+am|i['\u2019]?ve" +
-            "|it['\u2019]?s|that['\u2019]?s)\\b",
+    /** An explicit save head (#2951): "remember" or "save", after optional "please" or "can / could you". */
+    private val EXPLICIT_SAVE_HEAD_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?(?:remember|save)\\b",
         RegexOption.IGNORE_CASE,
     )
 
-    /** True when [clause] is a statement with no command head (#2951). A clause with a head is never a statement here. */
-    fun isStatement(clause: String): Boolean = !hasHead(clause) && STATEMENT_RE.containsMatchIn(clause.trim())
+    /** A command verb anywhere in the clause: the router's command heads, plus "put" (#2951, "put it in my calendar"). */
+    private val COMMAND_CUE_RE = Regex("\\b(?:put|${RouterFrames.COMMAND_HEAD})\\b", RegexOption.IGNORE_CASE)
+
+    /** A question: a question mark, or a question or auxiliary word first ("who can't get in", "is it locked"). */
+    private val QUESTION_CUE_RE = Regex(
+        "\\?|^(?:who|whom|whose|what|which|when|where|why|how|is|are|was|were|do|does|did|can|could|would|will|should|shall" +
+            "|have|has|had|may|might|must)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A request to someone: "you to …", "you also …", or "can you …" first. */
+    private val REQUEST_CUE_RE = Regex(
+        "\\byou\\s+(?:to|also|just)\\b|^(?:please\\s+)?(?:can|could|would|will)\\s+you\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] opens with an explicit save head ("remember …", "save …") (#2951). */
+    fun isExplicitSave(clause: String): Boolean = EXPLICIT_SAVE_HEAD_RE.containsMatchIn(clause.trim())
+
+    /**
+     * #2951: a clause that is clearly a statement: no command head, no command verb anywhere, not a question and not a
+     * request. A clause with any of those is not a statement, so a save beside it keeps the refusal.
+     */
+    fun isStatement(clause: String): Boolean {
+        val text = clause.trim()
+        return !hasHead(text) && !COMMAND_CUE_RE.containsMatchIn(text) &&
+            !QUESTION_CUE_RE.containsMatchIn(text) && !REQUEST_CUE_RE.containsMatchIn(text)
+    }
 
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 

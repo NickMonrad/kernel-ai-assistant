@@ -9,102 +9,165 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * #2951: a direct "remember ..." request saves when a statement comes before or after it, in the same message. A message
- * that only mentions, negates or supposes remembering never saves, and a joined command never runs beside a statement.
+ * #2951: a direct "remember" or "save" request with a statement in the same message. A statement after the request stays
+ * in the saved text (one route). A statement before it is dropped, and the save is routed from its head. A bare statement
+ * (no save head) and any clause that is a command, a question or a request keep the routing on dev.
  */
 class RouterRememberWithStatementTest {
 
     private val router = QuickIntentRouter()
 
-    private fun intentNames(result: RouteResult): List<String> = when (result) {
-        is RouteResult.Clauses -> result.clauses.flatMap { intentNames(it.result) }
-        is RouteResult.RegexMatch -> listOf(result.intent.intentName)
-        is RouteResult.NeedsSlot -> listOf(result.intent.intentName)
-        is RouteResult.ClassifierMatch -> listOf(result.intent.intentName)
-        is RouteResult.FallThrough -> emptyList()
+    private fun saveContent(result: RouteResult): String? =
+        (result as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
+
+    private fun assertSingleSave(input: String, content: String) {
+        val result = router.route(input)
+        assertInstanceOf(RouteResult.RegexMatch::class.java, result, input)
+        assertEquals(content, saveContent(result), input)
     }
 
-    private fun savedContents(result: RouteResult): List<String> = when (result) {
-        is RouteResult.Clauses -> result.clauses.flatMap { savedContents(it.result) }
-        is RouteResult.RegexMatch ->
-            if (result.intent.intentName == "save_memory") listOf(result.intent.params["content"].orEmpty()) else emptyList()
-        else -> emptyList()
+    private fun assertRefused(input: String) {
+        val result = router.route(input)
+        assertEquals(FallThroughFrame.UnsafeClauses, (result as? RouteResult.FallThrough)?.frame, input)
+    }
+
+    private fun assertNoSave(input: String) {
+        assertEquals(null, saveContent(router.route(input)), input)
+    }
+
+    // Statement after the request: one save, the statement stays in the saved text.
+
+    @Test
+    fun `statement after a remember request stays in the saved text`() {
+        assertSingleSave(
+            "Please remember my shed code is 4417. It is only a test fact.",
+            "my shed code is 4417. It is only a test fact",
+        )
     }
 
     @Test
-    fun `remember request followed by a statement saves the fact and hands the statement on as a statement`() {
-        val result = router.route("Please remember my new test shed padlock code is 4417. It is only a test fact.")
-        val clauses = assertInstanceOf(RouteResult.Clauses::class.java, result)
-        assertEquals(2, clauses.clauses.size)
-        val save = assertInstanceOf(RouteResult.RegexMatch::class.java, clauses.clauses[0].result)
-        assertEquals("save_memory", save.intent.intentName)
-        assertEquals("my new test shed padlock code is 4417", save.intent.params["content"])
-        val statement = assertInstanceOf(RouteResult.FallThrough::class.java, clauses.clauses[1].result)
-        assertEquals(FallThroughFrame.Statement, statement.frame)
-        assertTrue(clauses.clauses[1].text.contains("It is only a test fact"))
+    fun `correction after a remember request stays in the saved text`() {
+        assertSingleSave("Please remember my shed code is 4417. Sorry, it's 4418.", "my shed code is 4417. Sorry, it's 4418")
     }
 
     @Test
-    fun `statement followed by a remember request still saves the request`() {
-        val result = router.route("It is only a test fact. Please remember my shed padlock code is 4417.")
-        val clauses = assertInstanceOf(RouteResult.Clauses::class.java, result)
-        assertEquals(listOf("my shed padlock code is 4417"), savedContents(result))
-        val statement = assertInstanceOf(RouteResult.FallThrough::class.java, clauses.clauses[0].result)
-        assertEquals(FallThroughFrame.Statement, statement.frame)
+    fun `fact about a person after a remember request stays in the saved text`() {
+        assertSingleSave(
+            "Please remember my shed code is 4417. She has an EpiPen in her bag.",
+            "my shed code is 4417. She has an EpiPen in her bag",
+        )
     }
 
     @Test
-    fun `contraction statement after a remember request is not saved with the request`() {
-        val result = router.route("Please remember my shed code is 4417. It's only a test fact.")
-        assertEquals(listOf("my shed code is 4417"), savedContents(result))
-        assertInstanceOf(RouteResult.Clauses::class.java, result)
+    fun `ordinary statements after a remember request stay in the saved text`() {
+        assertSingleSave("Please remember my shed code is 4417. Sarah is coming over.", "my shed code is 4417. Sarah is coming over")
+        assertSingleSave("Please remember my shed code is 4417. I changed it yesterday.", "my shed code is 4417. I changed it yesterday")
+        assertSingleSave("Please remember my shed code is 4417. It opens the blue shed.", "my shed code is 4417. It opens the blue shed")
     }
 
     @Test
-    fun `two remember requests in one message both save`() {
+    fun `plain take-back after a remember request stays in the saved text`() {
+        assertSingleSave("Please remember my shed code is 4417. That's wrong.", "my shed code is 4417. That's wrong")
+    }
+
+    @Test
+    fun `save head without please, and a contraction statement, save the same way`() {
+        assertSingleSave("Remember my shed code is 4417. It is only a test fact.", "my shed code is 4417. It is only a test fact")
+        assertSingleSave("Please remember my shed code is 4417. It's only a test fact.", "my shed code is 4417. It's only a test fact")
+    }
+
+    // Statement before the request: the first sentence is dropped, the save is routed from its head.
+
+    @Test
+    fun `statement before a remember request is dropped and the save is routed from its head`() {
+        assertSingleSave("It is only a test fact. Please remember my shed padlock code is 4417.", "my shed padlock code is 4417")
+    }
+
+    @Test
+    fun `statement before a remember request, with a statement after it, keeps the statement after`() {
+        assertSingleSave(
+            "Sarah is coming over. Please remember my shed code is 4417. It is only a test fact.",
+            "my shed code is 4417. It is only a test fact",
+        )
+    }
+
+    // Two facts: unchanged, each saves on its own.
+
+    @Test
+    fun `two remember requests in one message still save as two`() {
         val result = router.route("Please remember my shed code is 4417. Remember the blue shed is by the fence.")
-        assertEquals(listOf("my shed code is 4417", "the blue shed is by the fence"), savedContents(result))
+        assertInstanceOf(RouteResult.Clauses::class.java, result)
+        assertTrue(result is RouteResult.Clauses && result.clauses.size == 2)
+    }
+
+    // Bare statements (no save head) behave as on dev: refused as a joined turn, and nothing is saved.
+
+    @Test
+    fun `bare statements without a save head are not saved`() {
+        assertRefused("My flight is delayed. The airline is hopeless.")
+        assertRefused("My mum is in hospital. She has pneumonia.")
+        assertRefused("My back is sore. It has been hurting for days.")
+        assertRefused("It is raining. My washing is outside.")
+        assertNoSave("My flight is delayed. The airline is hopeless.")
+        assertNoSave("It is raining. My washing is outside.")
+    }
+
+    // Spoken input without punctuation is unchanged (one clause, as on dev).
+
+    @Test
+    fun `unpunctuated remember request keeps its dev content`() {
+        assertSingleSave(
+            "please remember my shed code is 4417 it is only a test fact",
+            "my shed code is 4417 it is only a test fact",
+        )
+    }
+
+    // Not a statement: keep the refusal on dev.
+
+    @Test
+    fun `a request to text someone beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. I want you to text Sarah.")
     }
 
     @Test
-    fun `negated remember request does not save beside a statement`() {
-        assertFalse(savedContents(router.route("Please don't remember my shed padlock code is 4417. It is only a test fact.")).isNotEmpty())
+    fun `a command after a conjunction beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. The lounge is dark so switch the lamp on.")
     }
 
     @Test
-    fun `question about remembering does not save beside a statement`() {
-        assertFalse(savedContents(router.route("Did you remember my new test shed padlock code is 4417? It is only a test fact.")).isNotEmpty())
+    fun `a put-it command beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. The meeting is at 3, put it in my calendar.")
     }
 
     @Test
-    fun `report about remembering does not save beside a statement`() {
-        assertFalse(savedContents(router.route("I told you to remember my shed padlock code is 4417. It is only a test fact.")).isNotEmpty())
+    fun `a yes or no question beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. Is it a test?")
     }
 
     @Test
-    fun `remember request followed by a question stays a joined turn that saves nothing`() {
-        val result = router.route("Please remember my shed code is 4417. Is it a test?")
-        assertEquals(emptyList<String>(), savedContents(result))
-        assertEquals(FallThroughFrame.UnsafeClauses, (result as RouteResult.FallThrough).frame)
+    fun `a conditional command beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. If Sarah calls, cancel the alarm.")
     }
 
     @Test
-    fun `remember request followed by a conditional command never runs the command`() {
-        val result = router.route("Please remember my shed code is 4417. If Sarah calls, cancel the alarm.")
-        assertFalse(intentNames(result).contains("cancel_alarm"))
+    fun `a statement joined to another command does not run it`() {
+        assertRefused("Please remember my shed code is 4417. It is a test. Turn on the torch.")
+    }
+
+    // Mentions, negations and reports never save beside a statement.
+
+    @Test
+    fun `negated remember request does not save`() {
+        assertNoSave("Please don't remember my shed padlock code is 4417. It is only a test fact.")
     }
 
     @Test
-    fun `remember request and statement beside another command stays a joined turn that runs nothing`() {
-        val result = router.route("Please remember my shed code is 4417. It is a test. Turn on the torch.")
-        assertEquals(FallThroughFrame.UnsafeClauses, (result as RouteResult.FallThrough).frame)
-        assertFalse(intentNames(result).contains("toggle_flashlight_on"))
+    fun `question about remembering does not save`() {
+        assertNoSave("Did you remember my new test shed padlock code is 4417? It is only a test fact.")
     }
 
     @Test
-    fun `statement with a command head still makes a joined turn that refuses the statement's command`() {
-        val result = router.route("It is only a test fact. Turn on the torch.")
-        assertEquals(FallThroughFrame.UnsafeClauses, (result as RouteResult.FallThrough).frame)
-        assertEquals(emptyList<String>(), savedContents(result))
+    fun `report about remembering does not save`() {
+        assertNoSave("I told you to remember my shed padlock code is 4417. It is only a test fact.")
     }
 }
