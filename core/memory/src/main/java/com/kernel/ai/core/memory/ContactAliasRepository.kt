@@ -7,6 +7,20 @@ import kotlinx.coroutines.flow.firstOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** What a spoken nickname resolves to (#3004). */
+sealed interface AliasLookup {
+    /** The stored spelling is the one spoken. */
+    data class Exact(val entity: ContactAliasEntity) : AliasLookup
+
+    /** Matches only after folding, and every folded row is the same contact with the same number. */
+    data class Folded(val entity: ContactAliasEntity) : AliasLookup
+
+    /** Folded rows for different people or numbers: nobody may be picked. */
+    data object Ambiguous : AliasLookup
+
+    data object None : AliasLookup
+}
+
 @Singleton
 class ContactAliasRepository @Inject constructor(private val dao: ContactAliasDao) {
     fun getAllAliases(): Flow<List<ContactAliasEntity>> = dao.getAllAliases()
@@ -17,27 +31,28 @@ class ContactAliasRepository @Inject constructor(private val dao: ContactAliasDa
             .trim()
 
     /**
-     * The saved nickname for [alias] (#3004). An exact stored spelling always wins. Otherwise a nickname matches
-     * when it is the same after accents, Unicode form and case are folded, and only if every such row belongs to
-     * one contact. Two different people with the same folded spelling match nobody: null, never a silent pick.
-     * Storage keys are unchanged, so "nānā" can sit beside "nana".
+     * An exact stored spelling always wins. Otherwise the nickname matches after [ContactNameFolding.fold] (#3004),
+     * but only when every folded row is the same contact with the same number. Storage keys are unchanged, so
+     * "nana" and "nānā" can be saved side by side.
      */
-    suspend fun getByAlias(alias: String): ContactAliasEntity? {
+    suspend fun lookup(alias: String): AliasLookup {
         val key = normalise(alias)
-        dao.getByAlias(key)?.let { return it }
-        val folded = foldAlias(key)
-        val matches = dao.getAllAliases().firstOrNull().orEmpty().filter { foldAlias(it.alias) == folded }
-        return matches.firstOrNull()?.takeIf { matches.map { row -> row.contactId }.distinct().size == 1 }
+        dao.getByAlias(key)?.let { return AliasLookup.Exact(it) }
+        val folded = ContactNameFolding.fold(key)
+        val matches = dao.getAllAliases().firstOrNull().orEmpty()
+            .filter { ContactNameFolding.fold(it.alias) == folded }
+        if (matches.isEmpty()) return AliasLookup.None
+        val sameContact = matches.map { it.contactId }.distinct().size == 1
+        val sameNumber = matches.map { digitsOnly(it.phoneNumber) }.distinct().size == 1
+        return if (sameContact && sameNumber) AliasLookup.Folded(matches.first()) else AliasLookup.Ambiguous
     }
 
-    /** Accents (combining marks after NFD), Unicode form, case and spacing folded. The stored key is not changed. */
-    private fun foldAlias(text: String): String =
-        java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .lowercase()
-            .split(Regex("\\s+"))
-            .filter { it.isNotEmpty() }
-            .joinToString(" ")
+    /** The entity for an exact or unambiguous folded match, otherwise null. */
+    suspend fun getByAlias(alias: String): ContactAliasEntity? = when (val found = lookup(alias)) {
+        is AliasLookup.Exact -> found.entity
+        is AliasLookup.Folded -> found.entity
+        AliasLookup.Ambiguous, AliasLookup.None -> null
+    }
 
     suspend fun addAlias(
         alias: String,
@@ -49,4 +64,6 @@ class ContactAliasRepository @Inject constructor(private val dao: ContactAliasDa
     }
 
     suspend fun deleteAlias(alias: String) = dao.delete(normalise(alias))
+
+    private fun digitsOnly(phone: String): String = phone.filter { it.isDigit() || it == '+' }
 }

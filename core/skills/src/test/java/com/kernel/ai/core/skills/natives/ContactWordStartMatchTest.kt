@@ -27,6 +27,9 @@ import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_REFUSED
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import io.mockk.Runs
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import com.kernel.ai.core.memory.dao.ContactAliasDao
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.just
@@ -36,6 +39,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -146,7 +150,26 @@ class ContactWordStartMatchTest {
         val contentResolver: ContentResolver,
         val aliasRepository: ContactAliasRepository,
         val handler: NativeIntentHandler,
+        val aliasDao: FakeAliasDao,
     )
+
+    /** In-memory alias table, so the handler tests use the REAL [ContactAliasRepository] (#3013 L4). */
+    private class FakeAliasDao : ContactAliasDao {
+        val rows = mutableListOf<ContactAliasEntity>()
+        override fun getAllAliases(): Flow<List<ContactAliasEntity>> = flowOf(rows.toList())
+        override suspend fun getByAlias(alias: String): ContactAliasEntity? = rows.firstOrNull { it.alias == alias }
+        override suspend fun insert(alias: ContactAliasEntity) {
+            rows.removeAll { it.alias == alias.alias }
+            rows.add(alias)
+        }
+        override suspend fun delete(alias: String) {
+            rows.removeAll { it.alias == alias }
+        }
+    }
+
+    private fun Fixture.store(entity: ContactAliasEntity) {
+        aliasDao.rows.add(entity)
+    }
 
     /**
      * Builds a handler whose ContentResolver returns [names] for every query. Each contact gets one
@@ -161,8 +184,8 @@ class ContactWordStartMatchTest {
     ): Fixture {
         val context = mockk<Context>(relaxed = true)
         val contentResolver = mockk<ContentResolver>(relaxed = true)
-        val aliasRepository = mockk<ContactAliasRepository>(relaxed = true)
-        coEvery { aliasRepository.getByAlias(any()) } returns null
+        val aliasDao = FakeAliasDao()
+        val aliasRepository = ContactAliasRepository(aliasDao)
         every { context.contentResolver } returns contentResolver
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
         every {
@@ -203,7 +226,7 @@ class ContactWordStartMatchTest {
             noteSmartTitleUseCase = mockk<NoteSmartTitleUseCase>(relaxed = true),
             listNotificationScheduler = mockk<ListNotificationScheduler>(relaxed = true),
         )
-        return Fixture(context, contentResolver, aliasRepository, handler)
+        return Fixture(context, contentResolver, aliasRepository, handler, aliasDao)
     }
 
     private fun phoneNumberOf(index: Int) = "0211%04d".format(index + 1)
@@ -391,12 +414,12 @@ class ContactWordStartMatchTest {
     @Test
     fun `a saved nickname is exact even when the name only resembles the contact`() {
         val f = fixture(listOf("Alice Smith"))
-        coEvery { f.aliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "wife",
             displayName = "Alice Smith",
             contactId = "1",
             phoneNumber = "0211000001",
-        )
+        ))
         assertEquals(exact, resolveMatch(f, "my wife")?.strength)
     }
 
@@ -665,12 +688,12 @@ class ContactWordStartMatchTest {
     @Test
     fun `a confirmed nickname with no contact id starts nothing (review r4 item 4)`() {
         val f = fixture(listOf("Mary Smith"))
-        coEvery { f.aliasRepository.getByAlias("nick") } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "nick",
             displayName = "Nick Smith",
             contactId = "",
             phoneNumber = "0299999999",
-        )
+        ))
         val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Nick", CONTACT_CHOICE_CONFIRM to "true")) }
         assertInstanceOf(SkillResult.Failure::class.java, result)
         verify(exactly = 0) { f.context.startActivity(any()) }
@@ -855,12 +878,12 @@ class ContactWordStartMatchTest {
     @Test
     fun `a nickname email never opens a draft to another contact (review r6 M1b)`() {
         val f = fixture(listOf("Mārama Hill", "Marama Hill"), noEmail = setOf("Mārama Hill"))
-        coEvery { f.aliasRepository.getByAlias("boss") } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "boss",
             displayName = "Mārama Hill",
             contactId = "1",
             phoneNumber = "0211000001",
-        )
+        ))
         val match = resolveEmailMatch(f, "boss")
         assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
         assertEquals("Marama Hill", match?.displayName)
@@ -948,9 +971,9 @@ class ContactWordStartMatchTest {
     @Test
     fun `a nickname typed with accents dials its contact when no contact has that name (#3004)`() {
         val f = fixture(listOf("Someone Else"))
-        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
-        )
+        ))
         val match = resolveMatch(f, "Nānā")
         assertEquals("0299000007", match?.phoneNumber)
         assertEquals(exact, match?.strength)
@@ -960,9 +983,9 @@ class ContactWordStartMatchTest {
     @Test
     fun `a contact with the exact spoken name beats a nickname that matches only by accents (#3004)`() {
         val f = fixture(listOf("Nānā"))
-        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
-        )
+        ))
         val match = resolveMatch(f, "Nānā")
         assertEquals("Nānā", match?.displayName)
         assertEquals(phoneNumberOf(0), match?.phoneNumber)
@@ -972,9 +995,9 @@ class ContactWordStartMatchTest {
     @Test
     fun `an exact nickname spelling wins over a contact with the same spoken name (#3004)`() {
         val f = fixture(listOf("Nānā"))
-        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "nānā", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
-        )
+        ))
         assertEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
     }
 
@@ -982,11 +1005,83 @@ class ContactWordStartMatchTest {
     @Test
     fun `an email to a folded nickname goes to its contact when no contact has the spoken name (#3004)`() {
         val f = fixture(listOf("Someone Else", "Nana Person"))
-        coEvery { f.aliasRepository.getByAlias(any()) } returns ContactAliasEntity(
+        f.store(ContactAliasEntity(
             alias = "nana", displayName = "Nana Person", contactId = "2", phoneNumber = "0211000002",
-        )
+        ))
         val match = resolveEmailMatch(f, "Nānā")
         assertEquals("Nana Person", match?.displayName)
         assertEquals(exact, match?.strength)
+    }
+
+    /** #3013 H1: two people share the folded nickname and no contact has the spoken name: nobody is picked. */
+    @Test
+    fun `two people share a folded nickname and no contact has the spoken name, so nobody is picked (H1)`() {
+        val f = fixture(listOf("Nana Smith"))
+        f.store(ContactAliasEntity(alias = "nana", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        f.store(ContactAliasEntity(alias = "nānā", displayName = "Bea Lin", contactId = "10", phoneNumber = "0299000010"))
+        assertNull(resolveMatch(f, "Nána"))
+        assertNull(resolveEmailMatch(f, "Nána"))
+    }
+
+    /** #3013 M1: a contact with exactly the spoken name beats an accent-only nickname, decomposed spelling too. */
+    @Test
+    fun `a contact named exactly beats an accent-only nickname, decomposed spelling too (M1)`() {
+        val f = fixture(listOf("Nānā"))
+        f.store(ContactAliasEntity(alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007"))
+        assertEquals("Nānā", resolveMatch(f, nfd("Nānā"))?.displayName)
+    }
+
+    /** #3013 M1: "The" in the name and a plain-word nickname: the contact with the full name wins. */
+    @Test
+    fun `a contact with The in its name beats a plain-word nickname (M1)`() {
+        val f = fixture(listOf("The Plümber"))
+        f.store(ContactAliasEntity(alias = "plumber", displayName = "Pat Ray", contactId = "9", phoneNumber = "0299000009"))
+        assertEquals("The Plümber", resolveMatch(f, "The Plümber")?.displayName)
+    }
+
+    /** #3013 M1: a double space in the contact name still counts as the exact name. */
+    @Test
+    fun `a double space in the contact name still counts as the exact name (M1)`() {
+        val f = fixture(listOf("Nana  Smith"))
+        f.store(ContactAliasEntity(alias = "nana smith", displayName = "Pat Ray", contactId = "9", phoneNumber = "0299000009"))
+        assertEquals("Nana  Smith", resolveMatch(f, "Nána Smith")?.displayName)
+    }
+
+    /** #3013 M2: an accent-only nickname with a different person found by name asks, and dials nothing yet. */
+    @Test
+    fun `an accent-only nickname asks about a different person found by name instead of dialling (M2)`() {
+        val f = fixture(listOf("José Ruiz"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        val match = resolveMatch(f, "José")
+        assertEquals("José Ruiz", match?.displayName)
+        assertEquals(close, match?.strength)
+    }
+
+    /** #3013 M2 for email: the same question, never a draft before the yes. */
+    @Test
+    fun `an accent-only nickname email asks about a different person found by name (M2)`() {
+        val f = fixture(listOf("José Ruiz"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        val match = resolveEmailMatch(f, "José")
+        assertEquals("José Ruiz", match?.displayName)
+        assertEquals(close, match?.strength)
+    }
+
+    /** #3013 permission: without READ_CONTACTS the accent-only nickname is used (accepted, stated in the PR). */
+    @Test
+    fun `without contacts permission an accent-only nickname still dials (accepted, #3013)`() {
+        val f = fixture(listOf("Someone Else"))
+        f.store(ContactAliasEntity(alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007"))
+        every { f.contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
+        assertEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
+    }
+
+    /** #3013 L2: any other failure of the contact check means the accent-only nickname is not used. */
+    @Test
+    fun `when the contact check fails for another reason the accent-only nickname is not used (L2)`() {
+        val f = fixture(listOf("Someone Else"))
+        f.store(ContactAliasEntity(alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007"))
+        every { f.contentResolver.query(any(), any(), any(), any(), any()) } throws IllegalStateException("boom")
+        assertNotEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
     }
 }

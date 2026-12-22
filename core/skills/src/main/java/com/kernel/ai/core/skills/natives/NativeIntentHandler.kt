@@ -24,7 +24,10 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
+import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.memory.ContactNameFolding
+import com.kernel.ai.core.memory.entity.ContactAliasEntity
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.AlarmDraft
 import com.kernel.ai.core.memory.clock.AlarmRepeatRule
@@ -1920,7 +1923,9 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun resolvesWithoutContacts(contact: String): Boolean {
         if (contact.trim().lowercase() in selfContactTerms) return true
         val aliasKey = contact.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
-        return aliasKey.isNotEmpty() && contactAliasRepository.getByAlias(aliasKey) != null
+        return aliasKey.isNotEmpty() && contactAliasRepository.lookup(aliasKey).let {
+            it is AliasLookup.Exact || it is AliasLookup.Folded
+        }
     }
 
     private fun isNamedContactLookup(contact: String): Boolean =
@@ -1934,7 +1939,11 @@ class NativeIntentHandler @Inject constructor(
      */
     private suspend fun contactMatchExists(name: String): Boolean {
         val aliasKey = name.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
-        if (contactAliasRepository.getByAlias(aliasKey) != null) return true
+        when (val lookup = contactAliasRepository.lookup(name)) {
+            is AliasLookup.Exact, is AliasLookup.Folded -> return true
+            is AliasLookup.Ambiguous -> return withContext(Dispatchers.IO) { exactContactCheck(name) == ExactContactCheck.FOUND }
+            AliasLookup.None -> Unit
+        }
         val requestedKey = normalizeScoringKey(name)
         val requestedTokens = tokenizeContactLookupTerms(name)
         if (requestedTokens.isEmpty()) return false
@@ -2082,46 +2091,91 @@ class NativeIntentHandler @Inject constructor(
             return ownNumber?.let { ContactMatch(it, name, contactId = "", strength = ContactMatchStrength.EXACT) }
         }
 
-        // 1. Alias check — strip common prefixes, normalise, look up in DB
-        val normalised = name.trim().lowercase()
-            .removePrefix("my ").removePrefix("the ")
-            .trim()
-        // #3004: a nickname matched only by accents yields to a contact with exactly the spoken name.
-        val aliasMatch = runBlocking { contactAliasRepository.getByAlias(normalised) }
-            ?.takeIf { it.alias == normalised || !contactNamedExactly(normalised) }
-        if (aliasMatch != null) {
-            Log.d(TAG, "Alias resolved to a saved contact")
-            // A saved nickname always dials at once (#2980).
-            return ContactMatch(
-                phoneNumber = aliasMatch.phoneNumber,
-                displayName = aliasMatch.displayName,
-                contactId = aliasMatch.contactId,
-                strength = ContactMatchStrength.EXACT,
-            )
+        // 1. Saved nicknames (#2980, #3004). A nickname that matches only after folding is weighed against the contacts.
+        when (val lookup = runBlocking { contactAliasRepository.lookup(aliasKey(name)) }) {
+            is AliasLookup.Exact -> {
+                Log.d(TAG, "Alias resolved to a saved contact")
+                // A saved nickname always dials at once (#2980).
+                return lookup.entity.nicknameMatch()
+            }
+            is AliasLookup.Folded -> return resolveAccentOnlyNickname(name, lookup.entity)
+            is AliasLookup.Ambiguous -> {
+                // Two people share this folded nickname: nobody is picked unless a contact has exactly the spoken name.
+                Log.d(TAG, "Nickname is shared by more than one person; not picked")
+                return if (exactContactCheck(name) == ExactContactCheck.FOUND) resolveContactByName(name) else null
+            }
+            AliasLookup.None -> Unit
         }
 
         return resolveContactByName(name)
     }
 
+    private fun ContactAliasEntity.nicknameMatch(): ContactMatch = ContactMatch(
+        phoneNumber = phoneNumber,
+        displayName = displayName,
+        contactId = contactId,
+        strength = ContactMatchStrength.EXACT,
+    )
+
     /** Lowercase, trimmed, with the leading "my " or "the " removed: the nickname key the repository looks up. */
     private fun aliasKey(name: String): String =
         name.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
 
-    /** #3004: true when a contact is named exactly [name], ignoring case. Needs READ_CONTACTS; false without it. */
-    private fun contactNamedExactly(name: String): Boolean {
-        val tokens = tokenizeContactLookupTerms(name)
-        if (tokens.isEmpty()) return false
+    private enum class ExactContactCheck { FOUND, NOT_FOUND, UNKNOWN }
+
+    /**
+     * #3004 / #3013: a contact whose name is exactly the spoken name, or the spoken name without "my" or "the".
+     * Spelling must match after NFC, case, spacing and hyphens; accents still count. Without READ_CONTACTS the
+     * answer is NOT_FOUND. Any other failure is UNKNOWN, and then an accent-only nickname is not used.
+     */
+    private fun exactContactCheck(name: String): ExactContactCheck {
+        var result = ExactContactCheck.NOT_FOUND
+        for (form in listOf(name.trim(), aliasKey(name)).filter { it.isNotEmpty() }.distinct()) {
+            when (exactContactCheckFor(form)) {
+                ExactContactCheck.FOUND -> return ExactContactCheck.FOUND
+                ExactContactCheck.UNKNOWN -> result = ExactContactCheck.UNKNOWN
+                ExactContactCheck.NOT_FOUND -> Unit
+            }
+        }
+        return result
+    }
+
+    private fun exactContactCheckFor(form: String): ExactContactCheck {
+        val wanted = ContactNameFolding.spelling(form)
+        val tokens = tokenizeContactLookupTerms(ContactNameFolding.fold(form))
+        if (tokens.isEmpty()) return ExactContactCheck.NOT_FOUND
         return try {
-            contactCandidates(
+            val names = contactCandidates(
                 tokens = tokens,
                 column = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
                 read = { selection, args -> queryContactDisplayNames(selection, args) },
-                scores = { it.equals(name, ignoreCase = true) },
-            ).any { it.equals(name, ignoreCase = true) }
+                scores = { ContactNameFolding.spelling(it) == wanted },
+            )
+            if (names.any { ContactNameFolding.spelling(it) == wanted }) ExactContactCheck.FOUND else ExactContactCheck.NOT_FOUND
+        } catch (e: SecurityException) {
+            ExactContactCheck.NOT_FOUND
         } catch (e: Exception) {
-            false
+            Log.w(TAG, "Exact contact check failed (${e::class.simpleName})")
+            ExactContactCheck.UNKNOWN
         }
     }
+
+    /**
+     * #3004 / #3013: a nickname that matches only after folding. An exact contact wins. A different person found by
+     * name asks first (#2994), and nothing is dialled before the yes. Otherwise the nickname dials.
+     */
+    private fun resolveAccentOnlyNickname(name: String, nickname: ContactAliasEntity): ContactMatch? =
+        when (exactContactCheck(name)) {
+            ExactContactCheck.FOUND, ExactContactCheck.UNKNOWN -> resolveContactByName(name)
+            ExactContactCheck.NOT_FOUND -> {
+                val byName = resolveContactByName(name)
+                if (byName != null && byName.contactId != nickname.contactId) {
+                    byName.copy(strength = ContactMatchStrength.CLOSE)
+                } else {
+                    nickname.nicknameMatch()
+                }
+            }
+        }
 
     /** #3004: the contact lookup for [name] alone: the step after the nickname check. */
     private fun resolveContactByName(name: String): ContactMatch? {
@@ -2430,24 +2484,49 @@ class NativeIntentHandler @Inject constructor(
     /** Resolves a contact name to an email address. Only pre-populates on deterministic match. */
     private fun resolveContactEmail(name: String): String? = resolveContactEmailMatch(name)?.address
 
-    /** Resolves a name to an email with its strength (#2980). A nickname, or the name of a saved nickname, is EXACT. */
-    private fun resolveContactEmailMatch(name: String): EmailMatch? {
-        return try {
-            // #3004: a nickname matched only by accents yields to a contact with exactly the spoken name.
-            val aliasMatch = runBlocking { contactAliasRepository.getByAlias(name) }
-                ?.takeIf { it.alias == aliasKey(name) || !contactNamedExactly(aliasKey(name)) }
-            if (aliasMatch != null) {
-                val aliasEmails = queryContactEmailCandidates(
-                    selection = "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
-                    selectionArgs = arrayOf(aliasMatch.contactId),
-                )
-                selectPreferredEmailCandidate(aliasEmails)?.let { selected ->
-                    Log.d(TAG, "Email resolved via alias")
-                    return EmailMatch(selected.emailAddress, aliasMatch.displayName, aliasMatch.contactId, ContactMatchStrength.EXACT)
+    /** Resolves a name to an email with its strength (#2980, #3004). A nickname, or the name of a saved nickname, is EXACT. */
+    private fun resolveContactEmailMatch(name: String): EmailMatch? =
+        when (val lookup = runBlocking { contactAliasRepository.lookup(name) }) {
+            is AliasLookup.Exact -> aliasEmail(lookup.entity) ?: searchContactEmail(name, lookup.entity)
+            is AliasLookup.Folded -> when (exactContactCheck(name)) {
+                ExactContactCheck.FOUND, ExactContactCheck.UNKNOWN -> searchContactEmail(name, null)
+                ExactContactCheck.NOT_FOUND -> {
+                    val byName = searchContactEmail(name, null)
+                    if (byName != null && byName.contactId != lookup.entity.contactId) {
+                        byName.copy(strength = ContactMatchStrength.CLOSE)
+                    } else {
+                        aliasEmail(lookup.entity) ?: searchContactEmail(name, lookup.entity)
+                    }
                 }
-                Log.d(TAG, "Alias found, no single email")
             }
+            is AliasLookup.Ambiguous ->
+                if (exactContactCheck(name) == ExactContactCheck.FOUND) searchContactEmail(name, null) else null
+            AliasLookup.None -> searchContactEmail(name, null)
+        }
 
+    /** The single email of the nickname's own contact, EXACT, or null when it has none (#2980). */
+    private fun aliasEmail(alias: ContactAliasEntity): EmailMatch? = try {
+        val aliasEmails = queryContactEmailCandidates(
+            selection = "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
+            selectionArgs = arrayOf(alias.contactId),
+        )
+        selectPreferredEmailCandidate(aliasEmails)?.let { selected ->
+            Log.d(TAG, "Email resolved via alias")
+            EmailMatch(selected.emailAddress, alias.displayName, alias.contactId, ContactMatchStrength.EXACT)
+        } ?: run {
+            Log.d(TAG, "Alias found, no single email")
+            null
+        }
+    } catch (e: SecurityException) {
+        null
+    } catch (e: Exception) {
+        Log.w(TAG, "Alias email lookup failed (${e::class.simpleName})")
+        null
+    }
+
+    /** Contact-name email search. [aliasMatch] is the nickname whose contact may be used (#2980). */
+    private fun searchContactEmail(name: String, aliasMatch: ContactAliasEntity?): EmailMatch? {
+        return try {
             val nameLookups = buildList {
                 add(name)
                 aliasMatch?.displayName
@@ -2614,11 +2693,7 @@ class NativeIntentHandler @Inject constructor(
      * Lookup key used for scoring only. Accents and macrons are dropped first, so "Mārama" scores as "marama".
      * The SQL terms still come from [tokenizeContactLookupTerms], which is unchanged (#2975).
      */
-    private fun normalizeScoringKey(raw: String): String =
-        normalizeContactLookupKey(
-            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
-                .filter { it.category != CharCategory.NON_SPACING_MARK },
-        )
+    private fun normalizeScoringKey(raw: String): String = normalizeContactLookupKey(ContactNameFolding.fold(raw))
 
     private fun selectPreferredEmailCandidate(candidates: List<ContactEmailCandidate>): ContactEmailCandidate? {
         val uniqueCandidates = candidates.distinctBy { "${it.contactId}:${it.emailAddress}" }
@@ -4241,7 +4316,9 @@ class NativeIntentHandler @Inject constructor(
             }
 
             if (namePart.isNotBlank()) {
-                runBlocking { contactAliasRepository.getByAlias(namePart) }?.let { alias ->
+                runBlocking { contactAliasRepository.lookup(namePart) }.let { lookup ->
+                    (lookup as? AliasLookup.Exact)?.entity ?: (lookup as? AliasLookup.Folded)?.entity
+                }?.let { alias ->
                     calendarBirthdayLookup.findBirthday(alias.displayName)?.let { birthday ->
                         return resolveRecurringDate(birthday.month, birthday.day, today, preferPast = preferPast)
                     }
