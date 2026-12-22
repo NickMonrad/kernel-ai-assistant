@@ -65,6 +65,23 @@ class ContactWordStartMatchTest {
         NameCase("Jo", listOf("Joanne Bloggs"), null),
         NameCase("Ed Ward", listOf("Edward Lee"), null),
         NameCase("J Smith", listOf("John Smith"), null),
+        // Several words match whole words only: a word start never picks a person (#2975 round 2).
+        NameCase("Sam Lee", listOf("Samantha Leeson"), null),
+        NameCase("Ann Lee", listOf("Annabel Leeton"), null),
+        NameCase("Tim Rose", listOf("Rosemary Timms"), null),
+        NameCase("Ann Marie", listOf("Marie Annable"), null),
+        NameCase("Jon Smith", listOf("Jonathan Smith"), null),
+        NameCase("Dan Ross", listOf("Daniella Rossiter"), null),
+        // Macrons and accents never split a word, for scoring. The SQL terms are unchanged.
+        NameCase("Rama", listOf("Mārama Hill"), null),
+        NameCase("Wiri", listOf("Rāwiri Tane"), null),
+        NameCase("Tai", listOf("Mātai Ross"), null),
+        NameCase("No", listOf("Kāno Hale"), null),
+        NameCase("Mi", listOf("Hēmi Ward"), null),
+        NameCase("Mārama", listOf("Mārama Hill"), "Mārama Hill"),
+        NameCase("Marama", listOf("Marama Hill"), "Marama Hill"),
+        NameCase("Mārama", listOf("Marama Hill"), "Marama Hill"),
+        NameCase("Marama", listOf("Mārama Hill"), null),
         // Two or more matches at the same score still fail, as before.
         NameCase("Nic", listOf("Nicola", "Nicholas"), null),
         NameCase("Smith", listOf("Laurelle Smith", "Brooke Smith"), null),
@@ -94,11 +111,12 @@ class ContactWordStartMatchTest {
         NameCase("Māui Tāmati", listOf("Māui Tāmati", "Mary Smith"), "Māui Tāmati"),
         NameCase("Māui", listOf("Māui Tāmati"), "Māui Tāmati"),
         // Misheard names that match one whole word, one letter off, still resolve.
-        NameCase("Nicolla", listOf("Nicola Smith"), "Nicola Smith"),
         NameCase("Nicolla Smith", listOf("Nicola Smith", "Brooke Smith"), "Nicola Smith"),
-        NameCase("Smyth", listOf("Smith Rowe"), "Smith Rowe"),
-        NameCase("Katherine", listOf("Catherine Ross"), "Catherine Ross"),
-        NameCase("Brian", listOf("Bryan Cole"), "Bryan Cole"),
+        // Single misheard words: the SQL LIKE prefilter already drops them, before and after (unchanged).
+        NameCase("Katherine", listOf("Catherine Ross"), null),
+        NameCase("Brian", listOf("Bryan Cole"), null),
+        NameCase("Smyth", listOf("Smith Rowe"), null),
+        NameCase("Nicolla", listOf("Nicola Smith"), null),
     )
 
     private class Fixture(
@@ -122,10 +140,14 @@ class ContactWordStartMatchTest {
             contentResolver.query(any(), any(), any(), any(), any())
         } answers {
             val projection = secondArg<Array<String>?>()
+            val selection = thirdArg<String?>()
+            val args = arg<Array<String>?>(3)
+            val rows = names.mapIndexed { i, name -> i to name }
+                .filter { (_, name) -> likeMatches(selection, args, name) }
             when (projection?.size) {
-                1 -> namesCursor(names)
-                6 -> phoneCursor(names)
-                else -> emailCursor(names)
+                1 -> namesCursor(rows)  // suggestion list: no prefilter, as the query has none
+                6 -> phoneCursor(rows)
+                else -> emailCursor(rows)
             }
         }
         val handler = NativeIntentHandler(
@@ -152,10 +174,21 @@ class ContactWordStartMatchTest {
 
     private fun phoneNumberOf(index: Int) = "0211%04d".format(index + 1)
 
-    private fun namesCursor(names: List<String>): Cursor =
-        cursorOf(listOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY), names.map { listOf(it) })
+    /**
+     * The real prefilter: SQLite LIKE with '%term%' terms, joined with AND or OR as the lookup builds them.
+     * SQLite's LIKE is ASCII case-insensitive, and a macron is a different letter, so "Marama" never matches "Mārama".
+     */
+    private fun likeMatches(selection: String?, args: Array<String>?, name: String): Boolean {
+        val terms = args?.map { it.trim('%').lowercase() }.orEmpty()
+        if (terms.isEmpty()) return true
+        val hits = terms.map { name.lowercase().contains(it) }
+        return if (selection?.contains(" OR ") == true) hits.any { it } else hits.all { it }
+    }
 
-    private fun phoneCursor(names: List<String>): Cursor = cursorOf(
+    private fun namesCursor(rows: List<Pair<Int, String>>): Cursor =
+        cursorOf(listOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY), rows.map { listOf(it.second) })
+
+    private fun phoneCursor(rows: List<Pair<Int, String>>): Cursor = cursorOf(
         listOf(
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -164,12 +197,12 @@ class ContactWordStartMatchTest {
             ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
             ContactsContract.CommonDataKinds.Phone.TYPE,
         ),
-        names.mapIndexed { i, name ->
+        rows.map { (i, name) ->
             listOf(phoneNumberOf(i), name, (i + 1).toString(), "0", "0", "0")
         },
     )
 
-    private fun emailCursor(names: List<String>): Cursor = cursorOf(
+    private fun emailCursor(rows: List<Pair<Int, String>>): Cursor = cursorOf(
         listOf(
             ContactsContract.CommonDataKinds.Email.ADDRESS,
             ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY,
@@ -177,7 +210,7 @@ class ContactWordStartMatchTest {
             ContactsContract.CommonDataKinds.Email.IS_PRIMARY,
             ContactsContract.CommonDataKinds.Email.IS_SUPER_PRIMARY,
         ),
-        names.mapIndexed { i, name ->
+        rows.map { (i, name) ->
             listOf("person$i@example.com", name, (i + 1).toString(), "1", "0")
         },
     )
@@ -240,11 +273,11 @@ class ContactWordStartMatchTest {
     }
 
     @Test
-    fun `make_call on a middle-of-word match fails with the closest name and never dials`() {
+    fun `make_call on a middle-of-word match fails and never dials`() {
         val f = fixture(listOf("Norman Hale"))
         val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "No")) }
         val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
-        assertTrue(failure.error.contains("Closest contact: Norman Hale"), failure.error)
+        assertTrue(failure.error.startsWith("I couldn't find No in your contacts"), failure.error)
         verify(exactly = 0) { f.context.startActivity(any()) }
     }
 
@@ -256,6 +289,13 @@ class ContactWordStartMatchTest {
         }
         assertInstanceOf(SkillResult.Failure::class.java, result)
         verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `make_call says the name it found, not the word that was said`() {
+        val f = fixture(listOf("Annabel Reid"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "Ann")) }
+        assertEquals("Calling Annabel Reid", assertInstanceOf(SkillResult.Success::class.java, result).content)
     }
 
     @Test

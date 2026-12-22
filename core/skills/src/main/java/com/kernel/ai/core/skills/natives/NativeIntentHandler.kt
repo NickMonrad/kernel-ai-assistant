@@ -1651,7 +1651,8 @@ class NativeIntentHandler @Inject constructor(
             )
         }
         
-        val phoneNumber = resolveContactNumber(contact)
+        val match = resolveContactMatch(contact)
+        val phoneNumber = match?.phoneNumber
             ?: if (looksLikeNumber) contact
             else return if (isNamedContactLookup(contact)) {
                 contactNotFound("make_call", contact, callRequested = true)
@@ -1677,7 +1678,8 @@ class NativeIntentHandler @Inject constructor(
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             context.startActivity(intent)
-            SkillResult.Success("Calling $contact")
+            // Say the name that was found, not the word the user typed ("Calling Annabel Reid", not "Calling Ann").
+            SkillResult.Success("Calling ${match?.displayName?.takeIf { it.isNotBlank() } ?: contact}")
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure("make_call", "No phone app available")
         }
@@ -1744,7 +1746,7 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun contactMatchExists(name: String): Boolean {
         val aliasKey = name.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
         if (contactAliasRepository.getByAlias(aliasKey) != null) return true
-        val requestedKey = normalizeContactLookupKey(name)
+        val requestedKey = normalizeScoringKey(name)
         val requestedTokens = tokenizeContactLookupTerms(name)
         if (requestedTokens.isEmpty()) return false
         return withContext(Dispatchers.IO) {
@@ -1765,7 +1767,7 @@ class NativeIntentHandler @Inject constructor(
                         selectionArgs = requestedTokens.map { "%$it%" }.toTypedArray(),
                     )
                 }
-                names.any { scoreContactNameMatch(requestedKey, requestedTokens, it) != null }
+                names.any { scoreContactNameMatch(requestedKey, it) != null }
             } catch (e: SecurityException) {
                 Log.w(TAG, "READ_CONTACTS not granted — cannot check contact existence for '$name'", e)
                 false
@@ -1834,8 +1836,15 @@ class NativeIntentHandler @Inject constructor(
             }
         }
     }
+
+    /** A resolved contact: the number to use, and the name it was found under ("Calling Annabel Reid"). */
+    private data class ContactMatch(val phoneNumber: String, val displayName: String)
+
     @SuppressLint("MissingPermission")
-    private fun resolveContactNumber(name: String): String? {
+    private fun resolveContactNumber(name: String): String? = resolveContactMatch(name)?.phoneNumber
+
+    @SuppressLint("MissingPermission")
+    private fun resolveContactMatch(name: String): ContactMatch? {
         // 0. Self-referential aliases — resolve to device's own phone number
         val normalised0 = name.trim().lowercase()
         if (normalised0 in selfContactTerms) {
@@ -1847,7 +1856,7 @@ class NativeIntentHandler @Inject constructor(
                 null
             }
             Log.d(TAG, "Self-referential contact '$name' → own number: $ownNumber")
-            return ownNumber  // null means SMS composer opens without pre-filled number
+            return ownNumber?.let { ContactMatch(it, name) }  // null means SMS composer opens without pre-filled number
         }
 
         // 1. Alias check — strip common prefixes, normalise, look up in DB
@@ -1857,10 +1866,10 @@ class NativeIntentHandler @Inject constructor(
         val aliasMatch = runBlocking { contactAliasRepository.getByAlias(normalised) }
         if (aliasMatch != null) {
             Log.d(TAG, "Alias resolved: '$name' → '${aliasMatch.displayName}' (${aliasMatch.phoneNumber})")
-            return aliasMatch.phoneNumber
+            return ContactMatch(aliasMatch.phoneNumber, aliasMatch.displayName)
         }
 
-        val requestedKey = normalizeContactLookupKey(name)
+        val requestedKey = normalizeScoringKey(name)
         val requestedTokens = tokenizeContactLookupTerms(name)
 
         // 2. ContactsContract search — tokenize the request so direct contact names still
@@ -1888,7 +1897,6 @@ class NativeIntentHandler @Inject constructor(
                 .mapNotNull { candidate ->
                     scoreContactPhoneCandidate(
                         requestedKey = requestedKey,
-                        requestedTokens = requestedTokens,
                         candidate = candidate,
                     )?.let { score -> candidate to score }
                 }
@@ -1918,7 +1926,7 @@ class NativeIntentHandler @Inject constructor(
                             )
                             .first()
                         Log.d(TAG, "Contact resolved: '$name' → ${selected.phoneNumber}")
-                        selected.phoneNumber
+                        ContactMatch(selected.phoneNumber, selected.displayName)
                     }
                 }
             }
@@ -1990,9 +1998,8 @@ class NativeIntentHandler @Inject constructor(
 
     private fun scoreContactPhoneCandidate(
         requestedKey: String,
-        requestedTokens: List<String>,
         candidate: ContactPhoneCandidate,
-    ): Int? = scoreContactNameMatch(requestedKey, requestedTokens, candidate.displayName)
+    ): Int? = scoreContactNameMatch(requestedKey, candidate.displayName)
 
     private fun scoreFuzzyContactTokens(
         requestedTokens: List<String>,
@@ -2121,7 +2128,7 @@ class NativeIntentHandler @Inject constructor(
                     ?.let(::add)
             }.distinct()
             val rankedMatches = nameLookups.flatMap { lookupName ->
-                val lookupKey = normalizeContactLookupKey(lookupName)
+                val lookupKey = normalizeScoringKey(lookupName)
                 val lookupTokens = tokenizeContactLookupTerms(lookupName)
                 val exactMatches = queryContactEmailCandidates(
                     selection = lookupTokens.joinToString(" AND ") {
@@ -2144,7 +2151,6 @@ class NativeIntentHandler @Inject constructor(
                     .mapNotNull { candidate ->
                         scoreContactEmailCandidate(
                             requestedKey = lookupKey,
-                            requestedTokens = lookupTokens,
                             candidate = candidate,
                         )?.let { score -> candidate to score }
                     }
@@ -2187,56 +2193,47 @@ class NativeIntentHandler @Inject constructor(
 
     private fun scoreContactEmailCandidate(
         requestedKey: String,
-        requestedTokens: List<String>,
         candidate: ContactEmailCandidate,
-    ): Int? = scoreContactNameMatch(requestedKey, requestedTokens, candidate.displayName)
+    ): Int? = scoreContactNameMatch(requestedKey, candidate.displayName)
 
-    /** Ranks one contact display name against a lookup; null when it is not a match. Shared by all lookups. */
+    /**
+     * Ranks one contact display name against a lookup key; null when it is not a match. Shared by all lookups.
+     * [requestedKey] comes from [normalizeScoringKey]. Matches are whole words only (#2975).
+     */
     private fun scoreContactNameMatch(
         requestedKey: String,
-        requestedTokens: List<String>,
         displayName: String,
     ): Int? {
-        val candidateKey = normalizeContactLookupKey(displayName)
+        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        if (requestedTokens.isEmpty()) return null
+        val candidateKey = normalizeScoringKey(displayName)
         if (candidateKey.isBlank()) return null
         val candidateTokens = candidateKey.split(" ").filter { it.isNotBlank() }
         val requestedPhrase = requestedTokens.joinToString(" ")
         val fuzzyTokenScore = scoreFuzzyContactTokens(requestedTokens, candidateTokens)
-        // #2975: a request never matches inside a word. Each part must be a whole word of the name, or the
-        // start of one with 3+ letters; a 1-2 letter part must be exactly a word. Fuzzy works on whole words.
+        // #2975: a request never matches inside a word. A part of 1-2 letters must be exactly a word.
+        // A word start counts only for a one-word request. Several words match whole words or the joined start.
         return when {
-            candidateKey == requestedKey -> 500
+            candidateKey == requestedPhrase -> 500
             candidateKey.startsWith("$requestedPhrase ") -> 420
-            candidateTokens.any { it == requestedKey } -> 380
+            candidateTokens.any { it == requestedPhrase } -> 380
             requestedTokens.all { token -> candidateTokens.contains(token) } -> 320
-            wordStartTokensMatch(requestedTokens, candidateTokens) -> 260
+            singleWordStartMatch(requestedTokens, candidateTokens) -> 260
             compactWordStartMatch(requestedTokens, candidateTokens) -> 220
             fuzzyTokenScore != null -> fuzzyTokenScore
             else -> null
         }
     }
 
-    /**
-     * True when each requested part is a whole word of the name, or the start of one (3+ letters), with each
-     * name word used once and order ignored. "Nic" matches "Nicola"; "No" does not match "Norman".
-     */
-    private fun wordStartTokensMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
-        if (requestedTokens.isEmpty()) return false
-        fun assign(index: Int, used: Set<Int>): Boolean {
-            if (index == requestedTokens.size) return true
-            val token = requestedTokens[index]
-            return candidateTokens.indices.any { word ->
-                word !in used &&
-                    (candidateTokens[word] == token || (token.length >= 3 && candidateTokens[word].startsWith(token))) &&
-                    assign(index + 1, used + word)
-            }
-        }
-        return assign(0, emptySet())
+    /** One-word request that starts a name word, with 3+ letters: "Nic" for "Nicola". Never for several words. */
+    private fun singleWordStartMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
+        val token = requestedTokens.singleOrNull() ?: return false
+        return token.length >= 3 && candidateTokens.any { it.startsWith(token) }
     }
 
     /**
-     * Spacing-insensitive start of a name: "Annmarie" matches "Ann Marie Lee" when every part is 3+ letters and
-     * the joined request starts at the first letter of a name word. Parts of 1-2 letters never run together.
+     * Spacing-insensitive start: the request "Ann Marie" (joined "annmarie") matches the name "Annmarie Lee".
+     * The joined request must begin at a name word, and every part is 3+ letters.
      */
     private fun compactWordStartMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
         if (requestedTokens.size < 2 || requestedTokens.any { it.length < 3 }) return false
@@ -2245,6 +2242,16 @@ class NativeIntentHandler @Inject constructor(
             candidateTokens.subList(start, candidateTokens.size).joinToString("").startsWith(compact)
         }
     }
+
+    /**
+     * Lookup key used for scoring only. Accents and macrons are dropped first, so "Mārama" scores as "marama".
+     * The SQL terms still come from [tokenizeContactLookupTerms], which is unchanged (#2975).
+     */
+    private fun normalizeScoringKey(raw: String): String =
+        normalizeContactLookupKey(
+            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+                .filter { it.category != CharCategory.NON_SPACING_MARK },
+        )
 
     private fun selectPreferredEmailCandidate(candidates: List<ContactEmailCandidate>): ContactEmailCandidate? {
         val uniqueCandidates = candidates.distinctBy { "${it.contactId}:${it.emailAddress}" }
