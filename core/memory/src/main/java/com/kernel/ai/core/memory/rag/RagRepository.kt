@@ -135,9 +135,15 @@ class RagRepository @Inject constructor(
         excludeMessageIds: Set<String> = emptySet(),
         maxTokens: Int = ContextWindowManager.episodicBudget(4096),
     ): String = withContext(Dispatchers.IO) {
-        if (!ensureIndexCurrent()) return@withContext ""
+        if (!ensureIndexCurrent()) {
+            Log.d(TAG, ragTraceLine(0, 0, 0, 0, 0, emptyList()))
+            return@withContext ""
+        }
         val queryVector = embeddingEngine.embedQuery(query)
-        if (queryVector.isEmpty()) return@withContext ""
+        if (queryVector.isEmpty()) {
+            Log.d(TAG, ragTraceLine(0, 0, 0, 0, 0, emptyList()))
+            return@withContext ""
+        }
 
         val charsPerToken = 3
         // Reserve tokens for the framing header that wraps the entire RAG block.
@@ -240,19 +246,24 @@ class RagRepository @Inject constructor(
 
         // --- Episodic (message) Memories ---
         val episodicLines = mutableListOf<String>()
+        val injectedMessageIds = mutableListOf<String>()
+        var rawMessageHits = 0
+        var afterChatFilter = 0
         if (tableCreated) {
             runCatching {
                 val results = vectorStore.search(TABLE, queryVector, topK + excludeMessageIds.size)
+                rawMessageHits = results.size
                 Log.d(TAG, "Message vec search: ${results.size} raw results, distances=${results.map { "%.4f".format(it.distance) }}")
                 val candidates = results
                     .filter { it.distance <= MESSAGE_MAX_DISTANCE }
                     .map { it.rowId }
 
                 if (candidates.isNotEmpty()) {
-                    val filteredEntities = embeddingDao.getByRowIdsForConversation(candidates, conversationId)
+                    val chatFiltered = embeddingDao.getByRowIdsForConversation(candidates, conversationId)
                         .filter { it.messageId !in excludeMessageIds }
                         .sortedBy { candidates.indexOf(it.rowId) }
-                        .take(topK)
+                    afterChatFilter = chatFiltered.size
+                    val filteredEntities = chatFiltered.take(topK)
 
                     val fetchedMsgIds = filteredEntities.map { it.messageId }
                     val fetchedMsgMap = messageDao.getByIds(fetchedMsgIds).associateBy { it.id }
@@ -269,11 +280,25 @@ class RagRepository @Inject constructor(
                         val cost = (line.length + 1 + charsPerToken - 1) / charsPerToken
                         if (episodicBudget - cost < 0) break
                         episodicLines.add(line)
+                        injectedMessageIds.add(msg.id)
                         episodicBudget -= cost
                     }
                 }
             }.onFailure { Log.w(TAG, "Episodic retrieval failed: ${it.message}") }
         }
+
+        // Counts and message ids only, one line per retrieval (#2878). Same level as turn_context. No content.
+        Log.d(
+            TAG,
+            ragTraceLine(
+                core = coreMemoryLines.size,
+                distilled = distilledMemoryLines.size,
+                messages = episodicLines.size,
+                rawMessageHits = rawMessageHits,
+                afterChatFilter = afterChatFilter,
+                injectedMessageIds = injectedMessageIds,
+            ),
+        )
 
         if (coreMemoryLines.isEmpty() && distilledMemoryLines.isEmpty() && episodicLines.isEmpty()) return@withContext ""
 
@@ -525,3 +550,18 @@ class RagRepository @Inject constructor(
         }
     }
 }
+
+/**
+ * The RAG trace line for one retrieval: how many lines were injected per tier, the raw message hits, the hits left
+ * after the this-chat filter, and the ids of the injected messages. Never carries message or memory content (#2878).
+ */
+internal fun ragTraceLine(
+    core: Int,
+    distilled: Int,
+    messages: Int,
+    rawMessageHits: Int,
+    afterChatFilter: Int,
+    injectedMessageIds: List<String>,
+): String =
+    "rag_trace core=$core distilled=$distilled messages=$messages raw_message_hits=$rawMessageHits " +
+        "after_chat_filter=$afterChatFilter injected_message_ids=${injectedMessageIds.ifEmpty { listOf("none") }.joinToString(",")}"
