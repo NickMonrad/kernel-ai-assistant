@@ -152,14 +152,11 @@ class Fact:
     fixed_probe_turn: Optional[int] = None  # only the two old facts have one
 
 
-PLANT_TURNS = (4, 6, 9, 14, 20, 27)
+PLANT_TURNS = (4, 6, 9, 14, 20, 23)
 # The two old facts keep fixed probe turns. The other four are asked on the first free turn after they leave the window.
 FIXED_PROBE_TURNS = {"bench_rig": 32, "shed_gate": 40}
 PLANNED_PROBES = 6
 PLANNED_TURNS = 40
-# A replay selection with one of these reasons does not change what the chat's window holds. titleGeneration replays
-# two turns for the title; fullPromptInstall replays none (run 2 logs). Any other replay reason is a window change.
-ONE_SHOT_REPLAY_REASONS = ("titleGeneration", "fullPromptInstall")
 
 WORD_POOL = ("Larkspur", "Thistle", "Marrow", "Kestrel", "Fennel", "Ambergate", "Quillon", "Saltmarsh",
              "Haverly", "Corvin", "Mirelle", "Bramble", "Tallow", "Juniper", "Oriel")
@@ -200,7 +197,7 @@ def build_facts(seed):
         Fact("workshop_lead", 20,
              f"The volunteer who runs the Thursday workshop is {lead}. They have done it for four years now.",
              "Tell me who runs the Thursday workshop.", lead),
-        Fact("depot_cabinet", 27,
+        Fact("depot_cabinet", 23,
              f"The spare key cabinet at the depot uses the code {cabinet}. The handover is next month.",
              "Tell me the code for the spare key cabinet at the depot.", cabinet),
     )
@@ -398,8 +395,7 @@ def parse_turn_log(log):
         "memory_saves", "tool_calls", "generation_logged", "hidden_thinking_chars", "hidden_decode_tokens_est",
         "rebuild_reason", "battery_temp_c",
     )}
-    # Window-changing replays only: a one-shot title replay in the same turn must not move the window.
-    replays = [m for m in REPLAY_ALL.finditer(log) if m.group(1) not in ONE_SHOT_REPLAY_REASONS]
+    replays = list(REPLAY_ALL.finditer(log))  # every full rebuild moves the window
     if replays:
         last = replays[-1]
         fields["replay_reason"] = last.group(1)
@@ -490,6 +486,7 @@ def ui_nodes(xml_text):
             "cls": n.get("class", ""),
             "clickable": n.get("clickable", "false") == "true",
             "center": ((nums[0] + nums[2]) // 2, (nums[1] + nums[3]) // 2) if len(nums) == 4 else None,
+            "box": tuple(nums) if len(nums) == 4 else None,
             "top": top,
             "bottom": bottom,
         })
@@ -497,14 +494,19 @@ def ui_nodes(xml_text):
 
 
 def send_button_center(nodes):
-    """Centre of the Send button only: a node whose whole text or description is "Send". None when absent.
+    """Centre of the Send button: a node whose text or description is exactly "Send", inside the composer's bounds.
 
-    "Resend" and "Sending" are not the Send button; a node that is not clickable and not a Button is not one either.
+    On the app's screens the Send node is an android.view.View with clickable=false inside an unlabelled clickable
+    parent, so its class and clickable flag say nothing. A chat bubble that says "Send" sits above the composer and is
+    ignored. None when there is no composer or no Send node in it.
     """
+    composers = [n["box"] for n in nodes if n["cls"] == "android.widget.EditText" and n["box"]]
     for n in nodes:
-        label = (n["text"] or n["desc"]).strip().lower()
-        if label == "send" and (n["clickable"] or "Button" in n["cls"]) and n["center"]:
-            return n["center"]
+        if (n["text"] == "Send" or n["desc"] == "Send") and n["center"]:
+            x, y = n["center"]
+            for left, top, right, bottom in composers:
+                if left <= x <= right and top <= y <= bottom:
+                    return n["center"]
     return None
 
 
@@ -563,6 +565,8 @@ def assistant_reply(nodes, sent_text):
         text = n["text"]
         if not text or _norm(text) in CHROME_TEXTS or _norm(text) == "thinking":
             continue
+        if _norm(text).startswith("updating knowledge base"):
+            continue  # a status line the app shows while it updates memory, not a reply
         parts.append(text)
     return " ".join(parts)
 
@@ -720,14 +724,22 @@ def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PL
         if r.get("generation_logged") == "False":
             bad(turn, "no generation logged")
     chat_checked = 0
-    for prev, cur in zip(rows, rows[1:]):
-        before = _int_or_none(prev.get("native_tokens"))
-        opening = _int_or_none(cur.get("opening_native_tokens"))
-        if before is None or opening is None:
-            continue  # not logged for this pair (old CSVs have no opening column)
-        chat_checked += 1
-        if opening != before:
-            bad(cur.get("turn"), f"opening native_tokens {opening} differs from the previous end count {before} (chat changed?)")
+    # Old CSVs have no opening column at all: the check cannot run on them. Otherwise every turn after the first must
+    # open with a number that equals the previous turn's end count. A new or reopened chat opens with "none", so it fails.
+    if any("opening_native_tokens" in r for r in rows):
+        for prev, cur in zip(rows, rows[1:]):
+            turn = cur.get("turn")
+            before = _int_or_none(prev.get("native_tokens"))
+            opening = _int_or_none(cur.get("opening_native_tokens"))
+            if opening is None:
+                bad(turn, "no opening native_tokens (new or reopened chat, or line missing)")
+                continue
+            if before is None:
+                bad(turn, "previous turn has no end native_tokens, so the chat cannot be checked")
+                continue
+            chat_checked += 1
+            if opening != before:
+                bad(turn, f"opening native_tokens {opening} differs from the previous end count {before} (chat changed?)")
 
     answered = len(probes) - len(no_reply)
     focus_lost = any(x["why"] == "focus left Jandal" for x in invalid)

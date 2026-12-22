@@ -103,6 +103,9 @@ def clean_rows(seed=SEED, total=40, resets=None):
         elif row["kind"] in ("filler", "fact"):
             row["reply"] = "Noted."
         rows.append(row)
+    for i, row in enumerate(rows):  # end count per turn; each opening equals the previous end count
+        row["native_tokens"] = str(3000 + 10 * i)
+        row["opening_native_tokens"] = "" if i == 0 else str(3000 + 10 * (i - 1))
     return rows
 
 
@@ -121,7 +124,7 @@ COMPOSER = node("", cls="android.widget.EditText", top=2000, bottom=2100)
 class FactLayoutTest(unittest.TestCase):
     def test_plant_turns_and_old_facts_on_fixed_probe_turns(self) -> None:
         facts = driver.build_facts(SEED)
-        self.assertEqual(sorted(f.plant_turn for f in facts), [4, 6, 9, 14, 20, 27])
+        self.assertEqual(sorted(f.plant_turn for f in facts), [4, 6, 9, 14, 20, 23])
         self.assertEqual(fact("bench_rig").fixed_probe_turn, 32)
         self.assertEqual(fact("shed_gate").fixed_probe_turn, 40)
         for key in ("dry_run", "cold_room", "workshop_lead", "depot_cabinet"):
@@ -168,7 +171,7 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(probes["dry_run"], (21, 12, "dropped"))
         self.assertEqual(probes["cold_room"], (26, 12, "dropped"))
         self.assertEqual(probes["workshop_lead"], (30, 10, "dropped"))
-        self.assertEqual(probes["depot_cabinet"], (39, 12, "forced"))  # still in the window at the last turn
+        self.assertEqual(probes["depot_cabinet"], (35, 12, "dropped"))
         self.assertEqual(probes["bench_rig"], (32, 28, "fixed"))
         self.assertEqual(probes["shed_gate"], (40, 34, "fixed"))
         self.assertEqual(len(probes), 6)
@@ -176,8 +179,16 @@ class SchedulerTest(unittest.TestCase):
     def test_s21_resets_pin_the_simulated_gaps(self) -> None:
         rows = simulate(RUN2_S21_RESETS)
         gaps = {r["fact"]: int(r["probe_gap"]) for r in rows if r["kind"] == "probe"}
-        self.assertEqual(gaps, {"dry_run": 16, "cold_room": 12, "workshop_lead": 11, "depot_cabinet": 12,
+        self.assertEqual(gaps, {"dry_run": 16, "cold_room": 12, "workshop_lead": 11, "depot_cabinet": 14,
                                 "bench_rig": 28, "shed_gate": 34})
+
+    def test_useful_facts_on_run_two_resets_are_three_on_s21_and_four_on_s23u(self) -> None:
+        # Useful = asked after it left the window (dropped) and 8 to 15 turns after planting.
+        def useful(resets):
+            return sorted(r["fact"] for r in simulate(resets)
+                          if r["kind"] == "probe" and r["probe_reason"] == "dropped" and 8 <= int(r["probe_gap"]) <= 15)
+        self.assertEqual(useful(RUN2_S21_RESETS), ["cold_room", "depot_cabinet", "workshop_lead"])
+        self.assertEqual(useful(RUN2_S23U_RESETS), ["cold_room", "depot_cabinet", "dry_run", "workshop_lead"])
 
     def test_facts_still_in_the_window_are_asked_when_the_turns_run_out(self) -> None:
         rows = simulate({})  # no resets: nothing ever leaves the window, so the four adaptive facts are forced
@@ -191,7 +202,7 @@ class SchedulerTest(unittest.TestCase):
     def test_two_due_together_the_older_plant_goes_first(self) -> None:
         facts = driver.build_facts(SEED)
         sched = driver.Scheduler(facts)
-        # Window starts after turn 27: dry_run (9), cold_room (14) and workshop_lead (20) are all out.
+        # Window starts after turn 27: dry_run (9), cold_room (14), workshop_lead (20) and depot_cabinet (23) are all out.
         kind, key, reason = sched.decide(30, 28)
         self.assertEqual((kind, key, reason), ("probe", "dry_run", "dropped"))
         sched.asked["dry_run"] = 30
@@ -280,11 +291,11 @@ class ParseTurnLogTest(unittest.TestCase):
         self.assertFalse(f["overflow"])
         self.assertEqual(f["rag_status"], "not_run")
 
-    def test_one_shot_title_replay_does_not_count_as_a_window_change(self) -> None:
-        log = "I/KernelAI(1): history_replay_selection reason=titleGeneration mode=RARE tier=FULL budget=3127 kept=2 dropped=0"
-        f = driver.parse_turn_log(log)
-        self.assertIsNone(f["replay_reason"])
-        self.assertIsNone(f["replay_kept"])
+    def test_title_and_full_prompt_replays_are_window_changes_like_any_other(self) -> None:
+        for reason, kept in (("titleGeneration", 2), ("fullPromptInstall", 0)):
+            log = f"I/KernelAI(1): history_replay_selection reason={reason} mode=RARE tier=FULL budget=3127 kept={kept} dropped=0"
+            f = driver.parse_turn_log(log)
+            self.assertEqual((f["replay_reason"], f["replay_kept"]), (reason, kept))
 
     def test_a_window_replay_in_the_same_turn_as_a_title_replay_is_kept(self) -> None:
         log = "\n".join([
@@ -422,14 +433,50 @@ class ReaderTest(unittest.TestCase):
         xml2 = ui_xml(node(self.PROBE, top=400, bottom=440), node("It was Larkspur Seven.", top=500, bottom=540))
         self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml2), self.PROBE), "")
 
-    def test_send_button_is_matched_exactly(self) -> None:
-        xml = ui_xml(node("Resend", cls="android.widget.Button", top=10, bottom=40, clickable="true"),
-                     node("Sending\u2026", cls="android.widget.Button", top=50, bottom=80, clickable="true"),
-                     node("Send", cls="android.widget.Button", top=1900, bottom=1990, clickable="true"))
-        self.assertEqual(driver.send_button_center(driver.ui_nodes(xml)), (540, 1945))
+    def test_send_button_has_the_real_structure_inside_the_composer(self) -> None:
+        # As on the phone: the composer EditText, then the Send node as a non-clickable View with content-desc "Send"
+        # (its clickable parent has no label). Its bounds are the real ones from a saved dump.
+        composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
+        composer = composer.replace('bounds="[0,2048][1080,2226]"', 'bounds="[66,2048][1014,2226]"')
+        send = ('<node index="0" text="" resource-id="" class="android.view.View" package="ai.jandal.assistant.debug" '
+                'content-desc="Send" checkable="false" clickable="false" bounds="[876,2101][948,2173]"/>')
+        xml = ui_xml(composer, send)
+        self.assertEqual(driver.send_button_center(driver.ui_nodes(xml)), (912, 2137))
 
-    def test_no_send_button_gives_none(self) -> None:
-        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(node("Resend", clickable="true")))))
+    def test_a_chat_bubble_saying_send_is_ignored(self) -> None:
+        bubble = node("Send", cls="android.widget.TextView", top=500, bottom=540)
+        composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
+        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(bubble, composer))))
+        send = node("Send", cls="android.view.View", top=2101, bottom=2173)
+        self.assertEqual(driver.send_button_center(driver.ui_nodes(ui_xml(bubble, composer, send))), (540, 2137))
+
+    def test_resend_and_sending_are_not_send(self) -> None:
+        composer = node("", cls="android.widget.EditText", top=2048, bottom=2226)
+        xml = ui_xml(composer, node("Resend", cls="android.widget.Button", top=2101, bottom=2173, clickable="true"),
+                     node("Sending\u2026", cls="android.widget.Button", top=2101, bottom=2173, clickable="true"))
+        self.assertIsNone(driver.send_button_center(driver.ui_nodes(xml)))
+
+    def test_no_composer_means_no_send_button(self) -> None:
+        self.assertIsNone(driver.send_button_center(driver.ui_nodes(ui_xml(node("Send", top=2101, bottom=2173)))))
+
+    def test_send_button_is_found_on_every_saved_composer_screen(self) -> None:
+        # Every saved dump in the 2392 quality evidence with a Send node must yield its centre. Skipped when absent.
+        root = Path(__file__).resolve().parents[2] / "docs" / "evidence" / "2392-levers" / "quality"
+        if not root.is_dir():
+            self.skipTest("saved screens not in this checkout")
+        with_send = 0
+        for path in sorted(root.rglob("*.ui.xml")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if 'content-desc="Send"' not in text:
+                continue
+            with_send += 1
+            self.assertIsNotNone(driver.send_button_center(driver.ui_nodes(text)), str(path))
+        self.assertEqual(with_send, 481)
+
+    def test_updating_knowledge_base_is_not_the_reply(self) -> None:
+        xml = ui_xml(node(self.PROBE, top=400, bottom=440), node("Updating knowledge base\u2026", top=450, bottom=480),
+                     node("It was Larkspur Seven.", top=500, bottom=540), COMPOSER)
+        self.assertEqual(driver.assistant_reply(driver.ui_nodes(xml), self.PROBE), "It was Larkspur Seven.")
 
     def test_unparseable_ui_gives_no_nodes(self) -> None:
         self.assertEqual(driver.ui_nodes("<hierarchy"), [])
@@ -501,14 +548,13 @@ class SummariseRunTest(unittest.TestCase):
         self.assertEqual(scored(rows)["missed"], ["shed_gate"])
 
     def test_probe_gaps_and_the_in_out_split_on_the_s23u_resets(self) -> None:
-        # Five probes are asked after their fact has left the window; the depot fact is still in it at turn 39.
         s = scored(clean_rows(resets=RUN2_S23U_RESETS))
         self.assertEqual(s["probe_gap_turns"]["dry_run"], 12)
         self.assertEqual(s["probe_gap_turns"]["shed_gate"], 34)
         self.assertEqual(sorted(s["asked_8_to_15_turns_after_planting_and_dropped"]),
-                         ["cold_room", "dry_run", "workshop_lead"])  # gaps 12, 12, 10
-        self.assertEqual(s["score_out_of_window"], "5/5")
-        self.assertEqual(s["score_in_window"], "1/1")  # the depot fact, forced at turn 39, is still in the window
+                         ["cold_room", "depot_cabinet", "dry_run", "workshop_lead"])  # gaps 12, 12, 12, 10
+        self.assertEqual(s["score_out_of_window"], "6/6")
+        self.assertEqual(s["score_in_window"], "0/0")
 
     def test_unread_filler_and_fact_replies_are_counted(self) -> None:
         rows = clean_rows()
@@ -555,24 +601,38 @@ class SummariseRunTest(unittest.TestCase):
 
     def test_opening_count_must_equal_the_previous_end_count(self) -> None:
         rows = clean_rows()
-        rows[4]["native_tokens"] = "3000"
-        rows[5]["opening_native_tokens"] = "3000"
         self.assertTrue(scored(rows)["valid"])
-        rows[5]["opening_native_tokens"] = "2999"  # one token off: invalid, no tolerance
+        self.assertEqual(scored(rows)["chat_boundaries_checked"], 39)
+        rows[5]["opening_native_tokens"] = str(int(rows[4]["native_tokens"]) - 1)  # one token off: invalid, no tolerance
         s = scored(rows)
         self.assertFalse(s["valid"])
         self.assertTrue(any("differs" in x["why"] for x in s["invalid"]))
+
+    def test_a_chat_switch_at_turn_25_is_invalid_by_count_or_by_none(self) -> None:
+        for opening in ("none", "", "1200"):
+            rows = clean_rows()
+            rows[24]["opening_native_tokens"] = opening  # turn 25
+            s = scored(rows)
+            self.assertFalse(s["valid"], opening)
+            self.assertEqual([x["turn"] for x in s["invalid"]], ["25"], opening)
+
+    def test_none_opening_after_turn_one_is_invalid_even_when_nothing_else_is_checked(self) -> None:
+        rows = clean_rows()
+        rows[1]["opening_native_tokens"] = "none"  # turn 2
+        self.assertFalse(scored(rows)["valid"])
 
     def test_a_small_fall_is_not_tolerated_any_more(self) -> None:
         rows = clean_rows()
         rows[1]["native_tokens"], rows[2]["opening_native_tokens"] = "3503", "3298"
         self.assertFalse(scored(rows)["valid"])
 
-    def test_missing_opening_count_is_not_checked(self) -> None:
+    def test_old_csvs_without_the_opening_column_skip_the_check(self) -> None:
         rows = clean_rows()
+        for r in rows:
+            r.pop("opening_native_tokens", None)
         s = scored(rows)
         self.assertEqual(s["chat_boundaries_checked"], 0)
-        self.assertTrue(s["valid"])
+        self.assertTrue(s["valid"], s["invalid"])
 
     def test_focus_lost_is_incomplete_and_invalid(self) -> None:
         rows = [r for r in clean_rows() if int(r["turn"]) <= 20]
