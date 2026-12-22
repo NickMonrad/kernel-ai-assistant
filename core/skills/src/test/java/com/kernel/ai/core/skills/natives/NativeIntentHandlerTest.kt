@@ -750,6 +750,24 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `make_call My wife with no saved nickname gives the relationship help and never dials`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+
+        val result = handleIntent("make_call", mapOf("contact" to "My wife"))
+
+        val failure = result as SkillResult.Failure
+        assertEquals("I don't know who your wife is yet. Add them in Tools, People and Contacts.", failure.error)
+        assertEquals("Unresolved contact: make_call", failure.technicalDetail)
+        assertEquals(ContactLookupRecovery.PEOPLE_DESTINATION, failure.actions.first().deepLink.destination)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
     fun `make_call unresolved contact returns recovery actions and never dials`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
@@ -834,7 +852,7 @@ class NativeIntentHandlerTest {
             phoneNumber = "021111222",
         )
 
-        for (name in listOf("my wife", "wife")) {
+        for (name in listOf("my wife", "My wife", "wife")) {
             val sms = handleIntent("send_sms", mapOf("contact" to name, "message" to "hi"))
             assertInstanceOf(SkillResult.Success::class.java, sms, "send_sms $name")
 
@@ -842,7 +860,7 @@ class NativeIntentHandlerTest {
             assertInstanceOf(SkillResult.Success::class.java, call, "make_call $name")
         }
 
-        verify(exactly = 4) { context.startActivity(any()) }
+        verify(exactly = 6) { context.startActivity(any()) }
         verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
     }
 
