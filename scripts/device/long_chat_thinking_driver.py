@@ -952,6 +952,78 @@ def read_db_snapshot(serial):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# Database preflight (#2878). A run starts only on a clean database: no chats, episodic rows or core memories left by an
+# earlier run. A crowded run (--allow-seeded-chats) may keep only the seeder's chats (ids starting "debugseed-") and the
+# episodic rows that belong to them. Vectors are not checked; start_state.json says so.
+SEED_ID_PREFIX = "debugseed-"
+
+
+def pull_db_copy(serial, tmp):
+    """Stops Jandal, then copies kernel_db and its -wal/-shm through run-as into tmp. Refuses when a listed file is
+    missing from the copy or its size differs, so a stale or partial copy is never read."""
+    adb(serial, "shell", "am", "force-stop", PACKAGE)
+    listing = adb(serial, "shell", "run-as", PACKAGE, "ls", "-l", "databases")
+    sizes = {}
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[-1].startswith("kernel_db"):
+            sizes[parts[-1]] = int(parts[4]) if parts[4].isdigit() else None
+    if "kernel_db" not in sizes:
+        raise SystemExit("database copy: kernel_db is not on the phone (no data yet, or run-as failed); not starting")
+    for name, size in sizes.items():
+        res = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PACKAGE, "cat", f"databases/{name}"],
+                             capture_output=True, timeout=120)
+        if res.returncode != 0:
+            raise SystemExit(f"database copy: could not read {name} through run-as; not starting")
+        if size is not None and len(res.stdout) != size:
+            raise SystemExit(f"database copy: {name} copied {len(res.stdout)} bytes, listed {size}; not starting")
+        with open(os.path.join(tmp, name), "wb") as fh:
+            fh.write(res.stdout)
+    return os.path.join(tmp, "kernel_db")
+
+
+def guard_rows(db_file, allow_seeded):
+    """Returns the rows that block a start: (reason, count) pairs. Counts only, no chat text."""
+    import sqlite3
+
+    try:
+        con = sqlite3.connect(db_file)
+        try:
+            chats = [r[0] for r in con.execute("SELECT id FROM conversations")]
+            messages = con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+            episodic = [r[0] for r in con.execute("SELECT conversationId FROM episodic_memories")]
+            core = con.execute("SELECT COUNT(*) FROM core_memories").fetchone()[0]
+            con.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()  # fails on a file that is not a database
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        raise SystemExit(f"database copy unreadable ({e}); not starting")
+    seeded = {c for c in chats if c.startswith(SEED_ID_PREFIX)}
+    if allow_seeded:
+        blocked = [("chats not from the seeder", sum(1 for c in chats if c not in seeded)),
+                   ("episodic rows not from the seeder", sum(1 for c in episodic if c not in seeded))]
+    else:
+        blocked = [("chats", len(chats)), ("episodic rows", len(episodic))]
+    blocked.append(("core memories", core))
+    return [(name, n) for name, n in blocked if n], {"messages": messages, "chats": len(chats), "seeded_chats": len(seeded)}
+
+
+def db_preflight(serial, allow_seeded):
+    """Refuses to start on a database with leftovers. Returns the start-state fields that record the check."""
+    import shutil
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="jandal-preflight-")
+    try:
+        blocked, info = guard_rows(pull_db_copy(serial, tmp), allow_seeded)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if blocked:
+        raise SystemExit("preflight: database not clean (" + ", ".join(f"{n} {name}" for name, n in blocked)
+                         + "); not starting. Clear the test chats and memories, then rerun.")
+    return dict(info, override_allow_seeded_chats=bool(allow_seeded), vectors_checked=False)
+
+
 def rag_joins(rows, messages, facts):
     """Per probe: was the fact's own message injected by RAG since the last window reset, and was an echo of its value.
 
@@ -1032,6 +1104,7 @@ def read_csv_rows(path):
 def run_recall(args, serial):
     if args.start_turn == 1 and os.path.exists(args.csv):
         raise SystemExit(f"start turn 1: {args.csv} already exists; not starting (use a new --csv path)")
+    preflight = db_preflight(serial, args.allow_seeded_chats) if args.start_turn == 1 else None
     seed = args.run_seed if args.run_seed is not None else int(time.time())
     facts = build_facts(seed)
     fact_map = {f.key: f for f in facts}
@@ -1058,6 +1131,7 @@ def run_recall(args, serial):
     if args.start_turn == 1:
         start_state = read_db_snapshot(serial)
         start_state.pop("messages", None)
+        start_state.update(preflight)
         with open(start_path, "w", encoding="utf8") as fh:
             json.dump(start_state, fh, indent=2)
     else:
@@ -1166,6 +1240,8 @@ def main():
     ap.add_argument("--start-turn", type=int, default=1, help="recall mode: first turn of this chunk (>1 types into the open chat)")
     ap.add_argument("--end-turn", type=int, default=None, help="recall mode: last turn of this chunk")
     ap.add_argument("--total-turns", type=int, default=40)
+    ap.add_argument("--allow-seeded-chats", action="store_true",
+                    help="recall mode: the preflight ignores the seeded 'Seed ...' chats (crowded runs only)")
     ap.add_argument("--run-seed", type=int, default=None, help="recall mode: seed for the fact values (default: time)")
     ap.add_argument("--no-generation-after", type=int, default=200, help="recall mode: stop a turn with no generation log after this many s")
     ap.add_argument("--digits", type=int, default=2050)
