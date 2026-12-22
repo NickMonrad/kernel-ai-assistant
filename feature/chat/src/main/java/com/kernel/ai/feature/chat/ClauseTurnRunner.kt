@@ -17,6 +17,8 @@ sealed interface ClauseOutcome {
         val spoken: String?,
         val requestJson: String,
         val presentation: ToolPresentation?,
+        /** The values a store intent stored (#2956 H1); null for other intents. */
+        val saved: String? = null,
     ) : ClauseOutcome
 
     /**
@@ -154,13 +156,17 @@ class ClauseTurnRunner {
                 handOffNote = said.takeIf { it.isNotEmpty() }?.joinToString(" "),
             )
         }
-        if (stop is ClauseOutcome.NeedsCapability) {
-            // #2956: the permission card stops the clauses that need it, but the rest that goes to the model still answers.
-            val notRun = list.indices.filter { it !in handIndexes && it > stopAt }.map { list[it].text }
-            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, handOffFor(handIndexes))
+        if (stop != null && stop !is ClauseOutcome.Held) {
+            // #2956 H2: a permission card, a missing detail or an app launch stops the commands, but the clauses AFTER the stop that
+            // go to the model still answer (a help call is never left unanswered). The clauses before the stop keep their
+            // earlier rule: they are named as not run. The commands after the stop are named as not run too.
+            val later = list.indices.filter { it > stopAt }
+            val laterHand = later.filter { list[it].result is FallThrough || list[it].result is RouteResult.ClassifierMatch }
+            val notRun = list.indices.filter { it in handIndexes || (it > stopAt && it !in laterHand) }.map { list[it].text }
+            return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, handOffFor(laterHand))
         }
         if (stop != null) {
-            // Nothing reaches the model after a stop, so the clauses that were to go there are named as not run too.
+            // Nothing reaches the model after a hold, so the clauses that were to go there are named as not run too.
             val notRun = list.indices.filter { it in handIndexes || it > stopAt }.map { list[it].text }
             return ClauseReport(ran, ranIntents, failedIntents, stop, notRun, null)
         }

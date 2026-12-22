@@ -749,13 +749,17 @@ internal fun nonToolTurnInstruction(): String =
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
  */
-internal fun looksLikeToolConfirmation(response: String, saveRanThisTurn: Boolean = false): Boolean {
+internal fun looksLikeToolConfirmation(response: String, ranKinds: Set<String> = emptySet()): Boolean {
     val lower = response.lowercase()
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
         "memory saved", "noted that", "i'll remember", "i've noted",
         "added to your", "added that to", "added it to",
         "i've added", "i have added", "item added",
+        "i've called", "i have called", "i called", "i'm calling", "i am calling", "calling 111", "called 111",
+        "called an ambulance", "i've rung", "i've phoned", "ambulance is on", "ambulance is coming", "ambulance has been",
+        "ambulance on the way", "i've texted", "i have texted", "i've sent a text", "i've sent a message", "i've messaged",
+        "i have messaged", "text sent", "message sent",
         "created your", "i've created", "list created", "created a new",
         "set an alarm", "alarm set", "timer set", "i've set",
         "turned on", "turned off", "toggled",
@@ -772,22 +776,45 @@ internal fun looksLikeToolConfirmation(response: String, saveRanThisTurn: Boolea
         "the light's on", "the light's off", "lights are on", "lights are off",
         "torch is on", "torch is off", "flashlight is on", "flashlight is off",
         "i've lit", "i have lit",
-        "done!", "all done", "got it, i've", "sure thing",
     )
     // #2956: a save that really ran this turn makes its own save claim true. Every other claim is still checked.
-    return actionPhrases.any { phrase -> lower.contains(phrase) && !(saveRanThisTurn && phrase in SAVE_CLAIM_PHRASES) }
+    // An opener is a claim only when "I've" + a verb follows it ("Got it, I've updated your settings."). "Done! Stay still…" is not.
+    val openerClaim = OPENER_CLAIM_RE.containsMatchIn(lower) && !("save" in ranKinds && OPENER_SAVE_RE.containsMatchIn(lower))
+    return openerClaim || actionPhrases.any { phrase -> lower.contains(phrase) && !claimKindRan(phrase, ranKinds) }
 }
 
 /**
- * The claims that a save is done (#2956): a memory or a to-do. A save that really stored this turn makes them true, so
- * they are not checked. Openers like "Got it, I've saved" and "Done!" are in it too, so they do not wipe the help reply.
+ * The claims of each kind of action (#2956 H6). A claim is shown only when its kind ran this turn: a save claim needs a save,
+ * a list claim a list or reminder save, a call claim a call, a text claim a text. Openers ("Got it, …", "Done!") are not
+ * claims of their own: the verb after them is.
  */
 private val SAVE_CLAIM_PHRASES = setOf(
     "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
     "memory saved", "noted that", "i'll remember", "i've noted",
-    "got it, i've", "done!", "all done", "sure thing",
-    "added to your", "added that to", "added it to", "i've added", "i have added", "item added",
 )
+private val LIST_CLAIM_PHRASES = setOf("added to your", "added that to", "added it to", "i've added", "i have added", "item added")
+private val CALL_CLAIM_PHRASES = setOf(
+    "i've called", "i have called", "i called", "i'm calling", "i am calling", "calling 111", "called 111",
+    "called an ambulance", "i've rung", "i've phoned", "ambulance is on", "ambulance is coming", "ambulance has been",
+    "ambulance on the way",
+)
+private val TEXT_CLAIM_PHRASES = setOf(
+    "i've texted", "i have texted", "i've sent a text", "i've sent a message", "i've messaged", "i have messaged",
+    "text sent", "message sent",
+)
+
+/** An opener that claims an action: "Got it, I've updated…". A bare "Done!" or "Sure thing" is not a claim (#2956 H6). */
+private val OPENER_CLAIM_RE = Regex("""(?:got it|done|all done|sure thing)[,!.]?\s+i(?:['\u2019]ve|\s+have)\s+(?!saved\b|noted\b|remembered\b)[a-z]""")
+private val OPENER_SAVE_RE = Regex("""(?:got it|done|all done|sure thing)[,!.]?\s+(?:i['\u2019]ve\s+|i\s+have\s+)?(?:saved|noted|remembered)\b""")
+
+/** Whether the action kind a claim phrase belongs to ran this turn (#2956 H6). */
+private fun claimKindRan(phrase: String, ranKinds: Set<String>): Boolean = when (phrase) {
+    in SAVE_CLAIM_PHRASES -> "save" in ranKinds
+    in LIST_CLAIM_PHRASES -> "list" in ranKinds
+    in CALL_CLAIM_PHRASES -> "call" in ranKinds
+    in TEXT_CLAIM_PHRASES -> "text" in ranKinds
+    else -> false
+}
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
@@ -926,7 +953,7 @@ private val QUOTED_TEXT = Regex("[\"“”]")
 internal fun unexecutedDataChange(
     response: String,
     userAskedForDataChange: Boolean,
-    saveRanThisTurn: Boolean = false,
+    ranKinds: Set<String> = emptySet(),
 ): UnexecutedDataChange? {
     if (!userAskedForDataChange) return null
     val text = response.lowercase().replace('’', '\'')
@@ -938,7 +965,8 @@ internal fun unexecutedDataChange(
         if (QUOTED_TEXT.containsMatchIn(chunk)) continue
         // #2956: a save that really ran this turn makes a save claim true; the other kinds are still checked.
         UNEXECUTED_CHANGE_CLAIMS.firstOrNull { (kind, pattern) ->
-            !(saveRanThisTurn && (kind == UnexecutedDataChange.SAVE || kind == UnexecutedDataChange.ADD)) && pattern.containsMatchIn(chunk)
+            !((kind == UnexecutedDataChange.SAVE && "save" in ranKinds) || (kind == UnexecutedDataChange.ADD && "list" in ranKinds)) &&
+                pattern.containsMatchIn(chunk)
         }?.let { return it.first }
     }
     // A readback ("X is on your shopping list") is a claim only when the reply does not ask or offer anything, and says done or now.
@@ -958,10 +986,10 @@ internal fun replyWithoutUnexecutedChange(
     response: String,
     userAskedForDataChange: Boolean,
     toolRanThisTurn: Boolean,
-    saveRanThisTurn: Boolean = false,
+    ranKinds: Set<String> = emptySet(),
 ): String {
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response, userAskedForDataChange, saveRanThisTurn)?.honestReply ?: response
+    return unexecutedDataChange(response, userAskedForDataChange, ranKinds)?.honestReply ?: response
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */

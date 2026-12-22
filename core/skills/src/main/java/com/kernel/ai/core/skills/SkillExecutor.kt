@@ -29,6 +29,10 @@ class SkillExecutor @Inject constructor(
             gate.refusalForSkill(call.skillName, intentName)?.let { refusal ->
                 return SkillResult.Failure(call.skillName, refusal)
             }
+            // #2956 H1, legacy text path: a save of a fact this turn already stored is answered, not stored again.
+            if (call.skillName == "save_memory" && gate.isRepeat("save_memory", call.arguments["content"].orEmpty())) {
+                return SkillResult.Success(FramedTurnGate.ALREADY_SAVED)
+            }
         }
 
         val missingParams = skill.schema.required.filter { it !in call.arguments }
@@ -40,7 +44,11 @@ class SkillExecutor @Inject constructor(
         }
 
         return try {
-            SkillOutcomeEvents.execute(skill, call)
+            SkillOutcomeEvents.execute(skill, call).also { outcome ->
+                if (outcome is SkillResult.Success && framedTurn != null && call.skillName == "save_memory") {
+                    framedTurn.recordSave("save_memory", call.arguments["content"].orEmpty())
+                }
+            }
         } catch (e: Exception) {
             SkillResult.Failure(call.skillName, e.message ?: "Unknown error")
         }

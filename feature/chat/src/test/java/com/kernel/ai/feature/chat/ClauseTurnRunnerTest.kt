@@ -284,4 +284,30 @@ class ClauseTurnRunnerTest {
         }
         assertTrue(caught is kotlinx.coroutines.CancellationException)
     }
+
+    /** #2956 H2: after a permission card, a missing detail or an app launch, a help call still reaches the model. */
+    @Test
+    fun `a help call after a stop still reaches the model (H2)`() = runTest {
+        val needed = SkillResult.CapabilityRequired(
+            capabilityKey = com.kernel.ai.core.permissions.CapabilityKey.WeatherCurrentLocation,
+            skillName = "set_timer",
+        )
+        val help = RouteResult.Clauses.Clause("I've fallen.", RouteResult.FallThrough(input = "I've fallen."))
+        for (stop in listOf(
+            ClauseOutcome.NeedsCapability(needed, "set_timer", emptyMap()),
+            ClauseOutcome.AskSlot(
+                com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                    intentName = "set_timer",
+                    existingParams = emptyMap(),
+                    missingSlot = com.kernel.ai.core.skills.slot.SlotSpec(name = "minutes", promptTemplate = "How long?"),
+                ),
+            ),
+            ClauseOutcome.LeftApp("set_timer", "Opened the timer.", "{}"),
+        )) {
+            val exec = FakeExecutor(mapOf("set_timer" to stop, "toggle_flashlight_on" to done("toggle_flashlight_on")))
+            val report = ClauseTurnRunner().run("h2-$stop", clauses(timerClause, help, torchClause), exec)!!
+            assertTrue(report.handOff?.handOff?.contains("I've fallen") == true, "$stop -> ${report.handOff}")
+            assertEquals(listOf("turn on the torch"), report.notRun, "$stop")
+        }
+    }
 }

@@ -6213,29 +6213,93 @@ class QuickIntentRouter(
      * - Anything else: the save, then one model turn with the rest in order. A plain statement is also kept in the saved text.
      * A turn with no save head, two save heads, recall or a head with no content is not this step.
      */
-    /** One sentence beside the fact, and what becomes of it (#2956 review). */
+    /** One sentence beside the fact, and what becomes of it (#2956 review round 2). */
     private sealed interface Leftover {
         val text: String
         /** Kept in the saved text, in its order. */
         data class Keep(override val text: String) : Leftover
+        /** Kept in the saved text and also answered by the model: a lasting fact said about now, or an emergency about someone else. */
+        data class Both(override val text: String) : Leftover
         /** Runs as its own clause, with the save. */
         data class Command(override val text: String, val route: RouteResult) : Leftover
         /** An instruction not to do something: skipped, never run. */
         data class Drop(override val text: String) : Leftover
-        /** A question, request or help call: the model answers it, read-only. */
+        /** A question, request or help call about now: the model answers it, read-only. */
         data class Model(override val text: String) : Leftover
         /** A take-back: stops the save. Only one after the request counts. */
         data class TakeBack(override val text: String) : Leftover
+        /** A thanks, or a lead word alone: nothing kept, nothing run, no model turn. */
+        data class Silent(override val text: String) : Leftover
     }
+
+    /** A lead word before the sentence's real words ("Actually, …", "No, …", "Oh, …"). */
+    private val LEAD_WORDS_RE = Regex("^(?:(?:actually|oh|wait|sorry|no|hmm|um|umm|yeah|yes|well|so)\\b[,!.]?\\s+)+", RegexOption.IGNORE_CASE)
+    private val SILENT_RE = Regex(
+        "^(?:(?:actually|oh|wait|sorry|no|hmm|um|umm|yeah|yes|well|so|right)|thanks|thank you|thanks mate|thanks heaps|thanks a lot|cheers|cheers mate|ta|ta heaps|ta mate|please|cool|okay|ok|ka pai|chur|good night|nice one)$",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A first-person sentence about now (H3): "I'm…", "I feel…", "I've…", "It hurts…", "Someone is in my house". */
+    private val FIRST_PERSON_NOW_RE = Regex(
+        "^(?:i'?m|i am|i feel|i've|i have|i had|i want|i need|i can'?t|i cannot|i think|i took|i cut|i fell|i keep|i'?ve|" +
+            "it hurts|it'?s bleeding|it is bleeding|it'?s on fire|someone is|someone'?s|there'?s someone|my .* hurts)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A first-person sentence that may also be a lasting fact ("I'm allergic to nuts") (H3, rule 2). */
+    private val LASTING_FACT_RE = Regex(
+        "\\b(allerg|intoleran|vegetarian|vegan|coeliac|celiac|diabet|asthma|epilep|blood group|my name is|i'?m called|i am called|i'?m a |i am a |i'?m the |i am the )",
+        RegexOption.IGNORE_CASE,
+    )
+    /** An emergency now about someone or something else (H3, rule 3). A conditional ("if she has it") is not now. */
+    private val EMERGENCY_NOW_RE = Regex(
+        "\\b(collapsed|unconscious|not breathing|isn'?t breathing|is choking|is bleeding|on the floor|is on fire|full of smoke|" +
+            "has fallen|is stuck|is trapped|is hurt|is injured|can'?t get up|is not moving|isn'?t moving|is dying|overdosed|" +
+            "emergency|ambulance|help me)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** The user's own state, said without "I" ("My chest is sore."). A fact about a code or a name is not this. */
+    private val OWN_STATE_RE = Regex(
+        "^my (chest|head|back|leg|legs|arm|arms|hand|hands|stomach|tummy|throat|heart|knee|foot|ankle|neck|eyes?|ears?|tooth|side|belly|breathing)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /**
+     * A comma cut can split a command from its own message ("Text Sarah, I've fallen" becomes "Text Sarah" and "I've fallen").
+     * When the original text had that comma and the joined part routes to a command, the parts are joined again (#2956 H2).
+     */
+    private fun mergeCommandCuts(text: String, parts: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < parts.size) {
+            val next = parts.getOrNull(i + 1)
+            // The comma is checked first: a part is routed only when the original text really had that comma (no extra routing).
+            if (next != null && text.contains("${parts[i]}, $next") && routeSingle(parts[i]) is RouteResult.NeedsSlot) {
+                val joined = "${parts[i]}, $next"
+                if (routeSingle(joined) is RouteResult.RegexMatch) {
+                    out += joined
+                    i += 2
+                    continue
+                }
+            }
+            out += parts[i]
+            i++
+        }
+        return out
+    }
+
+    private val NEVER_MIND_ALONE_RE = Regex("^never\\s*mind[.!?]*$", RegexOption.IGNORE_CASE)
+    private val CONDITIONAL_START_RE = Regex("^(?:if|when|unless|whenever)\\b", RegexOption.IGNORE_CASE)
+    private val CONDITIONAL_RE = Regex("\\b(if|when|unless|whenever)\\b", RegexOption.IGNORE_CASE)
 
     private fun classifyLeftover(sentence: String): Leftover {
         val s = sentence.trim()
-        if (RouterClauses.isTakeBack(s)) return Leftover.TakeBack(s)
+        val bare = s.replace(LEAD_WORDS_RE, "").trim()
+        val plain = s.trimEnd('.', '!', '?').trim()
+        if (SILENT_RE.matches(plain)) return Leftover.Silent(s)
+        if (RouterClauses.isTakeBack(s) || RouterClauses.isTakeBack(bare) || NEVER_MIND_ALONE_RE.matches(plain)) return Leftover.TakeBack(s)
         if (RouterClauses.hasNegation(s)) return Leftover.Drop(s)
-        if (RouterClauses.isHelpOrUrgent(s)) return Leftover.Model(s)
-        // A request phrased as a question that routes to a command ("Can you ring Aroha Tane for me?") still runs as the command.
+        // A command routes first, as its own clause (it runs beside a kept fact too, M2). A lead word is not part of it ("Actually,
+        // turn on the torch." runs the torch), so the command is routed without it.
         if (!RouterClauses.startsWithSubject(s)) {
-            when (val routed = route(s)) {
+            when (val routed = routeSingle(bare)) {
                 is RouteResult.RegexMatch ->
                     if (routed.intent.intentName !in setOf("save_memory", "forget_memory")) return Leftover.Command(s, routed)
                 is RouteResult.NeedsSlot -> return Leftover.Command(s, routed)
@@ -6243,21 +6307,33 @@ class QuickIntentRouter(
             }
         }
         if (RouterClauses.isCorrection(s)) return Leftover.Keep(s)
-        if (RouterClauses.isQuestionOrRequest(s)) return Leftover.Model(s)
+        if (RouterClauses.isQuestionOrRequest(bare)) return Leftover.Model(s)
+        val aboutSomeoneElse = !FIRST_PERSON_NOW_RE.containsMatchIn(bare) && !OWN_STATE_RE.containsMatchIn(bare)
+        // A help call from the user is answered (Model); the same words about someone else are kept and answered (rule 3).
+        if (RouterClauses.isHelpOrUrgent(bare)) return if (aboutSomeoneElse) Leftover.Both(s) else Leftover.Model(s)
+        if (FIRST_PERSON_NOW_RE.containsMatchIn(bare) || OWN_STATE_RE.containsMatchIn(bare)) {
+            return if (LASTING_FACT_RE.containsMatchIn(bare)) Leftover.Both(s) else Leftover.Model(s)
+        }
+        // A sentence about someone else that sounds like an emergency now is kept and answered (rule 3).
+        if (EMERGENCY_NOW_RE.containsMatchIn(bare) && !CONDITIONAL_RE.containsMatchIn(bare)) return Leftover.Both(s)
         if (RouterClauses.isImperative(s)) return Leftover.Model(s)
-        // A pronoun-led statement is kept ("It opens the blue shed."); a command head with no subject is a request.
         // A comma that joins a request to a statement ("It's freezing, warm the house up.") is a request, not a fact.
         val commaRequest = s.contains(',') && RouterClauses.isImperative(s.substringAfter(',').trim())
         if (RouterClauses.startsWithPronoun(s) && !commaRequest) return Leftover.Keep(s)
         // "My next job is to ring Rawiri." is a statement of a plan about a command word: kept, not run.
         val planStatement = RouterClauses.startsWithSubject(s) && Regex("\\bis\\s+to\\s+\\w", RegexOption.IGNORE_CASE).containsMatchIn(s)
+        // A conditional about someone else is a statement of the fact ("If she's away, it's under the pot."), unless it holds a command.
+        val afterComma = s.substringAfter(',', "").trim()
+        if (CONDITIONAL_START_RE.containsMatchIn(bare) && s.contains(',') && !RouterClauses.isImperative(afterComma)) return Leftover.Keep(s)
         val commandish = RouterClauses.hasHead(s) || RouterClauses.commandVerbUsed(s)
         if (commandish && !RouterClauses.isDeclarative(s) && !planStatement) return Leftover.Model(s)
         if (!commaRequest && (RouterClauses.startsWithSubject(s) || RouterClauses.isStatement(s) || RouterClauses.isContinuation(s))) {
             return Leftover.Keep(s)
         }
-        // No subject, no statement shape, no connector: a request the model answers, not a fact (review item 4).
-        return Leftover.Model(s)
+        // A request with no subject and no statement shape is the model's, not a fact (as on dev).
+        if (!RouterClauses.startsWithSubject(s) && !RouterClauses.isStatement(s)) return Leftover.Model(s)
+        // Not clearly a command or a plain statement: kept and answered, so no part of a fact is dropped silently (rule 4).
+        return Leftover.Both(s)
     }
 
     /**
@@ -6269,7 +6345,12 @@ class QuickIntentRouter(
     private fun routeSaveAndAnswer(input: String): RouteResult? {
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
-        val parts = RouterClauses.saveSentences(text)
+        var parts = RouterClauses.saveSentences(text)
+        // "Remember Tom said, never mind." is one sentence: the comma cut makes "never mind" a take-back only after a full stop.
+        if (parts.size == 2 && NEVER_MIND_ALONE_RE.matches(parts[1].trim()) && text.contains("${parts[0]}, ")) {
+            parts = listOf(text)
+        }
+        parts = mergeCommandCuts(text, parts)
         // One sentence is this step only when its fact has words the save would cut: a semicolon or "never mind".
         val oneSentenceKept = parts.size == 1 && (text.contains(';') || NEVER_MIND_RE.containsMatchIn(text))
         if (parts.size < 2 && !oneSentenceKept) return null
@@ -6295,7 +6376,7 @@ class QuickIntentRouter(
         val commands = leftovers.filterIsInstance<Leftover.Command>().map { RouteResult.Clauses.Clause(it.text, it.route) }
         if (after.any { it is Leftover.TakeBack }) {
             // A clear take-back saves nothing. Commands still run; the rest goes to the model.
-            val rest = leftovers.filter { it is Leftover.Model || it is Leftover.Keep }
+            val rest = leftovers.filter { it is Leftover.Model || it is Leftover.Keep || it is Leftover.Both }
             val clauses = commands + if (rest.isEmpty()) emptyList() else listOf(clauseFor(rest))
             return RouteResult.Clauses(text, clauses, null, listOf("don't save that") + drops)
         }
@@ -6304,13 +6385,10 @@ class QuickIntentRouter(
         // Only a clear thing or value, said as a plain sentence after the fact, is the instant save of today.
         if (leftovers.isNotEmpty() && leftovers.all { it is Leftover.Keep && RouterClauses.isInstantFact(it.text) }) return null
         if (leftovers.isNotEmpty() && leftovers.all { it is Leftover.Drop }) return null
-        val keeps = if (isMemory) leftovers.filterIsInstance<Leftover.Keep>() else emptyList()
-        // A command beside a statement kept in the fact is not run (dev: "a statement joined to another command does not run it").
-        val commandsRun = keeps.isEmpty()
-        val runCommands = if (commandsRun) commands else emptyList()
-        val models = leftovers.filter {
-            it is Leftover.Model || (it is Leftover.Keep && it !in keeps) || (it is Leftover.Command && !commandsRun)
-        }
+        // A command runs beside a kept fact too (#2956 review round 2, M2).
+        val runCommands = commands
+        val keeps = if (isMemory) leftovers.filter { it is Leftover.Keep || it is Leftover.Both } else emptyList()
+        val models = leftovers.filter { it is Leftover.Model || it is Leftover.Both || (it is Leftover.Keep && it !in keeps) }
         var route: RouteResult.RegexMatch = save
         if (isMemory && (head.contains(';') || NEVER_MIND_RE.containsMatchIn(head))) {
             // The save's own content cuts at a semicolon or a comma; the fact keeps the words after it.

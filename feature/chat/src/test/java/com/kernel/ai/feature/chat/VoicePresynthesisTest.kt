@@ -250,14 +250,16 @@ class VoicePresynthesisTest {
     }
 
     @Test
-    fun `the same streamed sentence is held when the user asked for no change (#2864)`() = runTest {
+    fun `a streamed claim that nothing did is not spoken when the user asked for no change (#2864, H6)`() = runTest {
         val presynthesis = VoicePresynthesis(controller, this)
         presynthesis.startTurn(userAskedForDataChange = false)
 
+        // "Done, I've forgotten…" claims a forget that no clause ran. Round 2 H6: the opener is a claim, so streaming is
+        // disabled for the turn and nothing is queued; the final reply check then replaces it with the honest reply.
         presynthesis.onStreamedText("Done, I've forgotten your test pet's name, and it is gone from my memory for good now. Anything else?", eligible = true, toolCalled = false)
         advanceUntilIdle()
 
-        assertTrue(queued.isNotEmpty())
+        assertTrue(queued.isEmpty())
         presynthesis.discard()
     }
 }

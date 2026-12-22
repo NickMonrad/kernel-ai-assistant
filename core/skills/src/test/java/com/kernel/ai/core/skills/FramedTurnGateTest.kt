@@ -187,6 +187,24 @@ class FramedTurnGateTest {
             coVerify(exactly = 0) { saveMemory.execute(any()) }
         }
 
+        /** #2956 H1, legacy text path: a save of a fact a clause stored this turn is answered, not stored again. */
+        @Test
+        fun `a text save of a fact already stored this turn is answered, not stored again`() = runTest {
+            coEvery { saveMemory.execute(any()) } returns SkillResult.Success("Saved.")
+            val gate = FramedTurnGate(
+                mockk(relaxed = true),
+                handOffText = "x",
+                readOnly = false,
+                savedThisTurn = listOf("save_memory" to "my gate code is 7719"),
+            )
+            val result = executor.execute(
+                """{"name": "save_memory", "arguments": {"content": "Nick's gate code is 7719"}}""",
+                gate,
+            )
+            assertEquals(FramedTurnGate.ALREADY_SAVED, assertInstanceOf(SkillResult.Success::class.java, result).content)
+            coVerify(exactly = 0) { saveMemory.execute(any()) }
+        }
+
         @Test
         fun `an unknown skill in a framed turn is UnknownSkill, so the plain-text fallback still works`() = runTest {
             every { registry.get("made_up_skill") } returns null

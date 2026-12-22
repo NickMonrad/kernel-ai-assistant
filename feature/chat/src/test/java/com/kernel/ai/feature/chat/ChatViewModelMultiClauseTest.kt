@@ -865,7 +865,8 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         val save = RecordingSaveSkill()
         modelSays("I've turned on the heater.")
         val vm = sendTurn(realRouter.route(text), listOf(save), text = text)
-        assertEquals(listOf("my gate code is 7719"), save.contents, text)
+        // Round 2 rule: "It's freezing" is a statement about the house, kept with the fact; the request goes to the model.
+        assertTrue(save.contents.single().startsWith("my gate code is 7719"), text)
         assertTrue(vm.assistantTexts().none { it.contains("I've turned on the heater") }, vm.assistantTexts().toString())
     }
 
@@ -895,5 +896,35 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
             "It is only a test fact. Please remember my shed padlock code is 4417.",
             "My shed padlock code is 4417. It is only a test fact",
         )
+    }
+
+    /** #2956 H5: a save that asks a question stored nothing. */
+    private class QuestionSaveSkill : Skill {
+        override val name = "save_memory"
+        override val description = name
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult =
+            SkillResult.DirectReply("Do you want me to remember the pancakes recipe?")
+    }
+
+    @Test
+    fun `a save that only asks a question is not shown as saved (H5)`() = runTest(dispatcher) {
+        val text = "Remember the pancakes recipe. What's a good side dish?"
+        modelSays("Try a fruit salad.")
+        val vm = sendTurn(realRouter.route(text), listOf(QuestionSaveSkill()), text = text)
+        assertTrue(vm.assistantTexts().none { it.contains("I've saved") }, vm.assistantTexts().toString())
+    }
+
+    /** #2956 H6: a claim of a call, a text or a list add, after a real memory save that did none of them, is not shown. */
+    @Test
+    fun `false claims of a call, a text or a list add are not shown after a real memory save (H6)`() = runTest(dispatcher) {
+        val text = "Remember my gate code is 7719. I've fallen."
+        for (claim in listOf("Got it, I've called 111.", "Done! I've texted Mum.", "All done, an ambulance is on the way.", "I've added milk to your list.")) {
+            val save = RecordingSaveSkill()
+            modelSays(claim)
+            val vm = sendTurn(realRouter.route(text), listOf(save), text = text)
+            assertTrue(vm.assistantTexts().none { it.contains(claim) }, claim + " :: " + vm.assistantTexts())
+        }
     }
 }

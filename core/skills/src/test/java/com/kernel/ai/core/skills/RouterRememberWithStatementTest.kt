@@ -292,8 +292,10 @@ class RouterRememberWithStatementTest {
     }
 
     @Test
-    fun `a statement joined to another command does not run it`() {
-        assertSaveThenModel("Please remember my shed code is 4417. It is a test. Turn on the torch.")
+    fun `a command beside a statement in the fact runs (round 2 M2)`() {
+        // Round 2 M2: "Turn on the torch." is a command, and it runs beside a kept statement (dev swallowed it into the fact).
+        val cs = (QuickIntentRouter().route("Please remember my shed code is 4417. It is a test. Turn on the torch.") as RouteResult.Clauses).clauses
+        assertTrue(cs.any { (it.result as? RouteResult.RegexMatch)?.intent?.intentName == "toggle_flashlight_on" }, cs.toString())
     }
 
     // Mentions, negations and reports never save beside a statement.

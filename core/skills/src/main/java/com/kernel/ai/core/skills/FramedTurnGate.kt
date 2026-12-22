@@ -31,7 +31,20 @@ class FramedTurnGate(
      * [REFUSAL], not [ALREADY_DONE].
      */
     val failedIntents: Set<String> = emptySet(),
+    /** The saves that a clause stored this turn, as (intent, values): a repeat of one is answered, not stored again (#2956 H1). */
+    savedThisTurn: List<Pair<String, String>> = emptyList(),
 ) {
+    private val saved = savedThisTurn.toMutableList()
+
+    /** True when [intentName] already stored these values this turn. Compared after normalising (see [sameFact]). */
+    fun isRepeat(intentName: String, values: String): Boolean =
+        saved.any { (intent, stored) -> intent == intentName && sameFact(stored, values) }
+
+    /** Records a save that stored this turn, so a later repeat in the same generation is answered. */
+    fun recordSave(intentName: String, values: String) {
+        saved += intentName to values
+    }
+
     /**
      * The refusal for a call to the skill [skillName], or null when the call may run. [intentName] is the target of a
      * `run_intent` call.
@@ -89,9 +102,45 @@ class FramedTurnGate(
          * model receives this in place of the full message, and the engine history keeps this too. A framed payload's
          * text is never part of it.
          */
+        /** The intents that store something (#2956 H1): a repeat of one is answered, never a terminal failure. */
+        val STORE_INTENTS: Set<String> = setOf("save_important_date", "add_to_list", "add_reminder")
+
+        private val FACT_STOP = setOf("is", "are", "the", "a", "an", "that", "this", "it", "its", "s", "my", "your", "his", "her", "their", "our")
+
+        /**
+         * The fact's words, for a repeat check: the subject is dropped ("my", "Nick's"), punctuation and case are ignored, and
+         * the small words of a sentence do not count. "my gate code is 7719." and "Nick's gate code is 7719" are one fact.
+         */
+        internal fun sameFact(a: String, b: String): Boolean = factWords(a) == factWords(b)
+
+        private fun factWords(content: String): Set<String> {
+            val trimmed = content.trim()
+            val first = trimmed.substringBefore(' ')
+            val body = if (first.equals("my", ignoreCase = true) || first.endsWith("'s") || first.endsWith("\u2019s")) {
+                trimmed.substringAfter(' ', "")
+            } else {
+                trimmed
+            }
+            return body.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() && it !in FACT_STOP }.toSet()
+        }
+
+        /** The values of a save's JSON parameters, joined in order, so a repeat check can compare them (#2956 H1). */
+        internal fun factValues(parameters: String): String? {
+            val values = Regex(":\\s*\"([^\"]*)\"|:\\s*([^,}\\]]+)").findAll(parameters)
+                .map { (it.groupValues[1].ifEmpty { it.groupValues[2] }).trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
+            return values.takeIf { it.isNotEmpty() }?.joinToString(" ")
+        }
+
         /** The text the search index holds for a hand-off: the hand-off itself, never the note (#2956). */
         fun indexText(fallThrough: FallThrough): String = fallThrough.handOff ?: fallThrough.input
 
+        /**
+         * The hand-off text of a framed turn: the note (what already ran or is waiting), then the hand-off text. The model
+         * receives this in place of the full message, and the engine history keeps this too. A framed payload's text is never
+         * part of it.
+         */
         fun handOffText(fallThrough: FallThrough): String =
             listOfNotNull(
                 fallThrough.handOffNote?.takeIf { it.isNotBlank() }?.let { "[System: $it]" },

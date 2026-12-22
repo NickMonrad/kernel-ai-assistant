@@ -150,7 +150,8 @@ class RouterSaveAndAnswerRulesTest {
 
     @Test
     fun `urgent text after the fact goes to the model, not into memory`() {
-        listOf("It's on fire.", "It's bleeding badly.", "This is an emergency.", "That was a lot of blood.").forEach { urgent ->
+        // Round 2 rule 3: "This is an emergency." is about something else, so it is also saved (see RouterLeftoverRuleTest).
+        listOf("It's on fire.", "It's bleeding badly.").forEach { urgent ->
             val input = "Remember my gate code is 7719. $urgent"
             val cs = clauses(input)
             assertTrue(isSave(cs[0]), input)
