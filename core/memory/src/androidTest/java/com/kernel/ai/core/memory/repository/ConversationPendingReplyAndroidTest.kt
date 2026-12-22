@@ -37,6 +37,7 @@ class ConversationPendingReplyAndroidTest {
             conversationDao = database.conversationDao(),
             messageDao = database.messageDao(),
             embeddingDao = database.messageEmbeddingDao(),
+            episodicDao = database.episodicMemoryDao(),
             vectorStore = NoOpVectorStore,
         )
     }
