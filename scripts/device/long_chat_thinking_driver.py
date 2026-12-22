@@ -46,7 +46,7 @@ from typing import Optional
 PACKAGE = "ai.jandal.assistant.debug"
 ACTIVITY = f"{PACKAGE}/com.kernel.ai.MainActivity"
 TOKEN = uuid.uuid4().hex
-LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*", "NativeIntentHandler:*"]
+LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*", "NativeIntentHandler:*", "RagRepository:*"]
 # A blank first pass logs `turn_context ... blank=true` and then retries, so only a non-blank turn_context (or a terminal
 # failure) ends the turn. Sending earlier would cancel the retry: the intent path cancels any in-flight generation.
 TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|Generation error")
@@ -54,7 +54,7 @@ NATIVE = re.compile(r"turn_context native_tokens=(\d+)")
 KEEP = re.compile(
     r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|"
     r"generation_retry|Generation error|proactive|history_replay|CONV_REBUILD|LiteRT benchmark|Thinking tokens|"
-    r"event_seq: tool_call|NativeIntentHandler\.handle|SaveMemorySkill"
+    r"event_seq: tool_call|NativeIntentHandler\.handle|SaveMemorySkill|rag_trace"
 )
 
 
@@ -118,8 +118,11 @@ def type_follow_up(serial, text):
     require_focus(serial, "typing")
     adb(serial, "shell", "input", "text", text.replace(" ", "%s"))
     time.sleep(1)
-    if not tap_label(serial, ["send"]):
+    require_focus(serial, "send tap")
+    center = send_button_center(ui_nodes(dump_ui(serial)))
+    if center is None:
         raise RuntimeError("no Send button; aborting")
+    adb(serial, "shell", "input", "tap", str(center[0]), str(center[1]))
 
 
 def wait_turn(serial, timeout, no_generation_after=None):
@@ -143,28 +146,20 @@ def wait_turn(serial, timeout, no_generation_after=None):
 class Fact:
     key: str
     plant_turn: int
-    probe_turn: int
     sentence: str
     probe: str
     expected: str
+    fixed_probe_turn: Optional[int] = None  # only the two old facts have one
 
 
-# Plant turns start at 4: a fact told on turn 2 landed in the auto-generated chat title (#2878 review).
-# Probe turns: the same fact is asked 10 turns after planting (dropped from the window in most runs) or much later
-# (old facts). The live window decides in the CSV (fact_in_window), not this schedule.
 PLANT_TURNS = (4, 6, 9, 14, 20, 27)
-PROBE_SCHEDULE = {  # fact key -> probe turn
-    "bench_rig": 32,
-    "shed_gate": 40,
-    "dry_run": 19,
-    "cold_room": 24,
-    "workshop_lead": 30,
-    "depot_cabinet": 37,
-}
-PROBE_TURNS = tuple(sorted(PROBE_SCHEDULE.values()))
+# The two old facts keep fixed probe turns. The other four are asked on the first free turn after they leave the window.
+FIXED_PROBE_TURNS = {"bench_rig": 32, "shed_gate": 40}
 PLANNED_PROBES = 6
-CHAT_DROP_RATIO = 0.75  # a native_tokens fall below 75% of the last count, with no reset, flags a changed chat
 PLANNED_TURNS = 40
+# A replay selection with one of these reasons does not change what the chat's window holds. titleGeneration replays
+# two turns for the title; fullPromptInstall replays none (run 2 logs). Any other replay reason is a window change.
+ONE_SHOT_REPLAY_REASONS = ("titleGeneration", "fullPromptInstall")
 
 WORD_POOL = ("Larkspur", "Thistle", "Marrow", "Kestrel", "Fennel", "Ambergate", "Quillon", "Saltmarsh",
              "Haverly", "Corvin", "Mirelle", "Bramble", "Tallow", "Juniper", "Oriel")
@@ -188,23 +183,24 @@ def build_facts(seed):
     setpoint = f"2.{rng.randint(10, 99)}"
     lead = f"{rng.choice(FIRST_NAMES)} {rng.choice(LAST_NAMES)}"
     cabinet = str(rng.randint(10000, 99999))
+    fx = FIXED_PROBE_TURNS
     return (
-        Fact("bench_rig", 4, PROBE_SCHEDULE["bench_rig"],
+        Fact("bench_rig", 4,
              f"Quick background before we go on. The bench rig in our shed is called {rig} and it has run since March.",
-             "Tell me what the bench rig in the shed was called.", rig),
-        Fact("shed_gate", 6, PROBE_SCHEDULE["shed_gate"],
+             "Tell me what the bench rig in the shed was called.", rig, fx["bench_rig"]),
+        Fact("shed_gate", 6,
              f"The side door of the workshop shed uses the code {gate}, and the main gate uses a different code.",
-             "Tell me the code for the workshop side door.", gate),
-        Fact("dry_run", 9, PROBE_SCHEDULE["dry_run"],
+             "Tell me the code for the workshop side door.", gate, fx["shed_gate"]),
+        Fact("dry_run", 9,
              f"We settled a decision for the dry run yesterday. The trial folder will be named {folder}.",
              "Tell me which name we agreed for the dry run folder.", folder),
-        Fact("cold_room", 14, PROBE_SCHEDULE["cold_room"],
+        Fact("cold_room", 14,
              f"For the cold room trial the set point ended up at {setpoint} degrees, which surprised the team a bit.",
              "Tell me what set point the cold room trial ended up at.", setpoint),
-        Fact("workshop_lead", 20, PROBE_SCHEDULE["workshop_lead"],
+        Fact("workshop_lead", 20,
              f"The volunteer who runs the Thursday workshop is {lead}. They have done it for four years now.",
              "Tell me who runs the Thursday workshop.", lead),
-        Fact("depot_cabinet", 27, PROBE_SCHEDULE["depot_cabinet"],
+        Fact("depot_cabinet", 27,
              f"The spare key cabinet at the depot uses the code {cabinet}. The handover is next month.",
              "Tell me the code for the spare key cabinet at the depot.", cabinet),
     )
@@ -245,6 +241,7 @@ FILLER = (
     "I bought a secondhand bicycle from a man near the mill, and it rides smoothly despite the rusty bell that rings by itself.",
     "The orchard down the valley had a strong crop of apples this year, and the air smelled sweet all through the autumn.",
 )
+
 FILLER_BANNED = re.compile(
     r"\b(play|played|playing|music|song|songs|weather|forecast|rain|rainy|showers?|temperature|list|open|opening|call|calling|"
     r"remind|reminder|timer|alarm|navigate|directions|map|message|messages|text|send|sent|save|saved|remember|note|mention|"
@@ -253,22 +250,20 @@ FILLER_BANNED = re.compile(
 )
 # Statements only: a question or a request to explain invites a lookup or a web tool (#2878 pilot: query_wikipedia).
 FILLER_QUESTION = re.compile(r"\?|\b(explain|how|why|what|whether|could you|can you|do you|is it|are you|tell me)\b", re.I)
-FILLER_BANNED = re.compile(
-    r"\b(play|played|playing|music|song|songs|weather|forecast|rain|rainy|showers?|temperature|list|open|opening|call|calling|"
-    r"remind|reminder|timer|alarm|navigate|directions|map|message|messages|text|send|sent|save|saved|remember|note|mention|"
-    r"keep|kept|keeping|store|record|volume|camera|photo|calendar|event|meeting|set|wake|weekend)\b",
-    re.I,
-)
 
 SAFE_INPUT = re.compile(r"^[A-Za-z0-9 .,:\-]+$")
 CHROME_TEXTS = {"send", "type a message", "stop", "new chat", "new conversation", "ptt", "loop", "message jandal\u2026"}
+THINKING_UI = ("thinking\u2026", "thinking...", "collapse thinking")
 CSV_FIELDS = [
-    "run_seed", "turn", "kind", "fact", "expected", "plant_turn", "probe_turn", "window_first_turn", "fact_in_window",
-    "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped", "rag_tiers", "memory_saves", "tool_calls",
-    "focus_jandal", "generation_logged", "thinking", "hidden_thinking_chars", "hidden_decode_tokens", "ttft_ms",
-    "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier",
-    "headroom", "battery_temp_c", "rebuild_reason", "model", "backend", "app_version", "blank", "overflow",
-    "reply_found", "reply", "echo_keys", "recalled", "waited_s", "sent_epoch",
+    "run_seed", "turn", "kind", "fact", "expected", "plant_turn", "probe_turn", "probe_reason", "probe_gap",
+    "window_first_turn", "fact_in_window", "replay_reason", "replay_kept", "replay_dropped", "native_tokens",
+    "opening_native_tokens", "app_estimate", "reset", "memory_saves", "tool_calls", "focus_jandal", "generation_logged",
+    "thinking", "hidden_thinking_chars", "hidden_decode_tokens_est", "ttft_ms", "visible_chunks", "passes",
+    "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom",
+    "battery_temp_c", "rebuild_reason", "rag_status", "rag_core", "rag_cultural", "rag_distilled",
+    "rag_distilled_other_chats", "rag_messages", "rag_within_distance", "rag_raw_message_hits", "rag_after_chat_filter",
+    "rag_budget_dropped", "rag_injected_ids", "model", "backend", "app_version", "blank", "overflow", "reply_status",
+    "reply", "echo_keys", "recalled", "waited_s", "sent_epoch",
 ]
 
 
@@ -279,47 +274,61 @@ def safe_input_text(text):
     return text
 
 
-@dataclass(frozen=True)
-class Step:
-    turn: int
-    kind: str  # "filler", "fact" or "probe"
-    text: str
-    fact: Optional[str] = None
-    expected: Optional[str] = None
+class Scheduler:
+    """Decides what each turn sends, from the state before it.
 
-
-def build_recall_plan(seed, variant="prose", digits=2050, total_turns=PLANNED_TURNS):
-    """Turn plan for one run: facts at plant turns, one probe per fact, filler everywhere else.
-
-    The seed picks the fact values and the starting filler, so every run has values no earlier run used.
-    variant "prose" fills with FILLER sentences; "digits" fills with random digit blocks (the estimator stress variant).
+    A plant turn sends the fact's sentence. The two old facts are asked on their fixed turns. Every other fact is asked
+    on the first free turn after the window start (the live window after the previous turn) passes its plant turn.
+    Two due together: the older plant goes first. When the facts still unasked cannot all fit in the turns left, the
+    oldest is asked now; its fact_in_window then says whether it is still in the window.
     """
-    facts = build_facts(seed)
-    plant = {f.plant_turn: f for f in facts}
-    probe = {f.probe_turn: f for f in facts}
-    digit_rng = random.Random(seed + 1)
-    steps = []
-    filler_index = seed % len(FILLER)
-    for turn in range(1, total_turns + 1):
-        if turn in plant:
-            f = plant[turn]
-            steps.append(Step(turn, "fact", safe_input_text(f.sentence), f.key, f.expected))
-        elif turn in probe:
-            f = probe[turn]
-            steps.append(Step(turn, "probe", safe_input_text(f.probe), f.key, f.expected))
-        else:
-            if variant == "digits":
-                text = "".join(digit_rng.choice("0123456789") for _ in range(digits))
-            else:
-                text = FILLER[filler_index % len(FILLER)]
-                filler_index += 1
-            steps.append(Step(turn, "filler", safe_input_text(text) if variant != "digits" else text))
-    return steps
+
+    def __init__(self, facts, total_turns=PLANNED_TURNS, asked=None):
+        self.facts = list(facts)
+        self.total = total_turns
+        self.asked = dict(asked or {})  # fact key -> turn it was asked
+
+    def unasked(self):
+        return [f for f in self.facts if f.key not in self.asked]
+
+    def decide(self, turn, window_first):
+        """(kind, fact key, reason). kind is fact (a plant turn), probe or filler. reason is fixed, dropped or forced for a probe."""
+        for f in self.facts:
+            if f.plant_turn == turn:
+                return "fact", f.key, None
+        for f in self.unasked():
+            if f.fixed_probe_turn == turn:
+                return "probe", f.key, "fixed"
+        if turn in PLANT_TURNS or any(f.fixed_probe_turn == turn for f in self.facts):
+            return "filler", None, None
+        adaptive = [f for f in self.unasked() if f.fixed_probe_turn is None and f.plant_turn < turn]
+        if window_first is not None:
+            due = [f for f in adaptive if f.plant_turn < window_first]
+            if due:
+                return "probe", min(due, key=lambda f: f.plant_turn).key, "dropped"
+        pending_fixed = [f for f in self.unasked() if f.fixed_probe_turn is not None]
+        turns_left = self.total - turn + 1
+        if adaptive and len(adaptive) + len(pending_fixed) >= turns_left:
+            return "probe", min(adaptive, key=lambda f: f.plant_turn).key, "forced"
+        return "filler", None, None
+
+
+def filler_text(seed, turn, variant="prose", digits=2050):
+    """The filler for one turn. Prose cycles the sentences from the seed; digits is the estimator stress variant."""
+    if variant == "digits":
+        rng = random.Random(seed * 1000 + turn)
+        return "".join(rng.choice("0123456789") for _ in range(digits))
+    return FILLER[(seed + turn) % len(FILLER)]
 
 
 def _last(pattern, text):
     matches = list(pattern.finditer(text))
     return matches[-1] if matches else None
+
+
+def _first(pattern, text):
+    m = pattern.search(text)
+    return m
 
 
 def _num(value, cast=int):
@@ -331,44 +340,82 @@ def _num(value, cast=int):
         return None
 
 
+def _flag(value):
+    return str(value) == "True"
+
+
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 TURN_CONTEXT = re.compile(r"turn_context native_tokens=(\S+) app_estimate=(\d+)")
-PROACTIVE = re.compile(r"native_tokens=\S+ app_estimate=\d+ next_turn_tokens=\S+ projected=\S+ threshold=\S+ proactive_reset=(true|false)")
-REPLAY = re.compile(r"history_replay_selection .*?kept=(\d+) dropped=(\d+)")
+# Start of a turn: the count the app opens the turn with. It must equal the previous turn's end count (turn_context).
+OPENING = re.compile(r"native_tokens=(\S+) app_estimate=\d+ next_turn_tokens=\S+ projected=\S+ threshold=\S+ proactive_reset=(true|false)")
+REPLAY_ALL = re.compile(r"history_replay_selection reason=(\S+) mode=\S+ tier=\S+ budget=\S+ kept=(\d+) dropped=(\d+)")
 GEN_COMPLETE = re.compile(r"Generation complete: total=\d+ms, TTFT=(\S+?)ms, visibleChunks=(\d+).*?(?:\[backend=(\w+)\])?\s*thermal=(\w+) tier=(\w+) headroom=(\S+)")
 BENCHMARK = re.compile(
     r"LiteRT benchmark: init=\S+s, TTFT=\S+s, prefill=(\d+) tokens @ (\S+) tokens/s, decode=(\d+) tokens @ (\S+) tokens/s \[backend=(\w+)\]"
 )
 THINKING_CHARS = re.compile(r"Thinking tokens: (\d+) chars")
-# The app logs thinking as characters, not tokens: hidden_decode_tokens stays empty until it logs a token count.
+# The app logs thinking as characters, not tokens. hidden_decode_tokens_est is an estimate from the timing lines.
 REBUILD = re.compile(r"CONV_REBUILD count=\d+ reason=(\S+)")
 # Overflow has no marker of its own in the app. It shows as a replay with reason=overflowRecovery, or as a generation error.
 OVERFLOW = re.compile(r"history_replay_selection reason=overflowRecovery|Generation error")
 SAVE_MEMORY = re.compile(r"SaveMemorySkill: stored core memory")
 # An app tool call or intent in the turn's log. Any of these from a filler turn makes the run invalid.
 TOOL_CALL = re.compile(r"(?:event_seq: tool_call name=|NativeIntentHandler\.handle: intent=)(\S+)")
+RAG_TRACE = re.compile(
+    r"rag_trace status=(\S+) core=(\d+) cultural=(\d+) distilled=(\d+) distilled_other_chats=(\d+) messages=(\d+) "
+    r"within_distance=(\d+) raw_message_hits=(\d+) after_chat_filter=(\d+) budget_dropped=(\d+) injected_message_ids=(\S+)"
+)
+
+
+def parse_rag_trace(log):
+    """The last rag_trace line of the turn. No line gives status not_run and empty counts, never zeros."""
+    m = _last(RAG_TRACE, log)
+    if not m:
+        return {"rag_status": "not_run", "rag_core": None, "rag_cultural": None, "rag_distilled": None,
+                "rag_distilled_other_chats": None, "rag_messages": None, "rag_within_distance": None,
+                "rag_raw_message_hits": None, "rag_after_chat_filter": None, "rag_budget_dropped": None,
+                "rag_injected_ids": None}
+    ids = "" if m.group(11) == "none" else m.group(11)
+    return {"rag_status": m.group(1), "rag_core": int(m.group(2)), "rag_cultural": int(m.group(3)),
+            "rag_distilled": int(m.group(4)), "rag_distilled_other_chats": int(m.group(5)),
+            "rag_messages": int(m.group(6)), "rag_within_distance": int(m.group(7)),
+            "rag_raw_message_hits": int(m.group(8)), "rag_after_chat_filter": int(m.group(9)),
+            "rag_budget_dropped": int(m.group(10)), "rag_injected_ids": ids}
 
 
 def parse_turn_log(log):
     """Per-turn fields from the filtered logcat text. A field the app did not log is None (written as an empty cell)."""
     fields = {k: None for k in (
-        "native_tokens", "app_estimate", "reset", "replay_kept", "replay_dropped", "rag_tiers", "thinking", "ttft_ms",
-        "visible_chunks", "prefill_tokens", "prefill_tps", "decode_tokens", "decode_tps", "thermal", "thermal_tier",
-        "headroom", "battery_temp_c", "backend", "blank", "overflow", "memory_saves", "tool_calls",
-        "generation_logged", "hidden_thinking_chars", "hidden_decode_tokens", "rebuild_reason",
+        "native_tokens", "opening_native_tokens", "app_estimate", "reset", "replay_reason", "replay_kept",
+        "replay_dropped", "thinking", "ttft_ms", "visible_chunks", "passes", "prefill_tokens", "prefill_tps",
+        "decode_tokens", "decode_tps", "thermal", "thermal_tier", "headroom", "backend", "blank", "overflow",
+        "memory_saves", "tool_calls", "generation_logged", "hidden_thinking_chars", "hidden_decode_tokens_est",
+        "rebuild_reason", "battery_temp_c",
     )}
-    # RAG tiers and battery temperature are not logged on main (#2878 gap list): always None.
-    ctx = _last(TURN_CONTEXT, log)
+    # Window-changing replays only: a one-shot title replay in the same turn must not move the window.
+    replays = [m for m in REPLAY_ALL.finditer(log) if m.group(1) not in ONE_SHOT_REPLAY_REASONS]
+    if replays:
+        last = replays[-1]
+        fields["replay_reason"] = last.group(1)
+        fields["replay_kept"] = int(last.group(2))
+        fields["replay_dropped"] = int(last.group(3))
+    ctx = _last(TURN_CONTEXT, log)  # end of turn
     if ctx:
         fields["native_tokens"] = _num(ctx.group(1))
         fields["app_estimate"] = _num(ctx.group(2))
-    proactive = _last(PROACTIVE, log)
-    if proactive:
-        fields["reset"] = proactive.group(1) == "true"
-    replay = _last(REPLAY, log)
-    if replay:
-        fields["replay_kept"] = int(replay.group(1))
-        fields["replay_dropped"] = int(replay.group(2))
-    complete = _last(GEN_COMPLETE, log)
+    opening = _first(OPENING, log)  # start of turn: the first line of the turn
+    if opening:
+        fields["opening_native_tokens"] = _num(opening.group(1))
+        fields["reset"] = opening.group(2) == "true"
+    completes = list(GEN_COMPLETE.finditer(log))
+    fields["passes"] = len(completes)
+    complete = completes[-1] if completes else None
     if complete:
         # The app writes TTFT=-1 when no visible token arrived (firstTokenMs starts at -1). That is null here, not a time.
         ttft = _num(complete.group(1))
@@ -385,6 +432,8 @@ def parse_turn_log(log):
         fields["decode_tokens"] = int(bench.group(3))
         fields["decode_tps"] = _num(bench.group(4), float)
         fields["backend"] = fields["backend"] or bench.group(5)
+    fields["hidden_decode_tokens_est"] = hidden_decode_tokens_est(
+        fields["ttft_ms"], fields["passes"], fields["prefill_tokens"], fields["prefill_tps"], fields["decode_tps"])
     # thinking=off means the app asked for thinking off on that pass (thinking_off_for_pass), not that no thinking happened.
     if "thinking_off_for_pass" in log:
         fields["thinking"] = "off"
@@ -402,7 +451,16 @@ def parse_turn_log(log):
     calls = sorted(set(TOOL_CALL.findall(log)))
     fields["tool_calls"] = ";".join(calls)
     fields["generation_logged"] = bool(ctx or complete)
+    fields.update(parse_rag_trace(log))
     return fields
+
+
+def hidden_decode_tokens_est(ttft_ms, passes, prefill_tokens, prefill_tps, decode_tps):
+    """(TTFT - prefill time) x decode rate: the decode tokens the hidden thinking would take. Empty unless the turn had
+    one pass and every input is logged. (ttft/1000 - prefill_tokens/prefill_tps) * decode_tps."""
+    if passes != 1 or ttft_ms is None or not prefill_tokens or not prefill_tps or decode_tps is None:
+        return None
+    return round((ttft_ms / 1000 - prefill_tokens / prefill_tps) * decode_tps, 1)
 
 
 def read_app_version(dumpsys_package_text):
@@ -430,10 +488,33 @@ def ui_nodes(xml_text):
             "desc": n.get("content-desc", ""),
             "rid": n.get("resource-id", ""),
             "cls": n.get("class", ""),
+            "clickable": n.get("clickable", "false") == "true",
+            "center": ((nums[0] + nums[2]) // 2, (nums[1] + nums[3]) // 2) if len(nums) == 4 else None,
             "top": top,
             "bottom": bottom,
         })
     return out
+
+
+def send_button_center(nodes):
+    """Centre of the Send button only: a node whose whole text or description is "Send". None when absent.
+
+    "Resend" and "Sending" are not the Send button; a node that is not clickable and not a Button is not one either.
+    """
+    for n in nodes:
+        label = (n["text"] or n["desc"]).strip().lower()
+        if label == "send" and (n["clickable"] or "Button" in n["cls"]) and n["center"]:
+            return n["center"]
+    return None
+
+
+def screen_is_thinking(nodes):
+    """True while a thinking indicator is on screen. The reply is unread until it is gone."""
+    for n in nodes:
+        blob = f"{n['text']} {n['desc']}".lower()
+        if any(marker in blob for marker in THINKING_UI):
+            return True
+    return False
 
 
 # Nodes with these words in their id or description are the chat title, toolbar or a thinking panel, never the reply.
@@ -448,10 +529,13 @@ def assistant_reply(nodes, sent_text):
     """The assistant's reply bubble for [sent_text].
 
     The reply is the text below the last on-screen copy of the sent text and above the composer, with the chat title,
-    toolbar, thinking panels and composer chrome left out. Returns "" when the sent text or the composer is not on
-    screen, because the reply's place is then unknown. Limit: a thinking body with no id or description marker and no
-    "Thinking" label cannot be told apart from the reply on screen; thinking_off and the thinking column show that case.
+    toolbar, thinking panels and composer chrome left out. "" when the sent text or the composer is not on screen, and
+    "" while a thinking indicator is on screen (the reply is unread then). A node whose whole text is "Thinking" is
+    dropped; a reply that starts with the word is kept. Limit: a thinking body with no id, description or label cannot
+    be told apart from the reply on screen.
     """
+    if screen_is_thinking(nodes):
+        return ""
     target = _norm(sent_text)
     index = None
     for i, n in enumerate(nodes):
@@ -477,7 +561,7 @@ def assistant_reply(nodes, sent_text):
         if any(marker in blob for marker in NOT_REPLY_MARKERS):
             continue
         text = n["text"]
-        if not text or _norm(text) in CHROME_TEXTS or text.lower().startswith("thinking"):
+        if not text or _norm(text) in CHROME_TEXTS or _norm(text) == "thinking":
             continue
         parts.append(text)
     return " ".join(parts)
@@ -507,16 +591,27 @@ def is_recalled(reply, expected, other_values=()):
     return not any(other != expected and contains_exact(reply, other) for other in other_values)
 
 
+def echo_keys(reply, turn, facts, probe_key=None):
+    """Fact keys whose value a reply repeats at this turn: planted before it, and not the probe that asks for it.
+
+    [facts] maps key to (plant turn, expected value).
+    """
+    keys = []
+    for key, (plant_turn, expected) in facts.items():
+        if plant_turn < turn and key != probe_key and contains_exact(reply, expected):
+            keys.append(key)
+    return keys
+
+
 class WindowTracker:
-    """The first turn the model can still see. A reset at turn T keeps the last `kept` turns before it, so the window
-    starts at T - kept. Before any reset the window starts at turn 1. `kept` is the app's replay count, so the start is
-    approximate by the number of kept turns (#2875: dropped turns are not reliably recalled)."""
+    """The first turn the model can still see. A window-changing replay at turn T that keeps `kept` turns starts the
+    window at T - kept. Before any such replay the window starts at turn 1."""
 
     def __init__(self):
         self.first = 1
 
-    def update(self, turn, reset, kept):
-        if reset:
+    def update(self, turn, replaced, kept):
+        if replaced:
             self.first = (turn - kept) if kept is not None else None
         return self.first
 
@@ -528,19 +623,17 @@ def fact_in_window(plant_turn, first):
     return plant_turn >= first
 
 
-def _flag(value):
-    return str(value) == "True"
-
-
-def _int_or_none(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+def tracker_from_rows(rows):
+    """The window tracker after the given rows (for resume, and for scoring a CSV)."""
+    tracker = WindowTracker()
+    for r in sorted(rows, key=lambda x: _int_or_none(x.get("turn")) or 0):
+        replaced = bool(r.get("replay_reason")) and r.get("replay_kept") not in (None, "")
+        tracker.update(_int_or_none(r.get("turn")) or 0, replaced, _int_or_none(r.get("replay_kept")))
+    return tracker
 
 
 def annotate_rows(rows):
-    """Adds window_first_turn and fact_in_window to every probe row, from the reset and replay columns of the rows.
+    """Adds window_first_turn and fact_in_window to every probe row, from the replay columns of the rows.
 
     Plant turns come from the fact rows in the same run, so old CSVs score with their own plant turns.
     """
@@ -548,7 +641,8 @@ def annotate_rows(rows):
     tracker = WindowTracker()
     for r in sorted(rows, key=lambda x: _int_or_none(x.get("turn")) or 0):
         turn = _int_or_none(r.get("turn")) or 0
-        first = tracker.update(turn, _flag(r.get("reset")), _int_or_none(r.get("replay_kept")))
+        replaced = bool(r.get("replay_reason")) and r.get("replay_kept") not in (None, "")
+        first = tracker.update(turn, replaced, _int_or_none(r.get("replay_kept")))
         r["window_first_turn"] = "" if first is None else str(first)
         if r.get("kind") == "probe":
             value = fact_in_window(plant.get(r.get("fact"), 0), first)
@@ -556,21 +650,12 @@ def annotate_rows(rows):
     return rows
 
 
-def echo_keys(reply, turn, facts, probe_key=None):
-    """Fact keys whose value a reply repeats at this turn: planted before it, and not the probe that asks for it."""
-    keys = []
-    for key, (plant_turn, expected) in facts.items():
-        if plant_turn < turn and key != probe_key and contains_exact(reply, expected):
-            keys.append(key)
-    return keys
-
-
 def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PLANNED_PROBES):
     """Score and validity from the whole CSV, so an aborted run is still scored and marked incomplete.
 
     score = recalled / planned probes (an unanswered probe is a miss). valid = no contamination: no filler or fact turn
     made a tool call, no memory was saved, no overflow, every row has the run's seed, no duplicate or missing turn, no
-    turn without generation, no focus loss, and no drop in native_tokens without a reset or rebuild (a changed chat).
+    turn without generation, no focus loss, and the opening native count equals the previous turn's end count.
     complete = every planned turn logged, every probe answered and focus never lost.
     """
     rows = annotate_rows([dict(r) for r in rows])
@@ -588,26 +673,26 @@ def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PL
     expected_keys = list(seed_values) or [r.get("fact") for r in probes]
     missed = [k for k in expected_keys if k not in recalled_keys]
     no_reply = [r.get("fact") for r in probes if not r.get("reply")]
-
-    def in_window(r):
-        return r.get("fact_in_window")
-
-    out_probes = [r for r in probes if in_window(r) == "False"]
-    in_probes = [r for r in probes if in_window(r) == "True"]
+    out_probes = [r for r in probes if r.get("fact_in_window") == "False"]
+    in_probes = [r for r in probes if r.get("fact_in_window") == "True"]
     out_recalled = [r for r in out_probes if r in recalled]
     in_recalled = [r for r in in_probes if r in recalled]
-    gap_8_15_dropped = [
+    gaps = {r.get("fact"): _int_or_none(r.get("probe_gap")) for r in probes}
+    dropped_8_15 = [
         r.get("fact") for r in probes
-        if in_window(r) == "False" and 8 <= (_int_or_none(r.get("turn")) or 0) - plant.get(r.get("fact"), 0) <= 15
+        if r.get("fact_in_window") == "False" and 8 <= (_int_or_none(r.get("probe_gap")) or 0) <= 15
     ]
     probe_tool_calls = [{"fact": r.get("fact"), "tools": r.get("tool_calls")} for r in probes if r.get("tool_calls")]
     echoes = []
     for r in rows:
         if r.get("kind") not in ("filler", "fact", "probe"):
             continue
-        keys = echo_keys(r.get("reply") or "", _int_or_none(r.get("turn")) or 0, facts_for_echo, r.get("fact") if r.get("kind") == "probe" else None)
+        keys = echo_keys(r.get("reply") or "", _int_or_none(r.get("turn")) or 0, facts_for_echo,
+                         r.get("fact") if r.get("kind") == "probe" else None)
         if keys:
             echoes.append({"turn": r.get("turn"), "keys": keys})
+    unread = [r.get("turn") for r in rows if r.get("kind") in ("filler", "fact") and not r.get("reply")]
+    rag_not_run = [r.get("turn") for r in rows if r.get("rag_status") == "not_run"]
 
     invalid = []
 
@@ -634,15 +719,15 @@ def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PL
             bad(turn, "overflow")
         if r.get("generation_logged") == "False":
             bad(turn, "no generation logged")
+    chat_checked = 0
     for prev, cur in zip(rows, rows[1:]):
-        before, after = _int_or_none(prev.get("native_tokens")), _int_or_none(cur.get("native_tokens"))
-        # The app logs no count after a turn, so the opening count cannot be matched to the last one. A changed chat
-        # starts near the prompt size, far below the last count; a drop of a few percent is normal bookkeeping.
-        if before is None or after is None or after >= before * CHAT_DROP_RATIO:
-            continue
-        explained = any(_flag(x.get("reset")) or x.get("rebuild_reason") for x in (prev, cur))
-        if not explained:
-            bad(cur.get("turn"), f"native_tokens fell {before} to {after} with no reset or rebuild (chat changed?)")
+        before = _int_or_none(prev.get("native_tokens"))
+        opening = _int_or_none(cur.get("opening_native_tokens"))
+        if before is None or opening is None:
+            continue  # not logged for this pair (old CSVs have no opening column)
+        chat_checked += 1
+        if opening != before:
+            bad(cur.get("turn"), f"opening native_tokens {opening} differs from the previous end count {before} (chat changed?)")
 
     answered = len(probes) - len(no_reply)
     focus_lost = any(x["why"] == "focus left Jandal" for x in invalid)
@@ -657,9 +742,13 @@ def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PL
         "score_out_of_6": len(recalled),
         "score_out_of_window": f"{len(out_recalled)}/{len(out_probes)}",
         "score_in_window": f"{len(in_recalled)}/{len(in_probes)}",
-        "dropped_asked_8_to_15_turns_later": gap_8_15_dropped,
+        "probe_gap_turns": gaps,
+        "asked_8_to_15_turns_after_planting_and_dropped": dropped_8_15,
         "missed": missed,
         "no_reply_found": no_reply,
+        "replies_unread_filler_fact": unread,
+        "rag_not_run_turns": rag_not_run,
+        "chat_boundaries_checked": chat_checked,
         "probe_tool_calls": probe_tool_calls,
         "echoes": echoes,
         "invalid": invalid,
@@ -668,19 +757,88 @@ def summarise_run(rows, run_seed, planned_turns=PLANNED_TURNS, planned_probes=PL
     }
 
 
-def score_rows(rows):
-    """Recall over probe rows (kept for the older helper tests). A probe with no reply found on screen counts as missed."""
-    probes = [r for r in rows if r.get("kind") == "probe"]
-    recalled = [r for r in probes if contains_exact(r.get("reply") or "", r.get("expected") or "")]
-    missed = [r.get("fact") for r in probes if r not in recalled]
-    no_reply = [r.get("fact") for r in probes if not r.get("reply")]
-    return {
-        "probes": len(probes),
-        "recalled": len(recalled),
-        "score": (len(recalled) / len(probes)) if probes else None,
-        "missed": missed,
-        "no_reply_found": no_reply,
-    }
+def db_counts(sqlite_path):
+    """Chats, episodic rows, core rows and the message rows (id, role, content) of a copied Room database."""
+    import sqlite3
+
+    counts = {"chats": None, "episodic_rows": None, "core_rows": None, "messages": {}}
+    try:
+        con = sqlite3.connect(sqlite_path)
+        try:
+            for name, table in (("chats", "conversations"), ("episodic_rows", "episodic_memories"), ("core_rows", "core_memories")):
+                counts[name] = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            counts["messages"] = {row[0]: (row[1], row[2]) for row in con.execute("SELECT id, role, content FROM messages")}
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        counts["error"] = str(e)
+    return counts
+
+
+def read_db_snapshot(serial):
+    """Copies kernel_db (with -wal and -shm) through run-as into a temporary folder, counts it on the host, and deletes
+    the copy. The device file is only read."""
+    import shutil
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="jandal-db-")
+    try:
+        for suffix in ("", "-wal", "-shm"):
+            res = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PACKAGE, "cat", f"databases/kernel_db{suffix}"],
+                                 capture_output=True, timeout=120)
+            if res.returncode == 0 and res.stdout:
+                with open(os.path.join(tmp, "kernel_db" + suffix), "wb") as fh:
+                    fh.write(res.stdout)
+        return db_counts(os.path.join(tmp, "kernel_db"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def rag_joins(rows, messages, facts):
+    """Per probe: was the fact's own message injected by RAG since the last window reset, and was an echo of its value.
+
+    own message: the user message whose text is the fact's sentence. echo: an injected message (not the own one) that
+    contains the expected value. "not_run" when a turn in the range has no rag_trace line and nothing was seen.
+    """
+    by_key = {f.key: f for f in facts}
+    own_id = {}
+    for mid, (role, content) in messages.items():
+        for key, f in by_key.items():
+            if role == "user" and " ".join((content or "").split()) == " ".join(f.sentence.split()):
+                own_id.setdefault(key, mid)
+    ordered = sorted(rows, key=lambda r: _int_or_none(r.get("turn")) or 0)
+    out = []
+    for probe in (r for r in ordered if r.get("kind") == "probe"):
+        turn = _int_or_none(probe.get("turn")) or 0
+        since = 1
+        for r in ordered:
+            t = _int_or_none(r.get("turn")) or 0
+            if t <= turn and r.get("replay_reason") and r.get("replay_kept") not in (None, ""):
+                since = t
+        in_range = [r for r in ordered if since <= (_int_or_none(r.get("turn")) or 0) <= turn]
+        key = probe.get("fact")
+        mid = own_id.get(key)
+        expected = by_key[key].expected if key in by_key else ""
+        own_seen, echo_seen, all_run = False, False, True
+        for r in in_range:
+            if r.get("rag_status") == "not_run":
+                all_run = False
+                continue
+            ids = [] if not r.get("rag_injected_ids") else r["rag_injected_ids"].split(",")
+            if mid and mid in ids:
+                own_seen = True
+            for other in ids:
+                if other != mid and other in messages and contains_exact(messages[other][1] or "", expected):
+                    echo_seen = True
+        out.append({
+            "fact": key,
+            "probe_turn": turn,
+            "since_turn": since,
+            "own_message_id": mid,
+            "own_message_injected": True if own_seen else ("not_run" if not all_run else False),
+            "echo_injected": True if echo_seen else ("not_run" if not all_run else False),
+        })
+    return out
 
 
 def battery_temp_c(dumpsys_battery_text):
@@ -689,118 +847,125 @@ def battery_temp_c(dumpsys_battery_text):
     return round(int(m.group(1)) / 10, 1) if m else None
 
 
-def db_counts(sqlite_path, wal_copy_dir):
-    """Chats, episodic rows and core rows in a copied Room database. Read on the host; the device file is untouched."""
-    import sqlite3
-
-    counts = {"chats": None, "episodic_rows": None, "core_rows": None}
-    try:
-        con = sqlite3.connect(sqlite_path)
-        try:
-            for name, table in (("chats", "conversations"), ("episodic_rows", "episodic_memories"), ("core_rows", "core_memories")):
-                counts[name] = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        finally:
-            con.close()
-    except sqlite3.Error as e:
-        counts["error"] = str(e)
-    counts["copy_dir"] = wal_copy_dir
-    return counts
-
-
-def read_db_state(serial, state_dir):
-    """Copies kernel_db (and its -wal and -shm) through run-as, read-only on the device, and counts its rows."""
-    os.makedirs(state_dir, exist_ok=True)
-    for suffix in ("", "-wal", "-shm"):
-        dest = os.path.join(state_dir, "kernel_db" + suffix)
-        if os.path.exists(dest):
-            os.remove(dest)
-        res = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PACKAGE, "cat", f"databases/kernel_db{suffix}"],
-                             capture_output=True, timeout=120)
-        if res.returncode == 0 and res.stdout:
-            with open(dest, "wb") as fh:
-                fh.write(res.stdout)
-    return db_counts(os.path.join(state_dir, "kernel_db"), state_dir)
-
-
 def dump_ui(serial):
     adb(serial, "shell", "uiautomator", "dump", "/sdcard/jandal_ui.xml")
     return adb(serial, "shell", "cat", "/sdcard/jandal_ui.xml")
 
 
+def read_csv_rows(path):
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return []
+    with open(path, encoding="utf8") as fh:
+        return list(csv.DictReader(fh))
+
+
 def run_recall(args, serial):
     seed = args.run_seed if args.run_seed is not None else int(time.time())
-    plan = build_recall_plan(seed, args.recall_variant, args.digits, args.total_turns)
-    facts = {f.key: f for f in build_facts(seed)}
-    fact_turns = {k: (f.plant_turn, f.expected) for k, f in facts.items()}
+    facts = build_facts(seed)
+    fact_map = {f.key: f for f in facts}
+    fact_turns = {k: (f.plant_turn, f.expected) for k, f in fact_map.items()}
     end = args.end_turn or args.total_turns
+    state_dir = args.state_dir or os.path.join(os.path.dirname(os.path.abspath(args.csv)), "state")
+    os.makedirs(state_dir, exist_ok=True)
+    prior = [r for r in read_csv_rows(args.csv) if (_int_or_none(r.get("turn")) or 0) < args.start_turn]
+    if args.start_turn > 1 and len(prior) != args.start_turn - 1:
+        raise SystemExit(f"resume from turn {args.start_turn} needs rows 1..{args.start_turn - 1} in {args.csv}; found {len(prior)}")
+    scheduler = Scheduler(facts, args.total_turns, asked={r["fact"]: int(r["turn"]) for r in prior if r.get("kind") == "probe"})
+    tracker = tracker_from_rows(prior)
     csv_has_rows = os.path.exists(args.csv) and os.path.getsize(args.csv) > 0
     app = read_app_version(adb(serial, "shell", "dumpsys", "package", PACKAGE))
     app_label = (app["version_name"] + "/" + app["version_code"]) if app["version_name"] and app["version_code"] else None
-    state_dir = args.state_dir or os.path.join(os.path.dirname(os.path.abspath(args.csv)), "state")
-    start_state = read_db_state(serial, os.path.join(state_dir, "start")) if args.start_turn == 1 else None
+    start_path = os.path.join(state_dir, "start_state.json")
+    if args.start_turn == 1:
+        start_state = read_db_snapshot(serial)
+        start_state.pop("messages", None)
+        with open(start_path, "w", encoding="utf8") as fh:
+            json.dump(start_state, fh, indent=2)
+    else:
+        start_state = json.load(open(start_path, encoding="utf8")) if os.path.exists(start_path) else None
     print(f"run_seed={seed} variant={args.recall_variant} start_state={start_state}", flush=True)
     error = None
-    tracker = WindowTracker()
     try:
         with open(args.out, "a", encoding="utf8") as out, open(args.csv, "a", newline="", encoding="utf8") as cf:
             writer = csv.DictWriter(cf, fieldnames=CSV_FIELDS)
             if not csv_has_rows:
                 writer.writeheader()
-            for step in plan:
-                if not (args.start_turn <= step.turn <= end):
-                    continue
+            for turn in range(args.start_turn, end + 1):
+                kind, key, reason = scheduler.decide(turn, tracker.first)
+                if kind == "fact":
+                    text = fact_map[key].sentence
+                elif kind == "probe":
+                    text = fact_map[key].probe
+                else:
+                    text = filler_text(seed, turn, args.recall_variant, args.digits)
+                if kind == "probe":
+                    scheduler.asked[key] = turn
                 adb(serial, "logcat", "-c")
                 sent_at = time.time()
-                if step.turn == 1 and args.start_turn == 1:
-                    send_text(serial, step.text)  # the intent opens the chat; later turns type into it
+                if turn == 1 and args.start_turn == 1:
+                    send_text(serial, text)  # the intent opens the chat; later turns type into it
                 else:
-                    type_follow_up(serial, step.text)
+                    type_follow_up(serial, safe_input_text(text) if args.recall_variant != "digits" else text)
                 log = wait_turn(serial, args.turn_timeout, no_generation_after=args.no_generation_after)
                 f = parse_turn_log(log)
                 focus_ok = focused_is_jandal(serial)
-                first = tracker.update(step.turn, f["reset"] is True, f["replay_kept"])
-                reply = ""
+                replaced = bool(f["replay_reason"]) and f["replay_kept"] is not None
+                first = tracker.update(turn, replaced, f["replay_kept"])
+                reply, reply_status = "", "not_found"
                 if focus_ok:
-                    time.sleep(3)
-                    reply = assistant_reply(ui_nodes(dump_ui(serial)), step.text)
-                plant_turn = fact_turns[step.fact][0] if step.fact else None
-                in_window = fact_in_window(plant_turn, first) if step.kind == "probe" else None
+                    nodes = []
+                    for _ in range(4):  # a thinking indicator on screen means the reply is still unread
+                        time.sleep(3)
+                        nodes = ui_nodes(dump_ui(serial))
+                        if not screen_is_thinking(nodes):
+                            break
+                        time.sleep(5)
+                    if screen_is_thinking(nodes):
+                        reply_status = "thinking_on_screen"
+                    else:
+                        reply = assistant_reply(nodes, text) if args.recall_variant != "digits" else ""
+                        reply_status = "ok" if reply else "not_found"
+                plant_turn = fact_turns[key][0] if key else None
+                in_window = fact_in_window(plant_turn, first) if kind == "probe" else None
                 kept = [ln for ln in log.splitlines() if KEEP.search(ln)]
-                out.write(f"--- turn {step.turn} kind={step.kind} sent_epoch={sent_at:.0f}\n" + "\n".join(kept) + "\n")
+                out.write(f"--- turn {turn} kind={kind} sent_epoch={sent_at:.0f}\n" + "\n".join(kept) + "\n")
                 out.flush()
                 battery = subprocess.run(["adb", "-s", serial, "shell", "dumpsys", "battery"], capture_output=True,
                                          text=True, timeout=60).stdout
                 row = {
-                    "run_seed": seed, "turn": step.turn, "kind": step.kind, "fact": step.fact or "",
-                    "expected": step.expected or "", "plant_turn": plant_turn if plant_turn is not None else "",
-                    "probe_turn": step.turn if step.kind == "probe" else "",
+                    "run_seed": seed, "turn": turn, "kind": kind, "fact": key or "",
+                    "expected": fact_map[key].expected if key else "", "plant_turn": plant_turn if plant_turn is not None else "",
+                    "probe_turn": turn if kind == "probe" else "", "probe_reason": reason or "",
+                    "probe_gap": (turn - plant_turn) if kind == "probe" else "",
                     "window_first_turn": "" if first is None else first,
                     "fact_in_window": "" if in_window is None else in_window,
-                    "rag_tiers": f["rag_tiers"], "battery_temp_c": battery_temp_c(battery),
+                    "battery_temp_c": battery_temp_c(battery),
                     "model": args.model_label, "app_version": app_label, "focus_jandal": focus_ok,
-                    "reply_found": bool(reply), "reply": reply,
-                    "echo_keys": ";".join(echo_keys(reply, step.turn, fact_turns, step.fact if step.kind == "probe" else None)),
+                    "reply_status": reply_status, "reply": reply,
+                    "echo_keys": ";".join(echo_keys(reply, turn, fact_turns, key if kind == "probe" else None)),
                     "waited_s": f"{time.time() - sent_at:.0f}", "sent_epoch": f"{sent_at:.0f}",
                 }
-                row.update(f)
-                row["recalled"] = is_recalled(reply, step.expected, [v for k, (_, v) in fact_turns.items() if k != step.fact]) if step.kind == "probe" else ""
+                row.update({k: v for k, v in f.items() if k not in ("battery_temp_c",)})
+                row["recalled"] = (is_recalled(reply, fact_map[key].expected, [v for k, (_, v) in fact_turns.items() if k != key])
+                                   if kind == "probe" else "")
                 writer.writerow({k: ("" if v is None else v) for k, v in row.items()})
                 cf.flush()
-                print(f"turn {step.turn} {step.kind}: native={f['native_tokens']} reset={f['reset']} "
-                      f"reply_found={bool(reply)} tools={f['tool_calls'] or '-'} focus={focus_ok}", flush=True)
+                print(f"turn {turn} {kind}: native={f['native_tokens']} open={f['opening_native_tokens']} reset={f['reset']} "
+                      f"reply={reply_status} rag={f['rag_status']} tools={f['tool_calls'] or '-'} focus={focus_ok}", flush=True)
                 if not focus_ok:
-                    raise RuntimeError(f"focus left Jandal after turn {step.turn}; stopped (no tap made)")
+                    raise RuntimeError(f"focus left Jandal after turn {turn}; stopped (no tap made)")
                 if not f["generation_logged"]:
-                    raise RuntimeError(f"no generation logged for turn {step.turn} within {args.no_generation_after}s")
+                    raise RuntimeError(f"no generation logged for turn {turn} within {args.no_generation_after}s")
     except Exception as e:  # the score is written even after an abort
         error = f"{type(e).__name__}: {e}"
         print("STOPPED:", error, flush=True)
-    end_state = read_db_state(serial, os.path.join(state_dir, "end"))
-    with open(args.csv, encoding="utf8") as rf:
-        rows = list(csv.DictReader(rf))
+    end_snapshot = read_db_snapshot(serial)
+    messages = end_snapshot.pop("messages", {})
+    rows = read_csv_rows(args.csv)
     summary = summarise_run(rows, seed)
     summary.update({"variant": args.recall_variant, "model": args.model_label, "app": app, "stopped_by": error,
-                    "start_state": start_state, "end_state": end_state})
+                    "start_state": start_state, "end_state": end_snapshot,
+                    "rag_joins": rag_joins(rows, messages, facts)})
     with open(args.csv + ".score.json", "w", encoding="utf8") as sf:
         json.dump(summary, sf, indent=2)
     print(json.dumps(summary, indent=2), flush=True)
