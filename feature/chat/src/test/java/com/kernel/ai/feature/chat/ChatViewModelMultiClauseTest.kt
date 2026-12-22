@@ -795,6 +795,16 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a request beside a remember request is not saved and reaches the model`() = runTest(dispatcher) {
+        val save = RecordingSaveSkill()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        val text = "Please remember my shed code is 4417. Search for plumbers in Napier."
+        val vm = sendTurn(realRouter.route(text), listOf(save), text = text, modelReply = true)
+        assertEquals(emptyList<String>(), save.contents, text)
+        assertEquals(1, vm.assistantTexts().size)
+    }
+
+    @Test
     fun `a remember request with a statement after it saves the whole text once, with one confirmation and no model turn`() =
         runTest(dispatcher) {
             assertRememberSavesOnce(
@@ -804,10 +814,10 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         }
 
     @Test
-    fun `a statement before a remember request is dropped, and the save is routed from its head`() = runTest(dispatcher) {
+    fun `a statement before a remember request stays in the saved text, with one save and no model turn`() = runTest(dispatcher) {
         assertRememberSavesOnce(
             "It is only a test fact. Please remember my shed padlock code is 4417.",
-            "my shed padlock code is 4417",
+            "It is only a test fact. My shed padlock code is 4417",
         )
     }
 }

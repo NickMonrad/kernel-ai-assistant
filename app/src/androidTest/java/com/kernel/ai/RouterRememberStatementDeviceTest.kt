@@ -36,9 +36,9 @@ class RouterRememberStatementDeviceTest {
     }
 
     @Test
-    fun statementBeforeRememberRoutesFromItsHead() {
+    fun statementBeforeRememberStaysInTheSavedText() {
         assertEquals(
-            "my shed padlock code is 4417",
+            "It is only a test fact. My shed padlock code is 4417",
             saveContent(router.route("It is only a test fact. Please remember my shed padlock code is 4417.")),
         )
     }

@@ -6225,15 +6225,14 @@ class QuickIntentRouter(
                 routeSingle(part)
             }
         }
-        // #2951: a direct save with a statement in the same message. The save has an explicit "remember" or "save" head, and
-        // every other clause is a statement (RouterClauses.isStatement). Only then does the statement stop the joined turn:
-        // a statement after the save stays in the saved text (one route, no split); a statement before it is dropped, and
-        // the save is routed from its head. Any other clause keeps the rules below, so the refusal is unchanged.
+        // #2951: one direct save with a statement in the same message. The save has an explicit "remember" or "save" head, and
+        // every other clause is a statement (RouterClauses.isStatement). The whole input is routed once, so a statement before or
+        // after the save stays in the saved text. Two saves, and any clause that is not a clear statement, keep the rules below.
         if (parts.none { RouterClauses.hasNegation(it) }) {
             val saves = parts.indices.filter {
                 RouterClauses.isExplicitSave(parts[it]) && (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
             }
-            val statementJoin = saves.isNotEmpty() && parts.indices.any { it !in saves } && parts.indices.all {
+            val statementJoin = saves.size == 1 && parts.indices.any { it !in saves } && parts.indices.all {
                 it in saves || (results[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it]))
             }
             if (statementJoin) {
@@ -6242,10 +6241,17 @@ class QuickIntentRouter(
                     val whole = routeSingle(input)
                     if (whole is RouteResult.RegexMatch && whole.intent.intentName == "save_memory") return whole
                 } else {
+                    // The statements before the save are kept in front of the saved text, so the save is routed from its head.
                     var cursor = 0
                     val starts = parts.map { part -> text.indexOf(part, cursor).coerceAtLeast(0).also { cursor = it + part.length } }
+                    val head = text.substring(0, starts[firstSave]).trim()
                     val tail = routeSingle(text.substring(starts[firstSave]))
-                    if (tail is RouteResult.RegexMatch && tail.intent.intentName == "save_memory") return tail
+                    val content = (tail as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }
+                        ?.intent?.params?.get("content")
+                    if (tail is RouteResult.RegexMatch && content != null) {
+                        val joined = "$head ${content.replaceFirstChar { it.uppercaseChar() }}"
+                        return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joined)))
+                    }
                 }
             }
         }

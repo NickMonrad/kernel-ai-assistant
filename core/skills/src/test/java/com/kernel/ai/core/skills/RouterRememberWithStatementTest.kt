@@ -76,19 +76,101 @@ class RouterRememberWithStatementTest {
         assertSingleSave("Please remember my shed code is 4417. It's only a test fact.", "my shed code is 4417. It's only a test fact")
     }
 
-    // Statement before the request: the first sentence is dropped, the save is routed from its head.
+    // Statement before the request: the statement stays in the saved text, in front of the save.
 
     @Test
-    fun `statement before a remember request is dropped and the save is routed from its head`() {
-        assertSingleSave("It is only a test fact. Please remember my shed padlock code is 4417.", "my shed padlock code is 4417")
+    fun `statement before a remember request stays in the saved text`() {
+        assertSingleSave(
+            "It is only a test fact. Please remember my shed padlock code is 4417.",
+            "It is only a test fact. My shed padlock code is 4417",
+        )
+        assertSingleSave(
+            "I bought a new padlock for the boat. Remember the code is 4417.",
+            "I bought a new padlock for the boat. The code is 4417",
+        )
+        assertSingleSave(
+            "The book is on the shelf. Remember my shed code is 4417.",
+            "The book is on the shelf. My shed code is 4417",
+        )
     }
 
     @Test
-    fun `statement before a remember request, with a statement after it, keeps the statement after`() {
+    fun `statement before and after a remember request stay in the saved text`() {
         assertSingleSave(
             "Sarah is coming over. Please remember my shed code is 4417. It is only a test fact.",
-            "my shed code is 4417. It is only a test fact",
+            "Sarah is coming over. My shed code is 4417. It is only a test fact",
         )
+    }
+
+    // A statement with a command verb used as a verb is not clear: dev's route, nothing saved beside it.
+
+    @Test
+    fun `a noun that is also a command verb, after a determiner, is a statement`() {
+        assertSingleSave("The lock is stiff. Remember my shed code is 4417.", "The lock is stiff. My shed code is 4417")
+    }
+
+    @Test
+    fun `a command verb used as a verb is not joined`() {
+        assertNoSave("It's time to lock the car. Remember my shed code is 4417.")
+    }
+
+    @Test
+    fun `a statement with a connector is not joined`() {
+        assertNoSave("I've fallen and I'm hurt. Remember my shed code is 4417.")
+        assertNoSave("Remember my shed code is 4417. The lounge is dark and Sarah is out.")
+    }
+
+    // Two saves with a statement: two saves stay two, never one memory with "Remember" inside.
+
+    @Test
+    fun `two saves with a statement do not become one memory`() {
+        val result = router.route("Remember my shed code is 4417. Remember the gate code is 1357. It is only a test fact.")
+        assertFalse(saveContent(result)?.contains("Remember") ?: false)
+        assertTrue(result !is RouteResult.RegexMatch || saveContent(result) == null)
+    }
+
+    // "Remember when / how / what …" is recall, not a save: dev's route, nothing saved.
+
+    @Test
+    fun `remember when is recall and does not save beside a statement`() {
+        assertNoSave("Remember when we went to Taupo. It was great.")
+        assertNoSave("Remember what I said about the shed. It was a test.")
+    }
+
+    // Requests and commands beside a statement: never saved, never swallowed. Each one must stay on dev's route.
+
+    private val requests = listOf(
+        // contacting
+        "Let Sarah know.", "Give Mum a bell.",
+        // home and device
+        "Warm the house up.", "Get the lights.", "Lights off.",
+        // clock, lists and calendar
+        "Snooze my alarm.", "Move my dentist appointment to Friday.", "Ten minute timer please.",
+        "I need milk on the shopping list.", "I'd like a reminder about the bins tonight.",
+        // asking
+        "Search for plumbers in Napier.", "Weather tomorrow.",
+        // more requests, not in the examples above
+        "Call the plumber now.", "Turn the heating up to 21.", "Open the garage door.", "Lock the front door.",
+        "Set a timer for ten minutes.", "Cancel my 3pm meeting.", "Add eggs to the shopping list.", "Play some jazz.",
+        "What time is the bus tomorrow?", "Can you book a table for two?", "Find the nearest pharmacy.",
+        "Email Sarah the photos.", "I'd like to hear the news.", "I need to call the doctor tomorrow.",
+        "Tell Dad dinner is at six.", "Dim the lounge lights.", "Remind me to take the bins out.", "Wake me at 6:30.",
+        "Show me my photos from Taupo.",
+    )
+
+    @Test
+    fun `a request after a remember request is never saved`() {
+        requests.forEach { assertNoSave("Please remember my shed code is 4417. $it") }
+    }
+
+    @Test
+    fun `a request before a remember request is never saved`() {
+        requests.forEach { assertNoSave("$it Remember my shed code is 4417.") }
+    }
+
+    @Test
+    fun `an emergency statement before a remember request reaches the model`() {
+        assertNoSave("I've fallen and I'm hurt. Remember my shed code is 4417.")
     }
 
     // Two facts: unchanged, each saves on its own.

@@ -8,9 +8,13 @@ private val SAVE_MEMORY_META_RE = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val SAVE_MEMORY_UNRESOLVED_RE = Regex(
-    """^(?:this|that|it|these|those|them)\b|\b(?:this|that|it|these|those|them)\s+is\s+important\b""",
+    """\b(?:this|that|it|these|those|them)\s+is\s+important\b""",
     RegexOption.IGNORE_CASE,
 )
+private val SAVE_MEMORY_LEADING_PRONOUN_RE = Regex("""^(?:this|that|it|these|those|them)\b""", RegexOption.IGNORE_CASE)
+
+/** A sentence break followed by more text: the earlier sentence gives a leading pronoun its referent (#2951). */
+private val SAVE_MEMORY_SENTENCE_BREAK_RE = Regex("""[.?!]\s+\S""")
 private val SAVE_MEMORY_SHORT_RECIPE_RE = Regex(
     """^(?:(?:the|this|that)\s+)?(?:[\p{L}\d'’.-]+\s+){0,2}recipe(?:\s+to\s+memory)?$""",
     RegexOption.IGNORE_CASE,
@@ -27,6 +31,11 @@ internal fun clarificationPromptForSaveMemory(rawContent: String, userName: Stri
         return "What would you like me to remember?"
     }
     if (SAVE_MEMORY_UNRESOLVED_RE.containsMatchIn(lower)) {
+        return "What would you like me to remember?"
+    }
+    // #2951: "It is only a test fact. My test gate code is 1357." (a statement kept in front of a save) has its referent in the
+    // first sentence, so a leading pronoun only counts when the content is one sentence.
+    if (SAVE_MEMORY_LEADING_PRONOUN_RE.containsMatchIn(lower) && !SAVE_MEMORY_SENTENCE_BREAK_RE.containsMatchIn(normalized)) {
         return "What would you like me to remember?"
     }
 

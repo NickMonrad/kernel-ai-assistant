@@ -6,6 +6,19 @@ import org.junit.jupiter.api.Test
 
 class SaveMemoryContentGuardTest {
     @Test
+    fun `a leading pronoun with an earlier sentence in the same memory is not unresolved (#2951)`() {
+        assertNull(clarificationPromptForSaveMemory("It is only a test fact. My test gate code is 1357", "Nick"))
+    }
+
+    @Test
+    fun `a single sentence that starts with a pronoun still asks for clarification`() {
+        assertEquals(
+            "What would you like me to remember?",
+            clarificationPromptForSaveMemory("It is only a test fact", "Nick"),
+        )
+    }
+
+    @Test
     fun `asks for clarification on unresolved anaphora paraphrase`() {
         assertEquals(
             "What would you like me to remember?",

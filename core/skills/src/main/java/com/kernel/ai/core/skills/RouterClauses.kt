@@ -86,18 +86,63 @@ internal object RouterClauses {
         RegexOption.IGNORE_CASE,
     )
 
-    /** True when [clause] opens with an explicit save head ("remember …", "save …") (#2951). */
-    fun isExplicitSave(clause: String): Boolean = EXPLICIT_SAVE_HEAD_RE.containsMatchIn(clause.trim())
+    /**
+     * True when [clause] opens with an explicit save head ("remember …", "save …") (#2951). "remember when / how / what / if …"
+     * is a recall or a question about remembering, not a save: it is not one.
+     */
+    fun isExplicitSave(clause: String): Boolean {
+        val text = clause.trim()
+        return EXPLICIT_SAVE_HEAD_RE.containsMatchIn(text) && !RECALL_RE.containsMatchIn(text)
+    }
+
+    /** "remember when we went to Taupo", "remember what I said": recall, not a save (#2951). */
+    private val RECALL_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?remember\\s+(?:when|how|what|where|who|whom|whose|if|whether|why)\\b",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
-     * #2951: a clause that is clearly a statement: no command head, no command verb anywhere, not a question and not a
-     * request. A clause with any of those is not a statement, so a save beside it keeps the refusal.
+     * #2951: a clause that is clearly a statement. It opens with a subject (a pronoun, a determiner, a possessive, a name
+     * or a short noun phrase), then a finite verb (be, have, a modal, a contraction, or a clear past or -s form). It holds
+     * no command verb, question, request, "I need / I'd like / I want", or connector, so a joined request is never read as a
+     * statement. A clause that does not match keeps the dev route: a statement missed is acceptable, a request swallowed is not.
      */
     fun isStatement(clause: String): Boolean {
         val text = clause.trim()
-        return !hasHead(text) && !COMMAND_CUE_RE.containsMatchIn(text) &&
-            !QUESTION_CUE_RE.containsMatchIn(text) && !REQUEST_CUE_RE.containsMatchIn(text)
+        return STATEMENT_RE.containsMatchIn(text) && !hasHead(text) && !commandVerbUsed(text) &&
+            !QUESTION_CUE_RE.containsMatchIn(text) && !REQUEST_CUE_RE.containsMatchIn(text) &&
+            !WANT_CUE_RE.containsMatchIn(text) && !CONNECTOR_CUE_RE.containsMatchIn(text)
     }
+
+    /** Subject, up to four more words, then a finite verb: be, have, a modal, a contraction or a -ed / -s / irregular past form. */
+    private val STATEMENT_RE = Regex(
+        "^(?:(?:sorry|ok|okay|yes|no|well|actually|oh|right)\\s*,?\\s+)?" +
+            "(?:(?:(?:i|we|he|she|it|they|you|that|this|there|these|those|the|a|an|my|our|your|his|her|their|its)\\s+(?:[a-z'\u2019-]+\\s+){0,4}?" +
+            "(?:is|are|was|were|am|has|have|had|will|would|should|could|must|may|might|can't|can|'s|'re|'m|'ve|'d|'ll|" +
+            "[a-z]+(?:ed|s)|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote)\\b)" +
+            "|[a-z][a-z'\u2019-]*\\s+(?:is|are|was|were|has|have|had)\\b" +
+            "|(?:i|we|it|that|he|she|they|you)['\u2019](?:m|re|ve|s)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * A command verb used as a verb. "The lock is stiff" and "the book is on the shelf" use one as a noun, after a determiner, so
+     * they do not count. Any other command verb in the clause does.
+     */
+    private fun commandVerbUsed(text: String): Boolean = COMMAND_CUE_RE.findAll(text).any { match ->
+        !DETERMINER_BEFORE_RE.containsMatchIn(text.substring(0, match.range.first))
+    }
+
+    private val DETERMINER_BEFORE_RE = Regex("(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+$", RegexOption.IGNORE_CASE)
+
+    /** "I need …", "I want …", "I'd like …", "I'd love …", "we need …" (a request about what the speaker wants). */
+    private val WANT_CUE_RE = Regex(
+        "^(?:i|we)\\s+(?:need|want|would\\s+like|have\\s+to|need\\s+to)\\b|\\bi['\u2019]d\\s+(?:like|love|want|need)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A connector inside the clause ("and", "but", "then", "so", "or"): a clause with one may hold a request, so it is not a statement. */
+    private val CONNECTOR_CUE_RE = Regex("\\s(?:and|but|then|so|or)\\s", RegexOption.IGNORE_CASE)
 
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 
