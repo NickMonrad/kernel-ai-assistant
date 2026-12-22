@@ -12,6 +12,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -2388,7 +2399,11 @@ internal fun ItemDetailsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var text by remember(item.id) { mutableStateOf(item.text) }
-    var description by remember(item.id) { mutableStateOf(item.description) }
+    val descriptionState = remember(item.id) { TextFieldState(item.description) }
+    val description by remember(descriptionState) { derivedStateOf { descriptionState.text.toString() } }
+    // Cursor follow (#2932): the field no longer scrolls itself, so keep the caret above the keyboard.
+    val descriptionBringIntoView = remember { BringIntoViewRequester() }
+    var descriptionLayout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
     var dueAt by remember(item.id) { mutableStateOf(item.dueAt) }
     var isFavourite by remember(item.id) { mutableStateOf(item.isFavourite) }
     var notificationTime by remember(item.id) { mutableStateOf(item.notificationTime) }
@@ -2396,6 +2411,7 @@ internal fun ItemDetailsSheet(
     var descriptionFocused by remember { mutableStateOf(false) }
     var doneExpanded by remember(item.id) { mutableStateOf(true) }
     val descriptionUrls = remember(description) { findListItemUrls(description) }
+    val bodyScrollState = rememberScrollState()
     val openSubItems = subItems.filterNot { it.checked }
     val doneSubItems = subItems.filter { it.checked }
     val showSubItems = canAddSubItem || subItems.isNotEmpty()
@@ -2415,7 +2431,7 @@ internal fun ItemDetailsSheet(
         !quick.hintRetired && !hintDismissedHere
     fun draft(): ListItemEntity = item.copy(
         text = text,
-        description = description,
+        description = descriptionState.text.toString(),
         dueAt = dueAt,
         isFavourite = isFavourite,
         notificationTime = if (notifyEnabled) notificationTime else null,
@@ -2423,7 +2439,7 @@ internal fun ItemDetailsSheet(
 
     fun resetForNextItem(added: Int) {
         text = ""
-        description = ""
+        descriptionState.setTextAndPlaceCursorAtEnd("")
         dueAt = null
         notificationTime = null
         notifyEnabled = false
@@ -2509,7 +2525,9 @@ internal fun ItemDetailsSheet(
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    // Leftover swipes at the body's ends stop here, so they cannot drag or dismiss the sheet (#2932).
+                    .nestedScroll(ConsumeBodyOverscroll(bodyScrollState))
+                    .verticalScroll(bodyScrollState),
             ) {
                 OutlinedTextField(
                     value = text,
@@ -2682,19 +2700,28 @@ internal fun ItemDetailsSheet(
                 // Description collapses to one line until focused or filled.
                 Spacer(modifier = Modifier.height(12.dp))
                 val descriptionExpanded = descriptionFocused || description.isNotEmpty()
+                // No inner scroll: a capped field would hand leftover swipes to the sheet (#2932).
+                // The enclosing column scrolls the whole text instead.
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
+                    state = descriptionState,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewRequester(descriptionBringIntoView)
                         .onFocusChanged { descriptionFocused = it.isFocused }
                         .testTag("list_item_details_description"),
                     placeholder = { Text("Add a description") },
-                    minLines = if (descriptionExpanded) 3 else 1,
-                    // No inner scroll: a capped field would hand leftover swipes to the sheet (#2932).
-                    // The enclosing column scrolls the whole text instead.
-                    maxLines = Int.MAX_VALUE,
+                    lineLimits = TextFieldLineLimits.MultiLine(
+                        minHeightInLines = if (descriptionExpanded) 3 else 1,
+                        maxHeightInLines = Int.MAX_VALUE,
+                    ),
+                    onTextLayout = { getLayout -> descriptionLayout = getLayout },
                 )
+                LaunchedEffect(descriptionState.selection, description, descriptionFocused) {
+                    if (!descriptionFocused) return@LaunchedEffect
+                    val layout = descriptionLayout?.invoke() ?: return@LaunchedEffect
+                    val caret = descriptionState.selection.end.coerceIn(0, description.length)
+                    descriptionBringIntoView.bringIntoView(layout.getCursorRect(caret))
+                }
                 DescriptionUrlActions(
                     urls = descriptionUrls,
                     activateLinks = true,
@@ -3003,4 +3030,16 @@ private fun QuickEntryCounter(added: Int, descriptionFocused: Boolean) {
                 }
         )
     }
+}
+
+/**
+ * Keeps leftover swipes at a scrolled body's ends from reaching the ModalBottomSheet, whose drag would close it and lose
+ * unsaved edits (#2932). A body that fits (no scroll range) consumes nothing, so dragging it still closes the sheet.
+ */
+private class ConsumeBodyOverscroll(private val scrollState: ScrollState) : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && scrollState.maxValue > 0) available else Offset.Zero
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (scrollState.maxValue > 0) available else Velocity.Zero
 }

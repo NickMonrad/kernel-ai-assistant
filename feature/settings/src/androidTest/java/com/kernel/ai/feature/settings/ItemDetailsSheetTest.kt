@@ -3,6 +3,9 @@ package com.kernel.ai.feature.settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -180,24 +184,65 @@ class ItemDetailsSheetTest {
         composeTestRule.onNodeWithText("Sumac").assertDoesNotExist()
     }
 
+    private val longDescription = (1..20).joinToString("\n") { "Line $it" }
+
+    private fun setSheet(description: String, onDismiss: () -> Unit) {
+        composeTestRule.setContent {
+            MaterialTheme {
+                ItemDetailsSheet(
+                    item = ListItemEntity(listId = 1L, text = "Long", description = description),
+                    canAddSubItem = false,
+                    onAddSubItem = {},
+                    onSave = {},
+                    onDismiss = onDismiss,
+                )
+            }
+        }
+    }
+
     @Test
     fun longDescriptionGrowsInsteadOfScrollingInsideTheSheet() {
         // #2932: an inner 8-line scroll hands leftover swipes to the sheet, which then drags. The field
         // must grow to the full text and let the sheet's own column scroll it.
-        val longDescription = (1..20).joinToString("\n") { "Line $it" }
-        composeTestRule.setContent {
-            MaterialTheme {
-                ItemDetailsSheet(
-                    item = ListItemEntity(listId = 1L, text = "Long", description = longDescription),
-                    canAddSubItem = false,
-                    onAddSubItem = {},
-                    onSave = {},
-                    onDismiss = {},
-                )
-            }
-        }
+        setSheet(longDescription) {}
 
         // 20 lines of body text are about 480dp tall; the old 8-line cap was about 200dp.
         composeTestRule.onNodeWithTag("list_item_details_description").assertHeightIsAtLeast(360.dp)
+    }
+
+    @Test
+    fun swipingDownAtTheTopOfALongDescriptionKeepsTheSheetOpen() {
+        var dismissed = false
+        setSheet(longDescription) { dismissed = true }
+
+        composeTestRule.onNodeWithTag("list_item_details_description").performTouchInput {
+            swipe(Offset(centerX, top + 10f), Offset(centerX, bottom + 400f), durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+
+        assertFalse("a leftover swipe at the body's top must not dismiss the sheet", dismissed)
+        composeTestRule.onNodeWithTag("list_item_details_description").assertIsDisplayed()
+    }
+
+    @Test
+    fun draggingTheTitleStillClosesTheSheetWithALongDescription() {
+        var dismissed = false
+        setSheet(longDescription) { dismissed = true }
+
+        composeTestRule.onNodeWithText("Edit item").performTouchInput {
+            swipe(Offset(centerX, centerY), Offset(centerX, centerY + 600f), durationMillis = 300)
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { dismissed }
+    }
+
+    @Test
+    fun draggingTheBodyClosesAShortSheet() {
+        var dismissed = false
+        setSheet("") { dismissed = true }
+
+        composeTestRule.onNodeWithTag("list_item_details_description").performTouchInput {
+            swipe(Offset(centerX, centerY), Offset(centerX, centerY + 600f), durationMillis = 300)
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { dismissed }
     }
 }
