@@ -136,5 +136,7 @@ class QuickIntentReminderPhrasingDeviceTest {
         // Refused: no schedule is read from the reply, so the time question asks again.
         assertNull(parseReminderSlotReply("in 2 days", "time", emptyMap(), now).schedule["time"])
         assertNotEquals("20:00", parseReminderSlotReply("20 minutes before 5", "time", emptyMap(), now).schedule["time"])
+        // "half 5" as a spoken reply is 5:30, read by the voice path as "half 5" (#2993).
+        assertEquals("17:30", parseReminderSlotReply("half 5", "time", emptyMap(), LocalDateTime.of(2026, 11, 27, 14, 0)).schedule["time"])
     }
 }
