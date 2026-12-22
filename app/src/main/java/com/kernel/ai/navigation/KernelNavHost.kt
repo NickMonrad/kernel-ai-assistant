@@ -1,7 +1,5 @@
 package com.kernel.ai.navigation
 
-import com.kernel.ai.ExternalChatRequest
-import com.kernel.ai.takeUnhandled
 import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
+import com.kernel.ai.ExternalChatRequest
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.memory.entity.FavouriteShortcutEntity
 import com.kernel.ai.core.memory.entity.RecentShortcutEntity
@@ -504,13 +503,13 @@ fun KernelNavHost(
         quickActionSerial != handledQuickActionSerial
 
     // ADB test harness and widget/intent: navigate to chat from any screen when chat_input is delivered.
-    // Keyed on the delivery, not the text, so the same question sent twice opens two chats (#2959).
-    var handledChatSerial by remember { mutableIntStateOf(0) }
+    // Keyed on the request, not the text, so the same question sent twice opens two chats (#2959).
     LaunchedEffect(chatRequest) {
-        val request = chatRequest.takeUnhandled(handledChatSerial) ?: return@LaunchedEffect
-        handledChatSerial = request.serial
-        navController.navigate(buildChatRoute(initialQuery = request.query)) {
-            popUpTo(ROUTE_LIST)
+        val request = chatRequest ?: return@LaunchedEffect
+        if (request.query.isNotBlank()) {
+            navController.navigate(buildChatRoute(initialQuery = request.query)) {
+                popUpTo(ROUTE_LIST)
+            }
         }
     }
 

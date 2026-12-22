@@ -63,9 +63,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var recentShortcutTracker: com.kernel.ai.core.memory.shortcut.RecentShortcutTracker
 
     /** Bridges ADB `--es chat_input` extras (onCreate + onNewIntent) into the nav graph.
-     *  Each delivery gets its own serial (#2959) so the same text sent twice is handled twice. */
+     *  Each delivery is a new [ExternalChatRequest] (#2959), so the same text sent twice opens two chats. */
     private val adbChatInput = mutableStateOf<ExternalChatRequest?>(null)
-    private var chatInputSerial = 0
 
     /** One-shot widget/Side-key query delivered via onCreate or onNewIntent.
      *  The [serial] increments on every delivery so [LaunchedEffect] re-fires
@@ -116,7 +115,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (shouldResolvePromptExtrasOnActivityCreate(savedInstanceState != null)) {
             val delivery = resolvePromptExtras(intent, launchedFromUid)
-            delivery.chatQuery?.let { adbChatInput.value = ExternalChatRequest(it, ++chatInputSerial) }
+            delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
             val holdSeq = startVoiceHandoffIfNeeded(delivery)
             delivery.quickActionQuery?.let {
                 adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
@@ -200,7 +199,7 @@ class MainActivity : ComponentActivity() {
             val prev = adbNavigationRoute.value
             adbNavigationRoute.value = NavRouteRequest(route, (prev?.serial ?: 0) + 1)
         }
-        delivery.chatQuery?.let { adbChatInput.value = ExternalChatRequest(it, ++chatInputSerial) }
+        delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
         val holdSeq = startVoiceHandoffIfNeeded(delivery)
         delivery.quickActionQuery?.let {
             adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)

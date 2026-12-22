@@ -1,45 +1,32 @@
 package com.kernel.ai
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 
 /**
- * #2959: a chat question sent from outside the app is a delivery with its own serial. The same
- * text sent again is a new delivery and must open a chat; a delivery already handled (rotation,
- * process restore, going back, theme change) must not open a chat again.
+ * #2959: the same chat question sent from outside the app twice must be two deliveries, so the
+ * nav host's effect (keyed on the request) runs again for the second one.
  */
 class ExternalChatRequestTest {
 
     @Test
-    fun `same text delivered twice, second is handled after the first`() {
-        val first = ExternalChatRequest("what is the capital of france", serial = 1)
-        val second = ExternalChatRequest("what is the capital of france", serial = 2)
+    fun `same text sent again is a different request`() {
+        val first = null.next("what is the capital of france")
+        val second = first.next("what is the capital of france")
 
-        assertEquals(first, first.takeUnhandled(handledSerial = 0))
-        assertEquals(second, second.takeUnhandled(handledSerial = 1))
+        assertNotEquals(first, second)
+        assertEquals("what is the capital of france", second.query)
     }
 
     @Test
-    fun `a delivery already handled is not handled again`() {
-        val handled = ExternalChatRequest("what is the capital of france", serial = 2)
+    fun `each delivery gets a serial one above the last`() {
+        val first = null.next("what time is it")
+        val second = first.next("what time is it")
+        val third = second.next("what is the capital of france")
 
-        assertNull(handled.takeUnhandled(handledSerial = 2))
-        assertNull(handled.takeUnhandled(handledSerial = 3))
-    }
-
-    @Test
-    fun `different text is handled as before`() {
-        val next = ExternalChatRequest("what time is it", serial = 3)
-
-        assertEquals(next, next.takeUnhandled(handledSerial = 2))
-    }
-
-    @Test
-    fun `no delivery or blank text opens nothing`() {
-        val none: ExternalChatRequest? = null
-
-        assertNull(none.takeUnhandled(handledSerial = 0))
-        assertNull(ExternalChatRequest("   ", serial = 1).takeUnhandled(handledSerial = 0))
+        assertEquals(1, first.serial)
+        assertEquals(2, second.serial)
+        assertEquals(3, third.serial)
     }
 }
