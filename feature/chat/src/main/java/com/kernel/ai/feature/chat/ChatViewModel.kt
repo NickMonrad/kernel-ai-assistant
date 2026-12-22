@@ -6974,7 +6974,7 @@ class ChatViewModel @Inject constructor(
         personalAllowed: Boolean,
     ): Boolean {
         val storedValueAnswer = if (eligible) {
-            val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
+            val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = Int.MAX_VALUE) }.getOrElse { emptyList() }
             StoredValueRecall.answer(
                 stripPronounceLeads(text),
                 coreMemories.map { it.content },

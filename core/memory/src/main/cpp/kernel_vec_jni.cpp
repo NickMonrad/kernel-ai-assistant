@@ -192,7 +192,9 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_deleteRow(
 // Returns a flat double[] of [rowId0, dist0, rowId1, dist1, ...] pairs.
 extern "C" JNIEXPORT jdoubleArray JNICALL
 Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
-        JNIEnv* env, jobject, jlong handle, jstring jtable, jfloatArray jquery, jint k) {
+        JNIEnv* env, jobject, jlong handle, jstring jtable, jfloatArray jquery, jint requestedK) {
+    // Clamped: the result buffer is sized from k, and no caller asks for more than a few dozen (#2940).
+    const jint k = requestedK > 4096 ? 4096 : requestedK;
     auto* db = reinterpret_cast<sqlite3*>(handle);
     const char* table = env->GetStringUTFChars(jtable, nullptr);
 
@@ -213,7 +215,8 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
         sqlite3_bind_blob(stmt, 1, queryFloats, dims * sizeof(float), SQLITE_STATIC);
         sqlite3_bind_int(stmt, 2, k);
 
-        double rows[200]; // max k=100
+        // Sized from k: a fixed buffer overflowed for k above 100 (#2940).
+        std::vector<double> rows(static_cast<size_t>(k > 0 ? k : 0) * 2);
         int count = 0;
         while (sqlite3_step(stmt) == SQLITE_ROW && count < k) {
             rows[count * 2]     = static_cast<double>(sqlite3_column_int64(stmt, 0));
@@ -224,7 +227,7 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_search(
 
         result = env->NewDoubleArray(count * 2);
         if (count > 0) {
-            env->SetDoubleArrayRegion(result, 0, count * 2, rows);
+            env->SetDoubleArrayRegion(result, 0, count * 2, rows.data());
         }
     }
 
@@ -293,5 +296,59 @@ Java_com_kernel_ai_core_memory_vector_VectorStoreJni_searchInRowIds(
     env->ReleaseLongArrayElements(jrowIds, ids, JNI_ABORT);
     env->ReleaseFloatArrayElements(jquery, queryFloats, JNI_ABORT);
     env->ReleaseStringUTFChars(jtable, table);
+    return result;
+}
+
+// ── table exists ─────────────────────────────────────────────────────────────
+// 1 when the table is in the database, 0 when it is not, -1 when SQLite cannot answer (#2940).
+extern "C" JNIEXPORT jint JNICALL
+Java_com_kernel_ai_core_memory_vector_VectorStoreJni_tableExists(
+        JNIEnv* env, jobject, jlong handle, jstring jtable) {
+    auto* db = reinterpret_cast<sqlite3*>(handle);
+    if (!db) return -1;
+    const char* table = env->GetStringUTFChars(jtable, nullptr);
+
+    int result = -1;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, table, -1, SQLITE_TRANSIENT);
+        int rc = sqlite3_step(stmt);
+        if (rc == SQLITE_ROW) result = 1;
+        else if (rc == SQLITE_DONE) result = 0;
+        sqlite3_finalize(stmt);
+    }
+    env->ReleaseStringUTFChars(jtable, table);
+    return result;
+}
+
+// ── rowids ───────────────────────────────────────────────────────────────────
+// Every rowid in a vec table, from a full scan (#2940 integrity check). Null when SQLite cannot read the table.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_kernel_ai_core_memory_vector_VectorStoreJni_rowIds(
+        JNIEnv* env, jobject, jlong handle, jstring jtable) {
+    auto* db = reinterpret_cast<sqlite3*>(handle);
+    if (!db) return nullptr;
+    const char* table = env->GetStringUTFChars(jtable, nullptr);
+
+    char sql[256];
+    snprintf(sql, sizeof(sql), "SELECT rowid FROM %s", table);
+    env->ReleaseStringUTFChars(jtable, table);
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return nullptr;
+    }
+    std::vector<jlong> ids;
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        ids.push_back(static_cast<jlong>(sqlite3_column_int64(stmt, 0)));
+    }
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) return nullptr;
+
+    jlongArray result = env->NewLongArray(static_cast<jsize>(ids.size()));
+    if (!ids.empty()) {
+        env->SetLongArrayRegion(result, 0, static_cast<jsize>(ids.size()), ids.data());
+    }
     return result;
 }

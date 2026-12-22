@@ -187,11 +187,13 @@ class ConversationPendingReplyAndroidTest {
     /** Messages here are never embedded, so the vector index is not touched. */
     private object NoOpVectorStore : VectorStore {
         override fun createTable(tableName: String, dimensions: Int) = Unit
+        override fun hasTable(tableName: String): Boolean = true
         override fun upsert(tableName: String, rowId: Long, embedding: FloatArray) = Unit
         override fun delete(tableName: String, rowId: Long) = Unit
         override fun search(tableName: String, query: FloatArray, k: Int): List<VectorSearchResult> = emptyList()
         override fun searchInRowIds(tableName: String, query: FloatArray, k: Int, rowIds: List<Long>): List<VectorSearchResult> = emptyList()
         override fun dropTable(tableName: String) = Unit
+        override fun rowIds(tableName: String): Set<Long> = emptySet()
     }
 
     private companion object {

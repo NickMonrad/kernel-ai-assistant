@@ -239,7 +239,8 @@ class ForgetMessagesAndroidTest {
         // the real add path are called while a rebuild is in progress.
         ModelPreferences(context).setEmbeddingIndexIdentity("stale-for-test")
         withTimeout(30_000) {
-            val rebuild = async(Dispatchers.Default) { runCatching { pausedMigration.ensureCurrent() } }
+            // awaitRepair runs the rebuild in the foreground and holds the index lock, as the paused case needs (#2940).
+            val rebuild = async(Dispatchers.Default) { runCatching { pausedMigration.awaitRepair() } }
             engine.paused.await()
             val vector = FloatArray(EmbeddingIndexMigration.DIMENSIONS).also { it[0] = 1f }
             val storing = async(Dispatchers.Default) {

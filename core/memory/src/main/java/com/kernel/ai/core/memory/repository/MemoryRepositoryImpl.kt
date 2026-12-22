@@ -43,7 +43,6 @@ class MemoryRepositoryImpl @Inject constructor(
         private const val CORE_VEC_TABLE = "core_memories_vec"
         private const val KIWI_VEC_TABLE = "kiwi_memories_vec"
         private const val EPISODIC_MAX = 500
-        private const val CORE_MAX = 200
         private const val EPISODIC_TTL_MS = 30L * 24 * 60 * 60 * 1000  // 30 days
         // Phase B cutoffs are fit per consumer on calibration queries and checked on held-out queries.
         private const val CORE_MAX_DISTANCE = 0.789f
@@ -285,7 +284,7 @@ class MemoryRepositoryImpl @Inject constructor(
     override suspend fun deleteCoreMemory(id: String) {
         val indexCurrent = indexMigration.ensureCurrent()
         val rowId = coreDao.getRowIdAndDelete(id)
-        if (indexCurrent && rowId != null) {
+        if (rowId != null) {
             runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
                 .onFailure { Log.w(TAG, "core vec delete failed rowId=$rowId: ${it.message}") }
         }
@@ -317,12 +316,10 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun clearEpisodicMemories() {
-        val indexCurrent = indexMigration.ensureCurrent()
+        indexMigration.ensureCurrent()
         val rowIds = episodicDao.getRowIdsOlderThan(Long.MAX_VALUE)
         episodicDao.deleteOlderThan(Long.MAX_VALUE)
-        if (indexCurrent) {
-            rowIds.forEach { vectorStore.delete(EPISODIC_VEC_TABLE, it) }
-        }
+        rowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
         Log.d(TAG, "Cleared all episodic memories (${rowIds.size} vec entries removed)")
     }
 
@@ -337,7 +334,7 @@ class MemoryRepositoryImpl @Inject constructor(
     override suspend fun deleteEpisodicMemory(id: String) {
         val indexCurrent = indexMigration.ensureCurrent()
         val rowId = episodicDao.getRowIdAndDelete(id)
-        if (indexCurrent && rowId != null) {
+        if (rowId != null) {
             runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, rowId) }
         }
         Log.d(TAG, "Deleted episodic memory id=$id rowId=$rowId")
@@ -437,7 +434,7 @@ class MemoryRepositoryImpl @Inject constructor(
         Log.i(TAG, "Forgot ${coreRows.size} core and ${episodicRows.size} episodic memories, ${ids.size} messages")
     }
 
-    // Delete vec entries for pruned rows to prevent orphan accumulation
+    // Delete vec entries for pruned rows to prevent orphan accumulation. Core memories are not pruned (#2940).
     override suspend fun prune() {
         val indexCurrent = indexMigration.ensureCurrent()
         val now = System.currentTimeMillis()
@@ -447,28 +444,20 @@ class MemoryRepositoryImpl @Inject constructor(
         // every prune, so the leftovers go at the first memory saved after the update.
         val orphanRowIds = episodicDao.deleteOrphansReturningRowIds()
         if (orphanRowIds.isNotEmpty()) Log.i(TAG, "Removed ${orphanRowIds.size} orphaned episodic memories")
-        if (indexCurrent) orphanRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
+        orphanRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
 
         val expiredRowIds = episodicDao.getRowIdsOlderThan(cutoff)
         episodicDao.deleteOlderThan(cutoff)
-        if (indexCurrent) expiredRowIds.forEach { vectorStore.delete(EPISODIC_VEC_TABLE, it) }
+        expiredRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
 
         val episodicCount = episodicDao.count()
         if (episodicCount > EPISODIC_MAX) {
             val overflow = episodicCount - EPISODIC_MAX
             val overflowRowIds = episodicDao.getRowIdsAndDeleteByLRU(overflow)
-            if (indexCurrent) overflowRowIds.forEach { vectorStore.delete(EPISODIC_VEC_TABLE, it) }
+            overflowRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
         }
 
-        val coreCount = coreDao.count()
-        if (coreCount > CORE_MAX) {
-            val overflow = coreCount - CORE_MAX
-            val overflowRowIds = coreDao.getOldestRowIdsAndDelete(overflow)
-            if (indexCurrent) overflowRowIds.forEach { rowId ->
-                runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
-                    .onFailure { Log.w(TAG, "core vec prune delete failed rowId=$rowId: ${it.message}") }
-            }
-        }
+        // Core memories are never pruned: the user saved them, so only the user deletes them (#2940, #1828).
     }
 
     private suspend fun ensureEpisodicVecTable(dimensions: Int) {
@@ -510,9 +499,9 @@ class MemoryRepositoryImpl @Inject constructor(
         coreDao.countBySource(source)
 
     override suspend fun deleteAllCoreMemoriesBySource(source: String) {
-        val indexCurrent = indexMigration.ensureCurrent()
+        indexMigration.ensureCurrent()
         val rowIds = coreDao.getRowIdsAndDeleteBySource(source)
-        if (indexCurrent) rowIds.forEach { rowId ->
+        rowIds.forEach { rowId ->
             runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
                 .onFailure { Log.w(TAG, "core vec delete failed rowId=$rowId: ${it.message}") }
         }
@@ -549,9 +538,9 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deleteAllKiwiMemoriesBySource(source: String) {
-        val indexCurrent = indexMigration.ensureCurrent()
+        indexMigration.ensureCurrent()
         val rowIds = kiwiMemoryDao.getRowIdsBySource(source)
-        if (indexCurrent) rowIds.forEach { vectorStore.delete(KIWI_VEC_TABLE, it) }
+        rowIds.forEach { runCatching { vectorStore.delete(KIWI_VEC_TABLE, it) } }
         kiwiMemoryDao.deleteBySource(source)
     }
 
