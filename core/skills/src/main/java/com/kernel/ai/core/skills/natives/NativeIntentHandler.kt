@@ -2131,7 +2131,8 @@ class NativeIntentHandler @Inject constructor(
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
-                    if (topContactIds.size != 1) {
+                    val storedTwice = isStoredTwice(topMatches.map { it.first.displayName })
+                    if (topContactIds.size != 1 && !storedTwice) {
                         Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating")
                         null
                     } else {
@@ -2205,21 +2206,37 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Review r6 M1: [chosen] differs from the request [name] only by accents, and the Contacts table holds another
-     * name with the same folded spelling. The caller then asks which one is meant rather than dialling it.
+     * Review r6 M1a: another contact has the same folded spelling as [chosen] but a different one (an accent-only twin),
+     * searched with the tokens of [chosen]. A request "Marama" for "Mārama Hill" searches "Mārama Hill" too. Copies
+     * that differ only in Unicode form, case or spacing are one person (L5), so they are not twins.
      */
     private fun hasAccentOnlyTwin(chosen: String, name: String): Boolean {
         if (chosen.equals(name, ignoreCase = true)) return false
         val chosenKey = normalizeScoringKey(chosen)
-        if (chosenKey != normalizeScoringKey(name)) return false
+        val chosenSpelling = sameNameSpelling(chosen)
         val names = contactCandidates(
-            tokens = tokenizeContactLookupTerms(name),
+            tokens = tokenizeContactLookupTerms(chosen),
             column = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
             read = { selection, args -> queryContactDisplayNames(selection, args) },
             scores = { normalizeScoringKey(it) == chosenKey },
         )
-        return names.any { it != chosen && normalizeScoringKey(it) == chosenKey }
+        return names.any { normalizeScoringKey(it) == chosenKey && sameNameSpelling(it) != chosenSpelling }
     }
+
+    /**
+     * Review r6 L5: the copies of one person stored twice. The raw names differ, but their spelling does not: Unicode
+     * form, case and spacing only. Identical names still ask, as two people can share one.
+     */
+    private fun isStoredTwice(names: List<String>): Boolean =
+        names.distinct().size > 1 && names.map { sameNameSpelling(it) }.distinct().size == 1
+
+    /** Review r6 L5: the spelling two copies of one person's name share: Unicode form, case and spacing ignored. */
+    private fun sameNameSpelling(name: String): String = java.text.Normalizer
+        .normalize(name, java.text.Normalizer.Form.NFC)
+        .lowercase()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
 
     private fun queryContactPhoneCandidates(
         selection: String,
@@ -2430,7 +2447,12 @@ class NativeIntentHandler @Inject constructor(
                             candidate = candidate,
                         )?.let { scored ->
                             // A match through the nickname's own name is the nickname's contact: it dials at once.
-                            val strength = if (viaAlias) ContactMatchStrength.EXACT else scored.strength
+                            // Review r6 M1b: a name reached through the nickname is EXACT only for the nickname's own contact.
+                            val strength = when {
+                                !viaAlias -> scored.strength
+                                candidate.contactId == aliasMatch?.contactId -> ContactMatchStrength.EXACT
+                                else -> ContactMatchStrength.CLOSE
+                            }
                             candidate to scored.copy(strength = strength)
                         }
                     }
@@ -2450,7 +2472,8 @@ class NativeIntentHandler @Inject constructor(
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
-                    if (topContactIds.size != 1) {
+                    val storedTwice = isStoredTwice(topMatches.map { it.first.displayName })
+                    if (topContactIds.size != 1 && !storedTwice) {
                         Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating email")
                         null
                     } else {

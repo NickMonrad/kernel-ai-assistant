@@ -828,4 +828,54 @@ class ContactWordStartMatchTest {
     fun `a provider that rejects GLOB falls back to LIKE and still finds the contact (review r6 L1)`() {
         assertEquals("Marama Hill", resolveMatch(fixture(listOf("Marama Hill"), failGlob = true), "Marama")?.displayName)
     }
+
+    /** Review r6 M1a: "call Marama" (first name) against "Marama Hill" (no number) and "Mārama Hill" must ask. */
+    @Test
+    fun `a first name that matches an accent-only twin asks which one is meant (review r6 M1a)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"), noNumber = setOf("Marama Hill"))
+        val match = resolveMatch(f, "Marama")
+        assertEquals("Mārama Hill", match?.displayName)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    /** Review r6 M1a: the same first-name rule for email. */
+    @Test
+    fun `a first name email to an accent-only twin asks which one is meant (review r6 M1a)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"), noEmail = setOf("Marama Hill"))
+        val match = resolveEmailMatch(f, "Marama")
+        assertEquals("Mārama Hill", match?.displayName)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    /**
+     * Review r6 M1b: the nickname "boss" points to "Mārama Hill", who has no email. "Marama Hill" has one. The email
+     * must ask about "Marama Hill", not open a draft to them, because only the nickname's own contact may be EXACT.
+     */
+    @Test
+    fun `a nickname email never opens a draft to another contact (review r6 M1b)`() {
+        val f = fixture(listOf("Mārama Hill", "Marama Hill"), noEmail = setOf("Mārama Hill"))
+        coEvery { f.aliasRepository.getByAlias("boss") } returns ContactAliasEntity(
+            alias = "boss",
+            displayName = "Mārama Hill",
+            contactId = "1",
+            phoneNumber = "0211000001",
+        )
+        val match = resolveEmailMatch(f, "boss")
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+        assertEquals("Marama Hill", match?.displayName)
+    }
+
+    /** Review r6 L5: one person stored twice, with NFC and NFD spellings, must not start a question. */
+    @Test
+    fun `one person stored twice in NFC and NFD does not start a question (review r6 L5)`() {
+        val f = fixture(listOf("Mārama Hill", nfd("Mārama Hill")))
+        assertEquals("Mārama Hill", resolveMatch(f, "Mārama Hill")?.displayName)
+    }
+
+    /** Review r6 L5: copies that differ only by case or by spaces are one person too. */
+    @Test
+    fun `one person stored twice in case or spacing does not start a question (review r6 L5)`() {
+        val f = fixture(listOf("Marama  Hill", "marama hill"))
+        assertNotNull(resolveMatch(f, "Marama Hill"))
+    }
 }
