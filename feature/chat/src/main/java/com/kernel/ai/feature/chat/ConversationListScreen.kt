@@ -166,12 +166,27 @@ fun ConversationListScreen(
         if (showArchived || searchQuery.isNotBlank()) null
         else (pinnedConversations + unpinnedConversations).mapTo(mutableSetOf()) { it.id }
     }
-    var knownActiveIds by remember { mutableStateOf<Set<String>?>(null) }
+    // Saved with the screen state, not only remembered: after process death the restored scroll position is kept, so
+    // chats made since must still be seen as new on the first real emission (#2852).
+    var knownActiveIds by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     LaunchedEffect(activeConversationIds) {
         val current = activeConversationIds ?: return@LaunchedEffect
-        val added = newConversationIds(knownActiveIds, current)
-        knownActiveIds = current
+        val previous = knownActiveIds?.toSet()
+        val added = newConversationIds(previous, current)
+        knownActiveIdsAfter(previous, current)?.let { knownActiveIds = ArrayList(it) }
         if (added.isNotEmpty() && !dragInProgress) lazyListState.animateScrollToItem(0)
+    }
+    // #2891: a continued older chat sorts to the top. If the user was at the top, show that top row on return.
+    // Saved for the same reason: the change is seen on the return composition, after the screen was left.
+    var knownFirstRowId by rememberSaveable { mutableStateOf<String?>(null) }
+    val firstRowId = if (activeConversationIds == null) null else (pinnedConversations + unpinnedConversations).firstOrNull()?.id
+    LaunchedEffect(firstRowId) {
+        val current = firstRowId ?: return@LaunchedEffect
+        val previous = knownFirstRowId
+        knownFirstRowId = current
+        if (shouldScrollToTopForMovedFirstRow(previous, current, lazyListState.firstVisibleItemIndex, dragInProgress)) {
+            lazyListState.animateScrollToItem(0)
+        }
     }
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromKey = from.key as? String ?: return@rememberReorderableLazyListState
@@ -1023,3 +1038,23 @@ private fun formatTimestamp(millis: Long): String = JandalDateTimeFormat.formatW
  */
 internal fun newConversationIds(previous: Set<String>?, current: Set<String>): Set<String> =
     if (previous.isNullOrEmpty()) emptySet() else current - previous
+
+/**
+ * The known active set after an emission. An empty emission is the flows' initial value, not a real list, so it keeps
+ * the previous set: after a restart the saved set is then compared with the first real list, and chats made since
+ * then count as new (#2852).
+ */
+internal fun knownActiveIdsAfter(previous: Set<String>?, current: Set<String>): Set<String>? =
+    if (current.isEmpty()) previous else current
+
+/**
+ * Whether the first row changed while the list sat at its very top, so the continued chat should show at the top on
+ * return (#2891). A list the user had scrolled down is never moved, and a drag is never interrupted.
+ */
+internal fun shouldScrollToTopForMovedFirstRow(
+    previousFirstRowId: String?,
+    currentFirstRowId: String,
+    firstVisibleIndex: Int,
+    dragInProgress: Boolean,
+): Boolean =
+    previousFirstRowId != null && previousFirstRowId != currentFirstRowId && firstVisibleIndex == 0 && !dragInProgress
