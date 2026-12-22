@@ -54,4 +54,32 @@ class RouterRememberStatementDeviceTest {
     fun commandBesideRememberIsNotSavedAsWhole() {
         assertTrue(saveContent(router.route("Please remember my code is 4417. The lounge is dark so switch the lamp on.")) == null)
     }
+
+    // #2956 review: the save-and-answer rules, under Android's regex engine (ICU). Same phrases as RouterSaveAndAnswerRulesTest.
+
+    @Test
+    fun takeBackThenCallSavesNothingAndRunsTheCall() {
+        val result = router.route("Remember my gate code is 7719. Don't save that. Call 111.")
+        val clauses = (result as RouteResult.Clauses).clauses
+        assertTrue(clauses.none { (it.result as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory" })
+        assertTrue(clauses.any { it.result is RouteResult.RegexMatch })
+    }
+
+    @Test
+    fun correctionAndSemicolonStayInTheSavedText() {
+        assertEquals("my shed code is 4417. Actually 4418", saveContent(router.route("Remember my shed code is 4417. Actually 4418.")))
+        assertEquals("Wiremu takes warfarin; no aspirin", saveContent(router.route("Remember Wiremu takes warfarin; no aspirin.")))
+    }
+
+    @Test
+    fun neverMindInsideTheFactStaysInTheSavedText() {
+        assertEquals("Tom's advice, never mind the haters", saveContent(router.route("Remember Tom's advice, never mind the haters.")))
+    }
+
+    @Test
+    fun urgentTextIsNotSavedAsAFact() {
+        val clauses = (router.route("Remember my gate code is 7719. It's on fire.") as RouteResult.Clauses).clauses
+        assertEquals("my gate code is 7719", saveContent(clauses.first().result))
+        assertTrue(clauses.last().result is RouteResult.FallThrough)
+    }
 }

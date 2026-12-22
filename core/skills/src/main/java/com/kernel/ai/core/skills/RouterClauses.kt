@@ -356,7 +356,7 @@ internal object RouterClauses {
 
     /** An imperative with no command route ("Let Sarah know."): a request, answered by the model. */
     private val IMPERATIVE_RE = Regex(
-        "^(?:(?:please|and|so|now|ok|okay|just)\\s+)*(?:let|tell|ask|remind|check|find|look|search|send|book|order|buy|add|remove|switch|open|play|stop|start|make|write|read|show|give|help|get|put|bring|take|go|come|pay|message|email|ring)\\b",
+        "^(?:(?:please|and|so|now|ok|okay|just)\\s+)*(?:let|tell|ask|remind|check|find|look|search|send|book|order|buy|add|remove|switch|open|play|stop|start|make|write|read|show|give|help|get|put|bring|take|go|come|pay|message|email|ring|warm|turn|shut|close|lock|set|cancel|leave|keep|call|feed|water|grab|pick|sort|pop|do)\\b",
         RegexOption.IGNORE_CASE,
     )
 

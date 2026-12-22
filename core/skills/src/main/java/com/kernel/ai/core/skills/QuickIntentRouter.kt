@@ -6233,8 +6233,7 @@ class QuickIntentRouter(
         if (RouterClauses.isTakeBack(s)) return Leftover.TakeBack(s)
         if (RouterClauses.hasNegation(s)) return Leftover.Drop(s)
         if (RouterClauses.isHelpOrUrgent(s)) return Leftover.Model(s)
-        if (RouterClauses.isCorrection(s)) return Leftover.Keep(s)
-        if (RouterClauses.isQuestionOrRequest(s)) return Leftover.Model(s)
+        // A request phrased as a question that routes to a command ("Can you ring Aroha Tane for me?") still runs as the command.
         if (!RouterClauses.startsWithSubject(s)) {
             when (val routed = route(s)) {
                 is RouteResult.RegexMatch ->
@@ -6243,13 +6242,17 @@ class QuickIntentRouter(
                 else -> Unit
             }
         }
+        if (RouterClauses.isCorrection(s)) return Leftover.Keep(s)
+        if (RouterClauses.isQuestionOrRequest(s)) return Leftover.Model(s)
         if (RouterClauses.isImperative(s)) return Leftover.Model(s)
         // A pronoun-led statement is kept ("It opens the blue shed."); a command head with no subject is a request.
         // A comma that joins a request to a statement ("It's freezing, warm the house up.") is a request, not a fact.
-        val commaRequest = s.contains(',') && !RouterClauses.isStatement(s)
+        val commaRequest = s.contains(',') && RouterClauses.isImperative(s.substringAfter(',').trim())
         if (RouterClauses.startsWithPronoun(s) && !commaRequest) return Leftover.Keep(s)
+        // "My next job is to ring Rawiri." is a statement of a plan about a command word: kept, not run.
+        val planStatement = RouterClauses.startsWithSubject(s) && Regex("\\bis\\s+to\\s+\\w", RegexOption.IGNORE_CASE).containsMatchIn(s)
         val commandish = RouterClauses.hasHead(s) || RouterClauses.commandVerbUsed(s)
-        if (commandish && !RouterClauses.isDeclarative(s)) return Leftover.Model(s)
+        if (commandish && !RouterClauses.isDeclarative(s) && !planStatement) return Leftover.Model(s)
         if (!commaRequest && (RouterClauses.startsWithSubject(s) || RouterClauses.isStatement(s) || RouterClauses.isContinuation(s))) {
             return Leftover.Keep(s)
         }
