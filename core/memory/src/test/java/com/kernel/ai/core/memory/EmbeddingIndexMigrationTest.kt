@@ -193,14 +193,9 @@ class EmbeddingIndexMigrationTest {
             messageRowIds.entries.filter { it.value in rowIds }.map { MessageEmbeddingEntity(rowId = it.value, messageId = it.key, conversationId = "conversation-1") }
         }
         coEvery { messageEmbeddingDao.getAllRowIds() } answers { messageRowIds.values.toList() }
-        coEvery { messageEmbeddingDao.getAllMessageIds() } answers { messageRowIds.keys.toList() }
         coEvery { messageEmbeddingDao.deleteByRowIds(any()) } answers {
             val rowIds = firstArg<List<Long>>()
             messageRowIds.entries.removeAll { it.value in rowIds }
-            Unit
-        }
-        coEvery { messageEmbeddingDao.deleteByMessageId(any()) } answers {
-            messageRowIds.remove(firstArg<String>())
             Unit
         }
 
@@ -372,7 +367,6 @@ class EmbeddingIndexMigrationTest {
         verify(exactly = 0) { vectorStore.dropTable(any()) }
         verify(exactly = 0) { vectorStore.createTable(any(), any()) }
         coVerify(exactly = 0) { messageEmbeddingDao.deleteAll() }
-        coVerify(exactly = 0) { messageDao.getAllForEmbedding() }
         assertEquals(listOf("core 42"), embeddedDocuments())
         verify(exactly = 1) { vectorStore.upsert(EmbeddingIndexMigration.CORE_TABLE, 42L, any()) }
         assertTrue(identityWrites.isEmpty())

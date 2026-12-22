@@ -22,7 +22,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -123,8 +122,9 @@ class EmbeddingIndexMigration @Inject constructor(
     @Volatile private var integrityJob: Job? = null
 
     /**
-     * Messages whose index row could not be written. Only these are retried in this process: a message chat left out
-     * has no row by design and is never retried. The integrity check and the next start cover the rest.
+     * Messages whose vector could not be written in this process. Their row stays, without a vector, and a retry
+     * repairs that row in place. After a restart the integrity check finds the same rows, so nothing is kept only in
+     * memory. A message chat left out has no row and is never listed here.
      */
     @Volatile private var failedMessageIds: Set<String> = emptySet()
     @Volatile private var retryNotBeforeMs = 0L
@@ -286,22 +286,39 @@ class EmbeddingIndexMigration @Inject constructor(
                 .forEach { dropVector(access.table, it) }
         }
 
+        // Rows are read before the vector scan, and messages after the rows, so a row added meanwhile is not gone.
         val messageRowsBefore = messageEmbeddingDao.getAllRowIds()
+        val messageRows = messageRowsBefore.chunked(IN_LIST_CHUNK).flatMap { messageEmbeddingDao.getByRowIds(it) }
         val messagePresent = vectorStore.rowIds(MESSAGE_TABLE)
-        val lostRows = messageEmbeddingDao.getByRowIds(messageRowsBefore.filter { it !in messagePresent })
-        val reindexIds = lostRows.map { it.messageId }.toSet()
-        if (lostRows.isNotEmpty()) {
-            lostRows.map { it.rowId }.chunked(IN_LIST_CHUNK).forEach { messageEmbeddingDao.deleteByRowIds(it) }
+        val messages = messageDao.getAllForEmbedding().associateBy { it.id }
+        val failed = mutableSetOf<String>()
+        for (row in messageRows) {
+            val message = messages[row.messageId]
+            if (message == null || message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) {
+                // The message is gone, blank or an interrupted-turn notice: its row goes and is not retried (#2940).
+                if (row.rowId in messagePresent) dropVector(MESSAGE_TABLE, row.rowId)
+                messageEmbeddingDao.deleteByRowIds(listOf(row.rowId))
+                continue
+            }
+            if (row.rowId in messagePresent) continue
+            // The vector is missing: repair it at the existing row, so a kill or a failure leaves the row in place.
+            try {
+                embedMessageRow(message, row.rowId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed += row.messageId
+                Log.w(TAG, "Message vector not repaired; the next start retries it: ${e.message}")
+            }
         }
         val rowsBeforeSet = messageRowsBefore.toSet()
         messagePresent.filter { it !in rowsBeforeSet && messageEmbeddingDao.getByRowId(it) == null }
             .forEach { dropVector(MESSAGE_TABLE, it) }
-        var failed = if (reindexIds.isEmpty()) emptySet() else indexMessages(skipIndexed = true, only = reindexIds).failed
 
         failedMessageIds = failed
         repairUnvectorizedRows()
         integrityDone.set(true)
-        Log.i(TAG, "Vector index integrity check finished: ${reindexIds.size} message vectors re-indexed")
+        Log.i(TAG, "Vector index integrity check finished")
         return true
     }
 
@@ -382,13 +399,13 @@ class EmbeddingIndexMigration @Inject constructor(
      * skipped, so the others still run, and its id is returned so that only it is retried.
      */
     private suspend fun indexMessages(skipIndexed: Boolean, only: Set<String>? = null): MessagePass {
-        val indexed = if (skipIndexed) messageEmbeddingDao.getAllMessageIds().toSet() else emptySet()
+        val vectorized = if (skipIndexed) vectorizedMessageIds() else emptySet()
         var added = 0
         val failed = mutableSetOf<String>()
         for (message in messageDao.getAllForEmbedding()) {
             if (only != null && message.id !in only) continue
             if (message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) continue
-            if (message.id in indexed) continue
+            if (message.id in vectorized) continue
             try {
                 indexMessage(message)
                 added++
@@ -402,22 +419,33 @@ class EmbeddingIndexMigration @Inject constructor(
         return MessagePass(added, failed)
     }
 
+    /**
+     * Indexes one message. The row is created first and stays if the embedder fails, so a message that has a row is
+     * never left without one (#2940 round 4). A row that exists already is reused, since messageId is unique.
+     */
     private suspend fun indexMessage(message: MessageEntity) {
-        val vector = requireEmbedding(message.content)
-        val rowId = messageEmbeddingDao.insert(
-            MessageEmbeddingEntity(messageId = message.id, conversationId = message.conversationId),
-        )
-        check(rowId > 0L) { "Could not recreate message embedding metadata for ${message.id}" }
-        try {
-            vectorStore.upsert(MESSAGE_TABLE, rowId, vector)
-            // The chat may have been deleted or the message forgotten while the vector was written (#2940 B5).
-            if (messageEmbeddingDao.getByRowId(rowId) == null) dropVector(MESSAGE_TABLE, rowId)
-        } catch (e: Throwable) {
-            // Without its vector the row would be skipped by the next pass, so it goes now, even when cancelled.
-            withContext(NonCancellable) { messageEmbeddingDao.deleteByMessageId(message.id) }
-            throw e
-        }
+        val rowId = messageEmbeddingDao.getRowIdForMessage(message.id)
+            ?: messageEmbeddingDao.insert(
+                MessageEmbeddingEntity(messageId = message.id, conversationId = message.conversationId),
+            ).also { check(it > 0L) { "Could not create message embedding metadata for ${message.id}" } }
+        embedMessageRow(message, rowId)
     }
+
+    /**
+     * Writes one message's vector at its row. If the row was deleted while the vector was written, the vector goes too
+     * (#2940 B5).
+     */
+    private suspend fun embedMessageRow(message: MessageEntity, rowId: Long) {
+        vectorStore.upsert(MESSAGE_TABLE, rowId, requireEmbedding(message.content))
+        if (messageEmbeddingDao.getByRowId(rowId) == null) dropVector(MESSAGE_TABLE, rowId)
+    }
+
+    /** Message ids whose vector is really in the index, so a pass skips only messages that are done. */
+    private suspend fun vectorizedMessageIds(): Set<String> =
+        vectorStore.rowIds(MESSAGE_TABLE).toList().chunked(IN_LIST_CHUNK)
+            .flatMap { messageEmbeddingDao.getByRowIds(it) }
+            .map { it.messageId }
+            .toSet()
 
     /**
      * Embeds only the rows that have no vector. The ids are read first, then each row's text is read one at a time.

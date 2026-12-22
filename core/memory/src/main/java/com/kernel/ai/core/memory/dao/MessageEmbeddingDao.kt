@@ -45,17 +45,11 @@ interface MessageEmbeddingDao {
     @Query("SELECT COUNT(DISTINCT conversationId) FROM message_embeddings")
     fun observeDistinctConversationCount(): Flow<Int>
 
-    /** Drops the row of a message whose vector could not be written, so a resumed rebuild indexes it again (#2940). */
-    @Query("DELETE FROM message_embeddings WHERE messageId = :messageId")
-    suspend fun deleteByMessageId(messageId: String)
 
     /** True when any message has an indexed vector row (#2940: tells a lost message index from a fresh one). */
     @Query("SELECT EXISTS(SELECT 1 FROM message_embeddings)")
     suspend fun hasAny(): Boolean
 
-    /** Ids of the messages that have an index row, in one query (#2940: a pass skips these without a lookup each). */
-    @Query("SELECT messageId FROM message_embeddings")
-    suspend fun getAllMessageIds(): List<String>
 
     /** Every rowId in the message index (#2940 integrity check). */
     @Query("SELECT rowId FROM message_embeddings")
