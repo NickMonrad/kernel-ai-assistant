@@ -332,7 +332,7 @@ class ChatViewModelValidatorQuestionTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `the retry cap ends the question after repeated invalid answers`() = runTest(dispatcher) {
+    fun `the retry cap keeps the question open after misses 1 and 2 and ends it at 3`() = runTest(dispatcher) {
         useRealValidators()
         val calls = mutableListOf<SkillCall>()
         every { skillRegistry.get("make_call") } returns null
@@ -344,14 +344,177 @@ class ChatViewModelValidatorQuestionTest : ChatViewModelTestFixture() {
         vm.sendMessage()
         advanceUntilIdle()
         // Each reply is too long to be a name. The cap is two misses, so the third ends the question.
-        repeat(3) {
+        repeat(2) { miss ->
             vm.onInputChanged("one two three four five six seven eight nine")
+            vm.sendMessage()
+            advanceUntilIdle()
+            assertTrue(slotFillerManager.hasPendingFor(convId), "question must stay open after miss ${miss + 1}: ${vm.getConversationAsText()}")
+        }
+        vm.onInputChanged("one two three four five six seven eight nine")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertFalse(slotFillerManager.hasPendingFor(convId), "question must end at miss 3: ${vm.getConversationAsText()}")
+        assertEquals(0, calls.size)
+    }
+
+    @Test
+    fun `No to the contact question asks again and dispatches nothing`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("make_call") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onInputChanged("Ring my wife or you could do the shopping list")
+        vm.sendMessage()
+        advanceUntilIdle()
+        vm.onInputChanged("No")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(slotFillerManager.hasPendingFor(convId), "the question must stay open: ${vm.getConversationAsText()}")
+        assertEquals(0, calls.size, "No must not dial a contact whose name contains it")
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a contact answer with a full stop is read as the name`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("make_call") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onInputChanged("Ring my wife or you could do the shopping list")
+        vm.sendMessage()
+        advanceUntilIdle()
+        vm.onInputChanged("My wife.")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(1, calls.size, vm.getConversationAsText())
+        assertEquals("My wife", calls.single().arguments["contact"])
+    }
+
+    @Test
+    fun `a rejected list name drops its creation name and the answer uses the new name only`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        // The real router: the list phrase is longer than the list-name validator allows.
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onInputChanged("Add milk to the one we keep for the weekend trip list")
+        vm.sendMessage()
+        advanceUntilIdle()
+        val pending = requireNotNull(slotFillerManager.pendingRequestFor(convId)) {
+            "expected a list question: ${vm.getConversationAsText()}"
+        }
+        assertEquals("list_name", pending.missingSlot.name)
+        assertFalse("list_name" in pending.existingParams, "the rejected name is dropped: ${pending.existingParams}")
+        assertFalse("list_name_for_creation" in pending.existingParams, "the creation name is dropped: ${pending.existingParams}")
+
+        vm.onInputChanged("camping")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(1, calls.size, vm.getConversationAsText())
+        assertEquals("camping", calls.single().arguments["list_name"])
+        assertFalse("list_name_for_creation" in calls.single().arguments, "a list with the rejected name must not be made: ${calls.single().arguments}")
+    }
+
+    @Test
+    fun `a text to a long contact asks for the message first, then the contact, and keeps the message`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("send_sms") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onInputChanged("Text my wife or you could do the shopping list")
+        vm.sendMessage()
+        advanceUntilIdle()
+        vm.onInputChanged("running late")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        // The message is complete, so the completed fill is validated: the rejected contact opens its question.
+        val pending = requireNotNull(slotFillerManager.pendingRequestFor(convId)) {
+            "expected the contact question after the message: ${vm.getConversationAsText()}"
+        }
+        assertEquals("contact", pending.missingSlot.name)
+        assertEquals("running late", pending.existingParams["message"])
+        assertEquals(0, calls.size, "nothing is sent before the contact is answered")
+
+        vm.onInputChanged("My wife")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(1, calls.size, vm.getConversationAsText())
+        assertEquals("send_sms", calls.single().arguments["intent_name"])
+        assertEquals("My wife", calls.single().arguments["contact"])
+        assertEquals("running late", calls.single().arguments["message"])
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `an email to a long contact keeps the subject and body and sends to My wife`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("send_email") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onInputChanged("Email my wife or you could do the shopping list")
+        vm.sendMessage()
+        advanceUntilIdle()
+        val first = requireNotNull(slotFillerManager.pendingRequestFor(convId)) {
+            "expected a pending question: ${vm.getConversationAsText()}"
+        }
+        // The missing subject is asked first; the rejected contact is caught when the email completes (B3).
+        assertEquals("subject", first.missingSlot.name, "missing slots are asked before the completed fill is validated")
+
+        // Answer whichever slot is open, by name, until the email is complete.
+        val answers = mapOf("contact" to "My wife", "subject" to "lunch", "body" to "running late")
+        repeat(4) {
+            val open = slotFillerManager.pendingRequestFor(convId) ?: return@repeat
+            vm.onInputChanged(answers.getValue(open.missingSlot.name))
             vm.sendMessage()
             advanceUntilIdle()
         }
 
-        assertFalse(slotFillerManager.hasPendingFor(convId), vm.getConversationAsText())
-        assertEquals(0, calls.size)
+        assertEquals(1, calls.size, vm.getConversationAsText())
+        assertEquals("send_email", calls.single().arguments["intent_name"])
+        assertEquals("My wife", calls.single().arguments["contact"])
+        assertEquals("running late", calls.single().arguments["body"])
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a joined request with a long contact stops at the contact question and says what is left`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("make_call") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.onInputChanged("Ring my wife or you could do the shopping list and turn on the torch")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(slotFillerManager.hasPendingFor(convId), vm.getConversationAsText())
+        assertTrue(vm.getConversationAsText().contains("Who would you like to call?"), vm.getConversationAsText())
+        // The run stops at the question: the torch clause is not run, and the reply says what is left.
+        assertTrue(calls.none { it.arguments["intent_name"]?.startsWith("toggle_flashlight") == true }, "torch must not run: $calls")
+        assertTrue(vm.getConversationAsText().contains("haven't done the rest yet"), vm.getConversationAsText())
     }
 
     @Test

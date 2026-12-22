@@ -16,8 +16,10 @@ import java.time.Clock
  */
 
 /** Courtesy replies that answer nothing on their own. Only the whole reply counts: "Yes Mum" is a name. */
+private val CLOSING_PUNCTUATION = Regex("""[.!?,;:]+$""")
+
 private val COURTESY_REPLY = Regex(
-    """^(?:yes|yeah|yep|nope|nah|sorry|hello|hi\s+there|thanks|thank\s+you)[.!?]?$""",
+    """^(?:yes|yeah|yep|nope|nah|no|ok|okay|um|uh|it|sorry|hello|hi\s+there|thanks|thank\s+you)[.!?]?$""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -43,8 +45,8 @@ class NameSlotValidator(
 ) : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val raw = value.trim()
-        // Speech recognition often adds a question mark: "Mum?" is "Mum".
-        val reply = raw.removeSuffix("?").trim()
+        // Speech recognition and typing add closing punctuation: "Mum?" and "My wife." are "Mum" and "My wife".
+        val reply = raw.replace(CLOSING_PUNCTUATION, "").trim()
         val corrected = reply.takeIf { it != raw }
         val digits = reply.replace(PHONE_SEPARATORS, "")
         if (acceptsPhoneNumber && digits.isNotEmpty() && digits.all { it.isDigit() }) {

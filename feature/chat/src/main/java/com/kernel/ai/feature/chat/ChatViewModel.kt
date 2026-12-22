@@ -496,7 +496,7 @@ class ChatViewModel @Inject constructor(
                     if (skill != null) {
                         val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
                             pendingConfirmation.params
-                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
+                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId, recoveryOrigin = true)) {
                             Log.d("KernelAI", "RecoveryConfirmation: slot_validation_blocked intent=${pendingConfirmation.intentName}")
                             return FastPath.Handled
                         }
@@ -3827,6 +3827,8 @@ class ChatViewModel @Inject constructor(
                                 runIntent to (mapOf("intent_name" to fillResult.intentName) + slotParams)
                             }
                         }
+                        // #2965: a completed slot fill is validated before it runs, as every other dispatch is. A rejected value re-asks.
+                        if (!validateBeforeDispatch(fillResult.intentName, callParams, convId, recoveryOrigin = isRecoveryFill)) return true
                         if (skill != null) {
                             val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL)
                             when (skillResult) {
@@ -4165,7 +4167,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                 }
                                 if (skill != null) {
-                                    if (!validateBeforeDispatch(recovery.intentName, callParams, convId, recoveryOrigin = true)) {
+                                    if (!validateBeforeDispatch(recovery.intentName, callParams, convId)) {
                                         Log.d("KernelAI", "RecoveryOrchestrator: slot_validation_blocked intent=${recovery.intentName}")
                                         return true
                                     }
