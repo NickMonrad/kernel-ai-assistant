@@ -801,6 +801,11 @@ class ForgetMemoryHandlerTest {
         assertEquals(listOf(ids("c1", "e2", "m1")), store.calls)
     }
 
+    private val crowd = listOf(
+        "Nick's boss is called Priya", "Nick's gym is called Ironworks", "Nick's street is called Kea Lane",
+        "Nick's son is called Ari and is allergic to wool",
+    )
+
     @Test
     fun m2_aMemoryThatSaysSomethingElseIsNotOffered() {
         val notOffered = listOf(
@@ -824,6 +829,9 @@ class ForgetMemoryHandlerTest {
         for ((request, memory) in notOffered) {
             Store(core = listOf(memory))
             assertLacks(ask(request), memory)
+            // Also with enough other memories that a shared word counts as common and no longer tells them apart.
+            Store(core = listOf(memory) + crowd)
+            assertLacks(ask(request), memory)
         }
     }
 
@@ -842,6 +850,8 @@ class ForgetMemoryHandlerTest {
         )
         for ((request, memory) in offered) {
             Store(core = listOf(memory))
+            assertHas(ask(request), "\"$memory\"")
+            Store(core = listOf(memory) + crowd)
             assertHas(ask(request), "\"$memory\"")
         }
     }

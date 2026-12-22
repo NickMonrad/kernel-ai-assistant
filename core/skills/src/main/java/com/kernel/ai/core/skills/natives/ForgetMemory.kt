@@ -255,6 +255,7 @@ object ForgetMemoryMatcher {
      * The core memories that [query] names, best first, at most [MAX_MATCHES] (#2954). A core memory has no chat link that
      * could confirm a loose match, so on top of [allMatches]:
      * - the user's name ([userName]) never counts, except in a request about the name itself;
+     * - a word that most memories have still has to be found; it only can't be the one word that makes the match;
      * - a general verb is left out only when two other words are left, and the memory does not say a different one
      *   ("I hate coriander" is not "loves coriander");
      * - "I have / own / got a boat" needs a memory that says someone has it.
@@ -283,7 +284,10 @@ object ForgetMemoryMatcher {
                 verbs.isEmpty() || said.isEmpty() || (verbs intersect said).isNotEmpty()
             }
         }
-        val scored = fits.mapNotNull { (c, m) -> score(c, asked, m, rare, wordsOf(m), userName) }.sortedWith(BEST_FIRST).map { it.candidate }
+        val scored = fits.filter { (_, m) -> rare.any { it in wordsOf(m) } }
+            .mapNotNull { (c, m) -> score(c, asked, m, all, wordsOf(m), userName) }
+            .sortedWith(BEST_FIRST)
+            .map { it.candidate }
         val stated = fits.filter { (_, m) ->
             listOf(all, things).any { it.size >= 2 && ForgetSummaryMatcher.covers(it, asked, m, wordsOf(m), userName) }
         }.map { it.first }
