@@ -118,15 +118,40 @@ internal object RouterClauses {
         if (text.count { it == ',' } > allowedCommas) return false
         return !hasHead(text) && !commandVerbUsed(text) && !QUESTION_CUE_RE.containsMatchIn(text) &&
             !REQUEST_CUE_RE.containsMatchIn(text) && !WANT_CUE_RE.containsMatchIn(text) &&
-            !CONNECTOR_CUE_RE.containsMatchIn(text) && !NARROW_VETO_RE.containsMatchIn(text)
+            !CONNECTOR_CUE_RE.containsMatchIn(text) && !NARROW_VETO_RE.containsMatchIn(text) &&
+            !SPEAKER_STATE_RE.containsMatchIn(text) && !UNFINISHED_EVENT_RE.containsMatchIn(text)
     }
 
-    /** A lead "sorry / no / well" with its comma, the only comma a statement may have. */
-    private val LEAD_COMMA_RE = Regex("^(?:sorry|no|well)\\s*,", RegexOption.IGNORE_CASE)
+    /** A lead "sorry / no / well" with its comma, or "actually" with its comma, the only comma a statement may have. */
+    private val LEAD_COMMA_RE = Regex("^(?:sorry|no|well|actually)\\s*,", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2956: the speaker's own state with no fact after it: "I'm hurt", "I've fallen", "I'm stuck in the shed", "I'm kidding".
+     * It can be a call for help, so it is not a plain statement and the turn goes to the model. A fact about the speaker
+     * has a complement that is not a state or a place ("I'm allergic to peanuts", "I changed it yesterday") and still saves.
+     */
+    private val SPEAKER_STATE_RE = Regex(
+        "^(?:(?:sorry|no|well)\\s*,\\s*|actually\\s*,?\\s+)?(?:i['\u2019]m|i\\s+am|i['\u2019]ve|i\\s+have|i\\s+was|i['\u2019]d|we['\u2019]re|we\\s+are|we['\u2019]ve)\\s+" +
+            "(?:(?:not|so|very|really|still|now|all|been|got|just|quite|pretty|a\\s+bit|a\\s+little)\\s+)*[a-z'\u2019-]+" +
+            "(?:\\s+(?:up|down|over|out|off|away|back|too|again|now|still)|\\s+[a-z]+ly)?" +
+            "(?:\\s+(?:in|on|under|at|by|into|from|near|inside|outside|over)\\s+(?:the|a|an|my|our|your|his|her|their)\\s+[a-z'\u2019-]+)?" +
+            "\\s*[.!]?\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2956: a finished event with a participle, for any subject: "She's fallen over", "Mum has fallen", "It's been broken".
+     * An event of that shape can be an emergency, so it is not a plain statement.
+     */
+    private val UNFINISHED_EVENT_RE = Regex(
+        "(?:\\bhas|\\bhave|\\bhad|['\u2019]ve|['\u2019]s)\\s+(?:been\\s+|got\\s+)?[a-z'\u2019-]+(?:en|ed)\\b" +
+            "|\\b(?:has|have|had|['\u2019]ve)\\s+been\\b",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Subject, then (up to four words) a main verb: be or have, a clear -ed past, or a listed irregular past. */
     private val STATEMENT_RE = Regex(
-        "^(?:(?:sorry|no|well)\\s*,\\s*)?" +
+        "^(?:(?:sorry|no|well)\\s*,\\s*|actually\\s*,?\\s+)?" +
             "(?:(?:(?:i|we|he|she|it|they|that|this|there|these|those|the|a|an|my|our|his|her|their|its)\\s+" +
             "(?:(?:[a-z'\u2019-]+\\s+){0,4}?(?:is|are|was|were|am|has|have|had)" +
             "|(?:[a-z]{2,}ed|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote))\\b)" +
@@ -151,7 +176,10 @@ internal object RouterClauses {
         !DETERMINER_BEFORE_RE.containsMatchIn(text.substring(0, match.range.first))
     }
 
-    private val DETERMINER_BEFORE_RE = Regex("(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+$", RegexOption.IGNORE_CASE)
+    private val DETERMINER_BEFORE_RE = Regex(
+        "(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+(?:[a-z'\u2019-]+\\s+){0,2}$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** "I need …", "I want …", "I'd like …", "I'd love …", "we need …" (a request about what the speaker wants). */
     private val WANT_CUE_RE = Regex(

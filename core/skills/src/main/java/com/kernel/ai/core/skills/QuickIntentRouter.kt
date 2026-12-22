@@ -6259,6 +6259,16 @@ class QuickIntentRouter(
         // A self-correction fragment ("Actually 7") and a one-word interjection ("What? Turn on the light") are read by the
         // correction and lead steps, not as a clause that falls through.
         val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
+        // #2956: in a remember or save turn, every clause beside the save must be a narrow statement (RouterClauses.isStatement).
+        // A request, a take-back ("don't save that") or a call for help ("I've fallen") is never saved inside the memory: the
+        // turn goes to the model. A turn with no save head is unchanged.
+        val saveTurn = parts.any { RouterClauses.isExplicitSave(it) }
+        if (saveTurn && commandKept && parts.indices.any {
+                results[it] is RouteResult.FallThrough && !RouterFrames.isRemindThat(parts[it]) && !RouterClauses.isStatement(parts[it])
+            }
+        ) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
         if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
                 !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
                 parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&

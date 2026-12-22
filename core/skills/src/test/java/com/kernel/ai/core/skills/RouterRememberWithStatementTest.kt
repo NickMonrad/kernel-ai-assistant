@@ -326,4 +326,70 @@ class RouterRememberWithStatementTest {
         }
         assertNotNull(clarificationPromptForSaveMemory("It is on the shelf. That is where I left it.", "Nick"))
     }
+
+    // #2956: a request, a take-back or a call for help beside a remember request is never saved. The turn goes to the model
+    // (UnsafeClauses), so the request is handled or Jandal says it was not. Sentence patterns only, no phrase list.
+
+    private val requestsAfterSave = listOf(
+        "I'm looking for plumbers in Napier.",
+        "It's freezing, warm the house up.",
+        "I'm after a good bakery in Hastings.",
+        "Can you help me, I'm lost in Taupo?",
+        "Dad's on the floor and not moving.",
+        "Put the kettle on, would you.",
+        "Turn the porch light on.",
+    )
+
+    @Test
+    fun `a request or a statement with a request after a remember request goes to the model`() {
+        requestsAfterSave.forEach { assertRefused("Please remember my shed code is 4417. $it") }
+    }
+
+    @Test
+    fun `a call for help after a remember request goes to the model`() {
+        listOf(
+            "I've fallen.", "I'm hurt.", "I'm bleeding badly.", "I'm stuck in the shed.", "I'm not okay.",
+            "She's fallen over in the garden.", "Mum has fallen.", "He's fallen and he can't get up.",
+        ).forEach { assertRefused("Please remember my shed code is 4417. $it") }
+        assertRefused("Remember my shed code is 4417. Mate, I'm stuck in the shed.")
+        assertRefused("Please remember Mum's medication is in the blue box. She's fallen over in the garden.")
+    }
+
+    @Test
+    fun `a call for help before a remember request is not saved`() {
+        listOf("I've fallen.", "I'm hurt.", "I'm looking for plumbers in Napier.").forEach { assertNoSave("$it Remember my shed code is 4417.") }
+    }
+
+    @Test
+    fun `a take-back after a remember request goes to the model, not saved`() {
+        listOf(
+            "Don't save that.", "Please don't save that.", "Actually, don't save that.", "I'm kidding, forget it.",
+            "I don't want you to save that.", "Scrap that.", "Never mind.", "Ignore that.",
+        ).forEach { assertRefused("Please remember my shed code is 4417. $it") }
+        assertRefused("Remember Hemi's locker is 12. Actually, don't save that.")
+    }
+
+    @Test
+    fun `a take-back before a remember request is not saved`() {
+        assertNoSave("Don't save that. Remember my shed code is 4417.")
+        assertNoSave("I'm kidding, forget it. Remember my shed code is 4417.")
+    }
+
+    @Test
+    fun `plain statements beside a remember request still save`() {
+        assertSingleSave("Please remember my shed code is 4417. I'm allergic to peanuts.", "my shed code is 4417. I'm allergic to peanuts")
+        assertSingleSave("Please remember my shed code is 4417. It's a Yale lock.", "my shed code is 4417. It's a Yale lock")
+        assertSingleSave(
+            "Please remember my shed code is 4417. Sorry, it's 4418.",
+            "my shed code is 4417. Sorry, it's 4418",
+        )
+        assertSingleSave("Please remember my shed code is 4417. Actually it's 4418.", "my shed code is 4417. Actually it's 4418")
+        assertSingleSave("Please remember my shed code is 4417. The lounge lights are on a timer.", "my shed code is 4417. The lounge lights are on a timer")
+        assertSingleSave("Please remember my van rego is KXB412. Mum is coming for tea.", "my van rego is KXB412. Mum is coming for tea")
+    }
+
+    @Test
+    fun `an ordinary negative fact saves on its own`() {
+        assertSingleSave("Remember Wiremu can't take aspirin.", "Wiremu can't take aspirin")
+    }
 }
