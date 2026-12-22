@@ -699,7 +699,7 @@ internal data class RagTrace(
 
 /**
  * Shortens [content] to at most [maxChars] characters, ending with "…" when it is cut (#2875). The cut is at the end of a
- * sentence when one fits, else at a space that is not next to a digit, so a number such as a phone number or an amount
+ * sentence when one keeps at least half of the room, else at a space that is not next to a digit, so a number such as a phone number or an amount
  * is never split. Without such a point the cut moves back out of the digit run it would land in.
  */
 internal fun clipAtBoundary(content: String, maxChars: Int): String {
@@ -707,7 +707,8 @@ internal fun clipAtBoundary(content: String, maxChars: Int): String {
     val room = maxChars - 1 // the ellipsis takes one character
     if (room <= 0) return ""
     fun digitAt(i: Int) = i >= 0 && i < content.length && content[i].isDigit()
-    val sentence = (room downTo 1).firstOrNull { e -> content[e - 1] in ".!?" && content[e].isWhitespace() }
+    // A sentence end counts only when it keeps at least half the room, so a short opening sentence does not cut the rest off.
+    val sentence = (room downTo maxOf(1, room / 2)).firstOrNull { e -> content[e - 1] in ".!?" && content[e].isWhitespace() }
     val space = (room downTo 1).firstOrNull { e -> content[e] == ' ' && !digitAt(e - 1) && !digitAt(e + 1) }
     val cut = sentence
         ?: space
