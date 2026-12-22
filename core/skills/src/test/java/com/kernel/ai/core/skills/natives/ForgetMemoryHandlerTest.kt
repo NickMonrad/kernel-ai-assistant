@@ -36,6 +36,7 @@ class ForgetMemoryHandlerTest {
 
     private val memoryRepository = mockk<MemoryRepository>(relaxed = true)
     private val profileRepository = mockk<UserProfileRepository>(relaxed = true)
+    private val embeddingEngine = mockk<EmbeddingEngine>(relaxed = true)
     private val pending = ForgetMemoryPending()
     private lateinit var handler: NativeIntentHandler
 
@@ -58,7 +59,7 @@ class ForgetMemoryHandlerTest {
             calendarBirthdayLookup = mockk<CalendarBirthdayLookup>(relaxed = true),
             calendarEventStore = mockk<CalendarEventStore>(relaxed = true),
             memoryRepository = memoryRepository,
-            embeddingEngine = mockk<EmbeddingEngine>(relaxed = true),
+            embeddingEngine = embeddingEngine,
             cookingConversionService = mockk<CookingConversionService>(relaxed = true),
             currencyConversionService = mockk<CurrencyConversionService>(relaxed = true),
             userProfileRepository = profileRepository,
@@ -467,4 +468,185 @@ class ForgetMemoryHandlerTest {
 
         assertTrue(reply.content.contains("Your profile still mentions it"), reply.content)
     }
+
+    private fun row(id: String, conversationId: String, content: String) = episodic(id, conversationId, content)
+
+    private fun deleted(core: List<String>, episodic: List<String>, messages: List<String>) =
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(core, episodic, messages) }
+
+    @Test
+    fun fourRowsThatSayMoreAreAllQuotedInFull() {
+        fishChat()
+        val rows = listOf(
+            "The user has a fish named Bubbles and shops on Saturdays.",
+            "The user has a fish named Bubbles and cleans the tank weekly.",
+            "The user has a fish named Bubbles and lives in Dunedin.",
+            "The user has a fish named Bubbles and likes grilled fish.",
+        )
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            rows.mapIndexed { i, t -> row("ep-$i", "chatA", t) },
+        )
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my fish is called Bubbles"))
+
+        rows.forEach { assertTrue(asked.content.contains("\"$it\""), asked.content) }
+    }
+
+    @Test
+    fun sevenMatchingRowsAreAllDeleted() {
+        fishChat()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            (0 until 7).map { row("ep-$it", "chatA", "The user has a fish named Bubbles and item $it.") },
+        )
+
+        forget("my fish is called Bubbles")
+        confirm()
+
+        deleted(emptyList(), (0 until 7).map { "ep-$it" }, listOf("m1"))
+    }
+
+    private fun twoTeaAndCoffeeSummaries(rowB: String) {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(
+                row("row-tea", "chatA", "Nick likes tea and meets friends on Tuesdays."),
+                row("row-coffee", "chatB", rowB),
+            ),
+        )
+    }
+
+    @Test
+    fun numberTwoDeletesOnlyMemoryTwoAndItsSummaryWhenTheSummarySaysTheSame() {
+        twoTeaAndCoffeeSummaries("Nick likes coffee.")
+        forget("Nick likes")
+
+        runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "2")) }
+
+        deleted(listOf("core-4"), listOf("row-coffee"), emptyList())
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3"), any(), any()) }
+    }
+
+    @Test
+    fun numberTwoAsksOnceMoreWhenItsSummarySaysMoreAndThenAPlainYesDeletesOnlyThat() {
+        twoTeaAndCoffeeSummaries("Nick likes coffee at breakfast with friends.")
+        forget("Nick likes")
+
+        val again = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "2")) },
+        )
+        assertTrue(again.content.contains("\"Nick likes coffee at breakfast with friends.\""), again.content)
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+
+        confirm()
+
+        deleted(listOf("core-4"), listOf("row-coffee"), emptyList())
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3"), any(), any()) }
+    }
+
+    @Test
+    fun allThenAPlainYesEndsWithoutLoopingAndDeletesBothMemoriesAndTheirSummaries() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(
+                row("row-tea", "chatA", "Nick likes tea and meets friends on Tuesdays."),
+                row("row-coffee", "chatB", "Nick likes coffee at breakfast with friends."),
+            ),
+        )
+        forget("Nick likes")
+
+        val again = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "all")) },
+        )
+        assertTrue(again.content.contains("Say yes"), again.content)
+        assertFalse(again.content.contains("Which one"), again.content)
+
+        val done = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertEquals(ForgetOutcome.FORGOTTEN, pending.lastOutcome)
+        assertTrue(done.content.startsWith("Forgotten 2 memories."), done.content)
+        deleted(listOf("core-3", "core-4"), listOf("row-tea", "row-coffee"), emptyList())
+        assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun aSummaryThatAppearsBetweenTheQuestionAndYesIsAskedAboutAndDeletedOnlyByTheNextYes() {
+        fishChat()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(row("ep-1", "chatA", "The user has a fish named Bubbles.")),
+        )
+        forget("my fish is called Bubbles")
+
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(
+                row("ep-1", "chatA", "The user has a fish named Bubbles."),
+                row("ep-2", "chatA", "The user has a fish named Bubbles and shops on Saturdays."),
+            ),
+        )
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertTrue(asked.content.contains("\"The user has a fish named Bubbles and shops on Saturdays.\""), asked.content)
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        assertTrue(pending.isAwaitingConfirmation())
+
+        confirm()
+
+        deleted(emptyList(), listOf("ep-1", "ep-2"), listOf("m1"))
+    }
+
+    @Test
+    fun noDeletesNothingAndAYesWhoseIdsMissASummaryDeletesNothing() {
+        fishChat()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(row("ep-1", "chatA", "The user has a fish named Bubbles.")),
+        )
+        forget("my fish is called Bubbles")
+        val withoutSummary = pending.pendingParams()!!.let { p ->
+            p + (ForgetMemoryPending.PARAM_IDS to p[ForgetMemoryPending.PARAM_IDS]!!.split(",").filterNot { it == "ep-1" }.joinToString(","))
+        }
+
+        val reply = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", withoutSummary) },
+        )
+
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, reply.content)
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+    }
+
+    @Test
+    fun aLongCoreMemoryStillMarksItsMessage() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            coreMemory(
+                "core-long",
+                "Nick has a fish named Bubbles and a long list of other pets and hobbies including gardening, cycling, " +
+                    "baking, reading and knitting.",
+            ),
+        )
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns listOf(
+            ForgetMessageSource(id = "m1", conversationId = "chatA", role = "user", content = "My fish is called Bubbles."),
+        )
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+
+        forget("my fish is called Bubbles")
+        confirm()
+
+        deleted(listOf("core-long"), emptyList(), listOf("m1"))
+    }
+
+    @Test
+    fun theEmbeddingEngineIsNeverCalledByAForget() {
+        fishChat()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(
+            listOf(row("ep-1", "chatA", "The user has a fish named Bubbles and shops on Saturdays.")),
+        )
+
+        forget("my fish is called Bubbles")
+        confirm()
+
+        coVerify(exactly = 0) { embeddingEngine.embedQuery(any()) }
+        coVerify(exactly = 0) { embeddingEngine.embedDocument(any()) }
+    }
 }
+

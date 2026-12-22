@@ -254,6 +254,33 @@ class ForgetMessagesAndroidTest {
         }
     }
 
+    /** #2954: a forget deletes the summary row and its vector, and keeps the chat's other summaries and lastDistilledAt. */
+    @Test
+    fun aForgetRemovesASummaryRowAndItsVectorAndKeepsTheChatsOtherSummaries() = runBlocking {
+        val source = conversations.addMessage("chat", "user", "My fish is called Bubbles.")
+        val dim = EmbeddingIndexMigration.DIMENSIONS
+        val fishVector = FloatArray(dim).also { it[3] = 1f }
+        val teaVector = FloatArray(dim).also { it[9] = 1f }
+        memory.storeDistillation(
+            "chat",
+            listOf(source),
+            memory.forgetEpoch(),
+            listOf("The user has a fish named Bubbles." to fishVector, "The user likes tea." to teaVector),
+            42L,
+        )
+        val rows = database.episodicMemoryDao().getAll()
+        val fish = rows.single { it.content.contains("Bubbles") }
+        val tea = rows.single { it.content.contains("tea") }
+        assertTrue(store.search("episodic_memories_vec", fishVector, 5).any { it.rowId == fish.rowId })
+
+        memory.forgetMemoriesAndMessages(emptyList(), listOf(fish.id), listOf(source))
+
+        assertEquals(listOf("The user likes tea."), episodicContents())
+        assertFalse(store.search("episodic_memories_vec", fishVector, 5).any { it.rowId == fish.rowId })
+        assertTrue(store.search("episodic_memories_vec", teaVector, 5).any { it.rowId == tea.rowId })
+        assertEquals(42L, database.conversationDao().getById("chat")?.lastDistilledAt)
+    }
+
     private suspend fun episodicContents(): List<String> =
         database.episodicMemoryDao().getAll().map { it.content }
 

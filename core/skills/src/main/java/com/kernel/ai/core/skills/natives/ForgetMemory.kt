@@ -37,6 +37,7 @@ class ForgetMemoryPending @Inject constructor() {
             val summaries: List<ForgetSummary> = emptyList(),
             val decided: Boolean = false,
             val query: String = "",
+            val seen: Set<String> = emptySet(),
         ) : Hold
         object Expired : Hold
         object None : Hold
@@ -48,6 +49,7 @@ class ForgetMemoryPending @Inject constructor() {
         val summaries: List<ForgetSummary>,
         val decided: Boolean,
         val query: String,
+        val seen: Set<String>,
         val offeredAtMs: Long,
     )
 
@@ -72,9 +74,12 @@ class ForgetMemoryPending @Inject constructor() {
         summaries: List<ForgetSummary> = emptyList(),
         decided: Boolean = false,
         query: String = "",
+        seen: Set<String> = emptySet(),
     ) {
         val empty = candidates.isEmpty() && messages.isEmpty() && summaries.isEmpty()
-        held.set(if (empty) null else Offer(candidates, messages, summaries, decided, query, nowMs()))
+        // [seen]: the summary ids the user has already been asked about, so a later re-check asks only about new ones (#2954).
+        val asked = seen + summaries.map { it.row.id }
+        held.set(if (empty) null else Offer(candidates, messages, summaries, decided, query, asked, nowMs()))
     }
 
     fun isAwaitingConfirmation(): Boolean = live() != null
@@ -107,7 +112,7 @@ class ForgetMemoryPending @Inject constructor() {
             held.compareAndSet(h, null)
             return Hold.None
         }
-        return Hold.Held(h.candidates, h.messages, h.summaries, h.decided, h.query)
+        return Hold.Held(h.candidates, h.messages, h.summaries, h.decided, h.query, h.seen)
     }
 
     private fun live(): Offer? {
@@ -465,6 +470,7 @@ object ForgetMemoryReplies {
         matches: List<ForgetMemoryCandidate>,
         messages: List<ForgetMessageCandidate> = emptyList(),
         summaries: List<ForgetSummary> = emptyList(),
+        allChosen: Boolean = false,
     ): String {
         if (matches.isEmpty() && summaries.isEmpty()) {
             val n = messages.size
@@ -486,7 +492,7 @@ object ForgetMemoryReplies {
         val summaryNote = summaryNote(summaries)
         return when {
             matches.size == 1 -> "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$summaryNote$chatNote"
-            ForgetMemoryMatcher.nearDuplicates(matches) ->
+            allChosen || ForgetMemoryMatcher.nearDuplicates(matches) ->
                 "I found ${matches.size} memories about that: ${numbered(matches, messages)} " +
                     "Shall I forget them all? Say yes to delete them.$summaryNote$chatNote"
             else ->

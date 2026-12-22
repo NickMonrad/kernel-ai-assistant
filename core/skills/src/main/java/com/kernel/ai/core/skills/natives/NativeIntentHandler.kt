@@ -4049,10 +4049,11 @@ class NativeIntentHandler @Inject constructor(
 
         // A number, "all" or "both" narrows the hold to those memories, and asks once about summaries that say more (#2954).
         if (!hold.decided && choice != null && chosenSummaries.any { it.sayMore }) {
-            forgetMemoryPending.offer(chosen, messages, chosenSummaries, decided = true, query = hold.query)
+            forgetMemoryPending.offer(chosen, messages, chosenSummaries, decided = true, query = hold.query, seen = hold.seen)
             forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
             memoryRepository.forgetAsked()
-            return SkillResult.DirectReply(ForgetMemoryReplies.question(chosen, messages, chosenSummaries))
+            // One question for the whole choice: a plain yes after it takes every held memory (decided = true).
+            return SkillResult.DirectReply(ForgetMemoryReplies.question(chosen, messages, chosenSummaries, allChosen = true))
         }
 
         // A summary that appeared since the question was asked is asked about again, and nothing is deleted yet (#2954).
@@ -4071,8 +4072,8 @@ class NativeIntentHandler @Inject constructor(
                 nameStems(),
             )
         }
-        if (now.any { n -> hold.summaries.none { it.row.id == n.row.id } }) {
-            forgetMemoryPending.offer(matches, messages, now, decided = hold.decided, query = hold.query)
+        if (now.any { n -> n.row.id !in hold.seen }) {
+            forgetMemoryPending.offer(matches, messages, now, decided = hold.decided, query = hold.query, seen = hold.seen)
             forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
             memoryRepository.forgetAsked()
             return SkillResult.DirectReply(ForgetMemoryReplies.question(matches, messages, now))
