@@ -2034,6 +2034,8 @@ class NativeIntentHandler @Inject constructor(
 
     private fun scoreSimilarContactToken(requestedToken: String, candidateToken: String): Int? {
         if (requestedToken.length < 4 || candidateToken.length < 4) return null
+        // #2975: a part found inside a longer word is a fragment, not a misheard word ("umbing" in "plumbing").
+        if (candidateToken.length > requestedToken.length && candidateToken.contains(requestedToken)) return null
         val normalizedRequested = normalizePhoneticContactToken(requestedToken)
         val normalizedCandidate = normalizePhoneticContactToken(candidateToken)
         val maxLength = maxOf(normalizedRequested.length, normalizedCandidate.length)
@@ -2200,15 +2202,47 @@ class NativeIntentHandler @Inject constructor(
         val candidateTokens = candidateKey.split(" ").filter { it.isNotBlank() }
         val requestedPhrase = requestedTokens.joinToString(" ")
         val fuzzyTokenScore = scoreFuzzyContactTokens(requestedTokens, candidateTokens)
+        // #2975: a request never matches inside a word. Each part must be a whole word of the name, or the
+        // start of one with 3+ letters; a 1-2 letter part must be exactly a word. Fuzzy works on whole words.
         return when {
             candidateKey == requestedKey -> 500
             candidateKey.startsWith("$requestedPhrase ") -> 420
             candidateTokens.any { it == requestedKey } -> 380
             requestedTokens.all { token -> candidateTokens.contains(token) } -> 320
-            candidateKey.contains(requestedPhrase) -> 260
-            candidateKey.contains(requestedKey.replace(" ", "")) -> 220
+            wordStartTokensMatch(requestedTokens, candidateTokens) -> 260
+            compactWordStartMatch(requestedTokens, candidateTokens) -> 220
             fuzzyTokenScore != null -> fuzzyTokenScore
             else -> null
+        }
+    }
+
+    /**
+     * True when each requested part is a whole word of the name, or the start of one (3+ letters), with each
+     * name word used once and order ignored. "Nic" matches "Nicola"; "No" does not match "Norman".
+     */
+    private fun wordStartTokensMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
+        if (requestedTokens.isEmpty()) return false
+        fun assign(index: Int, used: Set<Int>): Boolean {
+            if (index == requestedTokens.size) return true
+            val token = requestedTokens[index]
+            return candidateTokens.indices.any { word ->
+                word !in used &&
+                    (candidateTokens[word] == token || (token.length >= 3 && candidateTokens[word].startsWith(token))) &&
+                    assign(index + 1, used + word)
+            }
+        }
+        return assign(0, emptySet())
+    }
+
+    /**
+     * Spacing-insensitive start of a name: "Annmarie" matches "Ann Marie Lee" when every part is 3+ letters and
+     * the joined request starts at the first letter of a name word. Parts of 1-2 letters never run together.
+     */
+    private fun compactWordStartMatch(requestedTokens: List<String>, candidateTokens: List<String>): Boolean {
+        if (requestedTokens.size < 2 || requestedTokens.any { it.length < 3 }) return false
+        val compact = requestedTokens.joinToString("")
+        return candidateTokens.indices.any { start ->
+            candidateTokens.subList(start, candidateTokens.size).joinToString("").startsWith(compact)
         }
     }
 

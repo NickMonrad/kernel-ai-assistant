@@ -102,6 +102,7 @@ object ContactLookupRecovery {
      *   scales with the shorter token: exact up to 6 letters, 1 edit for 7–9 letters, 2 edits for 10+, or
      * - one token is a prefix of the other, both are 4+ letters, and they share a [phoneticKey] of
      *   at least 3 consonants (Laurel / Laurelle).
+     * - a 2+ letter query starts a word of the name ("No" for "Norman"). This only feeds the failure text.
      *
      * Sound-alikes without a shared prefix never match (Brian/Bruno, Robin/Ruben, Gordon/Garden,
      * John/Joan), and nor do different first letters (Rachel/Michel, Hannah/Anna).
@@ -118,7 +119,7 @@ object ContactLookupRecovery {
                 var total = 0
                 for (q in queryTokens) {
                     val best = candidateTokens
-                        .filter { tokensMatch(q, it) }
+                        .filter { tokensMatch(q, it) || startsWordOf(q, it) }
                         .minOfOrNull { editDistance(q, it) }
                         ?: return@mapNotNull null
                     total += best
@@ -215,6 +216,13 @@ object ContactLookupRecovery {
 
     private fun stripMarks(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
+    /**
+     * A name word that starts with a 2+ letter query ("No" for "Norman"). Only suggests a contact in the
+     * failure text ("Closest contact"); the resolver never acts on it (#2975).
+     */
+    private fun startsWordOf(query: String, candidate: String): Boolean =
+        query.length >= 2 && candidate.startsWith(query)
 
     private fun tokensMatch(query: String, candidate: String): Boolean {
         if (query == candidate) return true
