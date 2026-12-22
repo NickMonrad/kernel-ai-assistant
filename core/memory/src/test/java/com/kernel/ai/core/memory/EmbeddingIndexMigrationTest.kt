@@ -184,6 +184,7 @@ class EmbeddingIndexMigrationTest {
             if (messageRowIds.containsValue(rowId)) MessageEmbeddingEntity(messageId = "", conversationId = "conversation-1") else null
         }
         coEvery { messageEmbeddingDao.getAllRowIds() } answers { messageRowIds.values.toList() }
+        coEvery { messageEmbeddingDao.getAllMessageIds() } answers { messageRowIds.keys.toList() }
         coEvery { messageEmbeddingDao.deleteByRowIds(any()) } answers {
             val rowIds = firstArg<List<Long>>()
             messageRowIds.entries.removeAll { it.value in rowIds }
@@ -460,24 +461,51 @@ class EmbeddingIndexMigrationTest {
     }
 
     @Test
-    fun `an interrupted rebuild resumes without embedding finished messages again`() = runTest {
-        // Regression for #2940: an interrupted rebuild used to start again from the first message.
+    fun `an interrupted rebuild resumes from its marker without embedding finished messages again`() = runTest {
+        // Regression for #2940: a rebuild killed mid-pass used to start again from the first message.
         storedIdentity = null
-        failOnText = "second message"
+        var interrupted = false
+        onEmbed = { text ->
+            if (text == "second message" && !interrupted) {
+                interrupted = true
+                throw CancellationException("process killed mid-rebuild")
+            }
+        }
 
-        assertFalse(settle())
+        try {
+            migration.ensureCurrent()
+            migration.joinBackground()
+        } catch (expected: CancellationException) {
+            // The background pass was cancelled, as a killed process would be.
+        }
         assertEquals(EmbeddingIndexMigration.REBUILDING_IDENTITY, storedIdentity)
         assertEquals(listOf("canonical message"), embeddedDocuments())
 
-        failOnText = null
         assertTrue(settle())
 
         assertEquals(
             listOf("canonical message", "second message", "canonical core", "canonical episode", "canonical kiwi"),
             embeddedDocuments(),
         )
-        verify(exactly = 4) { vectorStore.dropTable(any()) }
         assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
+    }
+
+    @Test
+    fun `a message that fails is retried in the same process without re-embedding finished rows`() = runTest {
+        storedIdentity = null
+        failOnText = "second message"
+
+        assertFalse(settle())
+        assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
+        assertEquals(1, embeddedDocuments().count { it == "canonical core" })
+
+        failOnText = null
+        assertTrue(settle())
+
+        assertEquals(1, embeddedDocuments().count { it == "canonical message" })
+        assertEquals(1, embeddedDocuments().count { it == "second message" })
+        assertEquals(1, embeddedDocuments().count { it == "canonical core" })
+        assertNotNull(messageRowIds["message-2"])
     }
 
     @Test

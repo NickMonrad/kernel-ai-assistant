@@ -192,6 +192,7 @@ class ConversationPendingReplyAndroidTest {
         override fun delete(tableName: String, rowId: Long) = Unit
         override fun search(tableName: String, query: FloatArray, k: Int): List<VectorSearchResult> = emptyList()
         override fun dropTable(tableName: String) = Unit
+        override fun rowIds(tableName: String): Set<Long> = emptySet()
     }
 
     private companion object {

@@ -53,6 +53,10 @@ interface MessageEmbeddingDao {
     @Query("SELECT EXISTS(SELECT 1 FROM message_embeddings)")
     suspend fun hasAny(): Boolean
 
+    /** Ids of the messages that have an index row, in one query (#2940: a pass skips these without a lookup each). */
+    @Query("SELECT messageId FROM message_embeddings")
+    suspend fun getAllMessageIds(): List<String>
+
     /** Every rowId in the message index (#2940 integrity check). */
     @Query("SELECT rowId FROM message_embeddings")
     suspend fun getAllRowIds(): List<Long>
