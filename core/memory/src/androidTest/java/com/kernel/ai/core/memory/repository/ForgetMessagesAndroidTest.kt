@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -209,7 +210,7 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
-    fun aStoreWithARebuildAndTheRealAddPathFinishesWithinATimeout() = runBlocking {
+    fun aStoreWithARebuildAndTheRealAddPathFinishesWithinATimeout(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val source = conversations.addMessage("chat", "user", "I like tea.")
         val engine = PausingEmbeddingEngine()
@@ -245,7 +246,9 @@ class ForgetMessagesAndroidTest {
                 pausedMemory.storeDistillation("chat", listOf(source), pausedMemory.forgetEpoch(), listOf("Nick likes tea." to vector), 1L)
             }
             val adding = async(Dispatchers.Default) { pausedMemory.addEpisodicMemory("chat", "Nick drinks tea daily.", vector) }
-            // Released only after both calls have started; on the old store code the store holds the transaction here.
+            // Released after the store and add calls have had time to start and block. On the old store code the store
+            // holds the transaction while it waits for the index lock, and the paused rebuild then needs the database.
+            delay(1_000)
             engine.release.complete(Unit)
             awaitAll(rebuild, storing, adding)
         }
