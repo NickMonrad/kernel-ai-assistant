@@ -157,6 +157,7 @@ class ContactWordStartMatchTest {
         noNumber: Set<String> = emptySet(),
         noEmail: Set<String> = emptySet(),
         failGlob: Boolean = false,
+        numbers: Map<String, String> = emptyMap(),
     ): Fixture {
         val context = mockk<Context>(relaxed = true)
         val contentResolver = mockk<ContentResolver>(relaxed = true)
@@ -179,7 +180,7 @@ class ContactWordStartMatchTest {
                 }
             when (projection?.size) {
                 1 -> namesCursor(rows)  // suggestion list: no prefilter, as the query has none
-                6 -> phoneCursor(rows.filter { it.second !in noNumber })
+                6 -> phoneCursor(rows.filter { it.second !in noNumber }, numbers)
                 else -> emailCursor(rows.filter { it.second !in noEmail })
             }
         }
@@ -246,7 +247,7 @@ class ContactWordStartMatchTest {
     private fun namesCursor(rows: List<Pair<Int, String>>): Cursor =
         cursorOf(listOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY), rows.map { listOf(it.second) })
 
-    private fun phoneCursor(rows: List<Pair<Int, String>>): Cursor = cursorOf(
+    private fun phoneCursor(rows: List<Pair<Int, String>>, numbers: Map<String, String> = emptyMap()): Cursor = cursorOf(
         listOf(
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -256,7 +257,7 @@ class ContactWordStartMatchTest {
             ContactsContract.CommonDataKinds.Phone.TYPE,
         ),
         rows.map { (i, name) ->
-            listOf(phoneNumberOf(i), name, (i + 1).toString(), "0", "0", "0")
+            listOf(numbers[name] ?: phoneNumberOf(i), name, (i + 1).toString(), "0", "0", "0")
         },
     )
 
@@ -865,17 +866,81 @@ class ContactWordStartMatchTest {
         assertEquals("Marama Hill", match?.displayName)
     }
 
-    /** Review r6 L5: one person stored twice, with NFC and NFD spellings, must not start a question. */
+    private val numberA = "0299000002"
+    private val numberB = "0211000001"
+
+    /** Review r6 L5, r7 H1: one person stored twice in NFC and NFD with the same number is found, with that number. */
     @Test
-    fun `one person stored twice in NFC and NFD does not start a question (review r6 L5)`() {
-        val f = fixture(listOf("Mārama Hill", nfd("Mārama Hill")))
-        assertEquals("Mārama Hill", resolveMatch(f, "Mārama Hill")?.displayName)
+    fun `one person stored twice in NFC and NFD with one number does not start a question (review r6 L5)`() {
+        val decomposed = nfd("Mārama Hill")
+        val f = fixture(listOf("Mārama Hill", decomposed), numbers = mapOf("Mārama Hill" to numberA, decomposed to numberA))
+        assertEquals(numberA, resolveMatch(f, "Mārama Hill")?.phoneNumber)
     }
 
-    /** Review r6 L5: copies that differ only by case or by spaces are one person too. */
+    /** Review r6 L5, r7 H1: one person stored twice in case and spacing with one number is found, with that number. */
     @Test
-    fun `one person stored twice in case or spacing does not start a question (review r6 L5)`() {
-        val f = fixture(listOf("Marama  Hill", "marama hill"))
-        assertNotNull(resolveMatch(f, "Marama Hill"))
+    fun `one person stored twice in case or spacing with one number does not start a question (review r6 L5)`() {
+        val f = fixture(listOf("Marama  Hill", "marama hill"), numbers = mapOf("Marama  Hill" to numberA, "marama hill" to numberA))
+        assertEquals(numberA, resolveMatch(f, "Marama Hill")?.phoneNumber)
+    }
+
+    /** Review r7 H1: two people whose names differ only in case or spacing, with different numbers, are never picked. */
+    @Test
+    fun `two people with different numbers under case or spacing variants are never picked (review r7 H1)`() {
+        val numbers = mapOf("Tom Hale" to numberA, "tom hale" to numberB)
+        assertNull(resolveMatch(fixture(listOf("Tom Hale", "tom hale"), numbers = numbers), "Tom Hale"))
+        assertNull(resolveMatch(fixture(listOf("tom hale", "Tom Hale"), numbers = numbers), "Tom Hale"))
+        assertNull(resolveMatch(fixture(listOf("Tom Hale", "tom hale"), numbers = numbers), "Tom"))
+        assertNull(resolveMatch(fixture(listOf("tom hale", "Tom Hale"), numbers = numbers), "Tom"))
+    }
+
+    /** Review r7 H1: a double space is spelling only, but two numbers still make two people. */
+    @Test
+    fun `a double space variant with a different number is never picked (review r7 H1)`() {
+        val numbers = mapOf("Tom  Hale" to numberA, "tom hale" to numberB)
+        assertNull(resolveMatch(fixture(listOf("Tom  Hale", "tom hale"), numbers = numbers), "Tom Hale"))
+        assertNull(resolveMatch(fixture(listOf("tom hale", "Tom  Hale"), numbers = numbers), "Tom Hale"))
+    }
+
+    /** Review r7 H1: NFC and NFD copies with different numbers are two people. */
+    @Test
+    fun `NFC and NFD copies with different numbers are never picked (review r7 H1)`() {
+        val decomposed = nfd("Mārama Hill")
+        val numbers = mapOf("Mārama Hill" to numberA, decomposed to numberB)
+        assertNull(resolveMatch(fixture(listOf("Mārama Hill", decomposed), numbers = numbers), "Mārama Hill"))
+        assertNull(resolveMatch(fixture(listOf(decomposed, "Mārama Hill"), numbers = numbers), "Mārama Hill"))
+    }
+
+    /** Review r7 H1: a plain and an accented twin with different numbers is never picked, by first or full name. */
+    @Test
+    fun `an accent twin with a different number is never picked (review r7 H1)`() {
+        val numbers = mapOf("Marama Hill" to numberA, "Mārama Hill" to numberB)
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"), numbers = numbers)
+        assertNull(resolveMatch(f, "Marama"))
+        assertNull(resolveMatch(f, "Marama Hill"))
+    }
+
+    /** Review r7 H1: identical names with one number are one person, so the call goes at once. */
+    @Test
+    fun `identical names with the same number are one person (review r7 H1)`() {
+        val f = fixture(listOf("Tom Hale", "Tom Hale"), numbers = mapOf("Tom Hale" to numberA))
+        assertEquals(numberA, resolveMatch(f, "Tom Hale")?.phoneNumber)
+    }
+
+    /** Review r7 H1: identical names with different numbers are two people and start no call. */
+    @Test
+    fun `identical names with different numbers are never picked (review r7 H1)`() {
+        val f = fixture(listOf("Tom Hale", "Tom Hale"))
+        assertNull(resolveMatch(f, "Tom Hale"))
+    }
+
+    /** Review r7: the text path gives the same answer as the call path for an accent-only twin with no number. */
+    @Test
+    fun `a text to a first name with an accent-only twin asks which one is meant (review r7 M1a)`() {
+        val f = fixture(listOf("Marama Hill", "Mārama Hill"), noNumber = setOf("Marama Hill"))
+        val result = runBlocking { f.handler.handle("send_sms", mapOf("contact" to "Marama", "message" to "hi")) }
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("Did you mean Mārama Hill?", question.request.promptMessage)
+        verify(exactly = 0) { f.context.startActivity(any()) }
     }
 }

@@ -2131,8 +2131,11 @@ class NativeIntentHandler @Inject constructor(
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
-                    val storedTwice = isStoredTwice(topMatches.map { it.first.displayName })
-                    if (topContactIds.size != 1 && !storedTwice) {
+                    // Review r7 H1: tied rows are one person only when they share a spelling and a number. Otherwise they are
+                    // two people, and no number is picked: null, as before.
+                    val onePerson = topMatches.map { sameNameSpelling(it.first.displayName) }.distinct().size == 1 &&
+                        topMatches.map { phoneKey(it.first.phoneNumber) }.distinct().size == 1
+                    if (topContactIds.size != 1 && !onePerson) {
                         Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating")
                         null
                     } else {
@@ -2223,12 +2226,8 @@ class NativeIntentHandler @Inject constructor(
         return names.any { normalizeScoringKey(it) == chosenKey && sameNameSpelling(it) != chosenSpelling }
     }
 
-    /**
-     * Review r6 L5: the copies of one person stored twice. The raw names differ, but their spelling does not: Unicode
-     * form, case and spacing only. Identical names still ask, as two people can share one.
-     */
-    private fun isStoredTwice(names: List<String>): Boolean =
-        names.distinct().size > 1 && names.map { sameNameSpelling(it) }.distinct().size == 1
+    /** Review r7 H1: a phone number without spaces and punctuation. A country code makes a different number. */
+    private fun phoneKey(number: String): String = number.filter { it.isDigit() || it == '+' }
 
     /** Review r6 L5: the spelling two copies of one person's name share: Unicode form, case and spacing ignored. */
     private fun sameNameSpelling(name: String): String = java.text.Normalizer
@@ -2472,8 +2471,10 @@ class NativeIntentHandler @Inject constructor(
                     val topContactIds = topMatches
                         .map { it.first.contactId }
                         .toSet()
-                    val storedTwice = isStoredTwice(topMatches.map { it.first.displayName })
-                    if (topContactIds.size != 1 && !storedTwice) {
+                    // Review r7 H1: tied rows are one person only when they share a spelling and an address (ignoring case).
+                    val onePerson = topMatches.map { sameNameSpelling(it.first.displayName) }.distinct().size == 1 &&
+                        topMatches.map { it.first.emailAddress.trim().lowercase() }.distinct().size == 1
+                    if (topContactIds.size != 1 && !onePerson) {
                         Log.d(TAG, "Multiple contacts match '$name' at top score — not pre-populating email")
                         null
                     } else {
