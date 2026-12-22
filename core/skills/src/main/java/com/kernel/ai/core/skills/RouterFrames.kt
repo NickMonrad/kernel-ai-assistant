@@ -5,6 +5,8 @@ import android.content.pm.ApplicationInfo
 import android.provider.Settings
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * ADR-0023 frames 2 to 4 (#2634): negation, statement and question. A clause that a frame owns is talked about, not
@@ -1289,72 +1291,128 @@ internal object RouterFrames {
 
     /**
      * The relative time of a "when" phrase, or null when [phrase] is not relative ("tomorrow", "for 5pm", "half past 8").
-     * A relative time is "in <duration>", "<duration> from now", or a bare duration with a unit or a fraction ("half an
-     * hour", "an hour and a half"), so a bare number is a clock, never a relative time (#2982). The remind sentence and
-     * the reminder and alarm answers read a time through this one parser.
+     * A relative time is "in <duration>" or "after <duration>", "<duration> from now", "<duration> or so", or a bare
+     * duration with a unit or a fraction ("half an hour", "an hour and a half"). "in 5" and "in 0 minutes" are
+     * [RelativeWhen.Unclear]: the reminder asks again (#2982). A length the parser cannot read is null here, and
+     * [refusesTimeAnswer] catches it.
      */
     fun relativeWhen(phrase: String?): RelativeWhen? {
-        // A polite ending is not part of the time: "in 20 minutes, please" is "in 20 minutes" (#2982).
         val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase()
             ?.replace(RELATIVE_POLITE_ENDING, "")?.trim() ?: return null
         if (text == "later") return RelativeWhen.Unclear
-        val fromNow = text.endsWith(" from now")
-        val withoutNow = if (fromNow) text.removeSuffix(" from now") else text
-        val hasIn = withoutNow.startsWith("in ")
-        val body = if (hasIn) withoutNow.removePrefix("in ").trim() else withoutNow
-        val minutes = relativeMinutes(body) ?: return when {
-            // A bare number has no unit yet, so the reminder asks when: "in 5".
-            hasIn && (amountOf(body) != null) -> RelativeWhen.Unclear
-            else -> null
+        val hasIn = text.startsWith("in ") || text.startsWith("after ")
+        var body = if (hasIn) text.substringAfter(' ').trim() else text
+        body = body.removePrefix("about ").removePrefix("around ").trim()
+        repeat(RELATIVE_SUFFIXES) { body = RELATIVE_SUFFIX.replace(body, "").trim() }
+        val minutes = relativeMinutes(body)
+        if (minutes == null) {
+            // A bare number has no unit yet, so the reminder asks when: "in 5". Any other text is not relative.
+            return if (hasIn && amountOf(body) != null) RelativeWhen.Unclear else null
         }
-        // A day or more is not a relative reading: the reminder asks when.
-        return if (minutes > 0 && minutes <= 24 * 60) RelativeWhen.Minutes(minutes) else RelativeWhen.Unclear
+        // Zero, or a day or more, is not a relative reading after "in": the reminder asks when. Without "in" it is no time.
+        if (minutes <= 0 || minutes > 24 * 60) return if (hasIn) RelativeWhen.Unclear else null
+        return RelativeWhen.Minutes(minutes)
     }
+
+    /** Words an answer may end with that do not change the time: "from now", "or so", "20 minutes' time" (#2982). */
+    private val RELATIVE_SUFFIX = Regex("""(?:\s+from\s+now|\s+or\s+so|['’]s?\s+time)$""")
+    private const val RELATIVE_SUFFIXES = 3
 
     /** A trailing "please" or "thanks" with its comma, and any final punctuation: "in 20 minutes, please." (#2982). */
     private val RELATIVE_POLITE_ENDING = Regex("""(?:[\s,]+(?:please|pls|thanks|thank you))?[\s,.!?]*$""")
 
-    /** "<amount> <unit>", with an optional "and a half" after hours: "twenty five minutes", "2 hours", "an hour and a half". */
-    private val REMIND_RELATIVE_DURATION_RE = Regex(
-        """^(.+?)\s*(minutes?|mins?|min|hours?|hrs?|hr)(\s+and\s+a\s+half)?$""",
-    )
+    /** A count an answer may hold: up to four digits, or one written-out count (see [WRITTEN_AMOUNT]), never a sum of two. */
+    private val AMOUNT = "(\\d{1,4}|$WRITTEN_AMOUNT)"
+    private val RELATIVE_THREE_QUARTERS_RE = Regex("""^(?:three|3)\s+quarters?\s+(?:of\s+)?an?\s+hours?$""")
+    private val RELATIVE_HOURS_AND_HALF_RE = Regex("""^$AMOUNT\s+(?:hours?|hrs?)\s+and\s+a\s+half$""")
+    private val RELATIVE_AND_HALF_HOURS_RE = Regex("""^$AMOUNT\s+and\s+a\s+half\s+(?:hours?|hrs?)$""")
+    private val RELATIVE_HOURS_MINUTES_RE = Regex("""^$AMOUNT\s+(?:hours?|hrs?)\s+(?:and\s+)?$AMOUNT\s+(?:minutes?|mins?)$""")
+    private val RELATIVE_DECIMAL_HOURS_RE = Regex("""^(\d{1,3})\.(\d)\s*(?:hours?|hrs?)$""")
+    private val RELATIVE_AMOUNT_UNIT_RE = Regex("""^$AMOUNT\s*(minutes?|mins?|min|hours?|hrs?|hr)$""")
 
     /**
-     * The minutes a duration names, or null for any other text (#2982): "half an hour", "quarter of an hour", "an hour",
-     * "an hour and a half", "20 minutes", "twenty five minutes". The amount is digits or written-out words, read by
-     * [writtenQuantity], the same reader the timer sentence uses.
+     * The minutes a duration names, or null for any other text (#2982): "half an hour", "quarter of an hour", "three quarters
+     * of an hour", "an hour and a half", "one and a half hours", "1 hour 20 minutes", "an hour and ten minutes", "2.5 hours",
+     * "20 minutes", "twenty five minutes". A count is digits or one written count, read by [writtenQuantity].
      */
     private fun relativeMinutes(body: String): Int? {
         when (body) {
             "half an hour" -> return 30
             "quarter of an hour", "a quarter of an hour", "quarter hour", "a quarter hour" -> return 15
         }
-        val match = REMIND_RELATIVE_DURATION_RE.matchEntire(body) ?: return null
+        if (RELATIVE_THREE_QUARTERS_RE.matches(body)) return 45
+        RELATIVE_HOURS_AND_HALF_RE.matchEntire(body)?.let { m -> return amountOf(m.groupValues[1])?.let { it * 60 + 30 } }
+        RELATIVE_AND_HALF_HOURS_RE.matchEntire(body)?.let { m -> return amountOf(m.groupValues[1])?.let { it * 60 + 30 } }
+        RELATIVE_HOURS_MINUTES_RE.matchEntire(body)?.let { m ->
+            val hours = amountOf(m.groupValues[1]) ?: return null
+            val minutes = amountOf(m.groupValues[2]) ?: return null
+            return hours * 60 + minutes
+        }
+        RELATIVE_DECIMAL_HOURS_RE.matchEntire(body)?.let { m ->
+            return (m.groupValues[1].toInt() * 10 + m.groupValues[2].toInt()) * 6
+        }
+        val match = RELATIVE_AMOUNT_UNIT_RE.matchEntire(body) ?: return null
         val amount = amountOf(match.groupValues[1]) ?: return null
-        val isHour = match.groupValues[2].startsWith("h")
-        val half = match.groupValues[3].isNotEmpty()
-        // "and a half" is read for hours only: "an hour and a half" is 90 minutes; "a minute and a half" is not a time.
-        if (half && !isHour) return null
-        return amount * (if (isHour) 60 else 1) + (if (half) 30 else 0)
+        return amount * (if (match.groupValues[2].startsWith("h")) 60 else 1)
     }
 
-    /** A count written as digits ("20") or words ("twenty five", "forty-five", "an"), or null for any other text. */
-    private fun amountOf(text: String): Int? = text.trim().toIntOrNull()?.takeIf { text.trim().all(Char::isDigit) }
-        ?: writtenQuantity(text.trim())
+    /** One count: up to four digits, or exactly one written-out count. Null for a sum of words ("ten fifteen") or any other text. */
+    private fun amountOf(text: String): Int? {
+        val t = text.trim()
+        return when {
+            DIGIT_AMOUNT_RE.matches(t) -> t.toInt()
+            WRITTEN_COUNT_RE.matches(t) -> writtenQuantity(t)
+            else -> null
+        }
+    }
+
+    private val DIGIT_AMOUNT_RE = Regex("""\d{1,4}""")
+    private val WRITTEN_COUNT_RE = Regex("^$WRITTEN_AMOUNT$")
+
+    /** A length unit: "10 seconds", "20 minutes", "2 days", "20m", "2h". */
+    private val LENGTH_UNIT_RE = Regex("""\d\s*[mh]\b|\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b""")
+
+    /** A 24-hour time written with "hours", "1900 hours": a clock, not a length (exempt from [refusesTimeAnswer]). */
+    private val MILITARY_HOURS_RE = Regex("""^\d{4}\s*hours?$""")
 
     /**
-     * The day and am/pm clock a relative time reads from [now] (#2982): "today", or "tomorrow" when the time crosses
-     * midnight, and "2:20 pm". The clock is in the form a typed reply gives, so the reminder and alarm readers take it
-     * as they take a typed time.
+     * True when a reminder or alarm time reply must be refused and asked again, never read as a clock (#2982 review): a
+     * relative time after "in" with no amount ("in 5", "in 0 minutes"), or a length with a unit that [relativeWhen] cannot
+     * turn into minutes ("in 10 seconds", "in 2 days", "20 minutes before 5", "in 20m"). "1900 hours" is a clock.
      */
+    fun refusesTimeAnswer(text: String): Boolean {
+        val t = text.trim().replace(Regex("\\s+"), " ").lowercase().trimEnd('.', '!', '?')
+        val relative = relativeWhen(t)
+        if (relative is RelativeWhen.Unclear) return true
+        if (MILITARY_HOURS_RE.matches(t)) return false
+        return LENGTH_UNIT_RE.containsMatchIn(t) && relative !is RelativeWhen.Minutes
+    }
+
+    /** A day and am/pm clock: [RelativeClock]. "today" or "tomorrow" and "2:20 pm", as a typed reply gives them (#2982). */
     data class RelativeClock(val day: String, val clock: String)
 
-    fun relativeClock(relative: RelativeWhen?, now: LocalDateTime): RelativeClock? {
-        if (relative !is RelativeWhen.Minutes) return null
-        val target = now.plusMinutes(relative.minutes.toLong())
-        val day = if (target.toLocalDate() == now.toLocalDate()) "today" else "tomorrow"
-        val hour12 = if (target.hour % 12 == 0) 12 else target.hour % 12
-        return RelativeClock(day, "%d:%02d %s".format(hour12, target.minute, if (target.hour < 12) "am" else "pm"))
+    /** The clock of [relative] when it is a relative time read from [now], else null. */
+    fun relativeClock(relative: RelativeWhen?, now: LocalDateTime): RelativeClock? =
+        (relative as? RelativeWhen.Minutes)?.let { relativeClockOf(now, it.minutes) }
+
+    /**
+     * The day and clock that [minutes] after [now] reads in [zone] (#2982 review). The minutes are real elapsed time, so the
+     * clock change at 3 am moves the clock as it does on the phone. A target with seconds rounds up to the next whole minute,
+     * so a reminder is never early. The one function for relative times: the reminder answer, the alarm answer and the
+     * remind sentence all use it.
+     */
+    fun relativeClockOf(now: LocalDateTime, minutes: Int, zone: ZoneId = ZoneId.systemDefault()): RelativeClock {
+        var target = now.atZone(zone).plusMinutes(minutes.toLong())
+        if (target.second != 0 || target.nano != 0) target = target.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+        val local = target.toLocalDateTime()
+        val day = if (local.toLocalDate() == now.toLocalDate()) "today" else "tomorrow"
+        return RelativeClock(day, amPmClock(local.hour, local.minute))
+    }
+
+    /** A 24-hour clock as "7:05 am" or "12:05 pm", the form a typed reply gives. */
+    fun amPmClock(hour: Int, minute: Int): String {
+        val hour12 = if (hour % 12 == 0) 12 else hour % 12
+        return "%d:%02d %s".format(hour12, minute, if (hour < 12) "am" else "pm")
     }
 
     /** "remind me in 10 minutes" with no task (#2694): the relative time of that clause, or null for any other clause. */

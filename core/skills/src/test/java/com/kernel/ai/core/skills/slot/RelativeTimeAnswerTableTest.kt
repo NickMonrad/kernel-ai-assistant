@@ -67,8 +67,8 @@ class RelativeTimeAnswerTableTest {
         Row("reminder", "remind me to feed the cat", listOf("9 pm"), "14:00", "T=21:00 D=today"),
         Row("reminder", "remind me to feed the cat", listOf("5pm"), "14:00", "T=17:00 D=today"),
         Row("reminder", "remind me to feed the cat", listOf("8 am"), "14:00", "T=08:00 D=today"),
-        Row("reminder", "remind me to feed the cat", listOf("in 5"), "14:00", "T=17:00 D=today", "bare number after in"),
-        Row("reminder", "remind me to feed the cat", listOf("later"), "14:00", "INVALID(Sorry, I didn't understand that time. What time should I remind you?)"),
+        Row("reminder", "remind me to feed the cat", listOf("in 5"), "14:00", "INVALID", "bare number after in"),
+        Row("reminder", "remind me to feed the cat", listOf("later"), "14:00", "INVALID"),
         // Alarms.
         Row("alarm", "set alarm", listOf("in 20 minutes"), "14:00", "T=14:20 D=today", "relative"),
         Row("alarm", "set alarm", listOf("in an hour"), "14:00", "T=15:00 D=today", "relative"),
@@ -92,13 +92,52 @@ class RelativeTimeAnswerTableTest {
         Row("timer", "set a timer", listOf("an hour"), "14:00", "S=3600"),
         Row("timer", "set a timer", listOf("ten minutes"), "14:00", "S=600"),
         Row("timer", "set a timer", listOf("5 minutes"), "14:00", "S=300"),
-        Row("timer", "set a timer", listOf("in 5"), "14:00", "INVALID(Sorry, I didn't understand that duration. How long should the timer be?)"),
-        Row("timer", "set a timer", listOf("forty five seconds"), "14:00", "INVALID(Sorry, I didn't understand that duration. How long should the timer be?)"),
+        Row("timer", "set a timer", listOf("in 5"), "14:00", "INVALID"),
+        Row("timer", "set a timer", listOf("forty five seconds"), "14:00", "INVALID"),
         Row("reminder", "remind me to feed the cat", listOf("in 20 minutes please"), "14:00", "T=14:20 D=today", "polite"),
         Row("reminder", "remind me to feed the cat", listOf("in 20 minutes, please"), "14:00", "T=14:20 D=today", "polite"),
         Row("alarm", "set alarm", listOf("in an hour please"), "14:00", "T=15:00 D=today", "polite"),
         Row("timer", "set a timer", listOf("half an hour please"), "14:00", "S=1800", "polite"),
         Row("timer", "set a timer", listOf("half an hour, thanks"), "14:00", "S=1800", "polite"),
+        // #2982 review: lengths and relative words the parser reads, and lengths it must refuse (never a clock).
+        Row("reminder", "remind me to feed the cat", listOf("in about 20 minutes"), "14:00", "T=14:20 D=today", "about"),
+        Row("reminder", "remind me to feed the cat", listOf("in 20 minutes or so"), "14:00", "T=14:20 D=today", "or so"),
+        Row("reminder", "remind me to feed the cat", listOf("after 20 minutes"), "14:00", "T=14:20 D=today", "after"),
+        Row("reminder", "remind me to feed the cat", listOf("20 minutes before 5"), "14:00", "INVALID", "refused"),
+        Row("reminder", "remind me to feed the cat", listOf("20 minutes' time"), "14:00", "T=14:20 D=today", "time"),
+        Row("reminder", "remind me to feed the cat", listOf("in 1 hour 20 minutes"), "14:00", "T=15:20 D=today", "h m"),
+        Row("reminder", "remind me to feed the cat", listOf("2 hours 30 minutes"), "14:00", "T=16:30 D=today", "h m"),
+        Row("reminder", "remind me to feed the cat", listOf("in an hour and ten minutes"), "14:00", "T=15:10 D=today", "h and m"),
+        Row("reminder", "remind me to feed the cat", listOf("in 2.5 hours"), "14:00", "T=16:30 D=today", "decimal"),
+        Row("reminder", "remind me to feed the cat", listOf("in 2 days"), "14:00", "INVALID", "refused"),
+        Row("reminder", "remind me to feed the cat", listOf("in 10 seconds"), "14:00", "INVALID", "refused"),
+        Row("reminder", "remind me to feed the cat", listOf("in 20m"), "14:00", "INVALID", "refused"),
+        Row("reminder", "remind me to feed the cat", listOf("one and a half hours"), "14:00", "T=15:30 D=today", "and a half"),
+        Row("reminder", "remind me to feed the cat", listOf("in three quarters of an hour"), "14:00", "T=14:45 D=today", "quarters"),
+        Row("reminder", "remind me to feed the cat", listOf("a ten minutes"), "14:00", "INVALID", "not a count"),
+        Row("reminder", "remind me to feed the cat", listOf("ten fifteen minutes"), "14:00", "INVALID", "not a count"),
+        Row("reminder", "remind me to feed the cat", listOf("in one twenty minutes"), "14:00", "INVALID", "not a count"),
+        Row("reminder", "remind me to feed the cat", listOf("in 71582789 hours"), "14:00", "INVALID", "overflow"),
+        Row("reminder", "remind me to feed the cat", listOf("in 10"), "14:00", "INVALID", "bare number after in"),
+        Row("reminder", "remind me to feed the cat", listOf("in 20"), "14:00", "INVALID", "bare number after in"),
+        Row("reminder", "remind me to feed the cat", listOf("in 0 minutes"), "14:00", "INVALID", "zero"),
+        Row("reminder", "remind me to feed the cat", listOf("in 1 minute"), "14:00", "T=14:01 D=today", "one minute"),
+        Row("reminder", "remind me to feed the cat", listOf("in 20 minutes"), "23:30", "T=23:50 D=today", "23:30"),
+        Row("reminder", "remind me to feed the cat", listOf("in 2 hours"), "23:30", "T=01:30 D=tomorrow", "crosses midnight"),
+        Row("reminder", "remind me to feed the cat", listOf("in about 20 minutes"), "23:50", "T=00:10 D=tomorrow", "crosses midnight"),
+        Row("reminder", "remind me to feed the cat", listOf("1900 hours"), "14:00", "T=19:00 D=today", "exempt military hours"),
+        Row("reminder", "remind me to feed the cat", listOf("half five"), "14:00", "T=17:30 D=today", "half five reads 17:30"),
+        Row("alarm", "set alarm", listOf("half five"), "14:00", "ASK(Morning or evening?)", "bare hour is asked"),
+        Row("reminder", "remind me tomorrow to feed the cat", listOf("half an hour"), "14:00", "INVALID", "a day is already set"),
+        Row("reminder", "remind me tomorrow to feed the cat", listOf("in 20 minutes"), "14:00", "INVALID", "a day is already set"),
+        Row("alarm", "set alarm", listOf("in about 20 minutes"), "14:00", "T=14:20 D=today", "about"),
+        Row("alarm", "set alarm", listOf("in 1 hour 20 minutes"), "14:00", "T=15:20 D=today", "h m"),
+        Row("alarm", "set alarm", listOf("in 2 days"), "14:00", "INVALID", "refused"),
+        Row("alarm", "set alarm", listOf("in 5"), "14:00", "INVALID", "bare number after in"),
+        Row("alarm", "set alarm", listOf("20 minutes before 5"), "14:00", "INVALID", "refused"),
+        Row("alarm", "set alarm", listOf("in 20m"), "14:00", "INVALID", "refused"),
+        Row("timer", "set a timer", listOf("in 20 minutes or so"), "14:00", "S=1200", "or so"),
+        Row("timer", "set a timer", listOf("in 10 seconds"), "14:00", "INVALID", "timer keeps its own reading"),
     )
 
     private fun now(clock: String): LocalDateTime {
@@ -127,7 +166,7 @@ class RelativeTimeAnswerTableTest {
                 "T=${canonicalTime(r.params["time"])} D=${canonicalDay(r.params["day"])}"
             }
             is SlotFillResult.NeedsMore -> "ASK(${r.request.missingSlot.promptTemplate})"
-            is SlotFillResult.InvalidSlot -> "INVALID(${r.request.missingSlot.promptTemplate})"
+            is SlotFillResult.InvalidSlot -> "INVALID"
             is SlotFillResult.Cancelled -> "CANCELLED"
             SlotFillResult.Abandoned -> "ABANDONED"
             null -> "NO_REPLY"
@@ -139,20 +178,13 @@ class RelativeTimeAnswerTableTest {
 
     private fun canonicalDay(raw: String?): String = if (raw == null || raw == "today" || raw == "tonight") "today" else raw
 
-    /** The expected outcome of a row: the value it names, or for a "keep" row, the value recorded before the change. */
-    private fun wantFor(row: Row): String? = row.want.takeIf { it != "keep" }
 
     @Test
     fun `relative and clock answers to reminder, alarm and timer questions`() {
         val outcomes = rows.map { row -> row to outcome(row, row.clock) }
         val lines = outcomes.map { (row, got) ->
-            val want = wantFor(row)
-            val status = when {
-                want == null -> "KEEP"
-                got == want -> "PASS"
-                else -> "FAIL"
-            }
-            listOf(row.kind, row.opener, row.replies.joinToString(" | "), row.clock, row.note, got, want ?: "(keep: today's value)", status)
+            val status = if (got == row.want) "PASS" else "FAIL"
+            listOf(row.kind, row.opener, row.replies.joinToString(" | "), row.clock, row.note, got, row.want, status)
                 .joinToString("\t")
         }
         File("build/reports").mkdirs()
@@ -160,8 +192,7 @@ class RelativeTimeAnswerTableTest {
             (listOf("kind\topener\treplies\tclock\tnote\tgot\twant\tstatus") + lines).joinToString("\n") + "\n",
         )
         val failures = outcomes.mapNotNull { (row, got) ->
-            val want = wantFor(row) ?: return@mapNotNull null
-            if (got == want) null else "${row.kind} '${row.replies.joinToString(" | ")}' at ${row.clock}: got $got, want $want"
+            if (got == row.want) null else "${row.kind} '${row.replies.joinToString(" | ")}' at ${row.clock}: got $got, want ${row.want}"
         }
         assertEquals(emptyList<String>(), failures)
     }

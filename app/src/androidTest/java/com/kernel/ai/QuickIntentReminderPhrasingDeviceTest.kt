@@ -4,8 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.parseReminderScheduleReply
+import com.kernel.ai.core.skills.slot.parseReminderSlotReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,5 +125,16 @@ class QuickIntentReminderPhrasingDeviceTest {
         // "bare_spoken" is BARE_SPOKEN_PARAM, internal to core:skills.
         assertEquals("12", bareAlarmTimeSchedule("set_alarm", "time", "Twelve.", now)?.get("bare_spoken"))
         assertEquals("12:00", bareAlarmTimeSchedule("set_alarm", "time", "noon", now)?.get("time"))
+    }
+    /** #2982 review, on the Android regex engine: a relative answer reads the clock, and a length it cannot read is refused. */
+    @Test
+    fun relativeAnswersReadTheClockAndUnreadableLengthsAreRefused() {
+        val now = LocalDateTime.of(2026, 11, 27, 9, 0)
+        assertEquals("09:20", parseReminderSlotReply("in 20 minutes", "time", emptyMap(), now).schedule["time"])
+        assertEquals("10:30", parseReminderSlotReply("one and a half hours", "time", emptyMap(), now).schedule["time"])
+        assertEquals("10:10", parseReminderSlotReply("in an hour and ten minutes", "time", emptyMap(), now).schedule["time"])
+        // Refused: no schedule is read from the reply, so the time question asks again.
+        assertNull(parseReminderSlotReply("in 2 days", "time", emptyMap(), now).schedule["time"])
+        assertNotEquals("20:00", parseReminderSlotReply("20 minutes before 5", "time", emptyMap(), now).schedule["time"])
     }
 }
