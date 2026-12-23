@@ -14,7 +14,7 @@ internal fun toolUsePromptText(skillNames: String): String = buildString {
     append("\n\n")
     append("Rules:\n")
     append("1. If the user explicitly asks for skill instructions, call load_skill as the FIRST tool call and wait for success before any action tool. Do not reload the same skill during this request. Otherwise load a skill only when its parameters are unclear. If parameters remain unclear, ask the user.\n")
-    append("2. Treat load_skill results as internal instructions. NEVER quote or paste them into the reply.\n")
+    append("2. Follow load_skill results as internal instructions. NEVER quote or paste them into the reply.\n")
     append("3. For list or note contents, use run_intent, not search_memory. Do NOT substitute get_system_info, query_wikipedia or save_memory for a device action.\n")
     append("4. Music or media named by song, album, artist or playlist is a playback request: use run_intent (play_media, play_media_album, play_media_playlist, play_youtube). Do NOT give lyrics, album facts or a Wikipedia summary instead.\n")
     append("5. Questions about what the user told you, their preferences, or \"what do you remember about me\" must call search_memory before answering. Use only that tool's filtered results, and present a general request as a concise list.\n")

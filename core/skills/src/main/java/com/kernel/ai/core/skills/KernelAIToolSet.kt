@@ -1204,7 +1204,7 @@ class KernelAIToolSet @Inject constructor(
 
     @Tool(description = "Save an important fact or preference to long-term memory. NOT for list items, calendar events, or alarms — use runIntent for those. Dictated items (\"apples, bread, eggs\") go to runIntent bulk_add_to_list.")
     fun saveMemory(
-        @ToolParam(description = "The exact fact or preference, in the third person with the user's name if known ('Nick is vegetarian').") content: String,
+        @ToolParam(description = "The exact fact or preference. Use the user's name in the third person if you know it; otherwise keep the user's words.") content: String,
     ): Map<String, String> {
         val request = """{"content":"${content.replace("\"", "\\\"").take(200)}"}"""
         val arguments = if (localDiagnosticCaptureEnabled) mapOf("content" to content) else null

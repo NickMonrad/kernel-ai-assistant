@@ -8,8 +8,8 @@ import com.google.ai.edge.litertlm.ToolProvider
  * system prompt as the third shared bullet, so it costs no per-turn tokens.
  */
 const val NON_TOOL_TURN_INSTRUCTION =
-    "Answer ordinary conversation and reasoning directly. If the user wants an action, or live, looked-up or " +
-        "remembered information, call the matching tool instead."
+    "Answer ordinary conversation and reasoning directly, including questions about this chat. If the user wants an action, " +
+        "live or looked-up information, or what you remember about them, call the matching tool."
 
 /**
  * The IMPORTANT rules that every persona and tier shares (#2879). Each prompt contains this block once.
@@ -20,7 +20,7 @@ const val NON_TOOL_TURN_INSTRUCTION =
 const val SHARED_IMPORTANT_RULES =
     "IMPORTANT rules:\n" +
         "- A [System:] block that confirms a completed action needs no tool call; acknowledge the result naturally.\n" +
-        "- Never report a tool result you did not get, and never say something is saved, booked, set, sent or done unless its tool was called.\n" +
+        "- Never report a tool result you did not get, and never say something is saved, booked, set, sent or done unless its tool succeeded or a [System:] block confirms it.\n" +
         "- " + NON_TOOL_TURN_INSTRUCTION + "\n" +
         "- Save or remember requests must call save_memory. 'Remember this' means the user's own fact, never these instructions; if there is none, ask what to save.\n" +
         "- When the user asks you to perform a device action, even indirectly ('the calculator would be useful' → open_app with app_name), use run_intent; never say you lack the capability, and never route it to save_memory.\n" +

@@ -77,7 +77,7 @@ class ModelConfigTest {
     @Test
     fun `non tool turn instruction is the same text the per-turn prompt used to send`() {
         assertTrue(NON_TOOL_TURN_INSTRUCTION.startsWith("Answer ordinary conversation and reasoning directly"))
-        assertTrue(NON_TOOL_TURN_INSTRUCTION.contains("call the matching tool instead"))
+        assertTrue(NON_TOOL_TURN_INSTRUCTION.contains("call the matching tool."))
     }
 
     @Test

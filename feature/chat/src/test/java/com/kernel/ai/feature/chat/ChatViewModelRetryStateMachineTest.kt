@@ -2862,28 +2862,6 @@ class ChatViewModelRetryStateMachineTest {
 
     // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
 
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
     @Test
     fun `a message above the blank-retry range is refused honestly, with no model call`() = runTest(dispatcher) {
         // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
@@ -2924,30 +2902,6 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(savedContents.last().contains("too long for this chat's context window"), savedContents.last())
         assertFalse(savedContents.any { it.isBlank() }, savedContents.toString())
     }
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
-
-    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
 
     @Test
     fun `thinking-only first pass retries with thinking off and shows the visible reply`() = runTest(dispatcher) {
