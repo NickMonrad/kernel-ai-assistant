@@ -31,4 +31,9 @@ data class MessageEntity(
     @ColumnInfo(name = "engine_content") val engineContent: String? = null,
     /** #2939: null, "forgotten" (the fact was forgotten) or "command" (a forget request, answer or question). Text stays visible. */
     @ColumnInfo(name = "forget_state") val forgetState: String? = null,
+    /**
+     * On a reply: the native tokens a history replay of this exchange (the user message and this reply) takes, from the
+     * engine's count when the turn ran (#2880). Null when it is not known. The replay then estimates it from the text.
+     */
+    @ColumnInfo(name = "exchange_tokens") val exchangeTokens: Int? = null,
 )

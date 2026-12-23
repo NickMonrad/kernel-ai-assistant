@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.ReplayBudgetMode
+import com.kernel.ai.core.inference.exchangeReplayTokens
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.GenerationOutcome
 import com.kernel.ai.core.inference.diagnostics.GenerationStage
@@ -906,6 +907,12 @@ class ChatViewModel @Inject constructor(
     /** Native token growth of the last completed turn; projects the next turn's prompt. Null when unknown. */
     private var lastNativeTurnGrowth: Int? = null
 
+    /** The engine's conversation epoch when [nativeContextTokens] was read. A later epoch means the count is of another conversation. */
+    private var nativeContextEpoch: Long? = null
+
+    /** [lastNativeTurnGrowth] when both counts are of the same native conversation, else null (#2880). */
+    private var lastExchangeGrowth: Int? = null
+
     /** Clears the app and native context estimates when the native conversation is discarded or rebuilt (#2409). */
     private fun clearContextEstimates() {
         estimatedTokensUsed = 0
@@ -1782,6 +1789,13 @@ class ChatViewModel @Inject constructor(
     private fun recordTurnContextTokens(nativeTokens: Int?, estimatedTurnTokens: Int) {
         val previousNativeTokens = nativeContextTokens
         val appEstimateAfterTurn = estimatedTokensUsed + estimatedTurnTokens
+        val epoch = inferenceEngine.conversationEpoch.value
+        lastExchangeGrowth = if (nativeTokens != null && previousNativeTokens != null && epoch == nativeContextEpoch) {
+            nativeTokens - previousNativeTokens
+        } else {
+            null
+        }
+        nativeContextEpoch = epoch
         if (nativeTokens != null) {
             lastNativeTurnGrowth = previousNativeTokens?.let { nativeTokens - it }
             nativeContextTokens = nativeTokens
@@ -1792,6 +1806,24 @@ class ChatViewModel @Inject constructor(
             estimatedTokensUsed = appEstimateAfterTurn
         }
         logTurnContext(nativeTokens, appEstimateAfterTurn)
+    }
+
+    /**
+     * Stores what a replay of the turn that just ended costs in native tokens (#2880). Call it after [recordTurnContextTokens],
+     * only for a one-pass turn with no tool call whose saved reply is what the model wrote: the growth of any other turn also
+     * holds text that is not in the exchange. [sentPrompt] ends with [userText]. Without a usable growth, nothing is stored and
+     * the replay is costed from the text.
+     */
+    private fun storeExchangeTokens(replyId: String, sentPrompt: String, userText: String, reply: String, thinking: String?) {
+        val tokens = exchangeReplayTokens(
+            nativeGrowth = lastExchangeGrowth,
+            user = userText,
+            assistant = reply,
+            notReplayed = sentPrompt.removeSuffix(userText) + thinking.orEmpty(),
+        ) ?: return
+        _messages.update { msgs -> msgs.map { if (it.id == replyId) it.copy(exchangeTokens = tokens) else it } }
+        // Launched, so the turn body gains no suspension point. If the save is lost, the replay is costed from the text.
+        viewModelScope.launch { conversationRepository.saveExchangeTokens(replyId, tokens) }
     }
 
     /**
@@ -2151,6 +2183,7 @@ class ChatViewModel @Inject constructor(
                         // ADR 0023: the engine keeps a framed message's hand-off, saved at send time (#2668).
                         engineContent = entity.engineContent,
                         forgetState = entity.forgetState,
+                        exchangeTokens = entity.exchangeTokens,
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -4942,22 +4975,7 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> priorHistory(_messages.value, userMsgId)
                 }
-                // A user message with no saved reply is an unanswered turn (interrupted, stopped before any text, or
-                // cancelled; the interrupted notice is filtered out above). extractTurns
-                // drops a user message that is not followed by an assistant message, so normalise first: give every
-                // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
-                // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
-                // replay once a later turn pairs past it.
-                val messagePairs = allMessages.map { (it.engineContent ?: it.content) to (it.role == ChatMessage.Role.USER) }
-                val normalisedPairs = buildList<Pair<String, Boolean>> {
-                    messagePairs.forEachIndexed { index, (content, isUser) ->
-                        add(content to isUser)
-                        if (isUser && (index == messagePairs.lastIndex || messagePairs[index + 1].second)) {
-                            add(UNANSWERED_TURN_PLACEHOLDER to false)
-                        }
-                    }
-                }
-                val rawTurns = contextWindowManager.extractTurns(normalisedPairs)
+                val rawTurns = replayTurns(allMessages)
                 // Apply turn-count cap before token-budget selection so both limits are enforced.
                 val turns = rawTurns.takeLast(maxTurns)
                 if (turns.size < rawTurns.size) {
@@ -4976,7 +4994,7 @@ class ChatViewModel @Inject constructor(
                     currentPromptTokens = reservedPromptTokens,
                     mode = mode,
                 )
-                val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens), conservative = true)
+                val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens))
                 // #2875: the live window starts at the first replayed turn's user message (the last `selected.size` user
                 // messages), or at this turn's message when nothing is replayed.
                 startLiveWindow(
@@ -4985,10 +5003,10 @@ class ChatViewModel @Inject constructor(
                         .takeLast(selected.size)
                         .firstOrNull()?.id ?: userMsgId,
                 )
-                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
+                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size} expected_tokens=${selected.sumOf { it.expectedTokens }} counted=${selected.count { it.nativeTokens != null }}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
-                    selected,
+                    selected.map { it.user to it.assistant },
                     isFirstReply = isFirstReply,
                     identityTier = effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
@@ -6068,6 +6086,10 @@ class ChatViewModel @Inject constructor(
                                         contextWindowManager.conservativeTokenEstimate(displayContent) +
                                         contextWindowManager.conservativeTokenEstimate(thinking ?: ""),
                                 )
+                                // A replaced reply (displayContent differs), a retry or a tool call: the growth is not this exchange's.
+                                if (savedAssistantMsgId != null && displayContent == fullContent && currentPrompt === prompt && !kernelAIToolSet.wasToolCalled()) {
+                                    storeExchangeTokens(assistantMsgId, prompt, turnGate?.handOffText ?: text, displayContent, thinking)
+                                }
                                 turnsSinceReset++
                             }
 

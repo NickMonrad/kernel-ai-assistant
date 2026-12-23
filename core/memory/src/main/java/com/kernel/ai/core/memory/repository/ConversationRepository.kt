@@ -163,6 +163,11 @@ class ConversationRepository @Inject constructor(
         messageDao.updateEngineContent(userMsgId, engineContent)
     }
 
+    /** Saves the native tokens that a replay of the exchange ending in [replyId] takes (#2880). */
+    suspend fun saveExchangeTokens(replyId: String, tokens: Int) {
+        messageDao.updateExchangeTokens(replyId, tokens)
+    }
+
     /** Clears the in-flight marker when its turn ends, whatever the outcome. Only clears [userMsgId]'s marker (#2389). */
     suspend fun clearPendingReply(conversationId: String, userMsgId: String) {
         conversationDao.clearPendingReply(conversationId, userMsgId)

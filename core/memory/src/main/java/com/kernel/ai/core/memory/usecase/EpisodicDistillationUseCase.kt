@@ -7,6 +7,9 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.OneShotOutcome
 import com.kernel.ai.core.memory.entity.ConversationEntity
+import com.kernel.ai.core.inference.TOKEN_UNITS
+import com.kernel.ai.core.inference.tokenCost
+import com.kernel.ai.core.inference.tokenUnits
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
@@ -20,36 +23,6 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
-
-/** Units per token in [tokenUnits]. Chosen so every weight below is a whole number of units. */
-private const val UNITS_PER_TOKEN = 28
-
-/**
- * Conservative cost of [text] in [UNITS_PER_TOKEN]ths of a token (#2555, #2562 review). Weights, per code point:
- * - ASCII digit: 1.25 tokens. The #2555 chat, 8,286 digits, reached 9,746 engine tokens, about 1.18 each.
- * - other ASCII (letters, hex, punctuation, spaces): 4/7 token, the same rate as [ContextWindowManager.conservativeTokenEstimate].
- * - any other BMP code point (accents, Greek, Cyrillic, CJK and the rest): 1 token.
- * - non-BMP code point, such as most emoji: 2 tokens.
- * Iterating code points means a surrogate pair is always costed as one character.
- */
-internal fun tokenUnits(text: String): Int {
-    var units = 0
-    var i = 0
-    while (i < text.length) {
-        val cp = text.codePointAt(i)
-        units += when {
-            cp in '0'.code..'9'.code -> 35
-            cp < 0x80 -> 16
-            cp <= 0xFFFF -> UNITS_PER_TOKEN
-            else -> 2 * UNITS_PER_TOKEN
-        }
-        i += Character.charCount(cp)
-    }
-    return units
-}
-
-/** Token cost of [text], rounded up, so a budget check never under-counts (#2555). */
-internal fun tokenCost(text: String): Int = (tokenUnits(text) + UNITS_PER_TOKEN - 1) / UNITS_PER_TOKEN
 
 private val INPUT_TOO_LONG_MARKERS = listOf(
     "Input token ids are too long",
@@ -440,7 +413,7 @@ $notes
      * pair is split and no text is dropped.
      */
     internal fun splitByCost(line: String, maxTokens: Int): List<String> {
-        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val maxUnits = maxTokens * TOKEN_UNITS
         val pieces = mutableListOf<String>()
         var start = 0
         var units = 0
@@ -466,7 +439,7 @@ $notes
      * own is split by [splitByCost] first, so no text is dropped.
      */
     internal fun packLines(lines: List<String>, maxTokens: Int): List<String> {
-        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val maxUnits = maxTokens * TOKEN_UNITS
         val newlineUnits = tokenUnits("\n")
         val groups = mutableListOf<String>()
         val current = StringBuilder()
