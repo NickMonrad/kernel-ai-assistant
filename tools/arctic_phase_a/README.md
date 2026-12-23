@@ -27,4 +27,4 @@ Phase A's same-device EmbeddingGemma comparison is preserved in [`docs/research/
 
 The report records per-consumer cosine-distance cutoffs, held-out scores, and dataset limits. Calibration remains exploratory: message/core/episodic scores use six-query held-out sets, Kiwi uses 25 labeled queries for 144 entries, and core has substantial false positives.
 
-The validated conversion is temporarily hosted from Jandal's public rolling GitHub release `model-arctic-embed-m-v1.5-current` so the existing Model Management force-update can retrieve later compatible conversions from a stable URL. Long-term publication to `litert-community` is tracked separately in #1563. GitHub `immutable=true` is not a #1559 release gate.
+The validated conversion is temporarily hosted from Jandal's public GitHub release `model-arctic-embed-m-v1.5-current`. The app pins its SHA-256, so that tag must never be replaced: a later conversion gets a new tag and an app change, not a re-upload. Long-term publication to `litert-community` is tracked separately in #1563. GitHub `immutable=true` is not a #1559 release gate.

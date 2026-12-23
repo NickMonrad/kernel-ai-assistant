@@ -150,8 +150,8 @@
 **Expected:**
 - The former EmbeddingGemma model and SentencePiece tokenizer are not active catalogue entries.
 - The Arctic model and vocabulary entries require no Hugging Face token or licence acceptance.
-- The initial model and vocabulary downloads are anonymous HTTPS requests with no Hugging Face token or licence-acceptance flow; links use public rolling release `model-arctic-embed-m-v1.5-current`.
-- The validated Phase B artifact sizes and SHA-256 digests are recorded in the evidence report; runtime download does not pin a rolling update to those historical digests.
+- The initial model and vocabulary downloads are anonymous HTTPS requests with no Hugging Face token or licence-acceptance flow; links use public release `model-arctic-embed-m-v1.5-current`.
+- The validated Phase B artifact sizes and SHA-256 digests are recorded in the evidence report; runtime download pins the current model and vocabulary digests in KernelModel.kt.
 
 ---
 
