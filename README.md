@@ -78,7 +78,7 @@ Current S23U screenshots from a debug build, using synthetic data; these are not
 | STT | Automatic (offline asr4all streaming once downloaded; Android speech recognition when online recognition is allowed), Android native, plus Sherpa-ONNX SenseVoice / Whisper tiny.en / Paraformer |
 | TTS | Sherpa-ONNX Piper/VITS voice packs, Android TTS fallback, Kokoro research path |
 | Wake word | Sherpa-ONNX verification and ONNX Runtime wake-word pipeline |
-| Extensibility research | Chicory WebAssembly runtime |
+| Extensibility | MCP, bundled JS skills and prompt-only skills planned; Wasm deferred (ADR-0018) |
 
 ## Models and downloads
 

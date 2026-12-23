@@ -12,7 +12,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 - Version 0.1.28 is in Google's review for Jandal's first public release. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
 - Build 15 is being worked on now.
-- Builds 16 to 25 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18.
+- Builds 16 to 25 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18. The lists below are goals, not what the app does today.
 
 ---
 
@@ -20,7 +20,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 [Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/19)
 
-Jandal should remember what you tell it, forget what you ask it to forget, and keep its place in a long chat.
+> “Jandal remembers what I told it, forgets what I ask it to, and doesn’t say it did something it didn’t.”
 
 - **Forgetting that works.** A forgotten fact also goes from old messages ([#2939](https://github.com/NickMonrad/kernel-ai-assistant/issues/2939)), Jandal's own replies ([#3050](https://github.com/NickMonrad/kernel-ai-assistant/issues/3050)) and your profile ([#3009](https://github.com/NickMonrad/kernel-ai-assistant/issues/3009)). You see what will be hidden and can undo it ([#2960](https://github.com/NickMonrad/kernel-ai-assistant/issues/2960)).
 - **Safer saving.** Codes, PINs and passwords are saved only when you ask ([#2981](https://github.com/NickMonrad/kernel-ai-assistant/issues/2981)). Jandal checks before it keeps a memory the model wrote after reading outside text ([#2452](https://github.com/NickMonrad/kernel-ai-assistant/issues/2452)).
@@ -137,7 +137,7 @@ The rest of the build:
 
 > “Jandal can go online or send a text, but only when I say so.”
 
-- Jandal asks before it goes online, reads something private or acts for you: once, this chat or always. A screen lets you take it back ([#1811](https://github.com/NickMonrad/kernel-ai-assistant/issues/1811)), and a log shows what was allowed or blocked ([#1837](https://github.com/NickMonrad/kernel-ai-assistant/issues/1837)).
+- Jandal asks before it goes online, reads something private or acts for you. For low-risk things you can allow it once, for this chat or always; riskier ones, such as sending a message, ask every time. A screen lets you take it back ([#1811](https://github.com/NickMonrad/kernel-ai-assistant/issues/1811)), and a log shows what was allowed or blocked ([#1837](https://github.com/NickMonrad/kernel-ai-assistant/issues/1837)).
 - Web search through SearXNG ([#407](https://github.com/NickMonrad/kernel-ai-assistant/issues/407)).
 - Maps in chat ([#258](https://github.com/NickMonrad/kernel-ai-assistant/issues/258)).
 - Send texts hands-free ([#1822](https://github.com/NickMonrad/kernel-ai-assistant/issues/1822)), reply to a notification ([#885](https://github.com/NickMonrad/kernel-ai-assistant/issues/885)) and text a group ([#886](https://github.com/NickMonrad/kernel-ai-assistant/issues/886)).
@@ -165,12 +165,12 @@ The rest of the build:
 > “Nobody else can read my chats, even with my phone in their hand.”
 
 - Lock Jandal with your fingerprint ([#1815](https://github.com/NickMonrad/kernel-ai-assistant/issues/1815)).
-- Encrypt everything that's stored ([#1816](https://github.com/NickMonrad/kernel-ai-assistant/issues/1816)).
+- Decide whether to encrypt what Jandal stores, beyond what Android already does, and plan it ([#1816](https://github.com/NickMonrad/kernel-ai-assistant/issues/1816)).
 - Temporary chats that are never remembered ([#1814](https://github.com/NickMonrad/kernel-ai-assistant/issues/1814)).
 - One switch that keeps Jandal offline ([#1836](https://github.com/NickMonrad/kernel-ai-assistant/issues/1836)).
 - **Under the hood:** keep personal details out of the technical log ([#1875](https://github.com/NickMonrad/kernel-ai-assistant/issues/1875)).
 
-**Depends on:** a working backup from Build 20, because encrypting existing data is risky. The offline switch also needs the permission work from Build 22.
+**Depends on:** a working backup from Build 20, because encrypting existing data would be risky. The offline switch also needs the permission work from Build 22.
 
 ## Build 25 — meals you can trust
 
@@ -196,7 +196,7 @@ We want these, but they have no build and no order. They sit in the [Tech Debt &
 - **Talking more naturally:** driving mode and Android Auto ([#1759](https://github.com/NickMonrad/kernel-ai-assistant/issues/1759)), interrupting Jandal ([#1381](https://github.com/NickMonrad/kernel-ai-assistant/issues/1381), [#1874](https://github.com/NickMonrad/kernel-ai-assistant/issues/1874)), teaching it your words ([#1862](https://github.com/NickMonrad/kernel-ai-assistant/issues/1862)), live conversation ([#64](https://github.com/NickMonrad/kernel-ai-assistant/issues/64)), and Hey Jandal with the screen off or the phone locked ([#1027](https://github.com/NickMonrad/kernel-ai-assistant/issues/1027), [#2098](https://github.com/NickMonrad/kernel-ai-assistant/issues/2098), [#1003](https://github.com/NickMonrad/kernel-ai-assistant/issues/1003)).
 - **Pictures and media:** questions about a photo ([#713](https://github.com/NickMonrad/kernel-ai-assistant/issues/713)), remembering pictures ([#287](https://github.com/NickMonrad/kernel-ai-assistant/issues/287)), podcasts ([#587](https://github.com/NickMonrad/kernel-ai-assistant/issues/587)), and Plex if it can work ([#594](https://github.com/NickMonrad/kernel-ai-assistant/issues/594)).
 - **More voices:** Scylla's Band ([#2050](https://github.com/NickMonrad/kernel-ai-assistant/issues/2050)), LinnetTTS ([#2103](https://github.com/NickMonrad/kernel-ai-assistant/issues/2103)), a smaller Kokoro ([#2105](https://github.com/NickMonrad/kernel-ai-assistant/issues/2105)), newer Piper voices ([#2019](https://github.com/NickMonrad/kernel-ai-assistant/issues/2019)), voice cloning ([#1556](https://github.com/NickMonrad/kernel-ai-assistant/issues/1556)), and real te reo Māori pronunciation ([#2277](https://github.com/NickMonrad/kernel-ai-assistant/issues/2277)).
-- **Small extras:** full-screen list reminders ([#1328](https://github.com/NickMonrad/kernel-ai-assistant/issues/1328)), time zones for a future time ([#1515](https://github.com/NickMonrad/kernel-ai-assistant/issues/1515)), reminders at a place ([#1520](https://github.com/NickMonrad/kernel-ai-assistant/issues/1520)), birthdays in your calendar ([#2649](https://github.com/NickMonrad/kernel-ai-assistant/issues/2649)), unit converter improvements ([#860](https://github.com/NickMonrad/kernel-ai-assistant/issues/860), [#866](https://github.com/NickMonrad/kernel-ai-assistant/issues/866)), learning something new ([#949](https://github.com/NickMonrad/kernel-ai-assistant/issues/949)), progress during a long task ([#1247](https://github.com/NickMonrad/kernel-ai-assistant/issues/1247)), nicer result cards ([#1249](https://github.com/NickMonrad/kernel-ai-assistant/issues/1249)), a better thinking bubble ([#964](https://github.com/NickMonrad/kernel-ai-assistant/issues/964)), and saved documents ([#235](https://github.com/NickMonrad/kernel-ai-assistant/issues/235)).
+- **Small extras:** full-screen list reminders ([#1328](https://github.com/NickMonrad/kernel-ai-assistant/issues/1328)), time zones for a future time ([#1515](https://github.com/NickMonrad/kernel-ai-assistant/issues/1515)), reminders at a place ([#1520](https://github.com/NickMonrad/kernel-ai-assistant/issues/1520)), birthdays in your calendar ([#2649](https://github.com/NickMonrad/kernel-ai-assistant/issues/2649)), unit converter improvements ([#860](https://github.com/NickMonrad/kernel-ai-assistant/issues/860), [#866](https://github.com/NickMonrad/kernel-ai-assistant/issues/866)), learning something new ([#949](https://github.com/NickMonrad/kernel-ai-assistant/issues/949)), progress during a long task ([#1247](https://github.com/NickMonrad/kernel-ai-assistant/issues/1247)), nicer result cards ([#1249](https://github.com/NickMonrad/kernel-ai-assistant/issues/1249)), a better thinking bubble ([#964](https://github.com/NickMonrad/kernel-ai-assistant/issues/964)), saved documents ([#235](https://github.com/NickMonrad/kernel-ai-assistant/issues/235)), and reusing an earlier answer when you ask much the same question ([#49](https://github.com/NickMonrad/kernel-ai-assistant/issues/49)).
 - **Smaller models:** a chat model of about 0.6B for small phones, once a good one exists ([#699](https://github.com/NickMonrad/kernel-ai-assistant/issues/699)), and LFM3 on another engine ([#1755](https://github.com/NickMonrad/kernel-ai-assistant/issues/1755)).
 - **Skill store:** a store ([#29](https://github.com/NickMonrad/kernel-ai-assistant/issues/29)), making your own skill ([#177](https://github.com/NickMonrad/kernel-ai-assistant/issues/177)), and the whole plan ([#706](https://github.com/NickMonrad/kernel-ai-assistant/issues/706)). Running other people's code in a Wasm sandbox is deferred. See [ADR-0018](adr/0018-extension-strategy.md).
 
@@ -214,7 +214,7 @@ Earlier versions of this page used phases instead of builds. This is what they d
 
 - **Chat on the phone (Phase 1):** Gemma-4 running on the device, streamed answers, thinking mode and model downloads that resume.
 - **Memory (Phase 2):** Jandal finds saved facts and past chats by meaning. It keeps core memories, which stay, apart from episodic memories, which are summaries of past chats. You can view, search and delete both. Arctic Embed replaced the first embedding model, EmbeddingGemma ([#1559](https://github.com/NickMonrad/kernel-ai-assistant/issues/1559)).
-- **Quick commands (Phase 3):** a fast router handles alarms, timers, the torch, media and more without the model ([#353](https://github.com/NickMonrad/kernel-ai-assistant/issues/353)). Jandal asks for missing details and checks before it acts ([#708](https://github.com/NickMonrad/kernel-ai-assistant/issues/708)).
+- **Quick commands (Phase 3):** a fast router handles alarms, timers, the torch, media and more without the model ([#353](https://github.com/NickMonrad/kernel-ai-assistant/issues/353)). Jandal asks for missing details, and asks you to confirm when it isn't sure what you meant ([#708](https://github.com/NickMonrad/kernel-ai-assistant/issues/708)).
 - **Tools for the model:** native tool calling ([#372](https://github.com/NickMonrad/kernel-ai-assistant/issues/372)), instructions loaded only when needed ([#341](https://github.com/NickMonrad/kernel-ai-assistant/issues/341)), and speculative decoding on by default for faster answers ([#1613](https://github.com/NickMonrad/kernel-ai-assistant/issues/1613)).
 - **Everyday skills:** weather, calendar, important dates, notes, Wikipedia, sums, and unit and currency conversion.
 - **Lists:** two-level lists, a home-screen widget ([#1489](https://github.com/NickMonrad/kernel-ai-assistant/issues/1489)), and sync and sharing with Nextcloud Tasks ([#1539](https://github.com/NickMonrad/kernel-ai-assistant/issues/1539), [#1548](https://github.com/NickMonrad/kernel-ai-assistant/issues/1548)).
@@ -223,7 +223,7 @@ Earlier versions of this page used phases instead of builds. This is what they d
 - **Look and feel:** Jandal's own colours and Kiwi personality ([#226](https://github.com/NickMonrad/kernel-ai-assistant/issues/226), [#225](https://github.com/NickMonrad/kernel-ai-assistant/issues/225)), and archiving, pinning and reordering chats ([#905](https://github.com/NickMonrad/kernel-ai-assistant/issues/905)).
 - **Setup:** a first-run guide that asks before it downloads anything ([#1855](https://github.com/NickMonrad/kernel-ai-assistant/issues/1855)).
 
-Web search is not on this list. Older versions of this page marked it done, but [#313](https://github.com/NickMonrad/kernel-ai-assistant/issues/313) was closed as a duplicate of [#407](https://github.com/NickMonrad/kernel-ai-assistant/issues/407), which is planned for Build 22. Today "search the web for…" only opens a browser search.
+Web search is not on this list. Older versions of this page marked it done, but [#313](https://github.com/NickMonrad/kernel-ai-assistant/issues/313) was closed as a duplicate of [#407](https://github.com/NickMonrad/kernel-ai-assistant/issues/407), which is planned for Build 22. Today Jandal can't search the web.
 
 ---
 
@@ -242,7 +242,7 @@ Web search is not on this list. Older versions of this page marked it done, but 
 | **Tool calling** | LiteRT-LM native `@Tool` calls |
 | **Speech recognition** | asr4all on ExecuTorch (offline), or Android's own |
 | **Voices** | Piper, Inflect Micro, Kokoro (experimental) or Android's own |
-| **Wake word** | openWakeWord on ONNX Runtime, checked by Whisper tiny.en |
+| **Wake word** | openWakeWord on ONNX Runtime; Whisper tiny.en checks borderline detections |
 | **Web search** | Not built yet ([#407](https://github.com/NickMonrad/kernel-ai-assistant/issues/407)) |
 | **Wasm runtime** | None. Deferred by [ADR-0018](adr/0018-extension-strategy.md) |
 | **Test phones** | Samsung Galaxy S23 Ultra (Snapdragon 8 Gen 2, 12 GB) and Galaxy S21 (Exynos, 8 GB). Both are dedicated, full test phones; the S23 Ultra is the default. |
