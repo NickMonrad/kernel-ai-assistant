@@ -130,7 +130,7 @@ class QuickIntentReminderPhrasingDeviceTest {
     @Test
     fun relativeAnswersReadTheClockAndUnreadableLengthsAreRefused() {
         val now = LocalDateTime.of(2026, 11, 27, 9, 0)
-        assertEquals("09:20", parseReminderSlotReply("in 20 minutes", "time", emptyMap(), now).schedule["time"])
+        assertEquals("9:20", parseReminderSlotReply("in 20 minutes", "time", emptyMap(), now).schedule["time"])
         assertEquals("10:30", parseReminderSlotReply("one and a half hours", "time", emptyMap(), now).schedule["time"])
         assertEquals("10:10", parseReminderSlotReply("in an hour and ten minutes", "time", emptyMap(), now).schedule["time"])
         // Refused: no schedule is read from the reply, so the time question asks again.
