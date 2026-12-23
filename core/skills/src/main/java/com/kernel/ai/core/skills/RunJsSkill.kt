@@ -57,7 +57,7 @@ class RunJsSkill @Inject constructor(
             ?: return SkillResult.Failure(name, "Missing required parameter: skill_name.")
         val args = call.arguments - "skill_name"
 
-        Log.d(TAG, "RunJsSkill: executing skill=$skillName args=$args")
+        Log.d(TAG, "RunJsSkill: executing skill=$skillName argKeys=${args.keys}")
 
         return try {
             val result = runner.execute(skillName, args)

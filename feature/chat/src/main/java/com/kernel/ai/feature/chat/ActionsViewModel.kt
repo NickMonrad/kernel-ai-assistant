@@ -1832,7 +1832,7 @@ class ActionsViewModel @Inject constructor(
             }
         }
         if (!replayOfPlaceQuestion && inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(normalizedQuery)) {
-            Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command \"$normalizedQuery\"")
+            Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command (len=${normalizedQuery.length})")
             _voiceCaptureState.value = VoiceCaptureState.Idle
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
@@ -1852,7 +1852,7 @@ class ActionsViewModel @Inject constructor(
                 }
                 // #2673 (M3): any other command is not an answer. The hold is cancelled silently, logged, and the command runs here.
                 LockedActionGate.cancelPending()
-                Log.d(TAG, "ActionsViewModel: cancelled a held locked action; \"$normalizedQuery\" is not a yes or no")
+                Log.d(TAG, "ActionsViewModel: cancelled a held locked action; (len=${normalizedQuery.length}) is not a yes or no")
             }
         }
         cancelPendingVoiceSpeech()
@@ -1861,7 +1861,7 @@ class ActionsViewModel @Inject constructor(
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
-            Log.w(TAG, "ActionsViewModel: executeAction called while slot-fill pending — ignoring \"$normalizedQuery\"")
+            Log.w(TAG, "ActionsViewModel: executeAction called while slot-fill pending — ignoring (len=${normalizedQuery.length})")
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
@@ -1894,13 +1894,13 @@ class ActionsViewModel @Inject constructor(
                 when (routeResult) {
                     // A joined request (Clauses) is not produced until a2.2; it hands off to chat like a fall-through.
                     is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> {
-                        Log.d(TAG, "ActionsViewModel: FallThrough for \"$normalizedQuery\" → navigating to chat")
+                        Log.d(TAG, "ActionsViewModel: FallThrough for (len=${normalizedQuery.length}) → navigating to chat")
                         handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                     }
                     is QuickIntentRouter.RouteResult.NeedsSlot -> {
                         // Pause execution — show slot prompt in a ModalBottomSheet.
                         // Do NOT use SlotFillerManager; state lives locally here.
-                        Log.d(TAG, "ActionsViewModel: NeedsSlot for \"$normalizedQuery\" → showing slot sheet")
+                        Log.d(TAG, "ActionsViewModel: NeedsSlot for (len=${normalizedQuery.length}) → showing slot sheet")
                         primePendingSlot(
                             intentName = routeResult.intent.intentName,
                             existingParams = routeResult.intent.params,
@@ -1997,7 +1997,7 @@ class ActionsViewModel @Inject constructor(
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
             return
         }
-        Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} reply=\"$text\"")
+        Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} replyLen=${text.length}")
         setSlotReplyAutoRearmArmed(false, "onSlotReply")
         clearExpectedSlotPromptSpeech()
         // #2413: a reply to the am/pm question that is not an answer counts against the slot's cap. Past the cap the

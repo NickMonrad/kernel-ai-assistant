@@ -73,7 +73,7 @@ class UserProfileRepository @Inject constructor(
         val trimmed = text.take(maxLength)
         val parsed = extractionUseCase.extract(trimmed)
             ?: UserProfileParser.parse(trimmed).also { fallback ->
-                Log.d("KernelAI", "Profile regex fallback:\n${fallback.toYaml()}")
+                Log.d("KernelAI", "Profile regex fallback (yamlLen=${fallback.toYaml().length})")
             }
         val json = if (parsed.isEmpty()) null else parsed.toJson()
         dao.upsert(

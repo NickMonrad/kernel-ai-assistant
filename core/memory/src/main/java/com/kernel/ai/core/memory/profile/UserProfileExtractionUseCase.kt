@@ -122,13 +122,13 @@ Rules for extraction:
                 it.copy(location = keepLocationFromInput(it.location, freeText))
             }
             if (result != null) {
-                Log.d(TAG, "Profile LLM extraction succeeded:\n${result.toYaml()}")
+                Log.d(TAG, "Profile LLM extraction succeeded (yamlLen=${result.toYaml().length})")
             } else {
-                Log.w(TAG, "Profile LLM extraction: JSON parse failed. Raw response:\n$raw")
+                Log.w(TAG, "Profile LLM extraction: JSON parse failed (rawLen=${raw.length})")
             }
             result
         } catch (e: Exception) {
-            Log.w(TAG, "Profile LLM extraction failed: ${e.message}")
+            Log.w(TAG, "Profile LLM extraction failed: ${e.javaClass.simpleName}")
             null
         }
     }

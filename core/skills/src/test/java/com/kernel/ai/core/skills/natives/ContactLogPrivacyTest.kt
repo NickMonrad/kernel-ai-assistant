@@ -29,6 +29,21 @@ class ContactLogPrivacyTest {
         assertTrue(offenders.isEmpty(), "log lines that may carry personal details:\n" + offenders.joinToString("\n"))
     }
 
+    /**
+     * Search text and classifier input are the user's own words, often a personal fact. A log line may give their
+     * length, never the words: no `$query` or `${query.take(..)}` in SearchMemorySkill, and no `$input` in the classifier.
+     */
+    @Test
+    fun `search and classifier log lines give lengths, not the words`() {
+        val offenders = listOf(
+            "src/main/java/com/kernel/ai/core/skills/natives/SearchMemorySkill.kt" to Regex("""\$\{?query\b(?!\.length)"""),
+            "src/main/java/com/kernel/ai/core/skills/MiniLMIntentClassifier.kt" to Regex("""\$\{?input\b(?!\.length)"""),
+        ).flatMap { (path, words) ->
+            logCall.findAll(File(path).readText()).map { it.value }.filter { words.containsMatchIn(it) }.toList()
+        }
+        assertTrue(offenders.isEmpty(), "log lines that carry search text or classifier input:\n" + offenders.joinToString("\n"))
+    }
+
     @Test
     fun `the scan finds the contact log lines it is meant to check`() {
         val contactLines = logCall.findAll(source).count { contactWords.containsMatchIn(it.value) }
