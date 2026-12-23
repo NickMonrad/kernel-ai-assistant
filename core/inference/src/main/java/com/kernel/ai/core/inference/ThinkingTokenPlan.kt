@@ -10,6 +10,12 @@ enum class ThinkingChoice { ON, CAPPED, OFF }
 /** The choice for one pass. [budgetTokens] is set only for [ThinkingChoice.CAPPED]. */
 data class ThinkingPlan(val choice: ThinkingChoice, val budgetTokens: Int?)
 
+/**
+ * False until a phone run proves that LiteRT-LM applies a per-send thinking budget to Gemma-4's real thought delimiters (#2884).
+ * While false, a CAPPED pass runs as OFF, on dev's path. A debug build can force the cap on for the device run.
+ */
+const val THINKING_CAP_VERIFIED = false
+
 /** The smallest budget worth a thought. With less room than this, thinking is off for the pass (#2884). */
 internal const val THINKING_MIN_BUDGET_TOKENS = 512
 

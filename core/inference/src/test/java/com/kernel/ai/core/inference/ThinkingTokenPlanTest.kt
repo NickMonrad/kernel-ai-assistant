@@ -103,6 +103,16 @@ class ThinkingTokenPlanTest {
     }
 
     @Test
+    fun `the full-room boundary is the window headroom at 2048, through promptFitHeadroom`() {
+        // Moved from ContextWindowManagerReplayBudgetTest with thinkingHasRoom (#2884): 7000 window, 3000 fixed, 928 prompt.
+        val full = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 3000, promptTokens = 928)
+        assertEquals(2048, full)
+        assertEquals(ThinkingChoice.ON, chooseThinkingPlan(headroomTokens = full, thinkingEnabled = true).choice)
+        val oneUnder = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 3000, promptTokens = 929)
+        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1536), chooseThinkingPlan(headroomTokens = oneUnder, thinkingEnabled = true))
+    }
+
+    @Test
     fun `no budget means no thinking config, so LiteRT keeps its default`() {
         assertNull(thinkingConfigFor(null))
     }

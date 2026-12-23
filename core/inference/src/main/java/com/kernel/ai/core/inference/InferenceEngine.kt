@@ -120,14 +120,17 @@ interface InferenceEngine {
         if (debugTraceId == null) generate(userMessage) else generateWithDebugTrace(userMessage, debugTraceId)
 
     /**
-     * [generate] with thinking capped at [thinkingTokenBudget] tokens for this pass (#2884). The conversation is rebuilt with
-     * the cap when it differs from the installed one; the next [generate] rebuilds back. Engines without a cap ignore it.
+     * [generate] with thinking capped at [thinkingTokenBudget] tokens for the initial send of this pass (#2884). The cap is
+     * sent per send: the conversation is not rebuilt, and the tool continuations of the pass carry no cap.
      */
     fun generateWithThinkingBudget(
         userMessage: String,
         thinkingTokenBudget: Int,
         debugTraceId: String? = null,
-    ): Flow<GenerationResult> = generate(userMessage)
+    ): Flow<GenerationResult>
+
+    /** True in a debug build when the thinking cap is forced on for device runs (#2884). Always false in release. */
+    val thinkingCapDebugOverride: Boolean
 
     /**
      * DEBUG diagnostic variant of [generate] that correlates app budget estimates with native sends.

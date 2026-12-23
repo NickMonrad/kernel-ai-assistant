@@ -91,6 +91,12 @@ private const val CLOSE_LOCK_WAIT_MS = 2_000L
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
 private const val DEBUG_THINKING_WALL_CLOCK_SETTING = "pr2419_thinking_wallclock_ms"
+
+/** Debug-only global setting: 1 turns on the thinking cap and the real delimiters `<|channel>thought` / `<channel|>` (#2884). */
+private const val DEBUG_THINKING_CAP_SETTING = "pr2884_thinking_cap"
+
+/** Debug-only global setting: a forced thinking budget in tokens, applied when [DEBUG_THINKING_CAP_SETTING] is 1 (#2884). */
+private const val DEBUG_THINKING_CAP_BUDGET_SETTING = "pr2884_thinking_cap_budget"
 /** Historical #1293 cadence, retained only for the debug comparison. */
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
 /** Mirrors LiteRT-LM's per-conversation tool-call limit. */
@@ -1605,6 +1611,14 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
     private fun debugThinkingWallClockMs(): Long? = debugSettingMs(DEBUG_THINKING_WALL_CLOCK_SETTING)
 
+    /** Debug builds only: the thinking cap is on, with the real Gemma-4 thought delimiters (#2884). Never in a release build. */
+    private fun debugThinkingCapEnabled(): Boolean =
+        BuildConfig.DEBUG && debugSettingMs(DEBUG_THINKING_CAP_SETTING) == 1L
+
+    /** Debug builds only: a forced thinking budget in tokens, or null when unset (#2884). */
+    private fun debugThinkingCapBudget(): Int? =
+        if (BuildConfig.DEBUG && debugThinkingCapEnabled()) debugSettingMs(DEBUG_THINKING_CAP_BUDGET_SETTING)?.toInt() else null
+
     /** Debug builds only: the [DEBUG_IDLE_AFTER_TEXT_SETTING] override in ms, or null when unset (#2595). */
     private fun debugIdleAfterTextMs(): Long? = debugSettingMs(DEBUG_IDLE_AFTER_TEXT_SETTING)
 
@@ -1872,6 +1886,9 @@ class LiteRtInferenceEngine @Inject constructor(
             finalRetry = finalRetry,
         )
 
+    override val thinkingCapDebugOverride: Boolean
+        get() = debugThinkingCapEnabled()
+
     override fun generateWithThinkingBudget(
         userMessage: String,
         thinkingTokenBudget: Int,
@@ -1948,15 +1965,9 @@ class LiteRtInferenceEngine @Inject constructor(
         val thinkingOffRetryConfig = chatConfig
             ?.takeIf { finalRetry && thinkingOverride == false && it.thinkingEnabled }
             ?.copy(thinkingEnabled = false)
-        // A pass with a thinking budget gets a conversation built with it (#2884). The next pass without one rebuilds back.
-        val budgetedPassConfig = chatConfig
-            ?.takeIf { thinkingTokenBudget != null && !finalRetry && thinkingOverride != false && it.thinkingEnabled }
-            ?.copy(thinkingTokenBudget = thinkingTokenBudget)
         val conv = try {
             if (thinkingOffRetryConfig != null) {
                 installConversationLocked(thinkingOffRetryConfig, freshHistory = false, reason = "thinkingOffRetry")
-            } else if (budgetedPassConfig != null) {
-                installConversationLocked(budgetedPassConfig, freshHistory = false, reason = "thinkingBudget")
             } else if (conversationNeedsRebuildBeforeSend()) {
                 replaceCancelledConversation()
             }
@@ -2119,6 +2130,13 @@ class LiteRtInferenceEngine @Inject constructor(
 
         val thinkingContext: Map<String, Any> =
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
+        // The cap rides on the initial send only, per send (#2884). A tool continuation carries none, as on dev. Debug builds may force a budget.
+        val cappedBudget = if (thinkingEnabledForGeneration && !finalRetry) {
+            debugThinkingCapBudget() ?: thinkingTokenBudget
+        } else {
+            null
+        }
+        val initialThinkingConfig = thinkingConfigFor(cappedBudget)
         val stream = ActiveStreamGeneration(conv) { cause -> close(cause) }
         activeStreamGeneration.set(stream)
 
@@ -2426,6 +2444,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                         if (thinkingCharCount.get() > 0) {
                                             Log.d("KernelAI", "Thinking tokens: ${thinkingCharCount.get()} chars")
                                         }
+                                        if (cappedBudget != null) {
+                                            // Length only, never content (#2884).
+                                            Log.i(TAG, "thinking_cap budget=$cappedBudget thought_chars=${thinkingCharCount.get()}")
+                                        }
                                         Log.i(
                                             TAG,
                                             "Generation complete: total=${durationMs}ms, TTFT=${firstTokenMs}ms, " +
@@ -2548,6 +2570,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             Contents.of(Content.Text(userMessage)),
                             callback,
                             thinkingContext,
+                            thinkingConfig = initialThinkingConfig,
                         )
                     }
                 }
@@ -3529,7 +3552,12 @@ class LiteRtInferenceEngine @Inject constructor(
             val thinkingInstruction = "\n\nIMPORTANT: When responding, place your reasoning between <|think|> and <|/think|> tags. Your final answer must come AFTER the <|/think|> tag.\n"
             val enhancedSystemPrompt = (config.systemPrompt ?: "") + thinkingInstruction
             systemInstruction = enhancedSystemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(Content.Text(it)) }
-            listOf(Channel("thought", "<|think|>", "<|/think|>"))
+            if (debugThinkingCapEnabled()) {
+                // Real Gemma-4 delimiters, so a capped pass's thought lands in message.channels (#2884). Debug only.
+                listOf(Channel("thought", THINKING_CHANNEL_HEADER, THINKING_CLOSE_MARKER))
+            } else {
+                listOf(Channel("thought", "<|think|>", "<|/think|>"))
+            }
         } else {
             emptyList()
         }
@@ -3549,7 +3577,6 @@ class LiteRtInferenceEngine @Inject constructor(
             tools = tools,
             channels = channels,
             automaticToolCalling = false,
-            thinkingConfig = thinkingConfigFor(config.thinkingTokenBudget),
         )
     }
 

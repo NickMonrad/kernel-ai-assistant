@@ -206,6 +206,4 @@ data class ModelConfig(
     val thinkingEnabled: Boolean = true,
     val speculativeDecodingEnabled: Boolean = true,
     val toolProvider: ToolProvider? = null,
-    /** Thinking token cap for the conversation (#2884). Null is LiteRT's default. The engine sets it per pass; a change rebuilds the conversation. */
-    val thinkingTokenBudget: Int? = null,
 )

@@ -2885,22 +2885,40 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `turn with under the thinking headroom keeps thinking capped, not off (#2884)`() = runTest(dispatcher) {
+    fun `turn under the thinking headroom runs as off until the cap is verified (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
-        // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS, so capped at 512.
+        // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS, so CAPPED at 512.
         coEvery { inferenceEngine.generate(any()) } returns
             // Not a claim of a saved list (#2864): "Noted." with no tool would be replaced and add a history replay.
+            flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
+            flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
+
+        sendBlankRetryTurns()
+
+        // Production: CAPPED is applied as OFF, on dev's path, until a phone run verifies the cap.
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) }
+        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), false) }
+        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED applied=OFF budget=512") }, infoLogs.toString())
+        assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=lowRoom") }, infoLogs.toString())
+        assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+    }
+
+    @Test
+    fun `debug build with the forced cap runs the under-headroom turn capped (#2884)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns true
+        coEvery { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } returns
             flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
 
         sendBlankRetryTurns()
 
-        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 1) { inferenceEngine.generateWithThinkingBudget(any(), 512, any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED budget=512") }, infoLogs.toString())
-        assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED applied=CAPPED budget=512") }, infoLogs.toString())
     }
 
     @Test
