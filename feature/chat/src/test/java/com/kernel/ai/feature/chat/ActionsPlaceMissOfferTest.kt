@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import android.util.Log
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -33,7 +34,9 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -186,6 +189,23 @@ class ActionsPlaceMissOfferTest {
             runCurrent()
         }
         advanceUntilIdle()
+    }
+
+    @Test
+    fun `the place question keeps its voice hold until it is spoken and stopped (#2264)`() = runTest(dispatcher) {
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.holdForAcceptedReply() } returns 7
+        every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
+        try {
+            viewModel.executeAction("7 day forecast for Rupeo", InputMode.Voice)
+            settle()
+            verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+            finishSpeech(prompt)
+            verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        } finally {
+            unmockkObject(InferenceGenerationService.Companion)
+        }
     }
 
     @Test

@@ -1021,6 +1021,8 @@ class ChatViewModel @Inject constructor(
     private var pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
     private var reopenMicAfterSpeech = false
+    /** Set by [VoiceOutputEvent.SpeakingRefused]; read and cleared by the stop that ends that reply (#2372). */
+    private var speechRefused = false
     /** Set by a stop while generating; the re-arm waits for generation to complete (SF2). */
     private var rearmBackAndForthAfterGeneration = false
 
@@ -1486,6 +1488,7 @@ class ChatViewModel @Inject constructor(
                     ) {
                         _events.emit(UiEvent.KokoroMemoryFallbackNotice)
                     }
+                    VoiceOutputEvent.SpeakingRefused -> speechRefused = true
                     is VoiceOutputEvent.SpeakingStarted -> {
                         // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
                         // flag is spent here; a later stop belongs to this reply.
@@ -1500,6 +1503,9 @@ class ChatViewModel @Inject constructor(
                         _voicePlaybackState.value = VoicePlaybackState.Speaking(confirmedSpeechText ?: event.text)
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
+                        // Audio focus was refused for this session: nothing here reopens the mic (#2372).
+                        val refused = speechRefused
+                        speechRefused = false
                         if (voicePresynthesis.consumeStaleStop()) {
                             // A dropped streamed hold reports its stop late. A reply that is already speaking keeps its state.
                             if (!awaitingVoicePlaybackCompletion) {
@@ -1539,6 +1545,12 @@ class ChatViewModel @Inject constructor(
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
+                            // The question may not have been heard (focus was refused): voice mode ends, the mic stays closed,
+                            // and the text stays on screen. On a locked phone the held action's lapse still runs (#2372).
+                            refused -> {
+                                _voiceMode.value = null
+                                if (answerMicForHold) scheduleLockedAnswerLapse()
+                            }
                             // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
                             answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
                                 _voiceMode.value = null

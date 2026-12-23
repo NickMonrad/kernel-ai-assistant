@@ -44,6 +44,7 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
                     stopped.complete(Unit)
                 }
                 VoiceOutputEvent.KokoroMemoryFallback -> Unit
+                VoiceOutputEvent.SpeakingRefused -> Unit
             }
         }
     }

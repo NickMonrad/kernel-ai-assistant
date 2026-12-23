@@ -48,13 +48,20 @@ class VoiceReplyLookaheadTest {
     }
 
     private object NoHooks : VoiceReplyHooks {
-        override fun onPlaybackStarting(generation: Long, text: String) = Unit
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean = true
+        override fun onPlaybackEnded(generation: Long) = Unit
+    }
+
+    /** Audio focus refused: the reply never gets a track (#2372). */
+    private object RefusingHooks : VoiceReplyHooks {
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean = false
         override fun onPlaybackEnded(generation: Long) = Unit
     }
 
     private inner class Rig(
         lookaheadAudioMs: Long,
         failFirstWrite: Boolean = false,
+        refuse: Boolean = false,
         private val units: String = "700,900,6500,6500,6500",
     ) {
         val gate = CountDownLatch(1)
@@ -76,7 +83,7 @@ class VoiceReplyLookaheadTest {
             },
             sink = sink,
             sampleRate = sampleRate,
-            hooks = NoHooks,
+            hooks = if (refuse) RefusingHooks else NoHooks,
             gain = 1f,
             pitch = 1f,
             scope = scope,
@@ -189,6 +196,21 @@ class VoiceReplyLookaheadTest {
             rig.gate.countDown()
             withTimeout(5_000L) { rig.stream.awaitPlayback() }
             assertEquals(listOf(1f), rig.sink.written.toList())
+        } finally {
+            rig.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a refused reply longer than the budget ends instead of waiting for audio that never plays`() = runBlocking {
+        // Five parts, 16.6 s: more than the 12 s budget. Refused focus writes nothing, so the queue must not stay full.
+        val rig = Rig(lookaheadAudioMs = 12_000L, refuse = true)
+        try {
+            val job = rig.startReply()
+            withTimeout(5_000L) { job.join() }
+            rig.stream.awaitPlayback()
+            assertEquals(0, rig.sink.written.size)
+            assertTrue(rig.synthesized.size < 5, "refused reply kept synthesizing: ${rig.synthesized}")
         } finally {
             rig.scope.cancel()
         }
