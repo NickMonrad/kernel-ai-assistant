@@ -965,7 +965,7 @@ class KernelAIToolSet @Inject constructor(
                 )
                 return toolResult
             }
-            Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.message}")
+            Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.javaClass.simpleName}")
         }
 
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).

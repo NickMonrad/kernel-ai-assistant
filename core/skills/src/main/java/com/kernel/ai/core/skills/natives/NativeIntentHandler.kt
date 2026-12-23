@@ -4288,7 +4288,7 @@ internal fun resolveTime(timeStr: String): LocalTime? {
             return LocalTime.parse(input, fmt)
         } catch (_: DateTimeParseException) { /* try next */ }
     }
-    Log.w(TAG, "resolveTime: could not parse '$raw' (expanded='$expanded', recovered='$recovered', normalized='$input')")
+    Log.w(TAG, "resolveTime: could not parse (rawLen=${raw.length}, normalizedLen=${input.length})")
     return null
 }
 

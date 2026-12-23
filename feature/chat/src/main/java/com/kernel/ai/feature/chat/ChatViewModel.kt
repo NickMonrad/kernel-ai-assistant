@@ -2973,7 +2973,7 @@ class ChatViewModel @Inject constructor(
             chatRetryPromptPending = true
             try {
                 val spoken = voiceOutputController.speakRetryPrompt(retry)
-                if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask text=\"$retry\" spoken=$spoken")
+                if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask textLen=${retry.length} spoken=$spoken")
                 if (!spoken) return@launchChatVoiceAttempt errorMessage
                 // #2508: the mic reopens a short moment after playback stops, so the speaker's tail is not captured.
                 if (echoGuard) reaskEchoPrompt = retry
@@ -3455,7 +3455,7 @@ class ChatViewModel @Inject constructor(
         if (alreadyPresent && !LockedActionGate.isHeldIn(conversationId)) {
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
-            Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
+            Log.d("ChatViewModel", "Skipping duplicate initial query after restore: len=${normalized.length}")
             InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
             return
         }
@@ -3463,7 +3463,7 @@ class ChatViewModel @Inject constructor(
         if (inferenceEngine.isGenerating.value) {
             activeTurnCancellationRequest.set(true)
             inferenceEngine.cancelGeneration()
-            Log.d("KernelAI", "ADB_INTENT_TRACE cancel_generation=true input=$normalized")
+            Log.d("KernelAI", "ADB_INTENT_TRACE cancel_generation=true inputLen=${normalized.length}")
         }
         // Signal sendMessage to reset the LiteRT conversation before processing,
         // preventing stale KV-cache state from contaminating the new independent command (#1190)
@@ -3790,7 +3790,7 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.renameConversation(convId, placeholder)
                 _conversationTitle.value = placeholder
                 titleIsPlaceholder = true
-                Log.d("KernelAI", "Set placeholder title for $convId: \"$placeholder\"")
+                Log.d("KernelAI", "Set placeholder title for $convId: len=${placeholder.length}")
             }
 
             // MiniLM classifier loads async (up to 90s for phrase vectors). On cold boot,
@@ -6467,7 +6467,7 @@ class ChatViewModel @Inject constructor(
             "no markdown, no preamble, no alternatives. Just the title on one line.\n\n" +
             "Conversation: $userMessages"
 
-        Log.d("KernelAI", "Generating title for $id with prompt: ${titlePrompt.take(80)}...")
+        Log.d("KernelAI", "Generating title for $id (promptLen=${titlePrompt.length})")
 
         // Mark the KV cache dirty BEFORE sending the title prompt. generateOnce() writes the
         // prompt + response into the live LiteRT session. Setting the flag early ensures any
@@ -6729,7 +6729,7 @@ class ChatViewModel @Inject constructor(
         }
         // #754: Intercept stop phrases when back-and-forth loop is active.
         if (_voiceMode.value == VoiceMode.BackAndForth && isStopCommand(transcript)) {
-            Log.d(TAG, "Stop command intercepted in back-and-forth loop: \"$transcript\"")
+            Log.d(TAG, "Stop command intercepted in back-and-forth loop: len=${transcript.length}")
             stopVoiceInput()
             return
         }
