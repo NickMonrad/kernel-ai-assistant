@@ -2715,10 +2715,17 @@ class ChatViewModelRetryStateMachineTest {
     private suspend fun TestScope.sendBlankRetryTurns(
         firstTurnPrompt: String = "Remember this list: apple, banana, kiwi.",
         probePrompt: String = "What is the third item?",
+        thinkingSettingOn: Boolean = true,
     ): ChatViewModel {
         val viewModel = createViewModel()
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
+        if (!thinkingSettingOn) {
+            // The user's "show thinking" setting is off. Set the private state the way ChatViewModelVoiceTest does.
+            val field = ChatViewModel::class.java.getDeclaredField("_showThinkingProcess")
+            field.isAccessible = true
+            (field.get(viewModel) as MutableStateFlow<Boolean>).value = false
+        }
         viewModel.onInputChanged(firstTurnPrompt)
         viewModel.sendMessage()
         advanceUntilIdle()
@@ -2903,6 +2910,23 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED applied=OFF budget=512") }, infoLogs.toString())
         assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=lowRoom") }, infoLogs.toString())
         assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+    }
+
+    @Test
+    fun `thinking setting off with low room runs thinking-off on dev's path, not thinking on (#2884)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
+            flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
+
+        sendBlankRetryTurns(thinkingSettingOn = false)
+
+        // The plan comes from headroom and the blank retry only. The user's setting never turns thinking on for a low-room pass.
+        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), false) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) }
+        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED applied=OFF") }, infoLogs.toString())
+        assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=userSetting") }, infoLogs.toString())
     }
 
     @Test

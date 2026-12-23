@@ -12,16 +12,36 @@ data class ThinkingPlan(val choice: ThinkingChoice, val budgetTokens: Int?)
 
 /**
  * False until a phone run proves that LiteRT-LM applies a per-send thinking budget to Gemma-4's real thought delimiters (#2884).
- * While false, a CAPPED pass runs as OFF, on dev's path. A debug build can force the cap on for the device run.
+ * While false, a CAPPED pass runs as OFF, on dev's path, and the conversation keeps the production delimiters. A debug build can
+ * force the cap on for the device run. Both decisions go through [thinkingCapState], so they cannot disagree.
  */
 const val THINKING_CAP_VERIFIED = false
+
+/**
+ * Whether the thinking cap is on, and which thought delimiters the conversation registers (#2884). The ViewModel applies CAPPED
+ * only when [capped] is true; the engine registers [open]/[close] for the conversation's first channel only when it is true.
+ * [delimiterName] is "real" or "production", for logs.
+ */
+data class ThinkingCapState(
+    val capped: Boolean,
+    val open: String,
+    val close: String,
+    val delimiterName: String,
+)
+
+fun thinkingCapState(debugOverride: Boolean, verified: Boolean = THINKING_CAP_VERIFIED): ThinkingCapState =
+    if (verified || debugOverride) {
+        ThinkingCapState(capped = true, open = THINKING_CHANNEL_HEADER, close = THINKING_CLOSE_MARKER, delimiterName = "real")
+    } else {
+        ThinkingCapState(capped = false, open = "<|think|>", close = "<|/think|>", delimiterName = "production")
+    }
 
 /** The smallest budget worth a thought. With less room than this, thinking is off for the pass (#2884). */
 internal const val THINKING_MIN_BUDGET_TOKENS = 512
 
 /**
- * Budgets are whole multiples of this. A chat that fills the window then changes budget only a few times per reset cycle,
- * and each change rebuilds the LiteRT conversation, so a budget must not follow the headroom token by token.
+ * Budgets are whole multiples of this, so a budget does not follow the headroom token by token. The budget rides on each
+ * initial send (#2884); it does not rebuild the conversation.
  */
 internal const val THINKING_BUDGET_STEP_TOKENS = 512
 

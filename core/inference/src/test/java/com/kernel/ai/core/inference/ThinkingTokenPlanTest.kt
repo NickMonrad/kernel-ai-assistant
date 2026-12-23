@@ -125,4 +125,37 @@ class ThinkingTokenPlanTest {
         assertEquals(1536, thinkingConfigFor(1536)?.thinkingTokenBudget)
         assertTrue(thinkingConfigFor(1536)?.enableThinking == true)
     }
+
+    @Test
+    fun `production cap state is off with the production delimiters`() {
+        val state = thinkingCapState(debugOverride = false, verified = false)
+        assertEquals(false, state.capped)
+        assertEquals("<|think|>", state.open)
+        assertEquals("<|/think|>", state.close)
+        assertEquals("production", state.delimiterName)
+    }
+
+    @Test
+    fun `a debug override turns the cap on with the real Gemma-4 delimiters`() {
+        val state = thinkingCapState(debugOverride = true, verified = false)
+        assertEquals(true, state.capped)
+        assertEquals("<|channel>thought", state.open)
+        assertEquals("<channel|>", state.close)
+        assertEquals("real", state.delimiterName)
+    }
+
+    @Test
+    fun `a verified cap uses the real delimiters without any debug override`() {
+        val state = thinkingCapState(debugOverride = false, verified = true)
+        assertEquals(true, state.capped)
+        assertEquals("<|channel>thought", state.open)
+    }
+
+    @Test
+    fun `the capped flag and the real delimiters can never disagree`() {
+        for (verified in listOf(false, true)) for (debug in listOf(false, true)) {
+            val state = thinkingCapState(debugOverride = debug, verified = verified)
+            assertEquals(state.capped, state.delimiterName == "real", "verified=$verified debug=$debug")
+        }
+    }
 }

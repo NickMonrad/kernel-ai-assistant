@@ -2131,7 +2131,8 @@ class LiteRtInferenceEngine @Inject constructor(
         val thinkingContext: Map<String, Any> =
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
         // The cap rides on the initial send only, per send (#2884). A tool continuation carries none, as on dev. Debug builds may force a budget.
-        val cappedBudget = if (thinkingEnabledForGeneration && !finalRetry) {
+        val capState = thinkingCapState(debugThinkingCapEnabled())
+        val cappedBudget = if (capState.capped && thinkingEnabledForGeneration && !finalRetry) {
             debugThinkingCapBudget() ?: thinkingTokenBudget
         } else {
             null
@@ -2446,7 +2447,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                         if (cappedBudget != null) {
                                             // Length only, never content (#2884).
-                                            Log.i(TAG, "thinking_cap budget=$cappedBudget thought_chars=${thinkingCharCount.get()}")
+                                            Log.i(TAG, "thinking_cap budget=$cappedBudget delimiters=${capState.delimiterName} thought_chars=${thinkingCharCount.get()}")
                                         }
                                         Log.i(
                                             TAG,
@@ -3552,12 +3553,8 @@ class LiteRtInferenceEngine @Inject constructor(
             val thinkingInstruction = "\n\nIMPORTANT: When responding, place your reasoning between <|think|> and <|/think|> tags. Your final answer must come AFTER the <|/think|> tag.\n"
             val enhancedSystemPrompt = (config.systemPrompt ?: "") + thinkingInstruction
             systemInstruction = enhancedSystemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(Content.Text(it)) }
-            if (debugThinkingCapEnabled()) {
-                // Real Gemma-4 delimiters, so a capped pass's thought lands in message.channels (#2884). Debug only.
-                listOf(Channel("thought", THINKING_CHANNEL_HEADER, THINKING_CLOSE_MARKER))
-            } else {
-                listOf(Channel("thought", "<|think|>", "<|/think|>"))
-            }
+            // The same decision as the ViewModel's CAPPED: real Gemma-4 delimiters when the cap is on, production otherwise (#2884).
+            thinkingCapState(debugThinkingCapEnabled()).let { cap -> listOf(Channel("thought", cap.open, cap.close)) }
         } else {
             emptyList()
         }

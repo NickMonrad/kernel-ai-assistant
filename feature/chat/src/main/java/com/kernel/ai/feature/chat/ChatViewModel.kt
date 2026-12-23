@@ -11,7 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.ThinkingChoice
-import com.kernel.ai.core.inference.THINKING_CAP_VERIFIED
+import com.kernel.ai.core.inference.thinkingCapState
 import com.kernel.ai.core.inference.ThinkingPlan
 import com.kernel.ai.core.inference.chooseThinkingPlan
 import com.kernel.ai.core.inference.ReplayBudgetMode
@@ -1902,32 +1902,31 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * The thinking plan for one pass (#2419, #2884). A CAPPED pass runs as OFF, on dev's path, until a phone run verifies the
-     * cap (THINKING_CAP_VERIFIED); a debug build can force it on. The user's thinking setting is applied by the engine, so a
-     * user-off pass keeps its plan and is only logged. Logged per turn with the choice, applied choice, budget and headroom.
+     * The thinking plan for one pass (#2419, #2884). The plan comes from the window headroom and the blank-response retry only,
+     * as on dev. The user's thinking setting is applied by the engine, so it is only used for the log reason here. A CAPPED
+     * plan is applied as OFF unless [thinkingCapState] says the cap is on, which is the same decision the engine uses for the
+     * conversation's delimiters. Logged per turn with the choice, applied choice, budget and headroom.
      */
     private fun thinkingPlanForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): ThinkingPlan {
         // The native KV count already holds the fixed prompt and the whole history. Use the larger of it and the estimate,
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
         val headroom = ContextWindowManager.promptFitHeadroom(activeContextWindowSize, usedTokens, promptTokens)
-        val userOff = !blankRetry && !_showThinkingProcess.value
-        val decided = if (userOff) {
-            ThinkingPlan(ThinkingChoice.ON, null)
-        } else {
-            chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true, blankRetry = blankRetry)
-        }
-        val capVerified = THINKING_CAP_VERIFIED || inferenceEngine.thinkingCapDebugOverride
-        val applied = if (decided.choice == ThinkingChoice.CAPPED && !capVerified) ThinkingPlan(ThinkingChoice.OFF, null) else decided
+        val decided = chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true, blankRetry = blankRetry)
+        val capOn = thinkingCapState(debugOverride = inferenceEngine.thinkingCapDebugOverride).capped
+        val applied = if (decided.choice == ThinkingChoice.CAPPED && !capOn) ThinkingPlan(ThinkingChoice.OFF, null) else decided
+        val userOff = !_showThinkingProcess.value
         Log.i(
             "KernelAI",
             "thinking_plan choice=${decided.choice} applied=${applied.choice} budget=${decided.budgetTokens ?: "none"} " +
                 "headroom=$headroom window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens blank_retry=$blankRetry",
         )
-        if (userOff) {
-            Log.i("KernelAI", "thinking_off_for_pass reason=userSetting window=$activeContextWindowSize")
-        } else if (applied.choice == ThinkingChoice.OFF) {
-            val reason = if (blankRetry) "blankResponseRetry" else "lowRoom"
+        if (applied.choice == ThinkingChoice.OFF) {
+            val reason = when {
+                blankRetry -> "blankResponseRetry"
+                userOff -> "userSetting"
+                else -> "lowRoom"
+            }
             Log.i("KernelAI", "thinking_off_for_pass reason=$reason window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens")
         }
         return applied

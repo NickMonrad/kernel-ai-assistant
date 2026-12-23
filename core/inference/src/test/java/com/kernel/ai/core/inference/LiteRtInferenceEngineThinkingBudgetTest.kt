@@ -56,6 +56,9 @@ class LiteRtInferenceEngineThinkingBudgetTest {
 
     /** The thinking config each send carried, in order: the initial send, then any continuations. */
     private val sendConfigs = mutableListOf<ThinkingConfig?>()
+
+    /** The extraContext each send carried, in the same order. */
+    private val sendExtras = mutableListOf<Map<String, Any>>()
     private val conversation = fakeConversation()
 
     @BeforeEach
@@ -66,6 +69,9 @@ class LiteRtInferenceEngineThinkingBudgetTest {
         every { InferenceGenerationService.stopAfterReply(any()) } just runs
         mockkStatic(Settings.Global::class)
         every { Settings.Global.getInt(any<ContentResolver>(), "pr1756_gpu_restart", 0) } returns 0
+        // The debug cap switch is on for these tests: a budget is sent only when the cap is on (#2884). Later stubs win.
+        every { Settings.Global.getLong(any<ContentResolver>(), any<String>(), any<Long>()) } returns 0L
+        every { Settings.Global.getLong(any<ContentResolver>(), "pr2884_thinking_cap", 0L) } returns 1L
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -140,7 +146,23 @@ class LiteRtInferenceEngineThinkingBudgetTest {
         withTimeout(3_000) { results.await() }
 
         assertEquals(listOf<ThinkingConfig?>(ThinkingConfig(true, 500), null), sendConfigs)
+        // The continuation carries no extraContext either: no enable_thinking flag, as on dev.
+        assertEquals(emptyMap<String, Any>(), sendExtras[1])
         verify(exactly = 0) { engineFake.createConversation(any()) }
+    }
+
+    @Test
+    fun `a budget is not sent while the cap is off, so the two decisions agree`() = runBlocking {
+        every { Settings.Global.getLong(any<ContentResolver>(), "pr2884_thinking_cap", 0L) } returns 0L
+        val results = async(Dispatchers.Default) {
+            inferenceEngine.generateWithThinkingBudget("hi", thinkingTokenBudget = 512).toList()
+        }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        callback.onMessage(Message.model("Visible answer"))
+        callback.onDone()
+        withTimeout(3_000) { results.await() }
+
+        assertNull(sendConfigs.single())
     }
 
     @Test
@@ -165,10 +187,12 @@ class LiteRtInferenceEngineThinkingBudgetTest {
                 sendMessageAsync(any<Contents>(), any<MessageCallback>(), any<Map<String, Any>>(), any(), any(), any(), any(), any(), any())
             } answers {
                 sendConfigs += arg<ThinkingConfig?>(7)
+                sendExtras += arg<Map<String, Any>>(2)
                 callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
             }
             every { sendMessageAsync(any<Message>(), any<MessageCallback>(), any<Map<String, Any>>()) } answers {
                 sendConfigs += null
+                sendExtras += thirdArg<Map<String, Any>>()
                 callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
             }
             every { cancelProcess() } returns Unit

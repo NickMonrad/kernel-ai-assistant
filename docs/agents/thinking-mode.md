@@ -15,19 +15,23 @@ The blank-response and overflow retries call `generateWithoutThinking(finalRetry
 
 ## Thinking cap near the context limit (#2884)
 
-`chooseThinkingPlan` (`ThinkingTokenPlan.kt`) picks one of three choices per pass from the window headroom (`promptFitHeadroom`):
+`chooseThinkingPlan` (`ThinkingTokenPlan.kt`) picks one of three choices per pass from the window headroom (`promptFitHeadroom`) and the blank-response retry only. The user's thinking setting is not an input: the engine applies it, as on dev.
 
 - **ON**: headroom at or above 2,048. Thinking is on, with no budget.
-- **CAPPED**: headroom under 2,048 but at least 512. The initial send carries `ThinkingConfig(true, safeTokenCount(budget))` per send (`sendMessageAsync(..., thinkingConfig = ...)`). It does not rebuild the conversation, and a tool continuation carries no config, as on dev.
+- **CAPPED**: headroom under 2,048 but at least 512. The initial send carries `ThinkingConfig(true, safeTokenCount(budget))` per send (`sendMessageAsync(..., thinkingConfig = ...)`). The conversation is not rebuilt, and a tool continuation carries no thinking config and no `enable_thinking` extra, as on dev.
 - **OFF**: headroom under 512, a blank-response retry, or the user's setting is off. `generateWithoutThinking(finalRetry = false)`, no rebuild.
 
-**Production runs CAPPED as OFF** until a phone run proves the cap: `THINKING_CAP_VERIFIED = false` in `ThinkingTokenPlan.kt`. The log line is `thinking_plan choice=CAPPED applied=OFF`. Flip the constant only after the phone check passes (3 of 3 uncapped thoughts clearly over 500 tokens, then 3 of 3 stop near the budget with a full reply, no `watchdog_cut`, no `CONV_REBUILD`).
+**One decision for the cap and the delimiters.** `thinkingCapState(debugOverride)` in `ThinkingTokenPlan.kt` returns `capped = THINKING_CAP_VERIFIED || debugOverride`. The ViewModel applies CAPPED only when `capped` is true. The engine registers the real delimiters only when `capped` is true. Both read the same function, so they cannot disagree. A test checks the flag and the delimiters for every combination.
 
-**Delimiters.** LiteRT-LM 0.19.1 takes the budget's delimiters from the conversation's first `Channel`. Production registers `Channel("thought", "<|think|>", "<|/think|>")`, which do not match Gemma-4's real thought block (`<|channel>thought` … `<channel|>`). Per the 0.19.1 source, the native cap therefore never engages on those delimiters, so the thought is never cut at the budget. The debug-only switch below uses the real ones.
+**Production runs CAPPED as OFF.** `THINKING_CAP_VERIFIED = false`. The log line is `thinking_plan choice=CAPPED applied=OFF`. Flipping the constant turns on the cap and the real delimiters together, so it is only done after the phone run in #3021 passes.
+
+**Delimiters.** LiteRT-LM 0.19.1 takes the budget's delimiters from the conversation's first `Channel` (read from the source, not measured). Production registers `Channel("thought", "<|think|>", "<|/think|>")`, which do not match Gemma-4's real thought block (`<|channel>thought` … `<channel|>`). From the source, the native cap therefore never engages on production. Reading the source also suggests thoughts may stay in the KV cache; that is not measured. Tracked in #3033.
 
 **Debug-only switch (never in a release build).** Global settings, read by `LiteRtInferenceEngine` only when `BuildConfig.DEBUG`:
 
-- `pr2884_thinking_cap = 1`: turns the cap on (`thinkingCapDebugOverride`) and registers `Channel("thought", "<|channel>thought", "<channel|>")`. Thoughts then arrive through `message.channels`.
+- `pr2884_thinking_cap = 1`: turns the cap on, and so the real delimiters.
 - `pr2884_thinking_cap_budget = 512`: forces the budget, so a short chat can exercise the cap without a long one.
 
-The engine logs `thinking_cap budget=… thought_chars=…` once per capped pass with the final thought length (length only, never content).
+The delimiters are fixed when the conversation is created. After changing either setting, force-stop the app and reopen it.
+
+The engine logs `thinking_cap budget=… delimiters=real|production thought_chars=…` once per capped pass, with the final thought length (length only, never content).
