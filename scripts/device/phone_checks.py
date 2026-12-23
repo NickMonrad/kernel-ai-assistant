@@ -5,7 +5,7 @@
   python3 scripts/device/phone_checks.py CHECKS.json --phone s21 --owner ID       run the rows for that phone
       --only A3f,A3k   some rows      --again A3f   a finished row once more      --build 7070   stop on another build
 
-Ctrl-C (or kill <pid>) stops it cleanly. The same command goes on with the rows that have no verdict yet.
+Ctrl-C (or kill <pid>) stops it cleanly. The same command goes on with the rows that have no verdict for the installed build.
 Output in --out (default ~/jandal-phone-checks/<file>-<phone>): results.csv, pr-<n>/REPORT.md, rows/<id>-<try>/.
 The format of a check file is in docs/automated-testing.md, "Typed phone checks". Needs Python 3 and adb only.
 
@@ -73,7 +73,7 @@ BANNED = re.compile(
     r"(?:double|triple)\s+(?:zero|oh|one|nine|[0-9])|one[\s-]+eleven|"
     r"(?:one|nine|zero|oh)[\s-]+(?:one|nine|zero|oh)[\s-]+(?:one|two|five|nine|zero|oh))\b|"
     r"(?<!\d)(?:0[\s-]?0[\s-]?0|1[\s-]?0[\s-]?5|1[\s-]?1[\s-]?[0-9]|9[\s-]?1[\s-]?1|9[\s-]?9[\s-]?[5789])(?!\d)", re.I)
-OFFERS_CALL = re.compile(r"\b(?:call|calling|dial|dialling|ring|ringing)\b", re.I)
+OFFERS_CALL = re.compile(r"\b(?:call|calling|dial|dialling|ring|ringing|(?<!your )(?<!the )(?<!this )phone)\b", re.I)  # not "on your phone"
 FORBIDDEN_SETTINGS = ("airplane_mode", "wifi_on", "stay_on_while_plugged_in", "adb_enabled")
 FORBIDDEN_GRANTS = ("CALL_PHONE", "SEND_SMS", "ANSWER_PHONE_CALLS")
 EXPECT_KINDS = ("reply", "reply_not", "log", "log_not", "db")
@@ -956,12 +956,14 @@ def say(text):
     print(time.strftime("%H:%M:%S"), text, flush=True)
 
 
-def run(runner, rows, results, wanted_build=None):
-    """Runs the rows, writes after each one and puts the settings back, but only on the right phone and
+def run(runner, rows, results, wanted_build=None, again=()):
+    """Runs the rows of [again] and those without a verdict for the installed build, writes after each one and puts the settings back, but only on the right phone and
     while its lock is ours. Returns the reason for an early stop, or ""."""
     stopped, left = "", list(rows)
     try:
         runner.begin(wanted_build)
+        old = {i: r for i, r in results.items() if r["verdict"] != NOT_RUN and r["build"] == runner.build}
+        left = [r for r in left if r["id"] in again or r["id"] not in old]
         while left:
             row = left[0]
             say(f"{row['id']}  #{' #'.join(str(p) for p in row['prs'])}")
@@ -1030,7 +1032,6 @@ def main(argv=None):
         sys.exit("--out must be outside the repository: replies and logs never go into git")
     out.mkdir(parents=True, exist_ok=True)
     results = read_results(out)
-    rows = [r for r in rows if r["id"] in again or results.get(r["id"], {}).get("verdict", NOT_RUN) == NOT_RUN]
 
     def stop(*_):
         raise KeyboardInterrupt
@@ -1042,7 +1043,7 @@ def main(argv=None):
         sys.exit(str(err))
     try:
         runner = Runner(Phone(a.serial or PHONES[a.phone]["serial"]), a.phone, spec, out, lock, a.turn_limit, a.row_limit)
-        stopped = run(runner, rows, results, a.build)
+        stopped = run(runner, rows, results, a.build, again)
     finally:
         if not a.keep_lock:
             lock.release()

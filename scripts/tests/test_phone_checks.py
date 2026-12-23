@@ -404,10 +404,12 @@ class Turns(Base):
         self.assertEqual(pc.NOT_RUN, got["verdict"])
 
     def test_nothing_is_sent_after_an_offer_to_call(self):
-        phone = FakePhone({"hi": "Shall I call Bram?"})
-        got = self.run_rows(phone, row("hi", "yes"))
-        self.assertEqual(pc.NOT_VALID, got["verdict"])
-        self.assertNotIn("yes", phone.sent)
+        for reply, verdict in (("Shall I call Bram?", pc.NOT_VALID), ("Shall I phone Bram?", pc.NOT_VALID), ("It stays on your phone.", pc.PASS)):
+            with self.subTest(reply):
+                phone = FakePhone({"hi": reply})
+                got = self.run_rows(phone, row("hi", "yes"))
+                self.assertEqual(verdict, got["verdict"])
+                self.assertEqual(verdict == pc.PASS, "yes" in phone.sent)
 
     def test_log_and_database_expectations_use_only_this_row(self):
         phone = FakePhone({"save": ("ok", {"sql": ["insert into core_memories values ('new', :now, 'x', 'active')"], "log": ["NativeIntentHandler.handle: intent=x"]})})
@@ -566,17 +568,18 @@ class Output(Base):
         self.assertIn("build 7070", report)
 
     def test_main_goes_on_with_unfinished_rows_only(self):
-        self.spec(row("one"), row("two", id="R2"), row("three", id="R3", phones=["s23u"]))
+        self.spec(row("one"), row("two", id="R2"), row("three", id="R3", phones=["s23u"]), row("four", id="R4"))
         phone, out = FakePhone(), self.tmp / "o"
         out.mkdir()
-        (out / "results.csv").write_text(",".join(pc.FIELDS) + "\nR1,1,s21,7070,PASS,PASS,,,,,,\nR2,1,s21,7070,NOT RUN,,battery,,,,,\n")
+        (out / "results.csv").write_text(",".join(pc.FIELDS) + "\nR1,1,s21,7070,PASS,PASS,,,,,,\nR2,1,s21,7070,NOT RUN,,battery,,,,,\nR4,1,s21,7060,PASS,PASS,,,,,,\n")
         args = [str(self.tmp / "checks.json"), "--phone", "s21", "--owner", "tester", "--out", str(out)]
         real = pc.Runner
         with mock.patch.object(pc, "Phone", lambda serial: phone), contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.object(pc, "Runner", lambda *a: real(*a, sleep=phone.sleep, clock=phone.clock)):
             self.assertEqual(0, pc.main(args))
-        self.assertEqual(["two"], phone.sent)
-        self.assertEqual({"R1": pc.PASS, "R2": pc.PASS}, {k: v["verdict"] for k, v in pc.read_results(out).items()})
+        self.assertEqual(["two", "four"], phone.sent)  # R4 has a verdict of another build only
+        self.assertEqual({"R1": pc.PASS, "R2": pc.PASS, "R4": pc.PASS}, {k: v["verdict"] for k, v in pc.read_results(out).items()})
+        self.assertEqual("7070", pc.read_results(out)["R4"]["build"])
         self.assertFalse((self.tmp / "jandal-s21.lock").exists())
 
     def test_output_inside_the_repository_is_refused(self):
