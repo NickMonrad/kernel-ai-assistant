@@ -29,7 +29,7 @@ class VoiceCommandHandler @Inject constructor(
     private val placeQuestionOffers: PlaceQuestionOffers,
 ) {
     suspend fun handle(transcript: String, context: Context) {
-        Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
+        Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
         when (val result = quickIntentRouter.route(transcript)) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")

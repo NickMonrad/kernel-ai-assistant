@@ -6479,7 +6479,7 @@ class ChatViewModel @Inject constructor(
             // and back; requestHistoryReplay above restores the chat history. It acquires generationMutex, so
             // it waits if the engine is busy.
             val raw = inferenceEngine.generateOnce(titlePrompt, systemPrompt = null, thinkingEnabled = false)
-            Log.d("KernelAI", "Raw title output: \"$raw\"")
+            Log.d("KernelAI", "Raw title output: len=${raw.length}")
             val title = raw
                 .trim()
                 // Take only the first line — ignore "Or, ..." alternatives
@@ -6503,9 +6503,9 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.renameConversation(id, title)
                 _conversationTitle.value = title
                 titleIsPlaceholder = false
-                Log.i("KernelAI", "Auto-titled conversation $id: $title")
+                Log.i("KernelAI", "Auto-titled conversation $id: len=${title.length}")
             } else {
-                Log.w("KernelAI", "Title generation produced blank result from raw: \"$raw\"")
+                Log.w("KernelAI", "Title generation produced blank result from raw: len=${raw.length}")
             }
         } catch (e: CancellationException) {
             // A Stop on the title one-shot reaches here as a cancel (#2504). Rethrow only when this coroutine itself
