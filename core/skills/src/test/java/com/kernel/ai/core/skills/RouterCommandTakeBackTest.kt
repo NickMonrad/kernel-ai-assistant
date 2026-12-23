@@ -297,8 +297,8 @@ class RouterCommandTakeBackTest {
         assertOutcomes(
             "Call 111. Don't do it!" to "make_call",
             "Call the police. Don't you dare!" to "make_call",
-            "Turn on the torch and call 111. Don't do it!" to "toggle_flashlight_on+make_call / I won't do it.",
-            "Call 111 and turn on the torch. Don't do it!" to "make_call+toggle_flashlight_on / I won't do it.",
+            "Turn on the torch and call 111. Don't do it!" to "make_call / I haven't done the rest yet: turn on the torch. Ask me again.",
+            "Call 111 and turn on the torch. Don't do it!" to "make_call / I haven't done the rest yet: turn on the torch. Ask me again.",
         )
     }
 

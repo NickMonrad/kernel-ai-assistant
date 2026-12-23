@@ -369,6 +369,28 @@ class ChatViewModelSlotCapTest {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3064: the phone app opens and no other part of the sentence runs, in either order. The reply names the other part. */
+    @Test
+    fun `an emergency call beside another command is the only part that runs`() = runTest(dispatcher) {
+        for (text in listOf("turn on the torch and call 111", "he's not breathing call 111 and turn on the torch", "turn on the torch. Call 111. I've fallen.")) {
+            val calls = recordCalls()
+            ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            send(vm, text)
+            advanceUntilIdle()
+
+            assertEquals(listOf("111"), calls.map { it["contact"] }, text)
+            val shown = vm.getConversationAsText()
+            assertTrue(shown.indexOf("Press call to ring 111.") in 0 until shown.indexOf("I haven't done the rest yet: turn on the torch. Ask me again."), shown)
+            assertFalse(slotFillerManager.hasPendingFor(convId))
+        }
+        verify(exactly = 0) { skillRegistry.get("toggle_flashlight_on") }
+        verify(exactly = 0) { skillRegistry.get("run_intent") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
     @Test
     fun `an emergency call goes past an active meal plan`() = runTest(dispatcher) {
         val calls = recordCalls()

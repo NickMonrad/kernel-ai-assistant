@@ -34,7 +34,11 @@ class RouterRememberAndAnswerTest {
         assertTrue(rows.size > 250, "${rows.size} rows")
         val wrong = rows.mapNotNull { (kind, before, after, phrase) ->
             val expected = if (kind == "same") before else after
-            val got = saves(router.route(phrase)).joinToString(" | ")
+            val route = router.route(phrase)
+            // #3064: beside a call for help nothing else runs. The reply names the memory that was not saved.
+            val beside = (route as? RouteResult.Clauses)?.takeIf { it.emergencyCall != null }?.emergencyNote.orEmpty()
+            if (kind == "same" && "the rest yet: ${phrase.substringBefore(". ").replaceFirstChar(Char::lowercase)}" in beside) return@mapNotNull null
+            val got = saves(route).joinToString(" | ")
             if (got == expected) null else "$kind: '$phrase' saved '$got', expected '$expected'"
         }
         assertEquals(emptyList<String>(), wrong)
@@ -169,9 +173,8 @@ class RouterRememberAndAnswerTest {
         assertEquals("I've fallen.", handOff("$gate Scrap that. Thanks. I've fallen. Cheers."))
         assertEquals("saves My baby is choking. + model", outcome(router.route("$gate Don't save that. My baby is choking.")))
         assertEquals("model read-only", outcome(router.route("$gate Scrap that. My baby is choking.")))
-        val help = router.route("$gate Don't save that, I've fallen. Call 111.")
-        assertTrue(outcome(help).startsWith("model") || "runs make_call" in outcome(help), outcome(help))
-        assertEquals(true, "I've fallen." in (help as RouteResult.Clauses).handOff?.handOff.orEmpty())
+        // #3064: beside a call for help nothing else runs.
+        assertEquals("runs make_call", outcome(router.route("$gate Don't save that, I've fallen. Call 111.")))
         val dropped = router.route("$gate Don't save that. Text Sarah I'm late. See you soon.") as RouteResult.Clauses
         assertEquals("runs send_sms", outcome(dropped))
     }

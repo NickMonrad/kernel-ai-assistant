@@ -442,6 +442,13 @@ class ChatViewModel @Inject constructor(
      */
     private var pendingIntro: Boolean = savedStateHandle.get<Boolean>("introPending") ?: false
 
+    /** #3031, #3064: an emergency call is never an answer, so no open question may take it. */
+    private fun dropQuestionsForEmergencyCall(convId: String) {
+        slotFillerManager.dropPending(convId)
+        pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
+    }
+
     /** #2584 — answers a "no" to a forget question with the fixed keep reply. Returns true when it did. */
     private suspend fun keepForgetMemoryOnNegation(convId: String, text: String): Boolean {
         val forgetQuestion = pendingConfirmationIntent ?: return false
@@ -3744,7 +3751,7 @@ class ChatViewModel @Inject constructor(
                 routedText,
                 answerTo = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name,
             )
-            if (emergencyCall) slotFillerManager.dropPending(convId)
+            if (emergencyCall) dropQuestionsForEmergencyCall(convId)
             val explicitMealPlannerStart = when (mealPlannerRoute) {
                 is QuickIntentRouter.RouteResult.RegexMatch ->
                     mealPlannerRoute.intent.intentName == "start_meal_planner"

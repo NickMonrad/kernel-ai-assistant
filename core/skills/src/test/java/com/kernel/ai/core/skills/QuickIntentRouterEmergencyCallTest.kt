@@ -19,8 +19,11 @@ class QuickIntentRouterEmergencyCallTest {
 
     private val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
 
+    /** The call is the only part that runs. Other parts are only named in the reply (#3064, see [EmergencyFirstTest]). */
     private fun assertCalls(contact: String, phrase: String) {
-        val intent = (router.route(phrase) as? RouteResult.RegexMatch)?.intent
+        val route = router.route(phrase)
+        val intent = ((route as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 && it.handOff == null }?.clauses?.single()?.result ?: route)
+            .let { it as? RouteResult.RegexMatch }?.intent
         assertEquals("make_call" to mapOf("contact" to contact), intent?.let { it.intentName to it.params }, "$phrase -> ${router.route(phrase)}")
     }
 
@@ -121,9 +124,10 @@ class QuickIntentRouterEmergencyCallTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["turn on the torch and call 111", "call 111 and turn on the torch", "Call 111. Turn on the torch."])
-    fun `a joined command keeps both parts`(phrase: String) {
-        val clauses = (router.route(phrase) as RouteResult.Clauses).clauses.map { (it.result as RouteResult.RegexMatch).intent.intentName }
-        assertEquals(setOf("make_call", "toggle_flashlight_on"), clauses.toSet(), phrase)
+    fun `only the call of a joined command runs`(phrase: String) {
+        val route = router.route(phrase) as RouteResult.Clauses
+        assertEquals(listOf("make_call"), route.clauses.map { (it.result as RouteResult.RegexMatch).intent.intentName }, phrase)
+        assertEquals("I haven't done the rest yet: turn on the torch. Ask me again.", route.emergencyNote, phrase)
     }
 
     @ParameterizedTest
@@ -399,23 +403,14 @@ class QuickIntentRouterEmergencyCallTest {
     @Test
     fun `a request for help joined with another command always calls`() {
         val lost = calls().flatMap { joined(it) }.filterNot { router.isEmergencyCall(it) }
-        // A clear take-back directly after the call. In some of these sentences the call still goes on until #3022 is merged.
-        val takenBack = Regex("""call 111\W+no\W+don't\W*$""", RegexOption.IGNORE_CASE)
-        assertEquals(emptyList<String>(), lost.filterNot { takenBack.containsMatchIn(it) })
-        assertTrue(lost.size <= 14, "${lost.size} lost: $lost")
+        assertEquals(emptyList<String>(), lost)
     }
 
-    /** #3064: these opened the phone app without need before too (conditions, searches and dictated text). No other sentence may start to. */
+    /** #3064: 111 of these 5808 opened the phone app without need before (conditions, searches and dictated text). */
     @Test
-    fun `an ordinary sentence joined with another command does not call more often`() {
-        val known = setOf(
-            "text mum: he fell, call an ambulance", "text mum he fell call an ambulance", "if he comes back, call the police.", "if he comes back call the police",
-            "when it starts, call 111.", "when it starts call 111", "in case of fire, call 111.", "in case of fire call 111", "unless it stops, call 111.", "unless it stops call 111",
-            "search for call the police", "google call 111", "don't worry, call 111 is just an example",
-        )
-        val opened = ordinary().flatMap { line -> joined(line).filter { router.isEmergencyCall(it) }.map { line to it } }
-        assertEquals(emptyList<String>(), opened.filterNot { (line, _) -> line.lowercase() in known }.map { it.second })
-        assertTrue(opened.size <= 111, "${opened.size} opened")
+    fun `an ordinary sentence joined with another command does not call`() {
+        val opened = ordinary().flatMap { line -> joined(line).filter { router.isEmergencyCall(it) } }
+        assertEquals(emptyList<String>(), opened)
     }
 
     @ParameterizedTest

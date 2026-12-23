@@ -32,13 +32,14 @@ class VoiceCommandHandler @Inject constructor(
         Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
         // #3064: an emergency call in a joined request runs in place, like a single one.
         val routed = quickIntentRouter.route(transcript)
+        val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
         when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
                 if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {
                     navigator.navigateToChat(context, transcript)
                 } else {
-                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX)
+                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote)
                 }
             }
             is QuickIntentRouter.RouteResult.ClassifierMatch -> {
@@ -77,6 +78,7 @@ class VoiceCommandHandler @Inject constructor(
         params: Map<String, String>,
         context: Context,
         route: IntentRoute,
+        note: String? = null,
     ) {
         // A deterministic slot question must open the Actions slot sheet, which owns the SlotReply mic (#2082).
         if (quickIntentRouter.pendingSlotFor(intentName, params) != null) {
@@ -117,8 +119,10 @@ class VoiceCommandHandler @Inject constructor(
             navigator.navigateToChat(context, transcript)
             return
         }
-        val entity = buildEntity(transcript, intentName, skillResult).copy(
-            spokenSummary = spokenSummaryFrom(skillResult),
+        val built = buildEntity(transcript, intentName, skillResult)
+        val entity = built.copy(
+            resultText = listOfNotNull(built.resultText, note).joinToString(" "),
+            spokenSummary = spokenSummaryFrom(skillResult)?.let { listOfNotNull(it, note).joinToString(" ") },
         )
         quickActionDao.insert(entity)
         // The widget speaks in one call, so a calendar intro pause (SpeechPause) becomes a plain space.

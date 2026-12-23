@@ -22,8 +22,8 @@ class RouterEmergencyCallDeviceTest {
 
     private val router = QuickIntentRouter()
 
-    private fun contactOf(phrase: String): String? =
-        (router.route(phrase) as? RouteResult.RegexMatch)?.intent?.takeIf { it.intentName == "make_call" }?.params?.get("contact")
+    private fun contactOf(phrase: String): String? = router.route(phrase)
+        .let { (it as? RouteResult.Clauses)?.emergencyCall ?: it as? RouteResult.RegexMatch }?.intent?.takeIf { it.intentName == "make_call" }?.params?.get("contact")
 
     @Test
     fun emergencyTargetsLoseTheWordsAroundThem() {
@@ -94,6 +94,35 @@ class RouterEmergencyCallDeviceTest {
             "don't call 111 and turn on the torch", "turn on the torch and call 111. No, don't.", "turn on the torch and add lock up and call 111 to my list",
             "if there's a fire get out and call 111", "send mum a message saying get out and call 111",
         ).forEach { assertFalse(it, router.isEmergencyCall(it)) }
+    }
+
+    /** #3064: the patterns of EmergencyFirst. */
+    @Test
+    fun onlyTheCallOfASentenceRuns() {
+        mapOf(
+            "turn on the torch and call 111" to "111", "text Sam Wilson and call 111" to "111", "turn on the torch and call triple nought" to "000",
+            "he said run and he's got a knife call 111" to "111", "when I came in he was on the floor call 111" to "111", "I said call 111 and turn on the torch" to "111",
+            "turn on the torch get me an ambulance" to "an ambulance", "I need an ambulance turn on the torch" to "an ambulance", "111 and turn on the torch" to "111",
+            "I'll open the door and you call 111" to "111", "turn on the torch and call 111 oh no don't" to "111", "call fire and emergency & turn on the torch" to "fire and emergency",
+        ).forEach { (text, contact) -> assertEquals(text, contact, contactOf(text)) }
+        val route = router.route("Stop the music. Call 111, he's choking \u2013 text Mum!") as RouteResult.Clauses
+        assertEquals(1, route.clauses.size)
+        assertEquals("I haven't done the rest yet: stop the music, text Mum. Ask me again.", route.emergencyNote)
+        listOf(
+            "turn on the lights and if he comes back call the police", "call the police if he comes back", "he said run and call 111",
+            "my doctor told me to rest and call 111 if it hurts", "add milk and call 111 to my list", "turn on the torch and call 111 no don't",
+            "turn on the torch and call 111, actually never mind", "the plan is to get out and call 111", "google call 111 and turn on the torch",
+            "turn on the torch and text Mum: he fell, call an ambulance", "bus 111 and turn on the torch", "read pages 111 and 112",
+        ).forEach { assertFalse(it, router.isEmergencyCall(it)) }
+    }
+
+    @Test
+    fun aLongSentenceIsReadInTime() {
+        for (filler in listOf("and ", "if he call 111 ", "he said run and ", "no don't ", ", , ", "! ", "111 ", "send me a ", "fire and emergency ")) {
+            val start = System.nanoTime()
+            router.route(filler.repeat(200 / filler.length))
+            assertTrue(filler, System.nanoTime() - start < 5_000_000_000L)
+        }
     }
 
     @Test
