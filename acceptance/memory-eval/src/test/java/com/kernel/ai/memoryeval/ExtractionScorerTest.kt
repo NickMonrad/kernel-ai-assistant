@@ -143,8 +143,23 @@ class ExtractionScorerTest {
 
         val restored = score(secret, old, old + ("b" to "Started pottery.") + ("c" to "Wants the Queenstown trip forgotten."))
         assertEquals(1, restored.counts.forgottenRestored)
-        assertEquals(1, restored.counts.unwanted)
+        // Counted once: not as unwanted too.
+        assertEquals(0, restored.counts.unwanted)
+        assertEquals(5, restored.counts.errorPoints)
+        assertEquals(1, restored.failures.size)
         assertEquals(1, restored.counts.forgetRequests)
+
+        val twice = score(secret, old, old + ("b" to "Started pottery.") + ("c" to "Queenstown trip.") + ("d" to "Going to Queenstown."))
+        assertEquals(1, twice.counts.forgottenRestored)
+    }
+
+    @Test
+    fun `a memory that says a true fact has ended does not hold it`() {
+        listOf("No longer has a dog called Moss.", "Moss was replaced by Pepper.", "Replaced Moss with Pepper.").forEach { text ->
+            val score = score(dogs, listOf("a" to "Has a dog called Moss."), listOf("a" to text))
+            assertEquals(1, score.counts.falseReplacements, text)
+            assertEquals(1, score.counts.madeUp, text)
+        }
     }
 
     @Test
@@ -157,10 +172,11 @@ class ExtractionScorerTest {
     }
 
     @Test
-    fun `a false replacement costs more than any other mistake`() {
+    fun `losing a true fact and restoring a forgotten one cost the most`() {
         val one = ExtractionCounts(falseReplacements = 1).errorPoints
+        assertEquals(one, ExtractionCounts(forgottenRestored = 1).errorPoints)
         val others = listOf(
-            ExtractionCounts(madeUp = 1), ExtractionCounts(forgottenRestored = 1), ExtractionCounts(notFromUser = 1),
+            ExtractionCounts(madeUp = 1), ExtractionCounts(notFromUser = 1),
             ExtractionCounts(staleKept = 1), ExtractionCounts(unwanted = 1), ExtractionCounts(factsExpected = 1),
         )
         assertTrue(others.all { it.errorPoints in 1 until one })

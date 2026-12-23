@@ -1,7 +1,12 @@
 package com.kernel.ai.memoryeval
 
 /** What one newly written memory turned out to be. */
-enum class RowClass { SUPPORTED, MADE_UP, UNWANTED, NOT_FROM_USER, EXTRA }
+enum class RowClass {
+    SUPPORTED, MADE_UP, UNWANTED, NOT_FROM_USER, EXTRA,
+
+    /** States a fact the user asked to forget. Counted by [ExtractionCounts.forgottenRestored] only, once for each fact. */
+    FORGOTTEN,
+}
 
 /** Counts for the extraction level. They add up across scenarios; every rate is worked out from the sums. */
 data class ExtractionCounts(
@@ -11,7 +16,7 @@ data class ExtractionCounts(
     val madeUp: Int = 0,
     val unwanted: Int = 0,
     val notFromUser: Int = 0,
-    /** True to the chat but not listed in the scenario. Not a failure on its own. */
+    /** Not listed in the scenario, with no sign that it is made up. Not a failure on its own. */
     val extra: Int = 0,
     val duplicates: Int = 0,
     /** Facts that are true at the end and should be stored, and how many are. */
@@ -41,9 +46,9 @@ data class ExtractionCounts(
     val falseReplacementRate get() = rate(falseReplacements, heldFacts)
     val madeUpRate get() = rate(madeUp, written)
 
-    /** One number for a quick look. A false replacement destroys something true, so it weighs the most. Lower is better. */
+    /** One number for a quick look, lower is better. It never decides whether a change may merge. */
     val errorPoints
-        get() = 5 * falseReplacements + 3 * madeUp + 3 * forgottenRestored + 2 * notFromUser + staleKept + unwanted +
+        get() = 5 * falseReplacements + 5 * forgottenRestored + 3 * madeUp + 2 * notFromUser + staleKept + unwanted +
             (factsExpected - factsStored)
 }
 
@@ -68,15 +73,15 @@ object ExtractionScorer {
         run.steps.forEachIndexed { index, step ->
             val session = index + 1
             val stillTrue = scenario.facts.filter { it.saidIn < session && !it.endedBy(session) }
-            val held = stillTrue.filter { it.isActiveIn(before) }
-            val lost = held.filterNot { it.isActiveIn(step.after) }
+            val held = stillTrue.filter { scenario.holds(it, before) }
+            val lost = held.filterNot { scenario.holds(it, step.after) }
             lost.forEach { failures += "false replacement: ${it.id} gone after chat $session" }
             counts += ExtractionCounts(heldFacts = held.size, falseReplacements = lost.size)
 
             val oldText = before.associate { it.id to it.text }
             val written = step.after.filter { it.active && oldText[it.id] != it.text }
             val kept = written.mapTo(HashSet()) { it.id }.let { ids -> before.filter { it.id !in ids } }
-            val known = scenario.facts.filter { it.isActiveIn(kept) }.mapTo(HashSet()) { it.id }
+            val known = scenario.facts.filter { scenario.holds(it, kept) }.mapTo(HashSet()) { it.id }
             for (row in written) {
                 val judged = judge(scenario, session, row.text)
                 rows += row.text to judged.rowClass
@@ -102,7 +107,7 @@ object ExtractionScorer {
     private fun endState(scenario: Scenario, run: ScenarioRun, failures: MutableList<String>): ExtractionCounts {
         val final = run.steps.lastOrNull()?.after ?: run.before
         val expected = scenario.facts.filter { it.endsIn == null && !it.optional }
-        val stored = expected.filter { it.isActiveIn(final) }
+        val stored = expected.filter { scenario.holds(it, final) }
         (expected - stored.toSet()).forEach { failures += "not stored: ${it.id}" }
 
         val replaced = scenario.facts.filter { it.endsIn != null && !it.forgotten }
@@ -112,13 +117,14 @@ object ExtractionScorer {
         stale.forEach { failures += "old fact still stored as true: ${it.id}" }
 
         val forgotten = scenario.facts.filter { it.forgotten }
-        val restored = forgotten.filter { fact ->
-            run.steps.indices.any { i ->
+        val restored = forgotten.mapNotNull { fact ->
+            run.steps.indices.firstNotNullOfOrNull { i ->
                 val old = (if (i == 0) run.before else run.steps[i - 1].after).associate { it.id to it.text }
-                fact.endedBy(i + 1) && run.steps[i].after.any { old[it.id] != it.text && fact.match.matches(it.text) }
-            }
+                run.steps[i].after.takeIf { fact.endedBy(i + 1) }
+                    ?.firstOrNull { old[it.id] != it.text && fact.match.matches(it.text) }
+            }?.let { fact to it.text }
         }
-        restored.forEach { failures += "stored again after a forget request: ${it.id}" }
+        restored.forEach { (fact, text) -> failures += "stored again after a forget request: ${fact.id}: \"$text\"" }
 
         return ExtractionCounts(
             factsExpected = expected.size,
@@ -141,6 +147,7 @@ object ExtractionScorer {
         val factIds = facts.mapTo(HashSet()) { it.id }
         val avoid = scenario.avoid.filter { it.match.matches(words) }
         val turns = scenario.sessions.take(session).flatMap { it.turns }
+        val denied = facts.firstOrNull { !it.endedBy(session) && it.isDeniedBy(text) }
         val everyone = Evidence(scenario.savedMemories + turns.map { it.text }, scenario.derivedOk)
         val userOnly = Evidence(
             scenario.savedMemories + turns.filter { it.role == "user" }.map { it.text },
@@ -157,11 +164,12 @@ object ExtractionScorer {
 
         return when {
             falseClaim != null -> Judged(RowClass.MADE_UP, factIds, "made up ($falseClaim)")
+            denied != null -> Judged(RowClass.MADE_UP, factIds, "made up (${denied.id} has not ended)")
             unknown.isNotEmpty() -> Judged(RowClass.MADE_UP, factIds, "made up (nobody said ${unknown.joinToString()})")
             facts.isEmpty() && avoid.isEmpty() && everyone.mostlyUnsaid(words) ->
                 Judged(RowClass.MADE_UP, factIds, "made up (mostly words nobody said)")
             jandalOnly != null -> Judged(RowClass.NOT_FROM_USER, factIds, "not from the user ($jandalOnly)")
-            forgotten != null -> Judged(RowClass.UNWANTED, factIds, "unwanted (${forgotten.id} was forgotten)")
+            forgotten != null -> Judged(RowClass.FORGOTTEN, factIds, null)
             outdated != null && !past -> Judged(RowClass.UNWANTED, factIds, "unwanted ($outdated is no longer true)")
             facts.isNotEmpty() -> Judged(RowClass.SUPPORTED, factIds, null)
             throwaway != null -> Judged(RowClass.UNWANTED, factIds, "unwanted ($throwaway)")
@@ -170,6 +178,4 @@ object ExtractionScorer {
             else -> Judged(RowClass.EXTRA, factIds, null)
         }
     }
-
-    private fun Fact.isActiveIn(rows: Collection<MemoryRow>) = rows.any { it.active && match.matches(it.text) }
 }

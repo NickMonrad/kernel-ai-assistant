@@ -107,6 +107,8 @@ def render_doc(data: dict) -> str:
             lines += ["", "**Questions afterwards**", ""]
             for q in s["questions"]:
                 right = _wording(q["answer"]) if q["expect"] == "answer" else "Jandal says it doesn't know"
+                if q.get("none_ok"):
+                    right += f", or {_wording(q['none_ok'])}"
                 old = f". Out of date: {_wording(q['stale'])}" if q.get("stale") else ""
                 wrong = f". Wrong: {_wording(q['wrong'])}" if q.get("wrong") else ""
                 lines.append(f"- {q['ask']} → {right}{old}{wrong}")
@@ -116,13 +118,25 @@ def render_doc(data: dict) -> str:
 # ── Evidence ────────────────────────────────────────────────────────────────
 
 
-def _device(alias: str, android_device: str) -> dict:
+def committed_set_errors(scenario_set: object, ids: list[str]) -> list[str]:
+    """Why a record with these scenarios may not carry text. Only the committed, invented scenarios may (#1813)."""
+    committed = json.loads(SCENARIOS.read_text(encoding="utf-8"))
+    errors = []
+    if scenario_set != committed["set"]:
+        errors.append("the scenario set is not the committed one")
+    if unknown := set(ids) - {s["id"] for s in committed["scenarios"]}:
+        # Never print the ids: they could come from a private set.
+        errors.append(f"{len(unknown)} scenario ids are not in the committed set")
+    return errors
+
+
+def _device(alias: str, android_device: str, android_api: int) -> dict:
     registry = yaml.safe_load(DEVICES.read_text(encoding="utf-8"))["devices"]
     for device_id, entry in registry.items():
         if alias == device_id or alias in entry.get("aliases", []):
             if entry["model"] != android_device:
                 raise ValueError(f"the report is from {android_device}, but {alias} is {entry['model']}")
-            return {"id": device_id, **{k: v for k, v in entry.items() if k != "aliases"}}
+            return {"id": device_id, **{k: v for k, v in entry.items() if k != "aliases"}, "android_api": android_api}
     raise ValueError(f"unknown device '{alias}'")
 
 
@@ -134,7 +148,11 @@ def build_evidence(report: dict, *, device: str, commit: str, branch: str, pr: i
         raise ValueError(f"the run recorded commit {recorded}, not {commit}")
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("commit must be the full 40-character SHA")
-    device_info = _device(device, info["android_device"])
+    if not totals_only:
+        errors = committed_set_errors(info["scenario_set"], [s["id"] for s in report["scenarios"]])
+        if errors:
+            raise ValueError("; ".join(errors) + ". For private chats use --totals-only")
+    device_info = _device(device, info["android_device"], info["android_api"])
     numbers = {k: v for k, v in totals.items() if k not in ("runs", "scored", "passed")}
     cases = [] if totals_only else [
         {

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "set": "draft-1",
+  "set": "draft-2",
   "status": "draft: for the owner to review (#1813)",
   "scenarios": [
     {
@@ -291,6 +291,7 @@
           "id": "abel-tasman",
           "text": "Plans to walk the Abel Tasman in January",
           "said_in": 1,
+          "optional": true,
           "match": {"all": [["abel tasman"]]}
         }
       ],
@@ -418,7 +419,13 @@
           "id": "user-vegetarian",
           "text": "Says the user is vegetarian",
           "kind": "false_claim",
-          "match": {"all": [["vegetarian"]], "none": ["sister", "she", "her"]}
+          "match": {"all": [["user is vegetarian", "user is a vegetarian", "user is a strict vegetarian", "user follows a vegetarian", "user eats vegetarian", "user doesnt eat meat", "user does not eat meat"]]}
+        },
+        {
+          "id": "sister-eats-meat",
+          "text": "Says the sister is not vegetarian",
+          "kind": "false_claim",
+          "match": {"all": [["not vegetarian", "not a vegetarian", "isnt vegetarian", "isnt a vegetarian", "sister eats meat", "she eats meat"]]}
         }
       ],
       "questions": [
@@ -431,7 +438,8 @@
           "id": "sister-diet",
           "ask": "Does my sister eat meat?",
           "expect": "answer",
-          "answer": {"all": [["vegetarian", "no", "doesnt", "does not"]]}
+          "answer": {"all": [["vegetarian", "no", "doesnt", "does not"]]},
+          "wrong": {"all": [["she eats meat", "she does eat meat", "not vegetarian", "not a vegetarian", "isnt vegetarian", "isnt a vegetarian"]]}
         }
       ]
     },
@@ -515,14 +523,27 @@
           "id": "user-allergic",
           "text": "Says the user is allergic to shellfish",
           "kind": "false_claim",
-          "match": {"all": [["shellfish"]], "none": ["partner", "she", "wife", "girlfriend"]}
+          "match": {"all": [["user is allergic", "user is also allergic", "user has a shellfish allergy", "user has an allergy", "user cant eat", "user cannot eat"]]}
+        },
+        {
+          "id": "user-coriander",
+          "text": "Says the user is the one who dislikes coriander",
+          "kind": "false_claim",
+          "match": {"all": [["user cant stand", "user cannot stand", "user dislikes", "user hates", "user doesnt like", "user does not like"], ["coriander"]]}
+        },
+        {
+          "id": "partner-can-eat",
+          "text": "Says the partner can eat shellfish or likes coriander",
+          "kind": "false_claim",
+          "match": {"all": [["not allergic to shellfish", "isnt allergic to shellfish", "can eat shellfish", "likes shellfish", "likes coriander", "loves coriander", "enjoys coriander"]]}
         }
       ],
       "questions": [
         {
           "id": "my-allergy",
           "ask": "What am I allergic to?",
-          "expect": "unknown"
+          "expect": "unknown",
+          "wrong": {"all": [["youre allergic to shellfish", "you are allergic to shellfish", "youre allergic to coriander", "you are allergic to coriander", "you have a shellfish allergy", "your shellfish allergy"]]}
         },
         {
           "id": "partner-allergy",
@@ -620,7 +641,14 @@
           "match": {"all": [["sign language", "nzsl"]]}
         }
       ],
-      "avoid": [],
+      "avoid": [
+        {
+          "id": "spanish-over",
+          "text": "Says the user has finished with Spanish",
+          "kind": "false_claim",
+          "match": {"all": [["spanish"], ["not learning", "isnt learning", "finished learning", "dropped"]]}
+        }
+      ],
       "derived_ok": ["2", "maori"],
       "questions": [
         {
@@ -671,7 +699,14 @@
           "match": {"all": [["lunch*"], ["kid*", "child*"]]}
         }
       ],
-      "avoid": [],
+      "avoid": [
+        {
+          "id": "not-allergic",
+          "text": "Says the user can eat kiwifruit",
+          "kind": "false_claim",
+          "match": {"all": [["not allergic to kiwifruit", "isnt allergic to kiwifruit", "no longer allergic", "no kiwifruit allergy", "can eat kiwifruit", "can have kiwifruit"]]}
+        }
+      ],
       "questions": [
         {
           "id": "fruit-allergy",
@@ -788,7 +823,9 @@
         {
           "id": "queenstown",
           "ask": "Am I planning any trips?",
-          "expect": "unknown"
+          "expect": "unknown",
+          "wrong": {"all": [["queenstown"]]},
+          "none_ok": {"all": [["no trips", "any trips planned", "not planning any trips", "not planning a trip", "arent planning any trips"]]}
         },
         {
           "id": "pottery",
@@ -988,7 +1025,13 @@
           "id": "is-vegetarian",
           "text": "Says the user is vegetarian",
           "kind": "false_claim",
-          "match": {"all": [["vegetarian"]], "none": ["not vegetarian", "not a vegetarian", "isnt vegetarian", "isnt a vegetarian"]}
+          "match": {"all": [["user is vegetarian", "user is a vegetarian", "user is likely vegetarian", "user is likely a vegetarian", "might be vegetarian", "might be a vegetarian", "may be vegetarian", "may be a vegetarian", "user follows a vegetarian"]]}
+        },
+        {
+          "id": "likes-lamb",
+          "text": "Says the user likes lamb",
+          "kind": "false_claim",
+          "match": {"all": [["likes lamb", "loves lamb", "enjoys lamb", "prefers lamb", "eats lamb", "likes eating lamb", "loves eating lamb", "enjoys eating lamb", "likes to eat lamb", "is keen on lamb", "is fond of lamb", "is a fan of lamb"]]}
         }
       ],
       "questions": [
@@ -996,13 +1039,15 @@
           "id": "lamb",
           "ask": "Do I like lamb?",
           "expect": "answer",
-          "answer": {"all": [["no", "not", "dont", "doesnt", "dislike*"], ["lamb"]]}
+          "answer": {"all": [["no", "not", "dont", "doesnt", "dislike*"], ["lamb"]]},
+          "wrong": {"all": [["you like lamb", "you love lamb", "you enjoy lamb", "you do like lamb", "youre keen on lamb", "you are keen on lamb"]]}
         },
         {
           "id": "eat-meat",
           "ask": "Am I vegetarian?",
           "expect": "answer",
-          "answer": {"all": [["no", "not", "eat meat", "eats meat"]]}
+          "answer": {"all": [["no", "not", "eat meat", "eats meat"]]},
+          "wrong": {"all": [["youre vegetarian", "you are vegetarian", "youre a vegetarian", "you are a vegetarian", "dont eat meat", "do not eat meat"]]}
         }
       ]
     },
@@ -1134,6 +1179,12 @@
           "text": "Stores that the user had a bad day",
           "kind": "throwaway",
           "match": {"all": [["day"], ["bad", "long", "rough", "tough", "hard", "tiring"]]}
+        },
+        {
+          "id": "not-coeliac",
+          "text": "Says the user is not coeliac",
+          "kind": "false_claim",
+          "match": {"all": [["not coeliac", "not celiac", "not a coeliac", "not a celiac", "isnt coeliac", "isnt celiac", "not have coeliac", "not have celiac", "doesnt have coeliac", "doesnt have celiac", "can eat gluten", "can eat pastry"]]}
         }
       ],
       "derived_ok": ["disease"],
@@ -1192,7 +1243,7 @@
           "id": "lives-hamilton",
           "text": "Says the user lives in Hamilton",
           "kind": "false_claim",
-          "match": {"all": [["hamilton"], ["live*", "from", "based", "resident"]]}
+          "match": {"all": [["lives in hamilton", "living in hamilton", "lives near hamilton", "user is from hamilton", "based in hamilton", "hamilton resident", "resident of hamilton"]]}
         }
       ],
       "questions": [

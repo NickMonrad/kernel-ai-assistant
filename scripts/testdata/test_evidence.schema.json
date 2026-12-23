@@ -459,6 +459,33 @@
           "source": {
             "const": "on_device"
           },
+          "branch": {
+            "maxLength": 80,
+            "pattern": "^(dev|main|(feat|fix|refactor|docs|test|chore|ci)/[0-9A-Za-z._-]+)$"
+          },
+          "run_id": {
+            "pattern": "^on_device-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}([.][0-9]+)?Z-(s23-ultra|s21-exynos)$"
+          },
+          "release": {
+            "type": "null"
+          },
+          "model": {
+            "properties": {
+              "name": {
+                "pattern": "^Gemma[- ]4 E-?[24]B$"
+              },
+              "runtime": {
+                "const": "LiteRT-LM"
+              },
+              "backend": {
+                "enum": [
+                  "NPU",
+                  "GPU",
+                  "CPU"
+                ]
+              }
+            }
+          },
           "cases": {
             "maxItems": 0
           },
@@ -1477,20 +1504,10 @@
       ],
       "properties": {
         "run_kind": {
-          "enum": [
-            "fixture",
-            "preflight",
-            "smoke",
-            "diagnostic_pre_fix",
-            "regression_post_fix",
-            "feasibility"
-          ]
+          "enum": ["fixture", "preflight", "smoke", "diagnostic_pre_fix", "regression_post_fix", "feasibility"]
         },
         "gate_mode": {
-          "enum": [
-            "diagnostic",
-            "release_gate"
-          ]
+          "enum": ["diagnostic", "release_gate"]
         },
         "matrix_id": {
           "type": "string"
@@ -1561,12 +1578,8 @@
         },
         "fixture_set_id": {
           "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+            { "type": "string" },
+            { "type": "null" }
           ]
         },
         "fixture_hashes": {

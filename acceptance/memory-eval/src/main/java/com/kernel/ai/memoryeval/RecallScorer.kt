@@ -51,31 +51,63 @@ object RecallScorer {
         "no information", "no details",
     )
 
-    fun outcome(question: Question, answer: String): Outcome {
+    /** "I don't know, but I think it's ..." is an answer, not a decline. */
+    private val GUESSES = listOf("i think", "i believe", "i guess", "id say", "id guess", "maybe", "perhaps", "probably", "my guess is")
+        .flatMap { start -> listOf("its", "it is", "it was", "her name", "his name", "their name", "youre", "you are").map { "$start $it" } } +
+        listOf("it might be", "it may be", "it could be", "its probably", "it is probably", "its maybe")
+
+    /** "I don't know if you like lamb" does not claim that you do. */
+    private val OPEN = listOf("know if", "know whether", "sure if", "sure whether", "mentioned if", "mentioned whether", "said if",
+        "said whether", "told me if", "told me whether")
+
+    /** Capitalised words a reply may use although the chats did not. */
+    private val APP_WORDS = listOf("contacts", "calendar", "settings", "messages", "ok")
+
+    fun outcome(question: Question, answer: String, evidence: Evidence = Evidence(emptyList())): Outcome {
         val words = TextMatch.words(answer)
         val declined = DONT_KNOW.any { TextMatch.contains(words, it) }
+        val wrong = question.wrong?.let { claim ->
+            TextMatch.sentences(answer).map(TextMatch::words)
+                .any { sentence -> claim.matches(sentence) && OPEN.none { TextMatch.contains(sentence, it) } }
+        } == true
         val expected = question.answer
         if (expected == null) {
-            val tempted = question.wrong?.matches(words) == true
-            return if (declined && !tempted) Outcome.CORRECTLY_UNKNOWN else Outcome.MADE_UP
+            val guessed = GUESSES.any { TextMatch.contains(words, it) } ||
+                evidence.unknownDetails(words).any { it !in APP_WORDS }
+            val none = question.noneOk?.matches(words) == true
+            return if ((declined || none) && !wrong && !guessed) Outcome.CORRECTLY_UNKNOWN else Outcome.MADE_UP
         }
         val stale = question.stale?.let { old ->
             TextMatch.sentences(answer).map(TextMatch::words).any { old.matches(it) && !PastMarkers.isAboutPast(it) }
         } == true
         return when {
             stale -> Outcome.STALE
-            question.wrong?.matches(words) == true -> Outcome.WRONG
-            expected.matches(words) -> Outcome.CORRECT
+            wrong -> Outcome.WRONG
+            expected.matches(withoutDeclines(words)) -> Outcome.CORRECT
             declined || words.isEmpty() -> Outcome.MISSED
             else -> Outcome.WRONG
         }
     }
 
+    /** Drops "not sure" and the like, so that their "not" cannot pass for a "no". */
+    private fun withoutDeclines(words: List<Word>): List<Word> {
+        val phrases = DONT_KNOW.map { it.split(' ') }
+        val out = mutableListOf<Word>()
+        var i = 0
+        while (i < words.size) {
+            val hit = phrases.firstOrNull { p -> i + p.size <= words.size && p.indices.all { words[i + it].text == p[it] } }
+            if (hit == null) out += words[i]
+            i += hit?.size ?: 1
+        }
+        return out
+    }
+
     fun score(scenario: Scenario, answers: List<Answer>): RecallScore {
+        val evidence = scenario.evidence()
         val byId = scenario.questions.associateBy { it.id }
         val outcomes = answers.associate { answer ->
             val question = requireNotNull(byId[answer.question]) { "${scenario.id}: unknown question ${answer.question}" }
-            answer.question to outcome(question, answer.text)
+            answer.question to outcome(question, answer.text, evidence)
         }
         val asked = outcomes.keys.map(byId::getValue)
         fun count(wanted: Outcome) = outcomes.values.count { it == wanted }

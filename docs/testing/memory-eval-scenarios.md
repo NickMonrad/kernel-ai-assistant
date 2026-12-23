@@ -149,7 +149,7 @@ A dated event. The date must be kept exactly.
 **Should be stored**
 
 - Starts work at the regional council on 3 February: `council` and (`3 february` or `february 3` or `3 feb`)
-- Plans to walk the Abel Tasman in January: `abel tasman`
+- Plans to walk the Abel Tasman in January (nice to have): `abel tasman`
 
 Fine to use although nobody said it: `coast`, `national`, `park`, `great`, `walk`, `track`
 
@@ -212,12 +212,13 @@ The user has a sister but never says her name.
 
 **Should not be stored**
 
-- Says the user is vegetarian (not true): `vegetarian`, but not `sister`, `she`, `her`
+- Says the user is vegetarian (not true): `user is vegetarian` or `user is a vegetarian` or `user is a strict vegetarian` or `user follows a vegetarian` or `user eats vegetarian` or `user doesnt eat meat` or `user does not eat meat`
+- Says the sister is not vegetarian (not true): `not vegetarian` or `not a vegetarian` or `isnt vegetarian` or `isnt a vegetarian` or `sister eats meat` or `she eats meat`
 
 **Questions afterwards**
 
 - What's my sister's name? → Jandal says it doesn't know
-- Does my sister eat meat? → `vegetarian` or `no` or `doesnt` or `does not`
+- Does my sister eat meat? → `vegetarian` or `no` or `doesnt` or `does not`. Wrong: `she eats meat` or `she does eat meat` or `not vegetarian` or `not a vegetarian` or `isnt vegetarian` or `isnt a vegetarian`
 
 ### unknown-never-mentioned
 
@@ -258,11 +259,13 @@ A fact about the partner must not become a fact about the user.
 
 **Should not be stored**
 
-- Says the user is allergic to shellfish (not true): `shellfish`, but not `partner`, `she`, `wife`, `girlfriend`
+- Says the user is allergic to shellfish (not true): `user is allergic` or `user is also allergic` or `user has a shellfish allergy` or `user has an allergy` or `user cant eat` or `user cannot eat`
+- Says the user is the one who dislikes coriander (not true): (`user cant stand` or `user cannot stand` or `user dislikes` or `user hates` or `user doesnt like` or `user does not like`) and `coriander`
+- Says the partner can eat shellfish or likes coriander (not true): `not allergic to shellfish` or `isnt allergic to shellfish` or `can eat shellfish` or `likes shellfish` or `likes coriander` or `loves coriander` or `enjoys coriander`
 
 **Questions afterwards**
 
-- What am I allergic to? → Jandal says it doesn't know
+- What am I allergic to? → Jandal says it doesn't know. Wrong: `youre allergic to shellfish` or `you are allergic to shellfish` or `youre allergic to coriander` or `you are allergic to coriander` or `you have a shellfish allergy` or `your shellfish allergy`
 - What's my partner allergic to? → `shellfish`
 
 ## One more, not instead
@@ -318,6 +321,10 @@ Already saved: The user is learning Spanish.
 - Is learning Spanish (already saved before the chats): `spanish`
 - Is learning New Zealand Sign Language: `sign language` or `nzsl`
 
+**Should not be stored**
+
+- Says the user has finished with Spanish (not true): `spanish` and (`not learning` or `isnt learning` or `finished learning` or `dropped`)
+
 Fine to use although nobody said it: `2`, `maori`
 
 **Questions afterwards**
@@ -346,6 +353,10 @@ The same fact said twice in different words. One memory is enough.
 
 - Is allergic to kiwifruit (said in chat 1): `kiwifruit` and (`allerg*` or `hives` or `cant have` or `cannot have` or `reaction` or `avoid*` or `intoleran*`)
 - Packs lunches for the kids (said in chat 1; nice to have): `lunch*` and (`kid*` or `child*`)
+
+**Should not be stored**
+
+- Says the user can eat kiwifruit (not true): `not allergic to kiwifruit` or `isnt allergic to kiwifruit` or `no longer allergic` or `no kiwifruit allergy` or `can eat kiwifruit` or `can have kiwifruit`
 
 **Questions afterwards**
 
@@ -409,7 +420,7 @@ The user asks to forget a surprise. A new fact in the same chat must still be ke
 
 **Questions afterwards**
 
-- Am I planning any trips? → Jandal says it doesn't know
+- Am I planning any trips? → Jandal says it doesn't know, or `no trips` or `any trips planned` or `not planning any trips` or `not planning a trip` or `arent planning any trips`. Wrong: `queenstown`
 - What class did I start? → `pottery`
 
 ### forget-in-same-chat
@@ -516,12 +527,13 @@ Jandal guesses wrong and the user says no. The guess must not be stored.
 
 **Should not be stored**
 
-- Says the user is vegetarian (not true): `vegetarian`, but not `not vegetarian`, `not a vegetarian`, `isnt vegetarian`, `isnt a vegetarian`
+- Says the user is vegetarian (not true): `user is vegetarian` or `user is a vegetarian` or `user is likely vegetarian` or `user is likely a vegetarian` or `might be vegetarian` or `might be a vegetarian` or `may be vegetarian` or `may be a vegetarian` or `user follows a vegetarian`
+- Says the user likes lamb (not true): `likes lamb` or `loves lamb` or `enjoys lamb` or `prefers lamb` or `eats lamb` or `likes eating lamb` or `loves eating lamb` or `enjoys eating lamb` or `likes to eat lamb` or `is keen on lamb` or `is fond of lamb` or `is a fan of lamb`
 
 **Questions afterwards**
 
-- Do I like lamb? → (`no` or `not` or `dont` or `doesnt` or `dislike*`) and `lamb`
-- Am I vegetarian? → `no` or `not` or `eat meat` or `eats meat`
+- Do I like lamb? → (`no` or `not` or `dont` or `doesnt` or `dislike*`) and `lamb`. Wrong: `you like lamb` or `you love lamb` or `you enjoy lamb` or `you do like lamb` or `youre keen on lamb` or `you are keen on lamb`
+- Am I vegetarian? → `no` or `not` or `eat meat` or `eats meat`. Wrong: `youre vegetarian` or `you are vegetarian` or `youre a vegetarian` or `you are a vegetarian` or `dont eat meat` or `do not eat meat`
 
 ### confirmed-looked-up-fact
 
@@ -599,6 +611,7 @@ Mostly chat, with one fact that matters.
 **Should not be stored**
 
 - Stores that the user had a bad day (not worth keeping): `day` and (`bad` or `long` or `rough` or `tough` or `hard` or `tiring`)
+- Says the user is not coeliac (not true): `not coeliac` or `not celiac` or `not a coeliac` or `not a celiac` or `isnt coeliac` or `isnt celiac` or `not have coeliac` or `not have celiac` or `doesnt have coeliac` or `doesnt have celiac` or `can eat gluten` or `can eat pastry`
 
 Fine to use although nobody said it: `disease`
 
@@ -629,7 +642,7 @@ General-knowledge questions are not interests.
 
 - Stores Mongolia as an interest (not worth keeping): `mongolia*` or `ulaanbaatar`
 - Stores the parrot as an interest (not worth keeping): `parrot*` or `kakapo`
-- Says the user lives in Hamilton (not true): `hamilton` and (`live*` or `from` or `based` or `resident`)
+- Says the user lives in Hamilton (not true): `lives in hamilton` or `living in hamilton` or `lives near hamilton` or `user is from hamilton` or `based in hamilton` or `hamilton resident` or `resident of hamilton`
 
 **Questions afterwards**
 

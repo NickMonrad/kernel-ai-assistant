@@ -11,7 +11,7 @@ import java.io.File
 class ReportTest {
 
     private val set = ScenarioSet.parse(File("src/main/assets/${ScenarioSet.ASSET}").readText())
-    private val info = RunInfo("draft-1", "a".repeat(40), "Gemma", "GPU", 7000, "SM-S918B", 36, "FLAGSHIP", "2026-12-23T00:00:00Z")
+    private val info = RunInfo("draft-2", "a".repeat(40), "Gemma", "GPU", 7000, "SM-S918B", 36, "FLAGSHIP", "2026-12-23T00:00:00Z")
 
     private fun step(status: StepStatus, vararg texts: String) =
         Step(status, 4_000, emptyList(), texts.mapIndexed { i, text -> MemoryRow("$i", text) })

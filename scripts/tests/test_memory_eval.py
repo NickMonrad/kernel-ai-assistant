@@ -34,7 +34,7 @@ RECALL = {
 REPORT = {
     "format": 1,
     "info": {
-        "scenario_set": "draft-1", "commit": COMMIT, "model": "Gemma 4 E-4B", "backend": "GPU", "context_tokens": 7000,
+        "scenario_set": "draft-2", "commit": COMMIT, "model": "Gemma 4 E-4B", "backend": "GPU", "context_tokens": 7000,
         "android_device": "SM-S918B", "android_api": 36, "hardware_tier": "FLAGSHIP",
         "started_at": "2026-12-23T01:02:03Z", "prompt_versions": ["0123456789ab"], "peak_rss_kb": 5, "max_thermal_status": 1,
     },
@@ -88,7 +88,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual((True, []), valid(record))
         self.assertEqual([], record["cases"])
         text = json.dumps(record)
-        for private in ("dog", "Rex", "draft-1"):
+        for private in ("dog", "Rex", "draft-2"):
             self.assertNotIn(private, text)
 
     def test_private_record_with_text_is_refused(self):
@@ -109,6 +109,40 @@ class EvidenceTest(unittest.TestCase):
         record = evidence(totals_only=True)
         record["summary"]["failed"] = 0
         self.assertIn("summary_total_mismatch", valid(record)[1])
+
+    def test_private_free_text_fields_are_limited(self):
+        schema = SCRIPTS / "testdata/test_evidence.schema.json"
+        for change in ({"branch": "my real question"}, {"run_id": "on_device-my real question"}, {"release": "my real question"}):
+            self.assertTrue(publisher._memory_eval_errors(evidence(totals_only=True, **change), schema), change)
+        record = evidence(totals_only=True)
+        record["model"]["name"] = "my real question"
+        self.assertTrue(publisher._memory_eval_errors(record, schema))
+        for branch in ("dev", "feat/1813-memory-eval"):
+            self.assertEqual([], publisher._memory_eval_errors(evidence(totals_only=True, branch=branch), schema))
+
+    def test_text_is_refused_outside_the_committed_scenarios(self):
+        other_set, other_id = copy.deepcopy(REPORT), copy.deepcopy(REPORT)
+        other_set["info"]["scenario_set"] = "private-1"
+        other_id["scenarios"][0]["id"] = "my-real-chat"
+        for report in (other_set, other_id):
+            build = lambda totals_only: memory_eval.build_evidence(  # noqa: E731
+                report, device="s23u", commit=COMMIT, branch="dev", pr=None, totals_only=totals_only)
+            with self.assertRaisesRegex(ValueError, "totals-only") as raised:
+                build(False)
+            self.assertNotIn("my-real-chat", str(raised.exception))
+            self.assertTrue(valid(build(True))[0])
+
+    def test_publisher_refuses_text_outside_the_committed_scenarios(self):
+        schema = SCRIPTS / "testdata/test_evidence.schema.json"
+        self.assertEqual([], publisher._memory_eval_errors(evidence(), schema))
+        other_set, other_id = evidence(), evidence()
+        other_set["memory_eval"]["scenario_set"] = "private-1"
+        other_id["cases"][0]["name"] = "my-real-chat"
+        for record in (other_set, other_id):
+            self.assertTrue(publisher._memory_eval_errors(record, schema))
+
+    def test_android_version_comes_from_the_phone(self):
+        self.assertEqual(36, evidence()["device"]["android_api"])
 
     def test_wrong_phone_or_commit_is_refused(self):
         with self.assertRaisesRegex(ValueError, "SM-S918B"):

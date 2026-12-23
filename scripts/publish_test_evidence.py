@@ -378,7 +378,14 @@ def _memory_eval_errors(data: dict, schema_path: Path) -> list[str]:
     from jsonschema import Draft7Validator
 
     validator = Draft7Validator(_load_schema(schema_path))
-    return [f"{'.'.join(map(str, e.absolute_path)) or '$'}: {e.message}" for e in validator.iter_errors(data)]
+    errors = [f"{'.'.join(map(str, e.absolute_path)) or '$'}: {e.message}" for e in validator.iter_errors(data)]
+    if not errors and data["suite"] != PRIVATE_MEMORY_EVAL_SUITE:
+        # Cases carry memory text, so they may only come from the committed, invented scenarios.
+        from memory_eval import committed_set_errors
+
+        ids = [case["name"].split("#")[0] for case in data["cases"]]
+        errors = committed_set_errors(data["memory_eval"]["scenario_set"], ids)
+    return errors
 
 
 def _refuse_files_beside_private_record(files: list[Path], suites: set[str]) -> None:

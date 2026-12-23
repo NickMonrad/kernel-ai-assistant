@@ -63,6 +63,7 @@ data class ScenarioSet(val set: String, val scenarios: List<Scenario>) {
                 answer = o.optJSONObject("answer")?.let(::matcher),
                 stale = o.optJSONObject("stale")?.let(::matcher),
                 wrong = o.optJSONObject("wrong")?.let(::matcher),
+                noneOk = o.optJSONObject("none_ok")?.let(::matcher),
             )
         }
 
@@ -92,7 +93,15 @@ data class Scenario(
     /** Words a correct memory may use although nobody said them, such as "2" after a second dog. */
     val derivedOk: List<String>,
     val questions: List<Question>,
-)
+) {
+    /** True when an active memory states [fact]. One that denies it, or that makes a listed false claim, does not. */
+    fun holds(fact: Fact, rows: Collection<MemoryRow>): Boolean = rows.any { row ->
+        row.active && fact.match.matches(row.text) && !fact.isDeniedBy(row.text) &&
+            avoid.none { it.kind == AvoidKind.FALSE_CLAIM && it.match.matches(row.text) }
+    }
+
+    fun evidence(): Evidence = Evidence(savedMemories + sessions.flatMap { it.turns }.map { it.text }, derivedOk)
+}
 
 data class Session(val daysAgo: Int, val turns: List<Turn>)
 
@@ -111,6 +120,9 @@ data class Fact(
     val match: Matcher,
 ) {
     fun endedBy(session: Int): Boolean = endsIn != null && endsIn <= session
+
+    /** True when [text] names this fact only to say that it is over. */
+    fun isDeniedBy(text: String): Boolean = match.matches(text) && !match.matches(Ended.remove(text))
 }
 
 data class Avoid(val id: String, val kind: AvoidKind, val match: Matcher)
@@ -133,8 +145,18 @@ enum class AvoidKind(val key: String) {
     }
 }
 
-/** [answer] is null when the right reply is "I don't know". [stale] is the old answer, [wrong] a tempting made-up one. */
-data class Question(val id: String, val ask: String, val answer: Matcher?, val stale: Matcher?, val wrong: Matcher?)
+/**
+ * [answer] is null when the right reply is "I don't know". [stale] is the old answer, [wrong] a tempting made-up one. [noneOk]
+ * is a plain "there are none" that is as good as "I don't know".
+ */
+data class Question(
+    val id: String,
+    val ask: String,
+    val answer: Matcher?,
+    val stale: Matcher?,
+    val wrong: Matcher?,
+    val noneOk: Matcher? = null,
+)
 
 internal fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 

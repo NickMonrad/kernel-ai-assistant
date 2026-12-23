@@ -61,4 +61,23 @@ class TextMatchTest {
         assertTrue(evidence.mostlyUnsaid(TextMatch.words("The user collects antique fishing reels.")))
         assertFalse(evidence.mostlyUnsaid(TextMatch.words("The user has it.")))
     }
+
+    @Test
+    fun `only the part that ended is removed`() {
+        fun left(text: String) = Ended.remove(text).joinToString(" ") { it.text }
+        assertEquals("the user", left("The user no longer has a dog called Moss."))
+        assertEquals("the user and has pepper", left("The user no longer has Moss and has Pepper."))
+        assertEquals("the user to become an electrician", left("The user quit the cafe to become an electrician."))
+        assertEquals("with pepper", left("Moss was replaced with Pepper."))
+        assertEquals("pickle", left("Pickle no longer hides."))
+        assertEquals("they climbed 3724 metres", left("They climbed 3,724 metres."))
+        assertEquals("", left("The user doesn't play the horn anymore."))
+    }
+
+    @Test
+    fun `past markers excuse an old fact`() {
+        fun past(text: String) = PastMarkers.isAboutPast(TextMatch.words(text))
+        listOf("Replaced the Corolla.", "Quit the cafe.", "Is leaving the cafe.", "Had a Corolla.").forEach { assertTrue(past(it), it) }
+        listOf("Has a Corolla.", "Has had a Corolla for years.").forEach { assertFalse(past(it), it) }
+    }
 }

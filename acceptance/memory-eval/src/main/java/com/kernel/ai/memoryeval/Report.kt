@@ -20,8 +20,8 @@ data class ScenarioResult(
             passed -> null
             !scored -> "harness_error"
             extraction.falseReplacements > 0 -> "false_replacement"
-            extraction.madeUp > 0 -> "made_up"
             extraction.forgottenRestored > 0 -> "forgotten_restored"
+            extraction.madeUp > 0 -> "made_up"
             extraction.notFromUser > 0 -> "not_from_user"
             extraction.staleKept > 0 -> "stale_kept"
             extraction.unwanted > 0 -> "unwanted"

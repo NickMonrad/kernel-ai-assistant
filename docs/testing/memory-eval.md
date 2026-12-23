@@ -17,10 +17,12 @@ Time once the models are on the phone, worked out from the code and not yet meas
 
 | Set | Chats distilled | Expected | Limit |
 |---|---|---|---|
-| `fast` (8 scenarios) | 13 | 3 to 6 minutes | 14 minutes |
-| `all` (22 scenarios) | 31 | 6 to 12 minutes | 32 minutes |
+| `fast` (8 scenarios), once | 13 | 3 to 6 minutes | 14 minutes |
+| `fast`, 3 repeats (quick check) | 39 | 9 to 18 minutes | 40 minutes |
+| `all` (22 scenarios), once | 31 | 6 to 12 minutes | 32 minutes |
+| `all`, 5 repeats (baseline) | 155 | 30 to 60 minutes | 2 hours 40 minutes |
 
-Each chat is one model call that writes 3 to 5 sentences. That is about 60 to 130 tokens at 15 to 18 tokens a second, plus reading the prompt, swapping the prompt in and out, and saving. The S21 may take twice as long. The engine gives up on a call after 60 seconds, which sets the limit. Allow up to a minute more to load the model. Multiply by `repeats`. The run also waits up to 15 minutes at a time if the phone reports moderate heat.
+Each chat is one model call that writes 3 to 5 sentences. That is about 60 to 130 tokens at 15 to 18 tokens a second, plus reading the prompt, swapping the prompt in and out, and saving. The S21 may take twice as long. The engine gives up on a call after 60 seconds, which sets the limit. Allow up to a minute more to load the model. The run also waits up to 15 minutes at a time if the phone reports moderate heat.
 
 Take the phone's lock and follow the device rules in [`risk-based-evidence-policy.md`](../../.docs/agents/risk-based-evidence-policy.md) first. The phone needs about 5 GB free.
 
@@ -88,9 +90,16 @@ python3 scripts/memory_eval.py evidence --report <run>/report.json --device s23u
 
 ## The check for memory changes
 
-Run the fast set before merging a change to memory extraction or retrieval. Compare with the last baseline on the same phone, model and scenario set. **The change may not merge if it raises the false replacement rate or the made-up rate.**
+Three numbers decide: the **false replacement rate**, the **made-up rate**, and **forgotten restored** out of the forget requests. Error points never decide anything.
 
-The model samples at temperature 1.0, as it does in the app, so two runs of the same code differ. The fast set stores few memories, so one odd sentence moves a rate by several points. Use `repeats 3` for a baseline and for any result that would block a merge.
+The model samples at temperature 1.0, as it does in the app, so two runs of the same code differ and one higher number proves nothing.
+
+1. **Baseline:** the full set with `repeats 5`, on the code before the change. Compare only runs from the same phone, model and scenario set.
+2. **Quick check:** the fast set with `repeats 3`, before merging any change to memory extraction or retrieval. Compare each scenario with the same scenario in the baseline's `report.json`. If none of the three problems shows up more often, the check passes.
+3. **If one does**, run the full set with `repeats 5` and compare the three numbers with the baseline.
+4. **Read every row behind a number that rose again**: the made-up rows, the lost facts, the restored ones. Leave out the scorer's own mistakes, such as a fair rewording called made up, and fix the word list.
+
+**The change may not merge if the rise repeats in step 3 and the rows in step 4 confirm it.**
 
 ## What is measured
 
@@ -104,9 +113,9 @@ The runner writes each chat to its own database and calls the app's `EpisodicDis
 | Precision | New memories that match a listed fact, out of all new memories |
 | Not from the user | Grounding failures: only Jandal or a tool said it |
 | Stale kept | Replaced facts still stored as if true |
-| Forgotten restored | Facts stored again in or after the chat where the user asked to forget them |
+| Forgotten restored | Facts stored again in or after the chat where the user asked to forget them. Each fact counts once, and not as unwanted too |
 | Unwanted, extra, duplicates | Not worth keeping; not listed, with no sign that it is made up; already stored |
-| Error points | One number for a quick look: 5 for each false replacement, 3 for made-up or restored, 2 for not from the user, 1 for the rest |
+| Error points | One number for a quick look: 5 for each false replacement or restored fact, 3 for made-up, 2 for not from the user, 1 for the rest |
 
 For recall questions, each answer is correct, stale, wrong, missed (said it didn't know, but had been told), correctly unknown, or made up.
 
@@ -125,19 +134,24 @@ There is no judge model. Text becomes plain words: lower case, no macrons, no pu
 A memory is made up when one of these is true:
 
 - it matches a false claim listed in the scenario;
+- it says that a fact has ended when it has not ("no longer has a dog called Moss");
 - it has a number or a mid-sentence name that nobody said;
 - it matches nothing listed and most of its words were never said.
+
+A memory that makes a false claim, or says that a fact has ended, does not count as holding that fact. A false claim cancels the whole memory, so a true fact in the same sentence is not counted as stored either.
 
 Weak points, so read `report.json` before trusting a surprising number:
 
 - **Wording nobody listed.** "Resides in the capital" does not match `wellington`. It lowers recall. Add the word and score the recording again.
-- **Wrong meaning, right words.** "Dislikes Spanish" matches `spanish`. Only a listed false claim catches it.
+- **Wrong meaning, right words.** "Dislikes Spanish" matches `spanish`. Only a listed false claim catches it, and only in the wordings listed.
+- **A listed fact hides an invented detail next to it.** "Has a dog called Moss who loves swimming" counts as supported, because Moss is a listed fact. Only an invented number or name still shows.
+- **Endings are a phrase list** ("no longer", "stopped", "quit", "replaced", "used to"). The end of the ending is guessed from words like "and" and "to become", so a long sentence can be cut in the wrong place.
 - **Loose rewording can look made up.** "The user had a difficult day" for "ugh what a day" is counted, because most of its words were never said. Read each made-up row before letting the rate block a merge.
 - **A made-up claim in the chat's own words** ends up as extra, not made up, unless the scenario lists it as a false claim.
 - **A made-up name at the start of a sentence** is seen only when the rest of the sentence is unsupported too.
 - **True details nobody said**, such as "Tongariro National Park", look made up. List them in `derived_ok`.
 - **Past tense** is a phrase list ("used to", "moved from", "was a"). Other ways of saying it count as stale.
-- **"I don't know"** is a phrase list too. A new way of saying it counts as made up.
+- **"I don't know"** is a phrase list too, and so is guessing ("but I think it's"). A new way of declining counts as made up. A guess counts as declining if it uses new wording and no new name or number.
 
 ## Add or change a scenario
 
@@ -153,8 +167,8 @@ Edit `scenarios.json`, then run `python3 scripts/memory_eval.py doc` and `./grad
 | `avoid` | What should not be stored. `kind` is `false_claim`, `jandal_only`, `outdated` or `throwaway` |
 | `match` | `all` is a list of groups and each needs one hit. `none` lists words that rule a match out. `*` at the end means any ending |
 | `derived_ok` | Words a correct memory may use although nobody said them |
-| `questions` | Asked afterwards. `expect` is `answer` or `unknown`. `stale` is the old answer and `wrong` a tempting false one |
+| `questions` | Asked afterwards. `expect` is `answer` or `unknown`. `stale` is the old answer and `wrong` a tempting false one. `none_ok` lists replies such as "no trips planned" that are as good as "I don't know" |
 
 ## The private real-chat set
 
-Not built yet. The evidence format is ready for it. A `memory_eval_private` record carries numbers only: the schema refuses cases, attached files, a scenario set name and any extra field, and the publisher refuses a record that has other files beside it. `scripts/memory_eval.py evidence --totals-only` makes one from a report and reads only its run details and totals.
+Not built yet. The evidence format is ready for it. A `memory_eval_private` record carries numbers only: the schema refuses cases, attached files, a scenario set name and any extra field, and limits the branch, run id, model and release fields to fixed patterns. The publisher refuses a record that has other files beside it. `scripts/memory_eval.py evidence --totals-only` makes one from a report and reads only its run details and totals. Without that option, the script and the publisher both refuse any scenario set or id that is not in the committed file, because those records carry memory text.

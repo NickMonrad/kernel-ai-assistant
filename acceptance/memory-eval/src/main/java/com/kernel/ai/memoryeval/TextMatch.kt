@@ -122,9 +122,65 @@ object PastMarkers {
     private val PHRASES = listOf(
         "used to", "no longer", "previously", "formerly", "previous", "former", "moved from", "shifted from", "left",
         "sold", "anymore", "any more", "was a", "was an", "was living", "was working", "were living", "lived", "worked", "drove",
+        "replaced", "quit", "leaving",
     )
 
-    fun isAboutPast(words: List<Word>): Boolean = PHRASES.any { TextMatch.contains(words, it) }
+    fun isAboutPast(words: List<Word>): Boolean = PHRASES.any { TextMatch.contains(words, it) } ||
+        // "had a Corolla" is over, "has had a Corolla for years" is not.
+        words.indices.any { words[it].text == "had" && words.getOrNull(it - 1)?.text !in setOf("has", "have", "had") }
+}
+
+/** Finds what a sentence says has ended: "no longer has a dog called Moss", "stopped learning Spanish". */
+object Ended {
+    private val PHRASES = listOf("no longer", "used to", "stopped", "gave up", "given up", "quit", "replaced")
+        .map { it.split(' ') }
+    private val AFTERWARDS = listOf("anymore", "any more").map { it.split(' ') }
+
+    /** Words that start a new statement, so "stopped nursing and started pottery" ends only the nursing. */
+    private val BREAKS = setOf(
+        "and", "but", "because", "while", "so", "after", "since", "when", "then", "due", "although", "though", "instead",
+    )
+    private val NEW_ROLE = setOf("become", "start", "begin", "be", "work", "train", "focus")
+    private val PRONOUNS = setOf("they", "he", "she", "it")
+
+    /** The words of [text] without the parts that it says are over. */
+    fun remove(text: String): List<Word> = clauses(text).flatMap(::keep)
+
+    private fun clauses(text: String): List<List<Word>> {
+        val parts = mutableListOf(StringBuilder())
+        text.forEachIndexed { i, c ->
+            // A comma or full stop inside a number does not end a statement.
+            val ends = c in ";!?\n" || (c in ",.:" && text.getOrNull(i + 1)?.isLetterOrDigit() != true)
+            if (ends) parts += StringBuilder() else parts.last().append(c)
+        }
+        return parts.map { TextMatch.words(it.toString()) }
+    }
+
+    private fun keep(words: List<Word>): List<Word> {
+        val plain = words.map { it.text }
+        fun at(i: Int, phrase: List<String>) = i + phrase.size <= plain.size && plain.subList(i, i + phrase.size) == phrase
+        fun breaksAt(i: Int, swap: Boolean) = plain[i] in BREAKS ||
+            (plain[i] == "to" && plain.getOrNull(i + 1) in NEW_ROLE) ||
+            (plain[i] == "as" && plain.getOrNull(i + 1) in PRONOUNS) ||
+            (swap && plain[i] in setOf("with", "by", "for"))
+        fun clauseStart(i: Int) = ((i - 1) downTo 0).firstOrNull { breaksAt(it, swap = false) }?.plus(1) ?: 0
+
+        val over = BooleanArray(words.size)
+        for (i in words.indices) {
+            PHRASES.firstOrNull { at(i, it) }?.let { phrase ->
+                val next = i + phrase.size
+                val swap = phrase.first() == "replaced" || phrase.first() == "quit"
+                val end = (next until words.size).firstOrNull { breaksAt(it, swap) } ?: words.size
+                (i until end).forEach { over[it] = true }
+                // "Moss is no longer with them" and "Moss was replaced by Pepper": the thing that ended comes first.
+                val passive = plain.getOrNull(i - 1) in setOf("is", "are", "was", "were", "been")
+                val gone = phrase.first() == "replaced" || plain.getOrNull(next) in setOf(null, "with", "alive", "around", "true")
+                if (passive && gone) (clauseStart(i) until i).forEach { over[it] = true }
+            }
+            if (AFTERWARDS.any { at(i, it) }) (clauseStart(i)..i).forEach { over[it] = true }
+        }
+        return words.filterIndexed { i, _ -> !over[i] }
+    }
 }
 
 /** What the scenario's chats and saved memories actually say, used to find details that nobody said. */
