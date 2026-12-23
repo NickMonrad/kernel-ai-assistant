@@ -380,9 +380,25 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
         // "tonight at 12:30" is 00:30 tomorrow: the minutes are kept.
         val minutes = (m.groupValues[1].ifEmpty { m.groupValues[2] }).ifEmpty { "00" }
         // Round 2: no day. The handler picks today if the time is still ahead, otherwise tomorrow.
-        return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes")
+        // Round 3: the label is kept ("set an alarm for 12 tonight called pills").
+        return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes") + alarmLabelOf(parsed.params)
     }
-    if (dayPart == "morning") return alarmClockParams(raw, now)
+    if (dayPart == "morning") {
+        // Round 3: a bare "12 in the morning" (or "12:15 in the morning") is 00:mm. With a day or a lead-in, 12 in the morning
+        // is not stored as noon: it asks again.
+        if (hours == 12) {
+            val bareMorning = BARE_MORNING_TWELVE_RE.matchEntire(cleaned.trim()) ?: run {
+                val minute = parsed.params["minutes"]?.toIntOrNull() ?: 0
+                return buildMap {
+                    put(BARE_TIME_PARAM, clockText(12, minute))
+                    parsed.params["day"]?.let { put("day", it) }
+                }
+            }
+            val minutes = bareMorning.groupValues[1].ifEmpty { "00" }
+            return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes") + alarmLabelOf(parsed.params)
+        }
+        return alarmClockParams(raw, now)
+    }
     val evening = hasEveningCue(cleaned) || dayPart != null
     val bare = (if (hours == 12) twelveBare(raw, evening) else bareHourIn(raw, evening))
         ?: return alarmClockParams(raw, now)
@@ -413,6 +429,13 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
         "minutes" to clock[1].toString(),
     )
 }
+
+/** "12 in the morning" as a bare phrase: the small hours (round 3). */
+private val BARE_MORNING_TWELVE_RE = Regex("""^(?:at\s+)?12(?::(\d{2}))?\s+(?:in\s+the\s+morning|am|a\.m\.)$""", RegexOption.IGNORE_CASE)
+
+/** The label a time phrase carries: every key that is not a clock or a day (see [alarmClockParams]). */
+private fun alarmLabelOf(parsedParams: Map<String, String>): Map<String, String> =
+    parsedParams.filterKeys { it !in ALARM_CLOCK_KEYS }
 
 /** "arvo" is afternoon and "first thing" is morning, for an alarm time (#2653). The rest of the phrase is kept as it was said. */
 private val ARVO_WORD_RE = Regex("""\barvo\b""", RegexOption.IGNORE_CASE)
