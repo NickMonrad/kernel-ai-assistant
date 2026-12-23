@@ -25,12 +25,15 @@ import io.mockk.unmockkAll
 import java.io.File
 import java.nio.file.Path
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
@@ -56,6 +59,7 @@ class ModelUpdateKeepsDownloadingTest {
     private val workManager = mockk<WorkManager>()
     private val context = mockk<Context>(relaxed = true)
     private lateinit var modelFile: File
+    private var openManager: ModelDownloadManager? = null
 
     @BeforeEach
     fun setUp() {
@@ -99,7 +103,11 @@ class ModelUpdateKeepsDownloadingTest {
     }
 
     @AfterEach
-    fun tearDown() = unmockkAll()
+    fun tearDown() {
+        // Before the mocks go: a manager still at work would fail in whatever test runs next.
+        closeApp()
+        unmockkAll()
+    }
 
     @Test
     fun `the first tap on Update keeps its job while the old file is in place`() = runBlocking<Unit> {
@@ -197,8 +205,21 @@ class ModelUpdateKeepsDownloadingTest {
         assertEquals("old", modelFile.readText())
     }
 
+    /** Ends the open manager's background work, as the end of the app process does. */
+    private fun closeApp() {
+        val manager = openManager ?: return
+        openManager = null
+        val scope = ModelDownloadManager::class.java.getDeclaredField("scope").apply { isAccessible = true }.get(manager)
+        runBlocking { (scope as CoroutineScope).coroutineContext.job.cancelAndJoin() }
+    }
+
     /** A new manager on the same jobs and files, as after the app process was restarted. */
-    private fun openApp(): ModelDownloadManager = ModelDownloadManager(
+    private fun openApp(): ModelDownloadManager {
+        closeApp()
+        return newManager().also { openManager = it }
+    }
+
+    private fun newManager(): ModelDownloadManager = ModelDownloadManager(
         context = context,
         hardwareProfileDetector = mockk<HardwareProfileDetector> {
             every { profile } returns mockk { every { tier } returns HardwareTier.MID_RANGE }
