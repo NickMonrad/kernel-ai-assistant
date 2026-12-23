@@ -932,6 +932,31 @@ class ListMutationRepositoryAndroidTest {
     }
 
     @Test
+    fun `a visible order whose reparent target a sync deleted is refused without writing`() = runBlocking {
+        val listId = repository.createCollection("Visible stale parent")
+        val parentId = repository.addItem(listId, "Parent")
+        val movedId = repository.addItem(listId, "Moved")
+        repository.deleteItem(parentId)
+        val changesBefore = repository.pendingChanges().size
+        val textsBefore = effectiveRowTexts(listId)
+
+        // The stale screen still shows Parent at top level with Moved beneath it.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.applyVisibleHierarchyOrder(
+                    listId,
+                    listOf(
+                        ListMutationRepository.VisibleHierarchyRow(parentId, null),
+                        ListMutationRepository.VisibleHierarchyRow(movedId, parentId, reparent = true),
+                    ),
+                )
+            }
+        }
+        assertEquals(changesBefore, repository.pendingChanges().size)
+        assertEquals(textsBefore, effectiveRowTexts(listId))
+    }
+
+    @Test
     fun `a visible order deeper than two levels is rejected without writing`() = runBlocking {
         val listId = repository.createCollection("Visible invalid")
         val parentId = repository.addItem(listId, "Parent")

@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.settings
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -1016,7 +1017,21 @@ class ListsViewModel @Inject constructor(
         itemFilter = ItemFilter.ALL
         clearItemSearchQuery()
         viewModelScope.launch {
-            val result = structureMutationOrMessage {
+            val result = structureMutationOrMessage(
+                onRefused = {
+                    // The parent changed under the user, so keep the text as a top-level item (#1718).
+                    nextcloudMessage = SUB_ITEM_KEPT_AS_TOP_LEVEL_MESSAGE
+                    addItem(
+                        listId = listId,
+                        itemText = trimmed,
+                        description = description,
+                        dueAt = dueAt,
+                        isFavourite = isFavourite,
+                        notificationTime = notificationTime,
+                        onItemCreated = onItemCreated,
+                    )
+                },
+            ) {
                 listMutations.addSubItem(
                     listId = listId,
                     parentItemId = parentItemId,
@@ -1235,23 +1250,31 @@ internal fun formatListShareText(listName: String, items: List<ListItemEntity>):
         }
 
     /**
-     * [contentMutationOrMessage] for the two commits whose target a Nextcloud sync can change between
-     * the user's gesture and the write (#1718): Add sub-item and the drag commits. The repository
-     * refuses a parent that is no longer an effective top-level item, or a row that is gone, with
-     * [IllegalArgumentException] or [IllegalStateException]; those become the list-changed message and
-     * nothing is written. [CancellationException] is an [IllegalStateException] too, so it is rethrown
-     * first. Other call sites keep the broad failure path.
+     * [contentMutationOrMessage] for the commits whose target a Nextcloud sync can change between the
+     * user's gesture and the write (#1718): Add sub-item, the drag commits, indent, outdent and reorder.
+     * The repository refuses a parent or row that is no longer active or no longer top-level with
+     * [IllegalArgumentException] or [IllegalStateException]. Those become [LIST_CHANGED_MESSAGE] and
+     * nothing is written; [onRefused] runs after that message is set, so a caller can add a fallback.
+     * [CancellationException] is an [IllegalStateException] too, so it is rethrown first. Other call
+     * sites keep the broad failure path.
      */
-    private suspend fun <T> structureMutationOrMessage(mutation: suspend () -> T): T? =
+    private suspend fun <T> structureMutationOrMessage(
+        onRefused: () -> Unit = {},
+        mutation: suspend () -> T,
+    ): T? =
         try {
             contentMutationOrMessage(mutation)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (changed: IllegalArgumentException) {
+        } catch (refused: IllegalArgumentException) {
+            Log.w(TAG, "List change refused: ${refused.javaClass.simpleName}")
             nextcloudMessage = LIST_CHANGED_MESSAGE
+            onRefused()
             null
-        } catch (changed: IllegalStateException) {
+        } catch (refused: IllegalStateException) {
+            Log.w(TAG, "List change refused: ${refused.javaClass.simpleName}")
             nextcloudMessage = LIST_CHANGED_MESSAGE
+            onRefused()
             null
         }
 
@@ -1521,6 +1544,8 @@ internal fun formatListShareText(listName: String, items: List<ListItemEntity>):
 
 private const val PACKAGE_MIME_TYPE = "application/octet-stream"
 private const val LIST_CHANGED_MESSAGE = "The list changed. Try again."
+private const val SUB_ITEM_KEPT_AS_TOP_LEVEL_MESSAGE = "That item changed, so your sub-item was added to the list."
+private const val TAG = "ListsViewModel"
 private const val MAX_PACKAGE_BYTES = 8 * 1024 * 1024
 
 private fun ListPackageFailure.explanation(): String = when (this) {

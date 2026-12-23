@@ -709,38 +709,70 @@ class ListsItemSortPersistenceTest {
     }
 
     // #1718: a Nextcloud sync can remove or reparent the parent between the gesture and the commit.
-    // The repository then throws; the ViewModel must show a message and keep the typed text, not crash.
+    // The repository then throws. The ViewModel must not crash: Add sub-item keeps the typed text as a
+    // top-level item with a message; the drag, indent and outdent commits show the list-changed message
+    // and write nothing.
 
     @Test
-    fun `add sub-item whose parent a sync deleted shows the list-changed message`() {
+    fun `add sub-item whose parent a sync deleted is kept as a top-level item with a message`() {
         val parent = row(1L, "stable-p", "0", text = "Parent")
         coEvery { dao.getAllByListUnordered(1L) } returns listOf(parent)
         coEvery {
             listMutations.addSubItem(any(), any(), any(), any(), any(), any(), any())
         } throws IllegalStateException("Parent item is not active in this list")
+        coEvery { listMutations.addItem(1L, "Child", null, null, "", false) } returns 42L
         val viewModel = openList(1L)
-        var created = 0
+        val created = mutableListOf<Long>()
 
-        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created++ }
+        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created += it }
 
-        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
-        assertEquals(0, created)
+        assertEquals("That item changed, so your sub-item was added to the list.", viewModel.nextcloudMessage)
+        assertEquals(listOf(42L), created)
+        coVerify(exactly = 1) { listMutations.addItem(1L, "Child", null, null, "", false) }
     }
 
     @Test
-    fun `add sub-item whose parent a sync made a child shows the list-changed message`() {
+    fun `add sub-item whose parent a sync made a child is kept as a top-level item with a message`() {
         val parent = row(1L, "stable-p", "0", text = "Parent")
         coEvery { dao.getAllByListUnordered(1L) } returns listOf(parent)
         coEvery {
             listMutations.addSubItem(any(), any(), any(), any(), any(), any(), any())
         } throws IllegalArgumentException("Only an effective top-level item can own a sub-item")
+        coEvery { listMutations.addItem(1L, "Child", null, null, "", false) } returns 43L
         val viewModel = openList(1L)
-        var created = 0
+        val created = mutableListOf<Long>()
 
-        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created++ }
+        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created += it }
 
-        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
-        assertEquals(0, created)
+        assertEquals("That item changed, so your sub-item was added to the list.", viewModel.nextcloudMessage)
+        assertEquals(listOf(43L), created)
+        coVerify(exactly = 1) { listMutations.addItem(1L, "Child", null, null, "", false) }
+    }
+
+    @Test
+    fun `several refused sub-items in a row are each added once with their own text and reminder`() {
+        val parent = row(1L, "stable-p", "0", text = "Parent")
+        coEvery { dao.getAllByListUnordered(1L) } returns listOf(parent)
+        coEvery {
+            listMutations.addSubItem(any(), any(), any(), any(), any(), any(), any())
+        } throws IllegalStateException("Parent item is not active in this list")
+        coEvery { listMutations.addItem(1L, "One", null, 5_000L, "", false) } returns 1L
+        coEvery { listMutations.addItem(1L, "Two", null, 6_000L, "", false) } returns 2L
+        coEvery { listMutations.addItem(1L, "Three", null, 7_000L, "", false) } returns 3L
+        val viewModel = openList(1L)
+        val created = mutableListOf<Long>()
+
+        listOf("One" to 5_000L, "Two" to 6_000L, "Three" to 7_000L).forEach { (text, at) ->
+            viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = text, notificationTime = at) {
+                created += it
+            }
+        }
+
+        assertEquals(listOf(1L, 2L, 3L), created)
+        coVerify(exactly = 1) { listMutations.addItem(1L, "One", null, 5_000L, "", false) }
+        coVerify(exactly = 1) { listMutations.addItem(1L, "Two", null, 6_000L, "", false) }
+        coVerify(exactly = 1) { listMutations.addItem(1L, "Three", null, 7_000L, "", false) }
+        verify(exactly = 3) { scheduler.schedule(any(), any(), any(), any(), any()) }
     }
 
     @Test

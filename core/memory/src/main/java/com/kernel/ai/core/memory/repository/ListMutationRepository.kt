@@ -622,6 +622,9 @@ class ListMutationRepository @Inject constructor(
         requireContentMutationAllowed(requireList(listId).collectionId)
         val active = listItemDao.getAllByListUnordered(listId).filter { it.lifecycle == ListLifecycle.ACTIVE.name }
         val byRowId = active.associateBy { it.id }
+        require(visibleRows.filter { it.reparent }.all {
+            it.rowId in byRowId && (it.parentRowId == null || it.parentRowId in byRowId)
+        }) { "The moved row or its new parent is no longer active" }
         val effectiveTopLevelItemIds = deriveHierarchy(active).topLevelItemIds.toSet()
         val reparentedRowIds = visibleRows.filter { it.reparent }.map { it.rowId }.toSet()
 
