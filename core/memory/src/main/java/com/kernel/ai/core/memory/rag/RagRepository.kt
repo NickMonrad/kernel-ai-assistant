@@ -478,11 +478,15 @@ class RagRepository @Inject constructor(
             if (rawResults.isEmpty()) return@runCatching emptyList()
             val distanceMap = matches.associate { it.rowId to it.distance }
 
-            val entities = if (conversationId != null) {
+            val hits = if (conversationId != null) {
                 embeddingDao.getByRowIdsForConversation(rawResults, conversationId)
             } else {
                 embeddingDao.getByRowIds(rawResults)
             }
+            // Jandal's reply to a forgotten message is not marked itself, but it can repeat the fact (#2939).
+            val hidden = hits.map { it.conversationId }.distinct().flatMap { forgottenExchangeIds(it) }.toSet()
+            val entities = hits
+                .filter { it.messageId !in hidden }
                 .sortedBy { rawResults.indexOf(it.rowId) }
                 .take(topK)
 

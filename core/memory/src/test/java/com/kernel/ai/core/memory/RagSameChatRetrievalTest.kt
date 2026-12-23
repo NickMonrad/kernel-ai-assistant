@@ -21,6 +21,7 @@ import io.mockk.junit5.MockKExtension
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -216,6 +217,23 @@ class RagSameChatRetrievalTest {
         val result = rag.getRelevantContext("where do I live", conversationId = "this-chat", maxTokens = 1000)
 
         assertFalse(result.contains("Otahuhu"), "the reply of a forgotten exchange came back:\n$result")
+    }
+
+    @Test
+    fun `a search over all chats leaves out the reply to a forgotten message (#2939)`() = runTest {
+        coEvery { embeddingDao.getByRowIds(any()) } answers {
+            val rowIds = firstArg<List<Long>>().toSet()
+            entities.filter { it.rowId in rowIds }
+        }
+        seed("a-user", "chat-a", "My sister lives in Nelson.", angle = 0.1, forgetState = "forgotten")
+        seed("a-reply", "chat-a", "I see you have a sister in Nelson. Do you visit often?", angle = 0.2, role = "assistant")
+        seed("b-user", "chat-b", "The bus to town leaves at nine.", angle = 0.4)
+
+        // The reply is the nearest hit, so with one result it must not use up the place of the next one.
+        for (topK in listOf(5, 1)) {
+            val found = rag.searchMessages("where does my sister live", topK = topK).map { it.content }
+            assertEquals(listOf("The bus to town leaves at nine."), found, "topK $topK")
+        }
     }
 
     @Test
