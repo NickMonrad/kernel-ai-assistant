@@ -89,6 +89,16 @@ If unsure, test it alone and say why in the PR body. Emergency requests are neve
    - A check that can't run yet (the owner must agree, or a voice session is due) holds only its own PR, not the batch.
 7. **Keep the list.** Rows that found a fault go into the scripted set that runs on every batch.
 
+### Stacked PRs
+
+- **Avoid the stack.** Branch from `origin/dev` unless the change really needs code from an open PR. Keep stacks to two or three PRs, and say in the PR body what it is stacked on.
+- **A stack stays together.** A PR goes into a batch only with every PR below it, or after those are merged. Merge the heads bottom first.
+- **The riskiest PR decides.** If one PR in a stack is really risky, test that PR and the ones below it first, by themselves. The ones above it join a later batch.
+- **When one fails,** take out that PR and everything above it. The PRs below it can stay.
+- **Room versions** follow the merge order. If a PR with a migration drops out, renumber the later ones before the next app is built. Never install a lower database version over a higher one on a test phone.
+- **Before the batch PR merges,** set the base of every stacked PR in it to `dev` (`gh pr edit N --base dev`). GitHub marks a PR as merged only when its commits reach its own base branch. Delete the branches only after that, because deleting a base branch closes the PRs on it.
+- The merge commit keeps the original commits, so the PRs above don't get the false conflicts that a squash causes.
+
 Don't wait for a full batch. When the phones are free, test what is ready.
 
 ---
