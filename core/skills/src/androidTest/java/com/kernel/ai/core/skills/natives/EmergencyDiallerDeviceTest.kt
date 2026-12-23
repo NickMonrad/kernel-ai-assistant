@@ -53,4 +53,11 @@ class EmergencyDiallerDeviceTest {
         assertEquals("I couldn't open the phone app. Ring 111 yourself.", (result as SkillResult.Failure).error)
         assertTrue(context.started.isEmpty())
     }
+
+    /** #3064: the country names that the time zone fallback relies on. Reads a table, opens nothing. */
+    @Test
+    fun timeZonesNameTheirCountry() {
+        val regions = mapOf("Pacific/Auckland" to "NZ", "Australia/Sydney" to "AU", "America/New_York" to "US", "UTC" to "001")
+        for ((zone, region) in regions) assertEquals(zone, region, android.icu.util.TimeZone.getRegion(zone))
+    }
 }
