@@ -3,6 +3,8 @@ package com.kernel.ai.core.memory.repository
 import android.util.Log
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileExtractionUseCase
 import com.kernel.ai.core.memory.profile.UserProfileParser
 import com.kernel.ai.core.memory.profile.UserProfileYaml
@@ -71,18 +73,25 @@ class UserProfileRepository @Inject constructor(
      */
     suspend fun save(text: String) {
         val trimmed = text.take(maxLength)
+        val removalsAtStart = ProfileRemovals.count()
         val parsed = extractionUseCase.extract(trimmed)
             ?: UserProfileParser.parse(trimmed).also { fallback ->
                 Log.d("KernelAI", "Profile regex fallback:\n${fallback.toYaml()}")
             }
-        val json = if (parsed.isEmpty()) null else parsed.toJson()
-        dao.upsert(
-            UserProfileEntity(
-                profileText = trimmed,
-                updatedAt = System.currentTimeMillis(),
-                structuredJson = json,
+        do {
+            // A forget may have run during the extraction: what it removed is not written back (#3009).
+            val removals = ProfileRemovals.count()
+            val removed = ProfileRemovals.since(removalsAtStart)
+            val kept = if (removed.isEmpty()) trimmed else ProfileText.without(trimmed, removed)
+            val structure = if (kept == trimmed) parsed else UserProfileParser.parse(kept)
+            dao.upsert(
+                UserProfileEntity(
+                    profileText = kept,
+                    updatedAt = System.currentTimeMillis(),
+                    structuredJson = if (structure.isEmpty()) null else structure.toJson(),
+                )
             )
-        )
+        } while (ProfileRemovals.count() != removals)
     }
 
     /**

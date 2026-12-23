@@ -13,6 +13,8 @@ import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.entity.MemorySourceEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
@@ -501,11 +503,13 @@ class MemoryRepositoryImpl @Inject constructor(
         coreIds: List<String>,
         episodicIds: List<String>,
         messageIds: List<String>,
+        profile: ForgetProfileEdit?,
     ) = withContext<Unit>(NonCancellable) {
         indexMigration.ensureCurrent()
         val messageRows = mutableListOf<Long>()
         val ids = messageIds.distinct()
         val deleted = db.withTransaction {
+            if (profile != null) removeFromProfile(profile)
             val rows = deleteWithReplaced(coreIds, episodicIds)
             if (ids.isNotEmpty()) {
                 messageRows += messageEmbeddingDao.getRowIdsForMessages(ids)
@@ -517,6 +521,7 @@ class MemoryRepositoryImpl @Inject constructor(
             // Counted even when nothing was marked: a memory deleted alone also stops an in-flight distillation (#2939).
             forgetEpochCounter.incrementAndGet()
             ForgetState.forgetRan()
+            if (profile != null) ProfileRemovals.add(profile.sentences)
             rows
         }
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
@@ -526,6 +531,15 @@ class MemoryRepositoryImpl @Inject constructor(
         }
         if (ids.isNotEmpty()) ForgetState.changed()
         Log.i(TAG, "Forgot ${deleted.core.size} core and ${deleted.episodic.size} episodic memories, ${ids.size} messages")
+    }
+
+    /** In the forget's transaction, so it throws before anything else is written (#3009). */
+    private suspend fun removeFromProfile(edit: ForgetProfileEdit) {
+        val dao = db.userProfileDao()
+        val stored = dao.get()?.takeIf { it.profileText == edit.expectedText } ?: throw ForgetProfileChangedException()
+        val structure = stored.structuredJson?.takeIf { edit.newText.isNotBlank() }?.let(UserProfileYaml::fromJson)
+            ?.let(edit.structure)?.takeUnless { it.isEmpty() }
+        dao.upsert(stored.copy(profileText = edit.newText, updatedAt = System.currentTimeMillis(), structuredJson = structure?.toJson()))
     }
 
     // Delete vec entries for pruned rows to prevent orphan accumulation. Core memories are not pruned (#2940).

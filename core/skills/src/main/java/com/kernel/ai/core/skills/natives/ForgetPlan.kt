@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
+import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 
 /**
  * What is stored, read once for one forget turn (#2954). [messages] leaves out the request, whose id is
@@ -16,6 +17,8 @@ data class ForgetStore(
     val dates: List<ForgetDate> = emptyList(),
     /** Every row of the important dates list, for a request about a birthday or anniversary. */
     val savedDates: List<ForgetDate> = emptyList(),
+    /** The user profile as the user wrote it (#3009). */
+    val profile: String = "",
 )
 
 /**
@@ -38,14 +41,21 @@ class ForgetUserName(fullName: String?) {
 /** A chat summary a forget deletes. [saysMore]: it says more than what is being forgotten, so it is quoted in full. */
 data class ForgetSummary(val row: ForgetMemoryCandidate, val saysMore: Boolean)
 
-/** Exactly what one answer deletes ([memories], [summaries], [dates]) and marks as forgotten ([messages]). */
+/** A sentence of the user profile that says just the fact (#3009). The id is made from the text, so an edited one is a new one. */
+data class ForgetProfileSentence(val text: String) {
+    val id: String get() = "profile-" + Integer.toHexString(text.hashCode())
+}
+
+/** Exactly what one answer deletes ([memories], [summaries], [dates], [profile]) and marks as forgotten ([messages]). */
 data class ForgetDeletion(
     val memories: List<ForgetMemoryCandidate>,
     val messages: List<ForgetMessageCandidate>,
     val summaries: List<ForgetSummary>,
     val dates: List<ForgetDate> = emptyList(),
+    val profile: List<ForgetProfileSentence> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty() && dates.isEmpty()
+    val isEmpty: Boolean
+        get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty() && dates.isEmpty() && profile.isEmpty()
 
     /** The ids of what says more than the fact. A question about one choice quotes all of these. */
     val sayingMore: Set<String>
@@ -54,7 +64,8 @@ data class ForgetDeletion(
     /** Every id with the text it had. */
     val texts: Map<String, String> by lazy(LazyThreadSafetyMode.NONE) {
         memories.associate { it.id to it.text } + messages.associate { it.id to it.text } +
-            summaries.associate { it.row.id to it.row.text } + dates.associate { it.id to it.text }
+            summaries.associate { it.row.id to it.row.text } + dates.associate { it.id to it.text } +
+            profile.associate { it.id to it.text }
     }
 }
 
@@ -93,6 +104,8 @@ data class ForgetPlan(
     val daysOfItem: Map<String, Set<String>> = emptyMap(),
     /** The request can mean more than one of [days]. */
     val mustPickDay: Boolean = false,
+    /** The user profile. [deletion] says which of its sentences go. */
+    val profile: String = "",
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
@@ -106,7 +119,7 @@ data class ForgetPlan(
         if (aboutDate) !mustPickDay else memories.size <= 1 || ForgetMemoryMatcher.nearDuplicates(memories)
     }
 
-    val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty() && dates.isEmpty()
+    val isEmpty: Boolean by lazy(LazyThreadSafetyMode.NONE) { deletion(null).isEmpty }
 
     /** What goes when the user picks the memories with the ids [picked], or everything when it is null. */
     fun deletion(picked: Set<String>?): ForgetDeletion {
@@ -125,6 +138,10 @@ data class ForgetPlan(
             summaries = summaries.filter { goes(it.id, summaryOwners) }.map { row ->
                 ForgetSummary(row, ForgetSummaryMatcher.saysMore(facts, textOf(row.text), name.stems, ForgetText.HE_OR_SHE))
             },
+            // A picked memory or day takes only what its own memories say, never the request, which can mean another one.
+            profile = ForgetProfileMatcher.sentencesSaying(
+                profile, taken.map { it.text } + listOf(query).filter { picked == null || (all && !aboutDate) }, name,
+            ).map(::ForgetProfileSentence),
         )
     }
 
@@ -132,18 +149,26 @@ data class ForgetPlan(
     private fun factsFor(taken: List<ForgetMemoryCandidate>): List<String> =
         taken.map { it.text } + listOf(query).filter { statesFact || taken.isEmpty() } + dates.map { it.text }
 
-    /** True when the user's profile still states what [deletion] forgot. The profile is never changed. */
-    fun profileStates(profile: String, deletion: ForgetDeletion): Boolean {
+    /** Takes the profile sentences of [deletion] out, or null when there are none (#3009). */
+    fun profileEdit(deletion: ForgetDeletion): ForgetProfileEdit? =
+        deletion.profile.map { it.text }.takeIf { it.isNotEmpty() }?.let { ForgetProfileMatcher.edit(profile, it, name) }
+
+    /** True when the user's profile still states what [deletion] forgets, after its own sentences are gone. */
+    fun profileStillStates(deletion: ForgetDeletion): Boolean {
+        val profile = profileEdit(deletion)?.newText ?: profile
         if (profile.isBlank()) return false
         val facts = factsFor(deletion.memories).map(::textOf)
-        return ForgetMemoryMatcher.clauses(profile).map(::textOf).any { clause ->
+        return (ForgetMemoryMatcher.clauses(profile) + ForgetProfileMatcher.sharedSubjectClauses(profile)).map(::textOf).any { clause ->
             facts.any { clause.statesAsProfile(it, name.stems) }
         }
     }
 }
 
 /** What a yes would take now that the last question did not mention. */
-data class ForgetChanges(val newMemories: Int = 0, val newSummaries: Int = 0, val newMessages: Int = 0, val edited: Int = 0, val newDates: Int = 0) {
+data class ForgetChanges(
+    val newMemories: Int = 0, val newSummaries: Int = 0, val newMessages: Int = 0, val edited: Int = 0, val newDates: Int = 0,
+    val newProfile: Int = 0,
+) {
     companion object {
         val NONE = ForgetChanges()
 
@@ -152,6 +177,7 @@ data class ForgetChanges(val newMemories: Int = 0, val newSummaries: Int = 0, va
             newSummaries = now.summaries.count { it.row.id !in shown.texts },
             newMessages = now.messages.count { it.id !in shown.texts },
             newDates = now.dates.count { it.id !in shown.texts },
+            newProfile = now.profile.count { it.id !in shown.texts },
             edited = now.texts.count { (id, text) -> id in shown.texts && shown.texts[id] != text },
         )
     }
@@ -242,6 +268,7 @@ object ForgetPlanner {
             },
             changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in listed },
             dates = stored.dates,
+            profile = stored.profile,
         )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
 
@@ -307,6 +334,7 @@ object ForgetPlanner {
             days = days.map { ForgetMemoryCandidate(id = dayId(it), text = it.label, isCore = false) },
             daysOfItem = daysOfItem,
             mustPickDay = request.isAmbiguous(days),
+            profile = stored.profile,
         )
     }
 

@@ -596,6 +596,12 @@ object ForgetMemoryReplies {
     /** "Forget everything about me", "wipe your memory" (#3040). */
     const val EVERYTHING = "I can't clear everything from here. You can see and delete what I remember in Settings, under Memory."
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
+
+    /** Added when the profile says it in a sentence that says more, or that is not surely about the same thing (#2954, #3009). */
+    const val IN_PROFILE = " Your profile still mentions it. You can change it in Settings, under User Profile."
+
+    /** The profile was edited while the yes ran, and everything was left as it was (#3009). */
+    const val PROFILE_CHANGED = "Your profile changed just now, so I haven't forgotten anything yet. Please ask me again."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
     /** Everything the question was about went away on another screen before the yes (#2954). */
@@ -617,7 +623,14 @@ object ForgetMemoryReplies {
         // At most five are listed. The rest stay, and the user is told (#2954).
         val more = ask.plan.unlisted.let { if (it == 0 || ask.picked != null) "" else " There ${if (it == 1) "is" else "are"} $it more." }
         if (ask.mustChoose && ask.plan.aboutDate) return lead + whichDay(ask)
-        if (matches.isEmpty() && d.dates.isEmpty()) return lead + withoutMemory(d.messages, d.summaries)
+        val profileNote = if (d.profile.isEmpty()) "" else " It also removes ${quoted(d.profile)} from your profile."
+        if (matches.isEmpty() && d.dates.isEmpty()) {
+            if (d.messages.isEmpty() && d.summaries.isEmpty() && d.profile.isNotEmpty()) {
+                val them = if (d.profile.size == 1) "it" else "them"
+                return "${lead}I found no saved memory about that, but your profile says ${quoted(d.profile)}. Shall I remove $them from your profile? Say yes."
+            }
+            return lead + withoutMemory(d.messages, d.summaries) + profileNote
+        }
         if (ask.mustChoose) {
             return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.deletion(setOf(it.id)) }}$more " +
                 "Which one should I forget? Say the number, or say all of them." +
@@ -625,7 +638,7 @@ object ForgetMemoryReplies {
         }
         val notes = summaryNote(d.summaries) + if (d.messages.isEmpty()) "" else {
             " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages)}."
-        }
+        } + profileNote
         if (matches.isEmpty()) {
             val them = if (d.dates.size == 1) "it" else "them"
             return "${lead}I found ${savedDates(d.dates)}. Shall I forget $them? Say yes to delete $them.$notes"
@@ -647,6 +660,7 @@ object ForgetMemoryReplies {
                 "the saved date".takeIf { d.dates.isNotEmpty() },
                 chatMessages(d.messages.size).takeIf { d.messages.isNotEmpty() },
                 chatSummaries(d.summaries.size).takeIf { d.summaries.isNotEmpty() },
+                inProfile(d),
             )
             "${i + 1}. \"${day.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
         }
@@ -656,6 +670,11 @@ object ForgetMemoryReplies {
     /** "the saved date Mum's birthday, 3 June" (#2958). */
     private fun savedDates(dates: List<ForgetDate>): String =
         "the saved ${if (dates.size == 1) "date" else "dates"} " + listed(dates.map { it.text })
+
+    /** "I have a dog called Biscuit", always in full (#3009). */
+    private fun quoted(profile: List<ForgetProfileSentence>): String = listed(profile.map { "\"${it.text.trimEnd('.', '!')}\"" })
+
+    private fun inProfile(d: ForgetDeletion): String? = if (d.profile.isEmpty()) null else "your profile: ${quoted(d.profile)}"
 
     /** No saved memory: only chat messages, chat summaries or both. */
     private fun withoutMemory(messages: List<ForgetMessageCandidate>, summaries: List<ForgetSummary>): String {
@@ -681,6 +700,7 @@ object ForgetMemoryReplies {
             if (c.newSummaries > 0) add("${c.newSummaries} new ${if (c.newSummaries == 1) "chat summary" else "chat summaries"}")
             if (c.newMessages > 0) add("${c.newMessages} new ${if (c.newMessages == 1) "chat message" else "chat messages"}")
             if (c.newDates > 0) add("${c.newDates} new saved ${if (c.newDates == 1) "date" else "dates"}")
+            if (c.newProfile > 0) add("${c.newProfile} new ${if (c.newProfile == 1) "sentence" else "sentences"} in your profile")
             if (c.edited > 0) add("${c.edited} that changed")
         }
         return if (parts.isEmpty()) "" else "Since I asked, I found ${listed(parts)}. "
@@ -718,20 +738,25 @@ object ForgetMemoryReplies {
         matches: List<ForgetMemoryCandidate>,
         goingWith: (ForgetMemoryCandidate) -> ForgetDeletion? = { null },
     ): String = matches.withIndex().joinToString(" ") { (i, memory) ->
-        val messages = goingWith(memory)?.messages.orEmpty()
-        val summaries = goingWith(memory)?.summaries.orEmpty()
+        val going = goingWith(memory)
+        val messages = going?.messages.orEmpty()
+        val summaries = going?.summaries.orEmpty()
         val parts = listOfNotNull(
             messages.takeIf { it.isNotEmpty() }?.let { m -> "${chatMessages(m.size)}${like(m.size)}\"${(m.firstOrNull { it.saysMore } ?: m[0]).quote}\"" },
             summaries.takeIf { it.isNotEmpty() }?.let { s ->
                 chatSummaries(s.size) + if (messages.isNotEmpty()) "" else "${like(s.size)}\"${ForgetMessageMatcher.shorten((s.firstOrNull { it.saysMore } ?: s[0]).row.text)}\""
             },
+            going?.let(::inProfile),
         )
         "${i + 1}. \"${memory.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
     }
 
     private fun like(count: Int): String = if (count == 1) ": " else " like "
 
-    /** The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. */
+    /**
+     * The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. It says
+     * "Forgotten" only when the profile no longer has it and no delete failed (#3009).
+     */
     fun forgotten(
         matches: List<ForgetMemoryCandidate>,
         markedCount: Int = 0,
@@ -741,8 +766,11 @@ object ForgetMemoryReplies {
         changed: Int = 0,
         dates: List<ForgetDate> = emptyList(),
         datesFailed: Boolean = false,
+        profileRemoved: List<ForgetProfileSentence> = emptyList(),
     ): String {
-        val profilePart = if (profileStillMentions) " Your profile still mentions it. You can change it in Settings, under User Profile." else ""
+        val profilePart = (if (profileRemoved.isEmpty()) "" else " I also removed ${quoted(profileRemoved)} from your profile.") +
+            if (profileStillMentions) IN_PROFILE else ""
+        val isAllGone = !profileStillMentions && !datesFailed
         val gone = dates.takeUnless { datesFailed }.orEmpty()
         val tail = (if (datesFailed) " I couldn't delete ${savedDates(dates)}. You can remove it under Important dates in Settings." else "") +
             profilePart +
@@ -754,16 +782,17 @@ object ForgetMemoryReplies {
         val msgs = if (markedCount == 0) "" else "the ${chatMessages(markedCount).removePrefix("1 ")}"
         if (matches.isEmpty() && gone.isEmpty()) {
             return when {
-                summaryCount == 0 && markedCount == 0 -> "That didn't work.$tail"
+                summaryCount == 0 && markedCount == 0 ->
+                    if (profileRemoved.isEmpty()) "That didn't work.$tail" else "Okay,${tail.replaceFirst(" I also removed", " I removed")}"
                 summaryCount == 0 -> "Okay, I stopped using $msgs $stopped$tail"
                 markedCount == 0 -> "Okay, I deleted ${chatSummaries(summaryCount)}.$tail"
                 else -> "Okay, I deleted ${chatSummaries(summaryCount)} and stopped using $msgs $stopped$tail"
             }.replace("  ", " ")
         }
         val head = when {
-            matches.isEmpty() -> "Forgotten: ${savedDates(gone)}."
-            matches.size == 1 -> "Forgotten: \"${matches[0].text}\"."
-            else -> "Forgotten ${matches.size} memories."
+            matches.isEmpty() -> "${if (isAllGone) "Forgotten:" else "I deleted"} ${savedDates(gone)}."
+            matches.size == 1 -> "${if (isAllGone) "Forgotten:" else "I deleted the memory"} \"${matches[0].text}\"."
+            else -> "${if (isAllGone) "Forgotten" else "I deleted"} ${matches.size} memories."
         } + if (matches.isEmpty() || gone.isEmpty()) "" else " I also deleted ${savedDates(gone)}."
         val summaryPart = if (summaryCount == 0) "" else " I also deleted ${chatSummaries(summaryCount)}."
         val msgPart = if (markedCount == 0) "" else " I also stopped using $msgs $stopped"

@@ -3,6 +3,8 @@ package com.kernel.ai.core.memory.repository
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.profile.ProfileText
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import kotlinx.coroutines.flow.Flow
 
 interface MemoryRepository {
@@ -123,9 +125,32 @@ interface MemoryRepository {
      * Forgets the given core and episodic memories, with every memory they replaced and their source links, removes every
      * other memory's link to [messageIds], and marks [messageIds] as forgotten, in one Room transaction, so a
      * crash cannot leave a memory deleted while its message stays searchable (#2939). Vectors go after the commit.
+     *
+     * [profile] takes sentences out of the user profile in the same transaction (#3009): either all of it goes or none.
+     * @throws ForgetProfileChangedException with nothing changed, when the profile is no longer the text that was matched.
      */
-    suspend fun forgetMemoriesAndMessages(coreIds: List<String>, episodicIds: List<String>, messageIds: List<String>)
+    suspend fun forgetMemoriesAndMessages(
+        coreIds: List<String>,
+        episodicIds: List<String>,
+        messageIds: List<String>,
+        profile: ForgetProfileEdit? = null,
+    )
 }
+
+/**
+ * Takes [sentences] out of the user profile (#3009). [expectedText] is the profile they were found in. [structure] takes the
+ * same facts out of the parsed profile, which is what the system prompt uses. No model runs.
+ */
+class ForgetProfileEdit(
+    val expectedText: String,
+    val sentences: List<String>,
+    val structure: (UserProfileYaml) -> UserProfileYaml,
+) {
+    val newText: String = ProfileText.without(expectedText, sentences)
+}
+
+/** The profile was edited between the matching and the forget, so nothing was forgotten (#3009). */
+class ForgetProfileChangedException : IllegalStateException("The user profile changed during a forget")
 
 /** A chat message the forget intent can match, with the text it states (#2939). */
 data class ForgetMessageSource(

@@ -454,7 +454,7 @@ Current deterministic slot-fill coverage in this sprint is:
 | `make_call` | `contact` |
 | `save_memory` | `content` |
 | `forget_memory` | `query` (chat only; finds matching memories, chat summaries and messages, and a saved date with that label, and asks; deletes nothing) |
-| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes what the question showed after a yes) |
+| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes what the question showed after a yes, in one transaction. That includes a user profile sentence that says only the forgotten fact; the question quotes it) |
 | `create_list` | `list_name` |
 
 `add_to_list` has no implicit default shopping-list fallback in this slot contract.
