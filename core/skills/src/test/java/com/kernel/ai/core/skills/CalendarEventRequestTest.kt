@@ -170,6 +170,12 @@ class CalendarEventRequestTest {
         two("i've got a dentist thing on tuesday", null, "it's at three", false),
         two("what's on tomorrow", "Want me to put that in your diary?", "maybe later", false),
         two("i've got a dentist thing", "When does your week start? Do you like mondays?", "mondays", false),
+        two("book the vet", "What time would you like?", "later in the day about 4", true),
+        two("book the vet", "What time would you like?", "later", false),
+        two("book the vet", "When would you like it?", "tuesday afternoon", true),
+        two("book the vet", "When should I put it in?", "monday at 9", true),
+        two("book the vet", "What time?", "later thanks", false),
+        two("book the vet", "What time?", "later in the day about 4", true),
         two("what's on tomorrow", "Do you want me to schedule a reminder for it?", "no", false),
         two("what's the weather like", "Anything else?", "tuesday at 3", false),
     )

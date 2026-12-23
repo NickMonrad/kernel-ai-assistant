@@ -346,6 +346,31 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals("Sorry, could you tell me more about your shifts?", savedContents.last())
     }
 
+    @Test
+    fun `issue3053 a refused create after an alarm ran does not regenerate, so the alarm is set once`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val message = "set an alarm for 7 and I start a late shift on Mondays at the warehouse."
+        routeAsFallThrough(message)
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = emptyList(),
+            chain = {
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""")
+            },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(message)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // The blank reply after the refused create is not retried: a second generation could set the alarm again.
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments["intent_name"] == "set_alarm" }) }
+        coVerify(exactly = 0) { skill.execute(match { it.arguments["intent_name"] == "create_calendar_event" }) }
+    }
+
     private fun setupRunIntent(result: SkillResult = SkillResult.DirectReply("Alarm set")) {
         val skill = mockk<Skill>()
         every { skill.name } returns "run_intent"

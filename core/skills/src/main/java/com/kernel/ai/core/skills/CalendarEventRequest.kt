@@ -39,7 +39,7 @@ object CalendarEventRequest {
         val text = normalize(userText ?: return false)
         if (text.isBlank()) return false
         if (createRequestTurn(text)) return true
-        if (NEGATION.containsMatchIn(text) || DECLINE.containsMatchIn(text)) return false
+        if (NEGATION.containsMatchIn(text) || DECLINE.containsMatchIn(text) || LATER_ALONE.containsMatchIn(text)) return false
         if (previousUserText != null && createRequestTurn(normalize(previousUserText))) return true
         return calendarOfferReply(previousAssistantReply)
     }
@@ -104,9 +104,11 @@ object CalendarEventRequest {
             """isn't|isnt|wasn't|wasnt|aren't|not|no|nope|nah|no need)\b""",
     )
     // A reply that turns the offer down or puts it off: "maybe later", "not now", "another time".
+    // A bare "later" is a decline only as the whole reply (LATER_ALONE), so "later in the day about 4" is an answer.
     private val DECLINE = Regex(
-        """\b(?:maybe later|maybe not|not now|another time|later|not sure|perhaps not|rather not|leave it|skip it)\b""",
+        """\b(?:maybe later|maybe not|not now|another time|not sure|perhaps not|rather not|leave it|skip it)\b""",
     )
+    private val LATER_ALONE = Regex("""^later(?:[ ,.!]+(?:thanks|thank you))?[ ,.!]*$""")
     // Jandal asked or offered something: a question, or an offer phrase.
     private val OFFER = Regex(
         """\?|\b(?:want me to|shall i|should i|would you like|do you want|i can (?:add|put|pop|book|schedule|save))\b""",
@@ -115,7 +117,7 @@ object CalendarEventRequest {
     private val ASSISTANT_TOPIC = Regex(
         """\b(?:calendar|diary|appointments?|events?|meetings?|schedule|scheduled|booking|bookings|reminder)\b|""" +
             """\bwhen is (?:it|that|this|the)\b|\bwhen's (?:it|that|this)\b|\bwhat day\b|\bwhich day\b|""" +
-            """\bwhat date\b|\bwhat time (?:is|does|will)\b""",
+            """\bwhat date\b|\bwhat time\b|\bwhen would\b|\bwhen should\b""",
     )
     // A sentence that says a change was made: "I've added", "I booked", "it has been scheduled".
     private val CLAIMED_CHANGE = Regex(

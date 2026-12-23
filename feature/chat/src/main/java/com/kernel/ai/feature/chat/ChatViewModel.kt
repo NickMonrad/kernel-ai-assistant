@@ -5512,7 +5512,9 @@ class ChatViewModel @Inject constructor(
                                 // rebuilt size before the retry is sent.
                                 // A tool already ran in this turn: a retry could run it again, so show the fallback (#2419).
                                 if (!blankResponseRetryAttempted &&
-                                    (!kernelAIToolSet.wasToolCalled() || kernelAIToolSet.calendarCreateRefusedThisTurn())
+                                    (!kernelAIToolSet.wasToolCalled() ||
+                                        // #3053: after a refused create, a retry runs only when no action ran this turn (never repeat it).
+                                        (kernelAIToolSet.calendarCreateRefusedThisTurn() && !kernelAIToolSet.actionRanInTurn()))
                                 ) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
