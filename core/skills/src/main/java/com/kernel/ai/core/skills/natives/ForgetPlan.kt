@@ -128,10 +128,6 @@ data class ForgetPlan(
         )
     }
 
-    /** How many messages and summaries go when only [memory] is picked. */
-    fun countsFor(memory: ForgetMemoryCandidate): Pair<Int, Int> =
-        messages.count { memory.id in messageOwners[it.id].orEmpty() } to summaries.count { memory.id in summaryOwners[it.id].orEmpty() }
-
     /** The texts being forgotten: the memories, and the request itself when it states a fact. */
     private fun factsFor(taken: List<ForgetMemoryCandidate>): List<String> =
         taken.map { it.text } + listOf(query).filter { statesFact || taken.isEmpty() } + dates.map { it.text }
@@ -249,13 +245,17 @@ object ForgetPlanner {
         )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
 
-        val found = ForgetMessageMatcher.matchingMessages(asked, stored.messages, name.stems)
         val facts = memories.map { ForgetText(name.shorten(it.text)) }
+        val found = ForgetMessageMatcher.matchingMessages(asked, stored.messages, name.stems, facts.map { it.text })
         val messageOwners = found.associate { m ->
             fun likeness(i: Int) = m.sentenceTokens.maxOfOrNull { ForgetText.similarity(it - name.stems, facts[i].content - name.stems) } ?: 0.0
             val stated = owners(memories) { i -> likeness(i).takeIf { ForgetMessageMatcher.statingFact(listOf(m), facts[i].text).isNotEmpty() } }
             // It states the request but too little of any memory, as a short message does next to a long one.
-            m.id to stated.ifEmpty { if (empty.statesFact) owners(memories, ::likeness) else stated }
+            m.id to stated.ifEmpty {
+                // A reply that says it in other words, or only uses the name, still belongs to a memory it states (#3050).
+                owners(memories) { i -> likeness(i).takeIf { i in m.statedMemories } }
+                    .ifEmpty { if (empty.statesFact) owners(memories, ::likeness) else stated }
+            }
         }
         // A request that states a fact takes every message it found; otherwise only those that state a memory.
         val messages = found.filter { memories.isEmpty() || messageOwners.getValue(it.id).isNotEmpty() }
@@ -281,15 +281,21 @@ object ForgetPlanner {
         val days = request.narrowed(daysOf(found.values.flatten())).take(ForgetMemoryMatcher.MAX_MATCHES)
         val dayIds = days.map(::dayId)
         // A text with no date of its own belongs to every day of its owner, so it goes only when all of those go.
-        val daysOfItem = found.mapValues { (_, mentions) ->
+        val sentences = HashMap<String, String>()
+        val reworded = stored.messages.filter { it.id !in found }.associate { m ->
+            m.id to days.indices.filter { i ->
+                request.sentenceAbout(days[i], m, userName, stored.name::shorten)?.also { sentences.putIfAbsent(m.id, it) } != null
+            }.map { dayIds[it] }.toSet()
+        }
+        val daysOfItem = (found.mapValues { (_, mentions) ->
             mentions.flatMap { m -> days.indices.filter { isOneDay(days[it], m) }.map { dayIds[it] } }.toSet()
-        }.filterValues { it.isNotEmpty() }
+        } + reworded).filterValues { it.isNotEmpty() }
         val all = stored.core.filter { it.id in daysOfItem }
         val memories = all.take(ForgetMemoryMatcher.MAX_MATCHES)
         return ForgetPlan(
             query = query,
             memories = memories,
-            messages = stored.messages.filter { it.id in daysOfItem }.map { m -> ForgetMessageMatcher.candidate(m, found.getValue(m.id).first().sentence) },
+            messages = stored.messages.filter { it.id in daysOfItem }.map { m -> ForgetMessageMatcher.candidate(m, sentences[m.id] ?: found.getValue(m.id).first().sentence) },
             summaries = stored.summaries.filter { it.id in daysOfItem },
             name = stored.name,
             requestMessageId = stored.requestMessageId,

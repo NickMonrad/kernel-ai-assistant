@@ -510,3 +510,19 @@ Get rid of quiet mode	model
 Clear the air	model
 Forget the diet, I want chips	model
 Forget about dinner, let's order in	model
+Forget my birthday eh	forget_memory	my birthday
+Forget my birthday mate	forget_memory	my birthday
+Forget my birthday now	forget_memory	my birthday
+Forget my birthday now mate	forget_memory	my birthday
+Forget my wife's birthday mate	forget_memory	my wife's birthday
+Forget my shoe size eh	forget_memory	my shoe size
+Forget Mum's birthday mate	forget_memory	Mum's birthday
+Forget my best mate	forget_memory	my best mate
+Delete what I told you about my job	forget_memory	my job
+Get rid of everything about my ex	forget_memory	my ex
+Delete everything about Hana	forget_memory	Hana
+Forget Dad and Mum's anniversary	forget_memory	Dad and Mum's anniversary
+Delete everything about the meeting	model
+Forget Auckland, what about Hamilton	model
+Forget Netflix, what's on Neon	model
+forget my budget, how much is a trip to Fiji	framed

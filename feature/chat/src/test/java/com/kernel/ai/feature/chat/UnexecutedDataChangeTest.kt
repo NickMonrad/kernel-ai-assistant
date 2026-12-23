@@ -460,6 +460,22 @@ internal class UnexecutedDataChangeTest {
         assertEquals("Done!", shown("Done!", "yes please", previous = "Shall I tell you a joke?"))
     }
 
+    @ParameterizedTest(name = "a yes to \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Do you want me to forget your address?", "Would you like me to delete that memory of your address?", "Sure. Shall I forget it?",
+            "I can delete what I know about your address. Should I go ahead and delete it?",
+        ],
+    )
+    fun `a yes to Jandal's own offer to forget is a request`(offer: String) {
+        assertEquals(FORGET_LINE, shown("Done, I've forgotten it.", "yes", previous = offer, before = "I moved house"))
+    }
+
+    @Test
+    fun `an offer to delete an alarm is not an offer to forget`() {
+        assertEquals(ForgetWording.Asked.NO, forgetAsked("yes", "Do you want me to delete the 7am alarm?", "What alarms do I have"))
+    }
+
     @ParameterizedTest(name = "an offer that only says forget: \"{0}\"")
     @ValueSource(strings = ["Want me to set a reminder so you don't forget?", "Shall I write it down so you don't forget it?", "Did you forget something?"])
     fun `Jandal's own words do not open the check`(offer: String) {
@@ -484,6 +500,11 @@ internal class UnexecutedDataChangeTest {
         "Please delete that I'm diabetic, 'Done, I have deleted that from my records.'",
         "Take my address out of your memory, I have removed your address.",
         "Reset your memory, My memory has been reset.",
+        "Delete what I told you about my job, 'Sorted, I''ve deleted it.'",
+        "Get rid of everything about my ex, All gone!",
+        "Forget my birthday and tell me a joke, 'I''ve deleted it. Why did the kiwi cross the road?'",
+        "'Forget my budget, how much is a trip to Fiji', Got it.",
+        "'Forget everything, tell me about the moa', I've forgotten everything I know. The moa was a big bird.",
         "Lose my address, I've removed your address from my memory.",
         "You can forget my old address now, Forgotten.",
         "Forget which school my kids go to, That information has been removed.",
@@ -498,6 +519,9 @@ internal class UnexecutedDataChangeTest {
         "'Forget my car, tell me about the moa', 'They were all gone by 1445. The forests were cleared too.'",
         "'Forget the meeting, what happened to the huia?', 'The huia is gone. It was last seen in 1907.'",
         "Forget what I said, No worries.",
+        "Forget my birthday and tell me about the moa, 'The moa is gone. It was last seen about 1445.'",
+        "Forget my old car and find me a new one, 'That is gone from the market now, so look at a hybrid.'",
+        "'Forget Auckland, what about Hamilton', Done. Hamilton is 18 degrees and fine.",
         "Delete the paragraph about memory, I've deleted the paragraph.",
         "Delete the last sentence, Done.",
         "Clear the table from the document, It's gone.",

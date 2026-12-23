@@ -59,7 +59,7 @@ class ForgetWordingRouteTest {
     @ValueSource(
         strings = [
             "Forget my birthday and set a timer for 5 minutes", "Set a timer for 5 minutes and forget Bubbles", "Forget Bubbles and forget Rex",
-            "What's the weather and forget Bubbles", "Forget I'm vegan, add cheese to my list",
+            "Forget my birthday and text Hana I'm late", "Forget my birthday and call Hana", "Forget I'm vegan, add cheese to my list",
         ],
     )
     fun `a forget joined to another command is told apart`(message: String) = assertTrue(isJoined(message), message)
@@ -67,6 +67,8 @@ class ForgetWordingRouteTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
+            "Forget Auckland, what about Hamilton", "Forget Netflix, what's on Neon", "forget my budget, how much is a trip to Fiji",
+            "forget everything, tell me about the moa", "Forget everything and set a timer for 5 minutes", "What's the weather and forget Bubbles",
             "Forget all that, tell me about the moa", "Forget that, tell me about the moa", "Forget the meeting and set a timer", "Forget it, play some music",
             "Set a timer and don't forget the bread", "Forget Kiri and Tama's anniversary", "Set a timer for 5 minutes",
         ],
@@ -75,7 +77,7 @@ class ForgetWordingRouteTest {
 
     /** As the chat asks it: only when the router lets the message fall through. */
     private fun isJoined(message: String): Boolean =
-        (router.route(message) as? RouteResult.FallThrough)?.let { ForgetWording.isJoined(message, it.frame == FallThroughFrame.UnsafeClauses) } == true
+        (router.route(message) as? RouteResult.FallThrough)?.let { ForgetWording.isJoined(message, it.frame == FallThroughFrame.UnsafeClauses, router::isDeviceCommand) } == true
 
     @Test
     fun `long input does not stall the patterns`() {

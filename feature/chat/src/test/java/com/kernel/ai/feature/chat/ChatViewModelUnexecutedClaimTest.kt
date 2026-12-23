@@ -112,7 +112,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     @Test
     fun `a forget joined to another command gets the fixed line, and the model is not asked`() = runTest(dispatcher) {
         modelReplies("Got it.")
-        val viewModel = createViewModel(routerThatFallsThrough())
+        val viewModel = createViewModel(QuickIntentRouter())
         advanceUntilIdle()
 
         viewModel.onInputChanged("Forget my birthday and set a timer for 5 minutes")

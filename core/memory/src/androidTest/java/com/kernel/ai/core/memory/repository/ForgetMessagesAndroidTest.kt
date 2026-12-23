@@ -121,6 +121,42 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
+    fun aReplySavedAfterAForgetThatRanDuringItsTurnIsMarkedAndNeverIndexed() = runBlocking {
+        val atTurnStart = conversations.forgetCount()
+        val fact = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf(fact))
+        val late = conversations.addMessage("chat", "assistant", "Biscuit would love a run on the beach.")
+
+        assertEquals(true, conversations.markIfForgotSince(late, atTurnStart))
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = late, conversationId = "chat")))
+        assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
+
+        // A turn that starts after the forget keeps its reply, also when a forget command was marked meanwhile.
+        val next = conversations.forgetCount()
+        val reply = conversations.addMessage("chat", "assistant", "It will be sunny at noon.")
+        conversations.markForgetCommand(listOf(fact))
+        assertEquals(false, conversations.markIfForgotSince(reply, next))
+        assertEquals(listOf(reply), database.messageDao().getAllForEmbedding().map { it.id })
+    }
+
+    @Test
+    fun aReplySavedAfterTheForgetReadTheMessagesIsMarkedAndNeverIndexed() = runBlocking {
+        val fact = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val atTurnStart = conversations.forgetCount()
+        val late = ForgetState.whileForgetting {
+            val read = memory.messagesForForgetMatching(excludeMessageId = null).map { it.id }
+            val saved = conversations.addMessage("chat", "assistant", "Biscuit would love a run on the beach.")
+            assertEquals(true, conversations.markIfForgotSince(saved, atTurnStart))
+            memory.forgetMemoriesAndMessages(emptyList(), emptyList(), read)
+            assertEquals(listOf(fact), read)
+            saved
+        }
+
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = late, conversationId = "chat")))
+        assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
+    }
+
+    @Test
     fun indexingAnUnmarkedMessageWritesItsRow() = runBlocking {
         val id = conversations.addMessage("chat", "assistant", "Noted, you have a dog.")
 

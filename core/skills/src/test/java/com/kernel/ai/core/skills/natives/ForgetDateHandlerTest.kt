@@ -323,4 +323,88 @@ class ForgetDateHandlerTest {
         assertFalse(pending.isAwaitingConfirmation())
         nothingDeleted()
     }
+
+    // ── Second blind review of PR #3107, and Jandal's replies (#3050) ──
+
+    @Test
+    fun `an anniversary is the same in any order`() {
+        listOf("Dad and Mum's anniversary", "my dad and mum's anniversary", "Mum and Dad's anniversary", "dad's and mum's anniversary").forEach {
+            memories("Nick's mum and dad's anniversary is 3 June", "Nick's dad's anniversary is 9 August")
+            saved(Triple("Mum and Dad's anniversary", 3, 6))
+            val question = forget(it)
+            assertTrue(question.contains("3 June") && question.contains("the saved date Mum and Dad's anniversary") && !question.contains("9 August"), "$it: $question")
+        }
+    }
+
+    private fun chat(vararg texts: Pair<String, String>) {
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns
+            texts.mapIndexed { i, (role, t) -> ForgetMessageSource(id = "m$i", conversationId = "chat", role = role, content = t) }
+    }
+
+    @Test
+    fun `Jandal's replies about a relative's birthday are marked too, in other words as well`() {
+        memories("Nick's mum's birthday is 3 June")
+        chat(
+            "user" to "My mum's birthday is 3 June",
+            "assistant" to "Got it. Your mum's birthday is on June 3rd.",
+            "assistant" to "Your mum turns 60 on 3 June, so book a table early.",
+            "assistant" to "A cake for your mum on 3 June sounds lovely.",
+            "user" to "Mum turns 60 on 3 June",
+            // Not about her day.
+            "assistant" to "A cake for your dad on 3 June sounds lovely.",
+            "assistant" to "Sam's mum turns 60 on 3 June.",
+            "assistant" to "3 June is a public holiday.",
+            "assistant" to "Your mum might like a book.",
+            "assistant" to "Your mum's flight is on 9 August.",
+            "assistant" to "How do I bake a cake for mum on 3 June?",
+        )
+        val question = forget("my mum's birthday")
+        assertTrue(question.contains("5 chat messages"), question)
+        yes()
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m1", "m2", "m3", "m4")) }
+    }
+
+    @Test
+    fun `a reply about one of two people with one name goes only with that one`() {
+        memories("Dave Smith's birthday is 3 June", "Dave Jones's birthday is 9 August")
+        chat(
+            "assistant" to "Dave Smith turns 40 on 3 June.",
+            "assistant" to "A card for Dave Jones on 9 August is a nice idea.",
+            "assistant" to "A present for Dave on 3 June is a nice idea.",
+            "assistant" to "Sarah Smith turns 40 on 3 June.",
+        )
+        val question = forget("Dave's birthday")
+        assertTrue(question.contains("1. \"Dave Smith's birthday, 3 June\" (1 memory, 2 chat messages)"), question)
+        assertTrue(question.contains("2. \"Dave Jones's birthday, 9 August\" (1 memory, 1 chat message)"), question)
+        yes(ForgetMemoryPending.PARAM_CHOICE to "1")
+        yes()
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m2")) }
+    }
+
+    @Test
+    fun `a reply about two Daves on different days goes with its own date`() {
+        memories("Dave's birthday is 3 June", "Dave's birthday is 9 August")
+        chat("assistant" to "Dave turns 40 on 9 August.", "assistant" to "A present for Dave on 3 June is a nice idea.")
+        forget("Dave's birthday")
+        // The reply says more than the date, so it is quoted before it goes (#2954).
+        val quoted = yes(ForgetMemoryPending.PARAM_CHOICE to "2")
+        assertTrue(quoted.contains("Dave turns 40 on 9 August"), quoted)
+        nothingDeleted()
+        yes()
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m0")) }
+    }
+
+    @Test
+    fun `the user's own birthday finds the replies that give it, not a relative's`() {
+        memories("Nick's birthday is 5 May")
+        chat(
+            "user" to "I turn 40 on 5 May",
+            "assistant" to "Your birthday is on May 5th.",
+            "assistant" to "Your mum turns 60 on 5 May.",
+            "assistant" to "5 May looks sunny.",
+        )
+        forget("my birthday")
+        yes()
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m1")) }
+    }
 }

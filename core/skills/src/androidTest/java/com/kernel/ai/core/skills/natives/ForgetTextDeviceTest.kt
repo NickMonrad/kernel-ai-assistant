@@ -66,6 +66,26 @@ class ForgetTextDeviceTest {
     }
 
     @Test
+    fun theReplyPatternsRunOnTheDevice() {
+        val wren = setOf("wren")
+        listOf("I’m named Wren", "I am now called Wren", "Everyone calls me Wren", "call me Wren").forEach { assertTrue(it, ForgetText(it).isAboutMyName(emptySet())) }
+        listOf("Wren is my name", "Okay, I’ll call you Wren").forEach { assertTrue(it, ForgetText(it).givesUserName(wren, wren)) }
+        assertTrue(ForgetText("Got it, you’re Wren").introduces(wren, byUser = false))
+        assertTrue(ForgetText("Kia ora! How’s Mārama today?").usesName(setOf("mārama")))
+        assertFalse(ForgetText("A Kiwi classic for the weekend").usesName(setOf("kiwi")))
+        val fact = ForgetText("I'm allergic to peanuts")
+        assertTrue(ForgetText("Also, given that you have a peanut allergy, we’ll keep it safe").says(fact, byUser = false, userName = emptySet(), covered = false))
+        assertFalse(ForgetText("If you’re allergic to peanuts, use sunflower seeds").says(fact, byUser = false, userName = emptySet(), covered = true))
+        // Plain statements, and the search for the first letters that comes before the split into words.
+        val home = ForgetText("I live in Ōkārito")
+        assertTrue(ForgetText("We’ve lived in Ōkārito for six years").says(home, byUser = true, userName = emptySet(), covered = false))
+        assertFalse(ForgetText("House prices in Ōkārito went up").says(home, byUser = false, userName = emptySet(), covered = false))
+        val beginnings = home.bare.flatMap { ForgetText.beginnings(it) }
+        assertTrue(ForgetText.mayHave("Back home in ŌKĀRITO", beginnings))
+        assertFalse(ForgetText.mayHave("It’s raining", beginnings))
+    }
+
+    @Test
     fun aSurnameIsLeftOutOnlyAfterTheFirstName() {
         assertEquals("Mārama's bird", ForgetUserName("Mārama Bird").shorten("Mārama Bird's bird"))
         assertEquals("my bird", ForgetUserName("Mārama Bird").shorten("my bird"))

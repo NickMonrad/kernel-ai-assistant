@@ -48,6 +48,10 @@ object ForgetWording {
     /** "delete that I'm vegan": a statement about the user is a memory. */
     private val THAT_I = re("^that\\s+(?:i|i${AP}?m|i${AP}ve|we|my|our)\\s")
 
+    /** "delete what I told you about my job", "get rid of everything about my ex". */
+    private val TOLD_ABOUT = re("^(?:what|whatever|everything|anything|all)\\s+(?:that\\s+)?(?:i|we)(?:${AP}ve)?\\s+(?:(?:just|ever|already)\\s+)?(?:told\\s+you|said|mentioned)\\b")
+    private val ALL_ABOUT = re("^(?:everything|anything|all)\\s+about\\s+\\S")
+
     /** "the memory that X", "your memory of X", "any memories about X". */
     private val MEMORY_OF = re("^(?:(?:the|your|my|any|all|that)\\s++){0,3}memor(?:y|ies)\\s++(?:that|about|of|on)\\s++")
 
@@ -87,7 +91,21 @@ object ForgetWording {
     /** "how old I am" is "I am old". */
     private val HOW_I_AM = re("^(\\S+)\\s+i(?:${AP}m|\\s+am)$")
     private val THAT = re("^that\\s++")
-    private val TAIL = re("(?:\\s+for\\s+me|\\s+now)$")
+
+    /** [text] without the sign-offs, "now" and "for me" that end a request: "my birthday now mate" is "my birthday". */
+    internal fun withoutTail(text: String): String {
+        var current = text
+        repeat(MAX_TAILS) {
+            // "My best mate" is a person.
+            if (A_MATE.containsMatchIn(current)) return current
+            current = RouterLeads.stripTrailingSignOffs(current).trimEnd { it.isWhitespace() || it in ".!?," }.replaceFirst(TAIL, "")
+        }
+        return current
+    }
+
+    private const val MAX_TAILS = 3
+    private val A_MATE = re("\\b(?:best|old|good|new|close)\\s+mate$")
+    private val TAIL = re("(?<!\\s)\\s+(?:for\\s+me|now)$")
 
     /** "the accident I told you about", "the address I gave you". */
     private val TOLD_TAIL = re("\\s+(?:that\\s+)?(?:i|we)(?:${AP}ve)?\\s+(?:told|gave|mentioned|shared|sent)\\b[^.!?]*$")
@@ -152,15 +170,16 @@ object ForgetWording {
         (HEAD.matchEntire(said) ?: WANT_FORGOTTEN.matchEntire(said))?.let { return it.groupValues[1] }
         val match = DELETE_HEAD.matchEntire(said) ?: return null
         val rest = match.groupValues[2]
-        val isMemory = FROM_MEMORY.containsMatchIn(rest) || MEMORY_OF.containsMatchIn(rest) || KNOWN.containsMatchIn(rest) || ALL_ABOUT_ME.matches(rest) || THAT_I.containsMatchIn(rest) ||
+        val isObject = NOT_A_MEMORY.containsMatchIn(rest)
+        val isMemory = (!isObject && (TOLD_ABOUT.containsMatchIn(rest) || ALL_ABOUT.containsMatchIn(rest))) || FROM_MEMORY.containsMatchIn(rest) || MEMORY_OF.containsMatchIn(rest) || KNOWN.containsMatchIn(rest) || ALL_ABOUT_ME.matches(rest) || THAT_I.containsMatchIn(rest) ||
             // "Remove Mum's birthday" is the dates list; "wipe" and "erase" have no other route.
-            (match.groupValues[1].lowercase() in setOf("wipe", "erase") && DATE.containsMatchIn(rest) && !NOT_A_MEMORY.containsMatchIn(rest))
+            (match.groupValues[1].lowercase() in setOf("wipe", "erase") && DATE.containsMatchIn(rest) && !isObject)
         return rest.takeIf { isMemory }
     }
 
     /** What [text] asks to forget, with its leads and sign-offs already removed ([RouterLeads]); null when it names no fact. */
     fun read(text: String): Request? {
-        val said = afterForget(RouterLeads.stripTrailingSignOffs(text)) ?: return null
+        val said = afterForget(RouterLeads.stripTrailingSignOffs(text))?.let(::withoutTail) ?: return null
         if (ALL_ABOUT_ME.matches(said) || EVERYTHING_BARE.matches(said)) return Request(EVERYTHING, Kind.EVERYTHING, explicit = true)
         var rest = said.replaceFirst(FROM_MEMORY, "")
         var explicit = rest != said
@@ -215,7 +234,7 @@ object ForgetWording {
     }
 
     /** How a user message asks to forget, for the check on the model's reply (#3040). */
-    enum class Asked { NO, IN_PASSING, OUTRIGHT }
+    enum class Asked { NO, IN_PASSING, BESIDE, OUTRIGHT }
 
     /** "it" on its own is "never mind", and "to" is a task. */
     private const val NOT_NEVER_MIND = "(?!(?:(?:about\\s+)?it|to|me\\s+not)\\b)"
@@ -236,12 +255,12 @@ object ForgetWording {
 
     /** More talk after the request: "forget my car, tell me about the moa". Then a bare "got it" or "it's gone" may be about that. */
     private val MORE_TALK = Regex("[.!?;,]\\s+\\S+\\s+\\S")
-    private val ASKS = re("^(?:what|how|when|where|who|why|which)(?:${AP}s|${AP}re)?\\s")
     private val CLAUSE_END = re("[.!?;,]\\s+|\\s+(?:and|then|but|also)\\s+")
 
     /**
      * [Asked.OUTRIGHT]: the whole message asks to forget something about the user. [Asked.IN_PASSING]: it holds such a
-     * request beside other talk, or may only mean "never mind" ("forget the meeting").
+     * request beside other talk, or may only mean "never mind" ("forget the meeting"). [Asked.BESIDE]: a clear request to
+     * forget, and a second request that the reply also answers ("forget my birthday and tell me a joke").
      */
     fun asked(message: String): Asked {
         val lead = RouterLeads.strip(message)
@@ -249,26 +268,46 @@ object ForgetWording {
         val isRequest = WANT_FORGOTTEN.containsMatchIn(text) || STOP_REMEMBERING.containsMatchIn(text)
         val isPolite = lead.politeQuestion || afterForget(text) != null
         if (message.trim().endsWith("?") && !isPolite) return Asked.NO
-        if (!isRequest && !ANYWHERE.containsMatchIn(text) && !DELETE_KNOWN.containsMatchIn(text)) return Asked.NO
+        if (!isRequest && !(DELETE_HEAD.containsMatchIn(text) && afterForget(text) != null) && !ANYWHERE.containsMatchIn(text) && !DELETE_KNOWN.containsMatchIn(text)) return Asked.NO
         val rest = afterForget(text) ?: return Asked.IN_PASSING
         // "I want to forget my ex": their own forgetting.
         if (message.trim().removeSuffix(lead.text).trim().endsWith(" to", ignoreCase = true)) return Asked.IN_PASSING
+        val (forgets, others) = parts(message)
+        if (others.any { RouterClauses.hasHead(it) || ASKS.containsMatchIn(it) }) {
+            return if (forgets.any { part -> read(part)?.let { it.kind != Kind.NAME } == true }) Asked.BESIDE else Asked.IN_PASSING
+        }
         if (read(text) != null || isRequest) return Asked.OUTRIGHT
         val isTalk = ABOUT_THE_TALK.containsMatchIn(rest.replaceFirst(TALK_LEAD, ""))
         return if (!isTalk && !NOT_A_MEMORY.containsMatchIn(rest) && !MORE_TALK.containsMatchIn(rest) && ABOUT_THE_USER.containsMatchIn(rest)) Asked.OUTRIGHT
         else Asked.IN_PASSING
     }
 
+    private val ASKS = re("^(?:what|how|when|where|who|why|which)(?:${AP}s|${AP}re)?\\s")
+
+    /** The parts of [message] that ask to forget, and the others. */
+    private fun parts(message: String): Pair<List<String>, List<String>> =
+        RouterLeads.stripTrailingSignOffs(RouterLeads.strip(message).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }
+            .filter { it.isNotBlank() }.partition { afterForget(it) != null }
+
+    /** Jandal offers to forget something: "Do you want me to forget your address?". Not "a reminder so you don't forget". */
+    private val OFFER = re(
+        "\\b(?:(?:want|like)\\s+me\\s+to|(?:shall|should|can|could|may)\\s+i|i\\s+(?:can|could))\\s+(?:(?:also|just|now|please|go\\s+ahead\\s+and)\\s+){0,2}" +
+            "(?:forget|delete|erase|wipe)\\b[^?]{0,120}\\?",
+    )
+
+    private val MEMORY_WORD = re("\\b(?:memor(?:y|ies)|facts?|things?|stuff)\\b")
+
+    /** True when [reply] asks whether to forget or delete something that Jandal knows, not an alarm or a list item. */
+    fun offersToForget(reply: String): Boolean = OFFER.findAll(reply).any { !NOT_A_MEMORY.containsMatchIn(it.value.replace(MEMORY_WORD, "")) }
+
     /**
-     * True when [message] joins a request to forget with another command, so neither runs (#3040). A bare name counts only
-     * with a capital or when the router has already refused the joined request ([isRefused]): "forget dinner, what's the
-     * weather" is talk.
+     * True when [message] joins a request to forget with another command, so neither runs (#3040). [isCommand] says whether
+     * a part is something Jandal would do on the phone ("set a timer"); a question or more talk goes to the model. A bare
+     * name counts only with a capital or when the router has already refused the joined request ([isRefused]).
      */
-    fun isJoined(message: String, isRefused: Boolean): Boolean {
-        val parts = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(message).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }
-        val (forgets, others) = parts.partition { afterForget(it) != null }
-        val requests = forgets.mapNotNull { read(it) }
-        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } &&
-            (others.any { RouterClauses.hasHead(it) || ASKS.containsMatchIn(it) } || requests.size > 1)
+    fun isJoined(message: String, isRefused: Boolean, isCommand: (String) -> Boolean): Boolean {
+        val (forgets, others) = parts(message)
+        val requests = forgets.mapNotNull { read(it) }.filter { it.kind != Kind.EVERYTHING }
+        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any(isCommand))
     }
 }

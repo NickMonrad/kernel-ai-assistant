@@ -6449,7 +6449,7 @@ class QuickIntentRouter(
 
     /** The memory query of a possessive forget ("my test pet"), or null when [phrase] names no possession (#2838). */
     private fun possessiveForgetQuery(phrase: String): String? {
-        val query = phrase.trim().replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
+        val query = ForgetWording.withoutTail(phrase.trim()).replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
         return query.takeIf { FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) }
     }
 
@@ -6490,6 +6490,16 @@ class QuickIntentRouter(
 
     /** A command after a full stop, which [FORGET_AND_COMMAND_RE] does not read. */
     private val FORGET_THEN_COMMAND_RE = Regex("""[.!?]\s+(?:please\s+)?(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [clause] is a command that this router runs on the phone: a timer, a call, a text, a list item. Not a question. */
+    fun isDeviceCommand(clause: String): Boolean {
+        if (!RouterClauses.hasHead(clause)) return false
+        return when (val result = route(clause)) {
+            is RouteResult.RegexMatch -> !result.intent.intentName.startsWith("get_") && result.intent.intentName !in setOf("forget_memory", "save_memory")
+            is RouteResult.NeedsSlot -> true
+            else -> false
+        }
+    }
 
     /** Two requests to forget in one: "forget Bubbles and forget Rex". */
     private val AND_FORGET_RE = Regex("""(?:\b(?:and|then|also)|[,;.!?])\s+(?:please\s+)?forget\s+\S""", RegexOption.IGNORE_CASE)

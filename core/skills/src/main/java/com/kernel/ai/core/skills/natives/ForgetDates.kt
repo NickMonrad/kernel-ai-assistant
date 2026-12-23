@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import java.text.Normalizer
 
 /** A row of the important dates list that a forget deletes (#2958). [day] is the date as shown to the user. */
@@ -15,7 +16,7 @@ data class ForgetDate(val rowId: Long, val label: String, val day: String, val m
  * compare words, and "birthday" is one word that everyone's birthday shares, so this one compares whose day it is, by the
  * whole owner: "Dave Smith" is not "Sarah Smith", and "Sam's mum" is not "Sam".
  *
- * Known limits, not found: "I turn 40 on 5 May", a pronoun ("hers is in June"), "Kate's is in July", and one person of two
+ * Known limits, not found: a pronoun ("hers is in June"), "Kate's is in July", and one person of two
  * who share a birthday ("Sam and Kate's birthday" for "Sam's birthday").
  */
 internal class ForgetDateRequest private constructor(private val asked: List<Mention>) {
@@ -38,7 +39,7 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
      * mum" are both one link, "mum". [loose]: the first link may start with a word that is not a name ("celebrating dave").
      */
     data class Owner(val links: List<List<String>>, val shown: String = "your", val loose: Boolean = false) {
-        fun isSame(other: Owner) = links == other.links
+        fun isSame(other: Owner) = links.map(::people) == other.links.map(::people)
 
         /** True when a request for this owner can mean [other]: "Dave" can be "Dave Smith", "my sister" can be "my sister Kate". */
         fun canMean(other: Owner): Boolean {
@@ -46,7 +47,7 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
             return links.indices.all { i ->
                 val mine = links[i]
                 val theirs = other.links[i]
-                mine == theirs || mine in shortForms(theirs) || namesOf(mine).let { it.isNotEmpty() && it.size < mine.size && it == theirs } ||
+                mine == theirs || people(mine) == people(theirs) || mine in shortForms(theirs) || namesOf(mine).let { it.isNotEmpty() && it.size < mine.size && it == theirs } ||
                     (i == 0 && other.loose && theirs.size > mine.size && theirs.takeLast(mine.size) == mine)
             }
         }
@@ -75,6 +76,53 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
                 found.copy(owner = owner, sentence = sentence)
             }
         }
+
+    /**
+     * The sentence of a chat message that speaks of [day] in other words (#3050): "a cake for your mum on 3 June". It has the
+     * date, or the kind of day, and it names the same person; what else it must say is decided by the matcher that finds
+     * other replies. Read only when [mentionsIn] finds nothing.
+     */
+    fun sentenceAbout(day: Mention, message: ForgetMessageSource, userName: Set<String>, shorten: (String) -> String): String? {
+        val byUser = message.role == "user"
+        val voice = if (byUser) Voice.USER else Voice.JANDAL
+        // "Dave Smith's birthday is 3 June", and "Dave's …" when that was asked: a reply may use either.
+        val facts = (listOf(day.owner) + asked.filter { it.wants(day) }.map { it.owner }).map { owner ->
+            val whose = if (owner.links.isEmpty()) "my" else owner.shown.replaceFirst(LEADING_THE, "").let { if (it.contains('\'') || it.endsWith("s")) it else "$it's" }
+            "$whose ${if (day.isBirthday) "birthday" else "anniversary"}" + (day.date?.let { " is ${dateText(it)}" } ?: "")
+        }.distinct()
+        return ForgetMemoryMatcher.sentenceParts(message.content).firstOrNull { sentence ->
+            val said = plain(shorten(sentence))
+            val kinds = KIND.findAll(said).toList()
+            val date = dateIn(said)
+            val isAboutDay = if (kinds.isEmpty()) date != null && day.date != null else kinds.any { it.groupValues[1].isNotEmpty() == day.isBirthday }
+            isAboutDay && day.isSameDate(date) && !QUESTION.containsMatchIn(said) && isNamed(day, said, voice, userName, hasDate = date != null) &&
+                // One sentence at a time: a word that many messages share still counts here.
+                ForgetMessageMatcher.matchingMessages(facts[0], listOf(message.copy(content = withPlainDate(said))), userName, facts.drop(1)).isNotEmpty()
+        }
+    }
+
+    /**
+     * True when [said] names the owner of [day], and nobody else's day: "your mum", not "Sam's mum" or "Sarah Smith". With
+     * the date of [day] the name that was asked for is enough: "Dave" for "Dave Smith".
+     */
+    private fun isNamed(day: Mention, said: String, voice: Voice, userName: Set<String>, hasDate: Boolean): Boolean {
+        val owner = day.owner
+        fun isOwner(other: Owner) = other.links.isNotEmpty() &&
+            (owner.isSame(other) || owner.canMean(other) || (hasDate && day.date != null && other.canMean(owner) && asked.any { it.owner.canMean(other) }))
+        val days = KIND.findAll(said).map { owner(words(said.substring(0, it.range.first)), voice, userName).owner }
+        if (days.any { it != null && !owner.isSame(it) && !owner.canMean(it) && !it.canMean(owner) }) return false
+        val words = words(said)
+        if (owner.links.isEmpty()) {
+            return words.any { it.lowercase() in (if (voice == Voice.JANDAL) YOU else I) || stem(it) in userName } && words.none { stem(it) in RELATIONS }
+        }
+        return words.indices.any { i ->
+            // "Dave Smith" is read whole, not as "Dave".
+            val next = words.getOrNull(i + 1)
+            val goesOn = next != null && words[i].first().isUpperCase() && next.first().isUpperCase() && !words[i].endsWith("'s") && dateIn("1 $next") == null
+            !goesOn && !words[i].first().isDigit() && next?.lowercase() !in AND &&
+                owner(words.take(i + 1), voice, userName).owner?.let(::isOwner) == true
+        }
+    }
 
     /** The day a row of the dates list gives, when this request can mean it. */
     fun mentionIn(date: ForgetDate, userName: Set<String>): Mention? =
@@ -111,7 +159,9 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
         private val MONTH_NAMES = listOf(
             "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
         )
-        private val BORN = Regex("(?:\\s+(?:was|were|is|am))?\\s+born\\s+(?:on\\s+|in\\s+)?(?=(?:the\\s+)?\\d{1,2}(?!\\d)|$MONTH\\b)", RegexOption.IGNORE_CASE)
+
+        /** "was born on 5 May", "turns 40 on 5 May", "will be 40 on 5 May". */
+        private val BORN = Regex("(?:\\s+(?:was|were|is|am|are|will\\s+be))?\\s+(?:born|turn(?:s|ed|ing)?\\s+\\d{1,3}|(?<=\\bbe\\s)\\d{1,3})\\s+(?:on\\s+|in\\s+)?(?=(?:the\\s+)?\\d{1,2}(?!\\d)|$MONTH\\b)", RegexOption.IGNORE_CASE)
         private val IN_LAW = Regex("\\s+in\\s+law\\b", RegexOption.IGNORE_CASE)
         private val WORD = Regex("[\\p{L}\\p{N}'-]+|&")
         private val DAY_WORD = Regex("^(?:wedding|next|actual|real|big|own|\\d+(?:st|nd|rd|th)?)$")
@@ -127,6 +177,9 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
         private val AND_MORE = Regex("\\band\\s+(?!(?:he|she|they|it|i|we|that|on|in|the\\s+year)\\b)", RegexOption.IGNORE_CASE)
 
         private val AND = setOf("and", "&")
+        private val YOU = setOf("you", "your", "you're", "you'll")
+        private val I = setOf("i", "my", "i'm", "i'll")
+        private val LEADING_THE = Regex("^the\\s+", RegexOption.IGNORE_CASE)
         private val MINE = setOf("my", "our")
         private val PRONOUNS = setOf("their", "his", "her")
         private val USER = setOf("user", "speaker")
@@ -206,6 +259,9 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
             return SAME_RELATION[stem] ?: stem
         }
 
+        /** The people in [link], in any order: "Mum and Dad" is "Dad and Mum". */
+        private fun people(link: List<String>): Set<String> = link.joinToString(" ").split(" and ").toSet()
+
         private fun namesOf(link: List<String>) = link.dropWhile { it in RELATIONS || it in QUALIFIERS || it.endsWith("-in-law") }
 
         /** The shorter ways to say [link]: "Kate" and "sister" for "older sister Kate", "Dave" for "Dave Smith". Not for two people. */
@@ -229,6 +285,13 @@ internal class ForgetDateRequest private constructor(private val asked: List<Men
             DAY_MONTH.find(text)?.let { return number(it.groupValues[2], it.groupValues[1]) }
             MONTH_DAY.find(text)?.let { return number(it.groupValues[1], it.groupValues[2]) }
             return IN_MONTH.find(text)?.let { number(it.groupValues[1], "0") }
+        }
+
+        /** "June 3rd" as "3 June", so that the word matcher compares the same words. */
+        private fun withPlainDate(text: String): String {
+            val date = dateIn(text) ?: return text
+            if (date % MONTH_UNIT == 0) return text
+            return text.replace(if (DAY_MONTH.containsMatchIn(text)) DAY_MONTH else MONTH_DAY, dateText(date))
         }
 
         private fun number(month: String, day: String) = (MONTHS.indexOf(month.lowercase()) + 1) * MONTH_UNIT + day.toInt()

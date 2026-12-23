@@ -1046,14 +1046,15 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
 )
 
 /**
- * How a turn asks to forget something about the user (#3040). Only the user's own words count: this message, or the one
- * before it when this one is only a yes. A yes to Jandal's own fixed forget line is a request too, and so is any answer to
- * "Whose is it?".
+ * How a turn asks to forget something about the user (#3040): the user's own words, or a yes. A yes repeats the message
+ * before it. It is also a request when Jandal's last message offered to forget something ([ForgetWording.offersToForget]) or
+ * was the fixed forget line. So is any answer to "Whose is it?".
  */
 internal fun forgetAsked(userText: String, previousAssistantReply: String?, previousUserText: String? = null): ForgetWording.Asked {
     if (previousAssistantReply == ForgetMemoryReplies.WHOSE_DAY && !ForgetMemoryReplies.isNegation(userText)) return ForgetWording.Asked.OUTRIGHT
     if (!AFFIRMATIVE_REPLY.containsMatchIn(userText.lowercase().replace('\u2019', '\'').trim())) return ForgetWording.asked(userText)
-    return if (previousAssistantReply == UnexecutedDataChange.FORGET_REQUEST.honestReply) ForgetWording.Asked.OUTRIGHT
+    val isOffered = previousAssistantReply == UnexecutedDataChange.FORGET_REQUEST.honestReply || ForgetWording.offersToForget(previousAssistantReply.orEmpty())
+    return if (isOffered) ForgetWording.Asked.OUTRIGHT
     else ForgetWording.asked(previousUserText.orEmpty())
 }
 
@@ -1083,9 +1084,11 @@ private val FORGET_CLAIMS = listOf(
     Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:forget|disregard)\b"""),
 )
 
+/** The same beside a second request ([ForgetWording.Asked.BESIDE]): "I've deleted it. Here's a joke". "The moa is gone" is the answer. */
+private val BESIDE_FORGET_CLAIMS = FORGET_CLAIMS + Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b""")
+
 /** The same after a message that is only a request to forget ([ForgetWording.Asked.OUTRIGHT]), where "it" is that thing. */
-private val OUTRIGHT_FORGET_CLAIMS = FORGET_CLAIMS + listOf(
-    Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b"""),
+private val OUTRIGHT_FORGET_CLAIMS = BESIDE_FORGET_CLAIMS + listOf(
     Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:ignore|delete|remove|erase|wipe|clear|stop)\b"""),
     Regex("""\bi won't (?:mention|bring|use|remember|recall|refer|store|keep|hold|save|include)\b"""),
     Regex("""$CLAIM_LEAD(?:it|that|this|everything|(?:the|that|this|your|all) (?:[a-z']+ ){0,4}?[a-z']+) ?$HAS_BEEN(?:$GONE|gone)\b"""),
@@ -1111,8 +1114,12 @@ private fun claimsToForget(reply: String, asked: ForgetWording.Asked): Boolean {
     // Emphasis marks do not change what is said.
     val text = reply.lowercase().replace('’', '\'').replace(Regex("[*_`]"), "")
         .replace(Regex("""\bi(?: will|'ll) (?:not|never)\b"""), "i won't")
-    if (asked == ForgetWording.Asked.OUTRIGHT && BARE_AGREEMENT.matches(text.trim())) return true
-    val claims = if (asked == ForgetWording.Asked.OUTRIGHT) OUTRIGHT_FORGET_CLAIMS else FORGET_CLAIMS
+    if (asked != ForgetWording.Asked.IN_PASSING && BARE_AGREEMENT.matches(text.trim())) return true
+    val claims = when (asked) {
+        ForgetWording.Asked.OUTRIGHT -> OUTRIGHT_FORGET_CLAIMS
+        ForgetWording.Asked.BESIDE -> BESIDE_FORGET_CLAIMS
+        else -> FORGET_CLAIMS
+    }
     return text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() && !it.endsWith("?") }.any { sentence ->
         // Per clause: "I can't delete chats, but I have forgotten the allergy." still claims it.
         sentence.split(CLAUSE_BOUNDARY).map { it.trim() }.any { clause ->

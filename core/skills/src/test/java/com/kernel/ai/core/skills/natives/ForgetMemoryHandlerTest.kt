@@ -12,6 +12,7 @@ import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
@@ -123,7 +124,7 @@ class ForgetMemoryHandlerTest {
         twoOf("Nick likes tea", "Nick likes coffee")
         chatMessages("Nick likes tea.", "Nick likes coffee.")
         val asked = forget("Nick likes") as SkillResult.DirectReply
-        assertTrue(asked.content.contains("2. \"Nick likes coffee\" (1 chat message)."), asked.content)
+        assertTrue(asked.content.contains("2. \"Nick likes coffee\" (1 chat message: \"Nick likes coffee\")."), asked.content)
 
         val result = assertInstanceOf(
             SkillResult.DirectReply::class.java,
@@ -421,7 +422,7 @@ class ForgetMemoryHandlerTest {
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
-        assertEquals("Okay, I deleted 1 chat summary and stopped using 1 chat message that mentions it; it stays visible in the chat.", reply.content)
+        assertEquals("Okay, I deleted 1 chat summary and stopped using the chat message I found that mentions it; it stays visible in the chat.", reply.content)
         coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-fish"), listOf("m1")) }
     }
 
@@ -487,7 +488,7 @@ class ForgetMemoryHandlerTest {
             coEvery { profileRepository.get() } returns profile
             forget("my fish is called Bubbles")
             val other = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
-            assertTrue(other.content.startsWith("Okay, I stopped using 1 chat message"), other.content)
+            assertTrue(other.content.startsWith("Okay, I stopped using the chat message I found"), other.content)
             assertFalse(other.content.contains("profile"), other.content)
         }
     }
@@ -746,7 +747,7 @@ class ForgetMemoryHandlerTest {
     @Test
     fun h1_aPickedMemoryLeavesTheOtherOnesMessageAlone() {
         val store = Store(core = listOf(zoo, cake), messages = listOf("$zoo.", "$cake."))
-        assertHas(ask("Hemi's party"), "1. \"$zoo\" (1 chat message).", "2. \"$cake\" (1 chat message).")
+        assertHas(ask("Hemi's party"), "1. \"$zoo\" (1 chat message: \"$zoo\").", "2. \"$cake\" (1 chat message: \"$cake\").")
         answer("2")
         assertEquals(listOf(ids("c2", "", "m2")), store.calls)
     }
@@ -764,8 +765,8 @@ class ForgetMemoryHandlerTest {
         val store = Store(listOf(zoo, cake), listOf("$zoo.", "$cake."), listOf("b|$zoo.", "b|$cake."))
         assertHas(
             ask("Hemi's party"),
-            "1. \"$zoo\" (1 chat message, 1 chat summary).",
-            "2. \"$cake\" (1 chat message, 1 chat summary).",
+            "1. \"$zoo\" (1 chat message: \"$zoo\", 1 chat summary).",
+            "2. \"$cake\" (1 chat message: \"$cake\", 1 chat summary).",
         )
         answer("2")
         assertEquals(listOf(ids("c2", "e2", "m2")), store.calls)
@@ -896,7 +897,7 @@ class ForgetMemoryHandlerTest {
         )
         assertEquals(
             "Forgotten: \"Nick's fish is called Bubbles\". I also deleted 2 chat summaries. " +
-                "I also stopped using 1 chat message that mentions it; it stays visible in the chat.",
+                "I also stopped using the chat message I found that mentions it; it stays visible in the chat.",
             answer("yes"),
         )
     }
@@ -1247,6 +1248,36 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
+    fun aReplySavedBetweenTheReadAndTheForgetIsMarked() {
+        val store = Store(messages = listOf("My dog is called Biscuit."))
+        ask("my dog is called Biscuit")
+        val turnBegan = ForgetState.forgets()
+        // Saved after the messages were read and before the transaction, which is when the count goes up (#3050).
+        var isMarkedInTheGap: Boolean? = null
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) } answers {
+            store.messages["late"] = "How's Biscuit today?"
+            isMarkedInTheGap = ForgetState.forgotSince(turnBegan)
+        }
+
+        answer("yes")
+
+        assertEquals(true, isMarkedInTheGap)
+    }
+
+    @Test
+    fun aYesThatOnlyAsksAgainMarksNoReply() {
+        val store = Store(messages = listOf("My dog is called Biscuit."))
+        ask("my dog is called Biscuit")
+        val turnBegan = ForgetState.forgets()
+        store.messages["new"] = "My dog is called Biscuit, and he is brown."
+
+        assertHas(answer("yes"), "Since I asked, I found 1 new chat message.")
+
+        assertFalse(ForgetState.forgotSince(turnBegan))
+        assertEquals(0, store.calls.size)
+    }
+
+    @Test
     fun r2_theWordingOfAWhichOneQuestionAndTheOneAfterIt() {
         val store = Store(
             core = longPeanuts,
@@ -1255,7 +1286,7 @@ class ForgetMemoryHandlerTest {
         )
         val (one, two) = longPeanuts
         assertEquals(
-            "I found 2 memories about that: 1. \"$one\" (2 chat messages, 1 chat summary). 2. \"$two\". " +
+            "I found 2 memories about that: 1. \"$one\" (2 chat messages like \"Dave is allergic to peanuts\", 1 chat summary). 2. \"$two\". " +
                 "Which one should I forget? Say the number, or say all of them.",
             ask("I'm allergic to peanuts"),
         )
