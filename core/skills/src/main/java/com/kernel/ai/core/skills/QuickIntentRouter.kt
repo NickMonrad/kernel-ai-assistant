@@ -6127,7 +6127,8 @@ class QuickIntentRouter(
                     (clause.result as? RouteResult.RegexMatch)?.intent?.intentName.let { it == null || it in AppLaunchIntents.LEAVES_APP }
                 }
                 when {
-                    stopped -> EmergencyCall.commandAtStart(routed.clauses[at].text)
+                    // #3064: the part starts with the call but was read as something else ("call 111 and what's the weather").
+                    stopped || at >= 0 && routed.emergencyCall == null -> EmergencyCall.commandAtStart(routed.clauses[at].text)
                     at >= 0 -> return routed
                     else -> null
                 }
@@ -6136,13 +6137,24 @@ class QuickIntentRouter(
             // Words kept in a slot are dictated ("remind me tomorrow, call 111"), except in the contact of another call.
             intent != null && holdsCallWords(intent, input) -> EmergencyCall.commandAtStart(input)
             else -> EmergencyCall.commandIn(input, lost = intent != null)
-        } ?: EmergencyCall.requestAtEnd(input).takeIf { !holdsWords(routed, input) } ?: return routed
+        } ?: EmergencyCall.requestAtEnd(input).takeIf { !holdsWords(routed, input) }
+            ?: EmergencyCall.requestInPart(input).takeIf { !dictates(routed, input) } ?: return routed
         return RouteResult.RegexMatch(MatchedIntent(intentName = "make_call", params = mapOf("contact" to target), source = "regex"))
     }
 
     private fun holdsCallWords(intent: MatchedIntent, input: String): Boolean = intent.intentName != "make_call" &&
         // "My dad is unconscious call 111" reads as a fact to save, but nobody asked to save it.
         !(intent.intentName == "save_memory" && OWN_FACT_RE.containsMatchIn(input)) && intent.params.values.any { CALL_WORD_RE.containsMatchIn(it) }
+
+    /** #3064: true when [routed] keeps the call words in a message, a note or an item, or waits for a condition. */
+    private fun dictates(routed: RouteResult, input: String): Boolean {
+        val frame = (routed as? RouteResult.FallThrough)?.frame
+        if (frame == FallThroughFrame.Conditional || frame == FallThroughFrame.Message) return true
+        val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent
+            ?: return false
+        val dictated = intent.params.filterKeys { it in RouterLeads.PAYLOAD_SLOTS || it in DICTATED_NAME_SLOTS }
+        return holdsCallWords(intent.copy(params = dictated), input)
+    }
 
     /** True when [routed] negates, asks about, conditions or dictates the words, so a call at their end is not a request. */
     private fun holdsWords(routed: RouteResult, input: String): Boolean = when (routed) {
@@ -7830,7 +7842,6 @@ class QuickIntentRouter(
     companion object {
         private fun isEmergencyCall(intent: MatchedIntent): Boolean =
             intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
-
 
         /** The default contract registry, shared by every router instance and safe to read during construction. */
         private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {

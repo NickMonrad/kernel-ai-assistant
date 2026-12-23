@@ -109,8 +109,30 @@ internal object EmergencyCall {
             val before = withoutStops(input.substring(0, need.range.first))
             if (leadsToCall(before) && !DOUBT_END_RE.containsMatchIn(before)) return serviceOnly(input.substring(need.range.last + 1))
         }
+        GIVE_A_CALL_RE.findAll(input).lastOrNull()?.let { give ->
+            val target = wholeTarget(give.groupValues[1])
+            if (target != null && withoutClosing(give.groupValues[2]).isEmpty()) return target.takeIf { leadsToCall(withoutStops(input.substring(0, give.range.first))) }
+        }
         val call = CALL_ANYWHERE_RE.findAll(input).lastOrNull { wholeTarget(input.substring(it.range.last + 1)) != null } ?: return null
         return if (leadsToCall(withoutStops(input.substring(0, call.range.first)))) wholeTarget(input.substring(call.range.last + 1)) else null
+    }
+
+    /**
+     * #3064: the target of a request in one of the joined parts of [input] ("he's not breathing call 111 and turn on the torch").
+     * Each part is read alone, so a negation counts only directly before the call. The parts after a message, a note, quoted
+     * words, a condition or a question can belong to it, so the search stops there.
+     */
+    fun requestInPart(input: String): String? {
+        if (input.length > RouterClauses.PASTE_CHARS) return null
+        val parts = input.split(JOIN_RE)
+        if (parts.size == 1) return null
+        for (part in parts) {
+            val text = withoutStops(part)
+            (requestAtEnd(part) ?: commandAtStart(part).takeIf { !NOT_NOW_END_RE.containsMatchIn(text) })?.let { return it }
+            if (CONDITION_OR_QUESTION_RE.containsMatchIn(text.split(SENTENCE_BREAK_RE).last())) return null
+            if (isHeld(text) && !NO_WORDS_YET_RE.matches(text)) return null
+        }
+        return null
     }
 
     /** The target when the whole message is a cry for help or the bare number: "Emergency!", "Send help", "111 now". */
@@ -212,12 +234,13 @@ internal object EmergencyCall {
         """(?:call|ring|dial|phone|(?:make|place|start)\s+an?\s+(?:phone\s+)?call\s+to|(?:try|start)\s+(?:calling|ringing|phoning|dialling|dialing))"""
     private val CALL_RE = Regex("""^(?:$CALL|contact)\s+(.+)$""", CASE)
     private val CALL_ANYWHERE_RE = Regex("""(?<![\w'’])$CALL\s+""", CASE)
-    private val MAY_CALL_RE = Regex("""\b(?:call|calling|ring|ringing|dial|dialling|dialing|phone|phoning|contact|need|get|send)\b""", CASE)
+    private val GIVE_A_CALL_RE = Regex("""(?<![\w'’])give\s+((?:(?!\bgive\b).)+?)\s+an?\s+(?:call|ring|bell|buzz)\b(.*)$""", CASE)
+    private val MAY_CALL_RE = Regex("""\b(?:give|call|calling|ring|ringing|dial|dialling|dialing|phone|phoning|contact|need|get|send)\b""", CASE)
 
     /** Said after the target without changing the request. */
     private val CLOSING_RE = Regex(
         """[\s,.!?;:-]*(?:(?<![\w'’])(?:(?:right\s+)?now|please|pls|quick|quickly|fast|hurry(?:\s+up)?|immediately|urgently|asap|at\s+once|again|here|""" +
-            """(?:straight|right)\s+away|help|on\s+speaker|on\s+the\s+(?:phone|line)|thanks|thank\s+you|mate|bro|eh|jandal|""" +
+            """(?:straight|right)\s+away|help|on\s+speaker|on\s+the\s+(?:phone|line)|thanks|thank\s+you|no|stop|mate|bro|eh|jandal|""" +
             """(?:and\s+ask\s+)?for\s+(?:help|me|us|him|her|them|(?:my|our|his|her)\s+\S+|$ARTICLE(?:$SERVICE))))?[\s,.!?;:-]*$""",
         CASE,
     )
@@ -282,6 +305,13 @@ internal object EmergencyCall {
     private val ASK_YOU_END_RE = Regex("""\b(?:can|could|will|would)\s+you$""", CASE)
     private val OTHER_CALLER_END_RE = Regex("""(?:\b(?:$CALLER|would|might|may|could|will|always|usually|did|does|to)|['’](?:ll|d))$""", CASE)
 
+    /** A take-back directly after the call ("call 111. No, don't"), or the rest of a list item ("add lock up and call 111 to my list"). */
+    private val NOT_NOW_END_RE = Regex("""(?:\bno[\s,.!]+(?:don['’]?t|do\s+not)|\bto\s+(?:my|the|our)\s+(?:\S+\s+){0,3}list)$""", CASE)
+
+    /** "Text Mum" with nothing to say yet: what comes after "and" is the next request. */
+    private val NO_WORDS_YET_RE = Regex("""^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]+)*(?:text|message|whatsapp|sms|email)\s+(?:my\s+)?\S+$""", CASE)
+
+    private val JOIN_RE = Regex("""[\s,;]+(?:and\s+then|and\s+also|and|then)\s+""", CASE)
     private val BREAK_RE = Regex("""[.,!?;]+\s+""")
     private val SENTENCE_BREAK_RE = Regex("""[.!?;]+\s+""")
 

@@ -301,6 +301,8 @@ class ActionsViewModelLockedActionTest {
             "call 111 and turn on the torch,111",
             "stop the music and call an ambulance,an ambulance",
             "set a timer for 5 minutes and call the police,the police",
+            "turn on the torch and call the police and call an ambulance,the police",
+            "he's not breathing call 111 and turn on the torch,111",
         ],
     )
     fun `a joined emergency request opens the dialler here, with no screen to collect a hand-off`(query: String, contact: String) =
@@ -346,5 +348,23 @@ class ActionsViewModelLockedActionTest {
 
         assertTrue(runs.none { it.arguments["intent_name"] == "make_call" }, "$runs")
         assertEquals(listOf(ActionsViewModel.UiEvent.NavigateToChat(query, speakResponse = false)), events)
+    }
+
+    @Test
+    fun `a joined emergency request is not held up by an open question (#3064)`() = runTest(dispatcher) {
+        useRealRouter()
+        for (command in listOf("turn on the torch and call 111", "he's not breathing call 111 and turn on the torch")) {
+            runs.clear()
+            viewModel = newViewModel()
+            viewModel.executeAction("remind me", InputMode.Voice)
+            advanceUntilIdle()
+            assertTrue(viewModel.pendingSlot.value != null, "the question is open")
+
+            viewModel.executeAction(command, InputMode.Voice)
+            advanceUntilIdle()
+
+            assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to "111")), runs.map { it.arguments }, command)
+            assertEquals(null, viewModel.pendingSlot.value)
+        }
     }
 }

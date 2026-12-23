@@ -84,6 +84,19 @@ class RouterEmergencyCallDeviceTest {
     }
 
     @Test
+    fun aCallInOnePartOfAJoinedRequest() {
+        listOf(
+            "he's not breathing call 111 and turn on the torch", "text Mum and call 111", "what's the weather and then call 111 he's choking",
+            "Don't touch him, call 111 and turn on the torch", "turn on the torch and also give 111 a call please", "turn on the torch and call 111. No!",
+        ).forEach { assertEquals(it, "111", contactOf(it)) }
+        assertEquals("the police", contactOf("give the police a call and turn on the torch"))
+        listOf(
+            "don't call 111 and turn on the torch", "turn on the torch and call 111. No, don't.", "turn on the torch and add lock up and call 111 to my list",
+            "if there's a fire get out and call 111", "send mum a message saying get out and call 111",
+        ).forEach { assertFalse(it, router.isEmergencyCall(it)) }
+    }
+
+    @Test
     fun otherTextIsUnchanged() {
         assertEquals("111 2345", contactOf("call 111 2345"))
         assertEquals("the police station", contactOf("call the police station"))
