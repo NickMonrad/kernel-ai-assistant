@@ -190,7 +190,7 @@ class ChatViewModelInitialQueryMemoryTest {
         unmockkStatic(Log::class)
     }
 
-    /** Every route into chat sets minimalContext; the initial query itself is what ChatScreen submits. */
+    /** Quick Actions, the widget, voice and the meal-plan FAB set minimalContext; ChatScreen submits the initial query. */
     private fun TestScope.handOver(query: String, router: QuickIntentRouter = fallThroughRouter()): ChatViewModel {
         val vm = ChatViewModel(
             savedStateHandle = SavedStateHandle(mapOf("initialQuery" to query, "minimalContext" to true)),
@@ -273,13 +273,14 @@ class ChatViewModelInitialQueryMemoryTest {
         handOver("Where is my kayak?")
 
         coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        assertTrue(prompts.isNotEmpty(), "the model should still run for the question")
         assertFalse(prompts.any { it.contains("SAVED_KAYAK_PLACE") })
     }
 
     @Test
     fun `make the screen dimmer handed over behaves as it does today (#3067)`() = runTest(dispatcher) {
         // Pinned to dev's behaviour on the real route: the handover clears minimalContext before the turn reads it,
-        // so this command also gets the normal memory search. The change must not alter that.
+        // so this command also gets the normal memory search.
         lockedNow = false
         clearMocks(ragRepository, answers = false)
         coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns ""
