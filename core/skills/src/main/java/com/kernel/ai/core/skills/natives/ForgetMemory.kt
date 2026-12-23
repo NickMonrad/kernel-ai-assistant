@@ -514,6 +514,18 @@ object ForgetMemoryReplies {
             "and I'll check our chats too."
     /** A birthday or anniversary that is nowhere (#2958). */
     const val NO_DATE = "I couldn't find that date in your saved dates, your memories or our chats."
+
+    /** "her birthday", "birthdays": it does not say whose (#2958). */
+    const val WHOSE_DAY = "Whose is it? Say it like 'forget Mum's birthday' or 'forget my birthday'."
+
+    /** Two things to forget, where only one was understood (#2958). */
+    const val ONE_AT_A_TIME = "I haven't forgotten anything yet. Please tell me one thing to forget at a time."
+
+    /** A forget joined to another command: neither ran (#3040). */
+    const val JOINED = "I haven't done any of that yet. Please ask for them one at a time."
+
+    /** "Forget everything about me", "wipe your memory" (#3040). */
+    const val EVERYTHING = "I can't clear everything from here. You can see and delete what I remember in Settings, under Memory."
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
@@ -531,10 +543,11 @@ object ForgetMemoryReplies {
      */
     fun question(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE): String {
         val d = ask.deletion
-        val matches = ask.offered
+        val matches = d.memories
         val lead = changesNote(changes)
         // At most five are listed. The rest stay, and the user is told (#2954).
         val more = ask.plan.unlisted.let { if (it == 0 || ask.picked != null) "" else " There ${if (it == 1) "is" else "are"} $it more." }
+        if (ask.mustChoose && ask.plan.aboutDate) return lead + whichDay(ask)
         if (matches.isEmpty() && d.dates.isEmpty()) return lead + withoutMemory(d.messages, d.summaries)
         if (ask.mustChoose) {
             return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.countsFor(it) }}$more " +
@@ -554,6 +567,21 @@ object ForgetMemoryReplies {
         } else {
             "I found ${matches.size} memories about that: ${numbered(matches)}$more Shall I forget ${if (more.isEmpty()) "them all" else "these ${matches.size}"}? Say yes to delete them.$dateNote$notes"
         }
+    }
+
+    /** Two people with one name, or two dates for one person: "1. "Dave's birthday, 3 June" (1 memory, 1 chat message)." (#2958). */
+    private fun whichDay(ask: ForgetAsk): String {
+        val list = ask.offered.take(ForgetMemoryMatcher.MAX_MATCHES).withIndex().joinToString(" ") { (i, day) ->
+            val d = ask.plan.deletion(setOf(day.id))
+            val parts = listOfNotNull(
+                (if (d.memories.size == 1) "1 memory" else "${d.memories.size} memories").takeIf { d.memories.isNotEmpty() },
+                "the saved date".takeIf { d.dates.isNotEmpty() },
+                chatMessages(d.messages.size).takeIf { d.messages.isNotEmpty() },
+                chatSummaries(d.summaries.size).takeIf { d.summaries.isNotEmpty() },
+            )
+            "${i + 1}. \"${day.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
+        }
+        return "I found ${ask.offered.size} different ones: $list Which one should I forget? Say the number, or say all of them."
     }
 
     /** "the saved date Mum's birthday, 3 June" (#2958). */

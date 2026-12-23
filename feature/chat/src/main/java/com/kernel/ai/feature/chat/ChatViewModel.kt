@@ -4036,6 +4036,14 @@ class ChatViewModel @Inject constructor(
                 ranIntents = continuation.ranIntents
                 failedIntents = continuation.failedIntents
             }
+            // #3040: a forget joined to another command runs neither, and a fixed line says so. The model never sees it.
+            val refusedJoin = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)?.takeIf { !joinedTurn && !safeRunIntentTest }
+            if (refusedJoin != null && ForgetWording.isJoined(text, isRefused = refusedJoin.frame == QuickIntentRouter.FallThroughFrame.UnsafeClauses)) {
+                val replyId = appendAssistantMessage(convId, ForgetMemoryReplies.JOINED, shouldIndex = false)
+                conversationRepository.markForgetCommand(listOfNotNull(userMsgId, replyId))
+                syncForgetStateInChat()
+                return@launch
+            }
             // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
             // and the engine history keeps the hand-off text and note, not the full message.
             val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
@@ -5270,7 +5278,8 @@ class ChatViewModel @Inject constructor(
                 val previousReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
                 val dataChangeTurn = userAskedForDataChange(text, previousReply)
                 // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
-                val forgetTurn = forgetAsked(text, previousReply)
+                val previousRequest = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content
+                val forgetTurn = forgetAsked(text, previousReply, previousRequest)
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, forgetAsked = forgetTurn)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false

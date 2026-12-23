@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.ForgetWording
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -419,8 +420,10 @@ internal class UnexecutedDataChangeTest {
 
     // ── #3040: a request to forget that reached the model ──
 
-    private fun shown(reply: String, user: String, previous: String? = null, tool: Boolean = false, deletion: Boolean = false) =
-        replyWithoutUnexecutedChange(reply, userAskedForDataChange(user, previous), tool, forgetAsked(user, previous), deletion)
+    private val FORGET_LINE = UnexecutedDataChange.FORGET_REQUEST.honestReply
+
+    private fun shown(reply: String, user: String, previous: String? = null, tool: Boolean = false, deletion: Boolean = false, before: String? = null) =
+        replyWithoutUnexecutedChange(reply, userAskedForDataChange(user, previous), tool, forgetAsked(user, previous, before), deletion)
 
     @ParameterizedTest(name = "claims to have forgotten: \"{0}\"")
     @ValueSource(
@@ -451,11 +454,53 @@ internal class UnexecutedDataChangeTest {
     }
 
     @Test
-    fun `a yes to an offer to forget is checked too`() {
-        listOf("Do you want me to forget Bubbles?", UnexecutedDataChange.FORGET_REQUEST.honestReply).forEach {
-            assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, shown("Done!", "yes please", previous = it))
-        }
+    fun `a yes after the user's own request to forget is checked too`() {
+        assertEquals(FORGET_LINE, shown("Done!", "yes please", previous = "Do you want me to forget Bubbles?", before = "Forget everything on Bubbles"))
+        assertEquals(FORGET_LINE, shown("Done!", "yes please", previous = FORGET_LINE))
         assertEquals("Done!", shown("Done!", "yes please", previous = "Shall I tell you a joke?"))
+    }
+
+    @ParameterizedTest(name = "an offer that only says forget: \"{0}\"")
+    @ValueSource(strings = ["Want me to set a reminder so you don't forget?", "Shall I write it down so you don't forget it?", "Did you forget something?"])
+    fun `Jandal's own words do not open the check`(offer: String) {
+        assertEquals("Got it.", shown("Got it.", "yes", previous = offer, before = "I need to buy milk"))
+        assertEquals(ForgetWording.Asked.NO, forgetAsked("yes", offer, "I need to buy milk"))
+    }
+
+    @ParameterizedTest(name = "\"{0}\" and \"{1}\" is a false claim")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "Wipe your memory, Done! My memory is wiped.",
+        "Delete what you know about my health, I've deleted that.",
+        "Forget everything, Memory cleared.",
+        "Forget everything, My memory has been wiped clean.",
+        "Actually forget that I said I'm vegan, Okay I've forgotten that.",
+        "yeah nah forget what I said about Hana, Got it.",
+        "um can you like forget that I'm vegan, Done.",
+        "Get rid of everything you know about me, I've deleted everything I know.",
+        "Clear what you remember of my job, I've cleared that from my memory.",
+        "'Forget all that, tell me about the moa', 'I''ve forgotten all that. The moa was a big bird.'",
+        "Forget what I said, I've forgotten it.",
+        "Whatever. Please erase that from your memory, It has been erased from my memory.",
+    )
+    fun `a claim is caught whatever the verb and the lead`(user: String, reply: String) = assertEquals(FORGET_LINE, shown(reply, user))
+
+    @ParameterizedTest(name = "\"{0}\" keeps \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "'Forget all that, tell me about the moa', 'Moa were hunted by early Māori. By about 1445 they were all gone.'",
+        "'Forget all that, tell me about the moa', 'The last moa was gone by 1445, and most nests had been cleared.'",
+        "'Forget my car, tell me about the moa', 'They were all gone by 1445. The forests were cleared too.'",
+        "'Forget the meeting, what happened to the huia?', 'The huia is gone. It was last seen in 1907.'",
+        "Forget what I said, No worries.",
+        "Delete the paragraph about memory, I've deleted the paragraph.",
+        "Delete the last sentence, Done.",
+        "Clear the table from the document, It's gone.",
+    )
+    fun `an answer or a story is kept`(user: String, reply: String) =
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, forgetAsked = forgetAsked(user, null)))
+
+    @Test
+    fun `an answer to whose is it is checked`() {
+        assertEquals(FORGET_LINE, shown("Forgotten!", "Mum's", previous = com.kernel.ai.core.skills.natives.ForgetMemoryReplies.WHOSE_DAY))
     }
 
     @ParameterizedTest(name = "\"{0}\" gets \"{1}\"")

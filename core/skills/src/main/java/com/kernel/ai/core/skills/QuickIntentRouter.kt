@@ -6491,6 +6491,9 @@ class QuickIntentRouter(
     /** A command after a full stop, which [FORGET_AND_COMMAND_RE] does not read. */
     private val FORGET_THEN_COMMAND_RE = Regex("""[.!?]\s+(?:please\s+)?(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
 
+    /** Two requests to forget in one: "forget Bubbles and forget Rex". */
+    private val AND_FORGET_RE = Regex("""(?:\b(?:and|then|also)|[,;.!?])\s+(?:please\s+)?forget\s+\S""", RegexOption.IGNORE_CASE)
+
     /** "our plans for tomorrow" is as little a memory as "my plans for tomorrow". */
     private val OTHER_OWNER_RE = Regex("""^(?:our|his|her|their)\s+""", RegexOption.IGNORE_CASE)
 
@@ -6505,6 +6508,10 @@ class QuickIntentRouter(
     private fun anyWordingForgetRoute(trimmed: String): RouteResult? {
         val request = ForgetWording.read(trimmed) ?: return null
         val query = request.query
+        if (request.kind == ForgetWording.Kind.EVERYTHING) {
+            return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+        }
+        if (AND_FORGET_RE.containsMatchIn(query)) return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)
         if (FORGET_AND_COMMAND_RE.containsMatchIn(query) || FORGET_THEN_COMMAND_RE.containsMatchIn(query)) {
             // "Forget Spotify, play it on YouTube" is no forget request: a name with a command keeps its route.
             return if (request.kind == ForgetWording.Kind.NAME) null else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)

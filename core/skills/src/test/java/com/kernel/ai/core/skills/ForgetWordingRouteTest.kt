@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -53,6 +54,28 @@ class ForgetWordingRouteTest {
         ],
     )
     fun `anything else is no request to forget`(message: String) = assertEquals(ForgetWording.Asked.NO, ForgetWording.asked(message))
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Forget my birthday and set a timer for 5 minutes", "Set a timer for 5 minutes and forget Bubbles", "Forget Bubbles and forget Rex",
+            "What's the weather and forget Bubbles", "Forget I'm vegan, add cheese to my list",
+        ],
+    )
+    fun `a forget joined to another command is told apart`(message: String) = assertTrue(isJoined(message), message)
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Forget all that, tell me about the moa", "Forget that, tell me about the moa", "Forget the meeting and set a timer", "Forget it, play some music",
+            "Set a timer and don't forget the bread", "Forget Kiri and Tama's anniversary", "Set a timer for 5 minutes",
+        ],
+    )
+    fun `anything else is not joined`(message: String) = assertFalse(isJoined(message), message)
+
+    /** As the chat asks it: only when the router lets the message fall through. */
+    private fun isJoined(message: String): Boolean =
+        (router.route(message) as? RouteResult.FallThrough)?.let { ForgetWording.isJoined(message, it.frame == FallThroughFrame.UnsafeClauses) } == true
 
     @Test
     fun `long input does not stall the patterns`() {

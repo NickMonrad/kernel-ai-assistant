@@ -202,4 +202,125 @@ class ForgetDateHandlerTest {
         yes()
         coVerify(exactly = 0) { dates.deleteByLabel(any()) }
     }
+
+    // ── Blind review of PR #3107 ──
+
+    @Test
+    fun `a relative's birthday saved with the user's name is found, with and without my`() {
+        listOf("mum's birthday", "my mum's birthday", "mums birthday", "Mum's birthday is 3 June").forEach { query ->
+            memories("Nick's mum's birthday is 3 June", "Nick's birthday is 5 May", "Nick's mother-in-law's birthday is 7 July")
+            messages("My mum's birthday is 3 June", "My birthday is 5 May")
+            summaries("The user's mother has her birthday soon.", "The user's mum's birthday is 3 June.")
+            val question = forget(query)
+            assertTrue(question.contains("Nick's mum's birthday is 3 June"), "$query: $question")
+            assertFalse(question.contains("5 May") || question.contains("7 July"), "$query: $question")
+            yes()
+        }
+        coVerify(exactly = 4) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-1"), listOf("m0")) }
+    }
+
+    @Test
+    fun `the whole owner has to match`() {
+        val texts = arrayOf("Dave Smith's birthday is 3 June", "Sarah Smith's birthday is 9 August")
+        memories(*texts); messages(*texts); summaries(*texts)
+        assertFalse(forget("Dave Smith's birthday").contains("Sarah"))
+        yes()
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-0"), listOf("m0")) }
+        assertFalse(forget("dave smith's birthday").contains("Sarah"))
+    }
+
+    @Test
+    fun `an in-law is one relative`() {
+        memories("Nick's mother-in-law's birthday is 3 June", "Nick's father-in-law's birthday is 9 August", "Nick's mum's birthday is 1 May")
+        listOf("my mother-in-law's birthday", "my mother in law's birthday").forEach {
+            val question = forget(it)
+            assertTrue(question.contains("3 June") && !question.contains("9 August") && !question.contains("1 May"), question)
+        }
+    }
+
+    @Test
+    fun `without an owner it asks whose, and finds nothing of the user's`() {
+        saved(Triple("my birthday", 5, 5))
+        messages("My birthday is 5 May")
+        listOf("her birthday", "his birthday", "birthdays", "the anniversary", "her mum's birthday").forEach {
+            assertEquals(ForgetMemoryReplies.WHOSE_DAY, forget(it), it)
+            assertFalse(pending.isAwaitingConfirmation())
+        }
+        nothingDeleted()
+    }
+
+    @Test
+    fun `two people with one name are picked from, and one yes deletes neither`() {
+        memories("Dave's birthday is 3 June", "Dave's birthday is 9 August")
+        messages("Dave's birthday is 3 June", "Dave's birthday is 9 August")
+        val question = forget("Dave's birthday")
+        assertTrue(question.contains("1. \"Dave's birthday, 3 June\" (1 memory, 1 chat message)"), question)
+        assertTrue(yes().contains("Which one should I forget?"))
+        nothingDeleted()
+        yes(ForgetMemoryPending.PARAM_CHOICE to "2")
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m1")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a first name that two people share is picked from by surname, and a date picks too`() {
+        memories("Dave Smith's birthday is 3 June", "Dave Jones's birthday is 9 August")
+        saved(Triple("Dave Smith's birthday", 3, 6))
+        messages("Dave Jones's birthday is 9 August")
+        assertTrue(forget("Dave's birthday").contains("2. \"Dave Jones's birthday, 9 August\""))
+        yes(ForgetMemoryPending.PARAM_CHOICE to "1")
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), emptyList()) }
+        coVerify(exactly = 1) { dates.deleteByLabel("Dave Smith's birthday") }
+        val question = forget("Dave's birthday is 9 August")
+        assertTrue(question.contains("Dave Jones") && !question.contains("Dave Smith"), question)
+    }
+
+    @Test
+    fun `all of them deletes every day that was listed`() {
+        memories("Dave's birthday is 3 June", "Dave's birthday is 9 August")
+        forget("Dave's birthday")
+        yes(ForgetMemoryPending.PARAM_CHOICE to "all")
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0", "core-1"), any(), any()) }
+    }
+
+    @Test
+    fun `two birthdays in one request are both taken`() {
+        listOf("Sam's birthday and Kate's birthday", "Sam's birthday and Kate's", "Sam and Kate's birthdays", "sam's and kate's birthdays").forEach { query ->
+            memories("Sam's birthday is 3 June", "Kate's birthday is 9 August", "Rex's birthday is 1 May")
+            saved(Triple("Kate's birthday", 9, 8))
+            val question = forget(query)
+            assertTrue(question.contains("3 June") && question.contains("9 August") && !question.contains("Rex"), "$query: $question")
+            yes()
+        }
+        coVerify(exactly = 4) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0", "core-1"), any(), any()) }
+        coVerify(exactly = 4) { dates.deleteByLabel("Kate's birthday") }
+    }
+
+    @Test
+    fun `a birthday beside another thing is asked for one at a time`() {
+        saved(Triple("my birthday", 5, 5))
+        listOf("my birthday and my address", "my address and my birthday").forEach { assertEquals(ForgetMemoryReplies.ONE_AT_A_TIME, forget(it), it) }
+        nothingDeleted()
+    }
+
+    @Test
+    fun `my sister and my sister Kate can be one person`() {
+        memories("Nick's sister Kate's birthday is 3 June")
+        listOf("my sister's birthday", "Kate's birthday", "my sister Kate's birthday").forEach { assertTrue(forget(it).contains("3 June"), it) }
+    }
+
+    @Test
+    fun `a shared anniversary belongs to both`() {
+        memories("Nick's mum and dad's anniversary is 3 June", "Nick's dad's anniversary is 9 August")
+        val question = forget("my mum and dad's anniversary")
+        assertTrue(question.contains("3 June") && !question.contains("9 August"), question)
+    }
+
+    @Test
+    fun `everything has a fixed answer and deletes nothing`() {
+        memories("Nick's birthday is 5 May")
+        assertEquals(ForgetMemoryReplies.EVERYTHING, forget("everything"))
+        assertFalse(pending.isAwaitingConfirmation())
+        nothingDeleted()
+    }
 }

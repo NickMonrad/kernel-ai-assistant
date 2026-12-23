@@ -14,6 +14,8 @@ data class ForgetStore(
     val requestMessageId: String? = null,
     /** The rows of the important dates list whose label is what the request names (#2958). */
     val dates: List<ForgetDate> = emptyList(),
+    /** Every row of the important dates list, for a request about a birthday or anniversary. */
+    val savedDates: List<ForgetDate> = emptyList(),
 )
 
 /**
@@ -83,8 +85,14 @@ data class ForgetPlan(
     val changed: Set<String> = emptySet(),
     /** Saved dates with the label the request names. They go with a yes, or with "all", never with one picked memory (#2958). */
     val dates: List<ForgetDate> = emptyList(),
-    /** The request is about a birthday or anniversary, so everything found gives the same day. */
+    /** The request is about a birthday or anniversary: what goes is decided by [days], not by one memory. */
     val aboutDate: Boolean = false,
+    /** The different days found, as the user picks them: "Dave Smith's birthday, 3 June" (#2958). */
+    val days: List<ForgetMemoryCandidate> = emptyList(),
+    /** The [days] that each memory, message, summary and saved date gives, by id. It goes only when all of these are picked. */
+    val daysOfItem: Map<String, Set<String>> = emptyMap(),
+    /** The request can mean more than one of [days]. */
+    val mustPickDay: Boolean = false,
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
@@ -95,24 +103,26 @@ data class ForgetPlan(
 
     /** No memory, one memory, or copies of one: a plain yes is enough. Otherwise the user must choose. */
     val oneFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        aboutDate || memories.size <= 1 || ForgetMemoryMatcher.nearDuplicates(memories)
+        if (aboutDate) !mustPickDay else memories.size <= 1 || ForgetMemoryMatcher.nearDuplicates(memories)
     }
 
     val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty() && dates.isEmpty()
 
     /** What goes when the user picks the memories with the ids [picked], or everything when it is null. */
     fun deletion(picked: Set<String>?): ForgetDeletion {
-        fun goes(owners: Set<String>?) = picked == null || owners.orEmpty().any { it in picked }
-        val taken = memories.filter { picked == null || it.id in picked }
+        fun dayGoes(id: String) = picked == null || daysOfItem[id].orEmpty().let { it.isNotEmpty() && picked.containsAll(it) }
+        fun goes(id: String, owners: Map<String, Set<String>>) =
+            if (aboutDate) dayGoes(id) else picked == null || owners[id].orEmpty().any { it in picked }
+        val taken = memories.filter { if (aboutDate) dayGoes(it.id) else picked == null || it.id in picked }
         val facts = factsFor(taken).map(::textOf)
         val all = picked == null || memories.all { it.id in picked }
         return ForgetDeletion(
-            dates = if (all) dates else emptyList(),
+            dates = dates.filter { if (aboutDate) dayGoes(it.id) else all },
             memories = taken,
-            messages = messages.filter { goes(messageOwners[it.id]) }.map { m ->
+            messages = messages.filter { goes(it.id, messageOwners) }.map { m ->
                 m.copy(saysMore = ForgetSummaryMatcher.saysMore(facts, textOf(m.sentence), name.stems, ForgetText.OTHER_PEOPLE))
             },
-            summaries = summaries.filter { goes(summaryOwners[it.id]) }.map { row ->
+            summaries = summaries.filter { goes(it.id, summaryOwners) }.map { row ->
                 ForgetSummary(row, ForgetSummaryMatcher.saysMore(facts, textOf(row.text), name.stems, ForgetText.HE_OR_SHE))
             },
         )
@@ -169,8 +179,9 @@ data class ForgetAsk(val plan: ForgetPlan, val picked: Set<String>? = null) {
     /** What a yes takes; for a which-one question, what any of its answers could take. */
     val deletion: ForgetDeletion by lazy(LazyThreadSafetyMode.NONE) { plan.deletion(picked) }
 
-    /** The memories as the question lists them; a number points into this list. */
-    val offered: List<ForgetMemoryCandidate> get() = deletion.memories
+    /** What a number points into: the memories as the question lists them, or the days for a birthday or anniversary. */
+    val offered: List<ForgetMemoryCandidate>
+        get() = if (plan.aboutDate) plan.days.filter { picked == null || it.id in picked } else deletion.memories
 
     val ids: List<String> get() = deletion.texts.keys.toList()
 
@@ -210,7 +221,7 @@ object ForgetPlanner {
      * while it is still stored with the same text, so a yes never leaves behind something the question promised to take.
      */
     fun plan(query: String, stored: ForgetStore, before: ForgetPlan? = null): ForgetPlan {
-        ForgetDateRequest.of(query)?.let { return datePlan(query, it, stored, before) }
+        (ForgetDateRequest.read(query, stored.name.stems) as? ForgetDateRequest.Reading.Asked)?.let { return datePlan(query, it.request, stored, before) }
         val specific = ForgetMemoryMatcher.isSpecificEnough(query)
         val name = stored.name
         val asked = name.shorten(query)
@@ -252,34 +263,60 @@ object ForgetPlanner {
         return plan.withSummaries(stored, facts).keeping(before, stored)
     }
 
-    /** A birthday or anniversary (#2958): everything that gives the same person's day, and the saved date, in one question. */
+    /**
+     * A birthday or anniversary (#2958): everything that gives the asked person's day, and the saved date, in one question.
+     * Two people with one name, or two dates for one person, are listed as [ForgetPlan.days] for the user to pick from.
+     */
     private fun datePlan(query: String, request: ForgetDateRequest, stored: ForgetStore, before: ForgetPlan?): ForgetPlan {
         val userName = stored.name.stems
-        fun states(row: ForgetMemoryCandidate) = request.isStatedIn(stored.name.shorten(row.text), userName)
-        val current = stored.core.associateBy { it.id }
-        val kept = before?.memories.orEmpty().filter { current[it.id]?.text == it.text }
-        val all = (kept + stored.core.filter(::states)).distinctBy { it.id }
-        val memories = all.take(ForgetMemoryMatcher.MAX_MATCHES)
-        val owners = memories.map { it.id }.toSet()
-        val messages = stored.messages.mapNotNull { m ->
-            request.sentenceIn(m.copy(content = stored.name.shorten(m.content)), userName)?.let { ForgetMessageMatcher.candidate(m, it) }
+        val found = LinkedHashMap<String, List<ForgetDateRequest.Mention>>()
+        fun read(id: String, text: String, voice: ForgetDateRequest.Voice) {
+            request.mentionsIn(stored.name.shorten(text), voice, userName).takeIf { it.isNotEmpty() }?.let { found[id] = it }
         }
-        val summaries = stored.summaries.filter(::states)
+        for (date in stored.savedDates) request.mentionIn(date, userName)?.let { found[date.id] = listOf(it) }
+        for (row in stored.core + stored.summaries) read(row.id, row.text, ForgetDateRequest.Voice.MEMORY)
+        for (m in stored.messages) {
+            read(m.id, m.content, if (m.role == "user") ForgetDateRequest.Voice.USER else ForgetDateRequest.Voice.JANDAL)
+        }
+        val days = request.narrowed(daysOf(found.values.flatten())).take(ForgetMemoryMatcher.MAX_MATCHES)
+        val dayIds = days.map(::dayId)
+        // A text with no date of its own belongs to every day of its owner, so it goes only when all of those go.
+        val daysOfItem = found.mapValues { (_, mentions) ->
+            mentions.flatMap { m -> days.indices.filter { isOneDay(days[it], m) }.map { dayIds[it] } }.toSet()
+        }.filterValues { it.isNotEmpty() }
+        val all = stored.core.filter { it.id in daysOfItem }
+        val memories = all.take(ForgetMemoryMatcher.MAX_MATCHES)
         return ForgetPlan(
             query = query,
             memories = memories,
-            messages = messages,
-            messageOwners = messages.associate { it.id to owners },
-            summaries = summaries,
-            summaryOwners = summaries.associate { it.id to owners },
+            messages = stored.messages.filter { it.id in daysOfItem }.map { m -> ForgetMessageMatcher.candidate(m, found.getValue(m.id).first().sentence) },
+            summaries = stored.summaries.filter { it.id in daysOfItem },
             name = stored.name,
             requestMessageId = stored.requestMessageId,
             unlisted = all.size - memories.size,
             left = all.size - memories.size,
-            changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in owners },
-            dates = stored.dates,
+            changed = stored.core.filter { m -> before?.memories.orEmpty().any { it.id == m.id } && m.id !in daysOfItem }.mapTo(HashSet()) { it.id },
+            dates = stored.savedDates.filter { it.id in daysOfItem },
             aboutDate = true,
-        ).keeping(before, stored)
+            days = days.map { ForgetMemoryCandidate(id = dayId(it), text = it.label, isCore = false) },
+            daysOfItem = daysOfItem,
+            mustPickDay = request.isAmbiguous(days),
+        )
+    }
+
+    private fun dayId(day: ForgetDateRequest.Mention) = "day-${day.isBirthday}-${day.owner.links.joinToString(">") { it.joinToString(" ") }}-${day.date ?: 0}"
+
+    private fun isOneDay(a: ForgetDateRequest.Mention, b: ForgetDateRequest.Mention) = a.isBirthday == b.isBirthday &&
+        (a.owner.isSame(b.owner) || a.owner.canMean(b.owner) || b.owner.canMean(a.owner)) && a.isSameDate(b.date)
+
+    /** The different days in [mentions]. A full date comes before a month, and a month before no date, so the vaguer ones join. */
+    private fun daysOf(mentions: List<ForgetDateRequest.Mention>): List<ForgetDateRequest.Mention> {
+        val days = mutableListOf<ForgetDateRequest.Mention>()
+        // Longer names first, so "Dave" joins "Dave Smith" when the date is the same.
+        for (m in mentions.sortedWith(compareBy({ it.date == null }, { (it.date ?: 0) % 100 == 0 }, { -it.owner.links.sumOf { l -> l.size } }))) {
+            if (days.none { isOneDay(it, m) }) days += m
+        }
+        return days
     }
 
     private fun ForgetPlan.withSummaries(stored: ForgetStore, facts: List<ForgetText>): ForgetPlan {

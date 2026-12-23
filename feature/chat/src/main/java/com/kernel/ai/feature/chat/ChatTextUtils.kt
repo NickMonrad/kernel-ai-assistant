@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -1045,35 +1046,52 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
 )
 
 /**
- * How a turn asks to forget something about the user (#3040), from the user's words, or from a yes to a reply that offered
- * to forget: "Do you want me to forget Bubbles?" or [UnexecutedDataChange.FORGET_REQUEST].
+ * How a turn asks to forget something about the user (#3040). Only the user's own words count: this message, or the one
+ * before it when this one is only a yes. A yes to Jandal's own fixed forget line is a request too, and so is any answer to
+ * "Whose is it?".
  */
-internal fun forgetAsked(userText: String, previousAssistantReply: String?): ForgetWording.Asked {
-    val yes = previousAssistantReply != null &&
-        AFFIRMATIVE_REPLY.containsMatchIn(userText.lowercase().replace('\u2019', '\'').trim()) &&
-        (previousAssistantReply == UnexecutedDataChange.FORGET_REQUEST.honestReply || FORGET_OFFER.containsMatchIn(previousAssistantReply))
-    return if (yes) ForgetWording.Asked.OUTRIGHT else ForgetWording.asked(userText)
+internal fun forgetAsked(userText: String, previousAssistantReply: String?, previousUserText: String? = null): ForgetWording.Asked {
+    if (previousAssistantReply == ForgetMemoryReplies.WHOSE_DAY && !ForgetMemoryReplies.isNegation(userText)) return ForgetWording.Asked.OUTRIGHT
+    if (!AFFIRMATIVE_REPLY.containsMatchIn(userText.lowercase().replace('\u2019', '\'').trim())) return ForgetWording.asked(userText)
+    return if (previousAssistantReply == UnexecutedDataChange.FORGET_REQUEST.honestReply) ForgetWording.Asked.OUTRIGHT
+    else ForgetWording.asked(previousUserText.orEmpty())
 }
 
-private val FORGET_OFFER = Regex("""\b(?:forget|disregard)\b[^.!?]*\?""", RegexOption.IGNORE_CASE)
-
 private const val GONE = "(?:forgotten|forgot|disregarded|deleted|removed|erased|wiped|cleared|discarded|dropped)"
+private const val SOFTLY = "(?:(?:now|just|already|also|all|completely|successfully) )*"
+private const val HAS_BEEN = "(?:is|are|'s|has been|have been) $SOFTLY"
 
-/** Claims that something was, or will be, forgotten. Checked only on a turn that asked to forget ([forgetAsked]). */
-private val FORGET_REQUEST_CLAIMS = listOf(
-    Regex("""\bi(?:'ve| have)? (?:(?:now|just|already|completely|successfully) )*$GONE\b"""),
-    Regex("""\bi(?:'ll| will|'m going to) (?:(?:now|just|also) )*(?:forget|disregard|ignore|delete|remove|erase|stop)\b"""),
-    Regex("""\bi won't (?:mention|bring|use|remember|recall|refer|store|keep|hold|save|include)\b"""),
-    Regex("""\b(?:is|are|was|were|'s|has been|have been|it's) (?:(?:now|already|all) )*(?:$GONE|gone)\b"""),
-    Regex("""\bno longer (?:remember|recall|know|have|hold|store|keep|in|on|part)\b"""),
-    Regex("""\bconsider (?:it|that|this) (?:done|$GONE|gone)\b"""),
-    Regex("""^(?:(?:okay|ok|sure|sure thing|alright|right|yes|yeah|yep|got it|no worries|no problem|done|all)[,.! ]+)*(?:$GONE|gone|done)\b"""),
+/** What Jandal says first: "Okay, done. ", "Yeah, got it, ". */
+private const val CLAIM_LEAD =
+    "^(?:(?:okay|ok|sure|sure thing|alright|right|yes|yeah|yep|got it|no worries|no problem|done|all|all done|understood)[,.! ]+)*"
+
+/** Jandal's store of what it knows. */
+private const val MY_MEMORY = "(?:my|your) (?:[a-z]+ )?(?:memory|memories|records?|mind)"
+
+/**
+ * Claims that Jandal forgot, or will forget, checked on every turn that holds a request to forget ([forgetAsked]). They are
+ * in the first person, or name Jandal's memory. "The moa were all gone by 1445" is a story, not a claim.
+ */
+private val FORGET_CLAIMS = listOf(
+    Regex("""\bi(?:'ve| have) $SOFTLY(?:forgotten|disregarded)\b"""),
+    Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b.*\b(?:from|in) $MY_MEMORY\b"""),
+    Regex("""\bi(?:'ve| have)? $SOFTLY$GONE (?:all (?:of )?)?(?:$MY_MEMORY|(?:everything|what|all) i (?:know|knew|had|remember))\b"""),
+    Regex("""\b(?:gone|$GONE) from $MY_MEMORY\b"""),
+    Regex("""(?:$CLAIM_LEAD|\b(?:my|your) )(?:[a-z]+ )?(?:memory|memories) (?:$HAS_BEEN)?(?:$GONE|gone|empty|clean|blank)\b"""),
+    Regex("""\bi no longer (?:remember|recall|know|have|hold|store|keep)\b|\bno longer (?:in|part of) $MY_MEMORY\b"""),
+    Regex("""\bconsider (?:it|that|this) (?:forgotten|deleted|erased|wiped)\b"""),
+    Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:forget|disregard)\b"""),
 )
 
-/** The same after a "forget" that may mean "never mind" ("tidy this up and forget the commas"): forgetting words only. */
-private val FORGET_IN_PASSING_CLAIMS = listOf(
-    Regex("""\bi(?:'ve| have) (?:(?:now|just|already|completely) )*(?:forgotten|disregarded|erased|wiped)\b"""),
-    Regex("""\b(?:has been|have been|consider (?:it|that|this)) (?:forgotten|disregarded|erased|wiped)\b"""),
+/** The same after a message that is only a request to forget ([ForgetWording.Asked.OUTRIGHT]), where "it" is that thing. */
+private val OUTRIGHT_FORGET_CLAIMS = FORGET_CLAIMS + listOf(
+    Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b"""),
+    Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:ignore|delete|remove|erase|wipe|clear|stop)\b"""),
+    Regex("""\bi won't (?:mention|bring|use|remember|recall|refer|store|keep|hold|save|include)\b"""),
+    Regex("""$CLAIM_LEAD(?:it|that|this|everything|(?:the|that|this|your|all) (?:[a-z']+ ){0,4}?[a-z']+) ?$HAS_BEEN(?:$GONE|gone)\b"""),
+    Regex("""\bno longer (?:in|on|part of) (?:my|your)\b"""),
+    Regex("""\bconsider (?:it|that|this) (?:done|$GONE|gone)\b"""),
+    Regex("""$CLAIM_LEAD(?:$GONE|gone|done)\b"""),
 )
 
 /** Not a claim. Narrower than [UNEXECUTED_CHANGE_EXCLUSIONS]: "I have forgotten the allergy you mentioned" is one. */
@@ -1094,7 +1112,7 @@ private fun claimsToForget(reply: String, asked: ForgetWording.Asked): Boolean {
     val text = reply.lowercase().replace('’', '\'').replace(Regex("[*_`]"), "")
         .replace(Regex("""\bi(?: will|'ll) (?:not|never)\b"""), "i won't")
     if (asked == ForgetWording.Asked.OUTRIGHT && BARE_AGREEMENT.matches(text.trim())) return true
-    val claims = if (asked == ForgetWording.Asked.OUTRIGHT) FORGET_REQUEST_CLAIMS else FORGET_IN_PASSING_CLAIMS
+    val claims = if (asked == ForgetWording.Asked.OUTRIGHT) OUTRIGHT_FORGET_CLAIMS else FORGET_CLAIMS
     return text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() && !it.endsWith("?") }.any { sentence ->
         // Per clause: "I can't delete chats, but I have forgotten the allergy." still claims it.
         sentence.split(CLAUSE_BOUNDARY).map { it.trim() }.any { clause ->

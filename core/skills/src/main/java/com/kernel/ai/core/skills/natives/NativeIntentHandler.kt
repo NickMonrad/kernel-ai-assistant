@@ -53,6 +53,7 @@ import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
@@ -3983,6 +3984,14 @@ class NativeIntentHandler @Inject constructor(
             forgetMemoryPending.clear()
             return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
         }
+        if (query.trim().lowercase() == ForgetWording.EVERYTHING) {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(ForgetMemoryReplies.EVERYTHING)
+        }
+        (ForgetDateRequest.read(query) as? ForgetDateRequest.Reading.Unclear)?.let {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(it.reply)
+        }
         return try {
             val plan = planForget(query)
             if (plan.isEmpty) {
@@ -4014,19 +4023,21 @@ class NativeIntentHandler @Inject constructor(
         val requestId = if (before == null) answerId else before.requestMessageId
         val messages = memoryRepository.messagesForForgetMatching(excludeMessageId = answerId).filter { it.id != requestId }
         val userName = userProfileRepository.getName()
-        val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() })
-        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates)
+        val savedDates = importantDateRepository.getAll()
+        val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() }, savedDates).map(::forgetDate)
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate))
         return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
     }
 
     /** The saved dates whose label is exactly what [query] names, with "our" as "my" (#2958). Looser hits are never deleted. */
-    private suspend fun datesNamed(query: String, userName: String?): List<ForgetDate> {
+    private fun datesNamed(query: String, userName: String?, all: List<ImportantDateEntity>): List<ImportantDateEntity> {
         val label = ForgetDateRequest.label(query)
         val mine = if (label.startsWith("our ", ignoreCase = true)) "my " + label.substring(4) else label
-        val all = importantDateRepository.getAll()
         return listOf(label, mine).distinct().flatMap { matchExactImportantDates(it, userName, all) }.distinctBy { it.id }
-            .map { ForgetDate(it.id, it.label, formatImportantDate(it.month, it.day, it.year)) }
     }
+
+    private fun forgetDate(date: ImportantDateEntity) =
+        ForgetDate(date.id, date.label, formatImportantDate(date.month, date.day, date.year), date.month, date.day)
 
     /** "Did you mean Mum's birthday?" when only a similar saved date exists, as for "remove …" (#2689). Deletes nothing. */
     private suspend fun approximateDateReply(query: String): SkillResult? {

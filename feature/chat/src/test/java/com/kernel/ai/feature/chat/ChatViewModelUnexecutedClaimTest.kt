@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -106,5 +107,19 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         coVerify {
             conversationRepository.addMessage(any(), eq("assistant"), eq(UnexecutedDataChange.FORGET_REQUEST.honestReply), any(), any(), any())
         }
+    }
+
+    @Test
+    fun `a forget joined to another command gets the fixed line, and the model is not asked`() = runTest(dispatcher) {
+        modelReplies("Got it.")
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Forget my birthday and set a timer for 5 minutes")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+        coVerify { conversationRepository.addMessage(any(), eq("assistant"), eq(ForgetMemoryReplies.JOINED), any(), any(), any()) }
     }
 }
