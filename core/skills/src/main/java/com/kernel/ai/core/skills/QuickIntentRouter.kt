@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
@@ -5451,7 +5452,9 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("save_memory"),
             // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
+            // #2981 — nor is a PIN, password or card number that the user only mentions. It is an ordinary message for the model.
             reject = { match ->
+                UnaskedSecrets.isIn(match.value) ||
                 match.groupValues[1].trim().endsWith("list", ignoreCase = true) || MY_LIST_IS_RE.containsMatchIn(match.value)
             },
         ),

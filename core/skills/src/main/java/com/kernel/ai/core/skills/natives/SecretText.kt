@@ -11,10 +11,20 @@ internal object SecretText {
     class Token(val raw: String, val word: String, val sentence: Int, val breaks: Boolean)
 
     /** What a secret is called, at [range] with its place: "the front gate code", "the code for the alarm". */
-    class Noun(val range: IntRange, val kind: Kind, val key: String)
+    class Noun(val range: IntRange, val kind: Kind, private val head: String, private val words: Set<String>) {
+        /** The same word, "PIN" and "PIN". */
+        fun hasHeadOf(other: Noun) = head == other.head
+
+        /** This name can mean [other]: "the gate code" can be "the front gate code". */
+        fun fits(other: Noun) = (hasHeadOf(other) || (isCode && other.isCode)) && other.words.containsAll(words)
+
+        fun describe() = "$words $head"
+
+        private val isCode = head in setOf("pin", "code", "combination", "passcode")
+    }
 
     /** A secret at [value]; the words from [from] to [to] say what it is. [text] is the digits, or the word in lower case. */
-    class Secret(val text: String, val value: IntRange, from: Int, to: Int) {
+    class Secret(val text: String, val value: IntRange, from: Int, to: Int, val name: Noun? = null) {
         val span = from..to
     }
 
@@ -71,7 +81,8 @@ internal object SecretText {
         "simple", "easy", "hard", "invalid", "expired", "broken", "fine", "good", "bad", "case", "required", "needed", "important", "private", "secret", "written",
         "stored", "saved", "kept", "changed", "set", "too", "very", "really", "pretty", "quite", "super", "always", "never", "still", "under", "below", "above", "near",
         "behind", "inside", "here", "somewhere", "probably", "more", "less", "almost", "due", "like", "known", "unknown", "empty", "blank", "stuck", "next", "annoying",
-        "complicated", "tricky", "useless", "terrible", "out", "stupid", "ridiculous", "between", "only", "already", "one", "something", "stronger", "weaker", "longer",
+        "complicated", "tricky", "useless", "terrible", "out", "stupid", "ridiculous", "between", "only", "already", "one", "something", "stronger", "weaker", "longer", "easier", "harder", "better", "worse", "simpler",
+        "shorter", "often", "sometimes",
     )
 
     fun tokens(text: String): List<Token> {
@@ -130,7 +141,7 @@ internal object SecretText {
             in PASSWORDS -> Kind.PASSWORD
             in SHORT_NAMES -> Kind.NUMBER
             "phrase", "key" -> Kind.PASSWORD.takeIf { owner in setOf("recovery", "seed", "wifi", "network") }
-            "number" -> Kind.NUMBER.takeIf { owner in NUMBERED }
+            "number" -> Kind.NUMBER.takeIf { owner in NUMBERED && (owner != "security" || tokens.getOrNull(at - 2)?.word == "social") }
             "account" -> Kind.NUMBER.takeIf { owner == "bank" }
             "code", "combination", "combo" -> when {
                 owner in THINGS || end > at -> Kind.CODE
@@ -143,8 +154,9 @@ internal object SecretText {
         } ?: return null
         var start = at
         while (start > 0 && !tokens[start - 1].breaks && tokens[start - 1].sentence == tokens[at].sentence && isOfNoun(tokens[start - 1].word)) start--
-        val place = (tokens.subList(start, at) + tokens.subList(at + 1, end + 1)).map { it.word }.filter { it in THINGS }
-        return Noun(start..end, kind, (place + if (single == "combo") "combination" else single).joinToString(" "))
+        val words = (tokens.subList(start, at) + tokens.subList(at + 1, end + 1)).map { it.word }
+            .filter { it in THINGS || it in PLACES || it in NUMBERED || it.endsWith("'s") }.map { it.removeSuffix("'s") }.toSet()
+        return Noun(start..end, kind, if (single == "combo") "combination" else single, words)
     }
 
     private fun isOfNoun(word: String) = word in OWNERS || word in PLACES || word in THINGS || word in NUMBERED || word.endsWith("'s") || word == "seed" || word == "credit" || word == "debit"
@@ -174,7 +186,7 @@ internal object SecretText {
     private fun after(tokens: List<Token>, noun: Noun): Secret? {
         val sentence = tokens[noun.range.last].sentence
         fun at(i: Int, links: Boolean): Secret? =
-            valueAt(tokens, i, noun.kind, links)?.let { (text, range) -> Secret(text, range, noun.range.first, range.last) }
+            valueAt(tokens, i, noun.kind, links)?.let { (text, range) -> Secret(text, range, noun.range.first, range.last, noun) }
 
         var i = noun.range.last + 1
         // "The password for work is", "the gate code we use is". Not "changed my PIN to 4821".
@@ -211,7 +223,7 @@ internal object SecretText {
         var start = end
         while (start > 0 && isNumber(tokens[start - 1]) && !tokens[start - 1].breaks && isNumber(tokens[start])) start--
         val (text, range) = valueAt(tokens, start, noun.kind, links = false) ?: return null
-        return Secret(text, range, start, noun.range.last).takeIf { range.last == end }
+        return Secret(text, range, start, noun.range.last, noun).takeIf { range.last == end }
     }
 
     /** "4821 opens the gate", "the gate opens with 4821", "punch in 4821", and numbers that are a card or account number by their shape. */
@@ -258,9 +270,9 @@ internal object SecretText {
         if (isMixed) return core.lowercase() to at..at
         if (kind == Kind.PIN || kind == Kind.BARE_CODE) return null
         if (CAPITALS.matches(core) && tokens.any { t -> t.raw.any(Char::isLowerCase) }) return core.lowercase() to at..at
-        if (kind != Kind.PASSWORD || !links || token.word.length < 3 || token.word in NO_PASSWORD) return null
+        if (kind != Kind.PASSWORD || !links || token.word.length < 3 || token.word in NO_PASSWORD || token.word.endsWith("'s")) return null
         // A plain word: "the password is bluebird", "blue bird 77", not "the password is getting old".
-        val isDoing = (token.word.endsWith("ing") || token.word.endsWith("ed")) && !token.breaks && tokens.getOrNull(at + 1)?.sentence == token.sentence
+        val isDoing = (token.word.endsWith("ing") || token.word.endsWith("ed") || token.word.endsWith("ly") || token.word.endsWith("er")) && !token.breaks && tokens.getOrNull(at + 1)?.sentence == token.sentence
         return if (isDoing) null else token.word to at..at
     }
 
@@ -288,6 +300,25 @@ internal object SecretText {
             i = range.last + 1
         }
         return out
+    }
+
+    private val SPEAKS_OF = PASSWORDS + setOf(
+        "code", "codes", "combination", "combo",
+        "pin", "pins", "passwords", "passcodes", "digits", "keypad", "unlock", "unlocks", "unlocked", "opens", "disarm", "disarms", "disarmed", "login", "access", "enter", "type", "types", "punch", "wifi",
+        "lock", "padlock", "alarm",
+    )
+    private val HANDED_OVER = setOf("shared", "shares", "share", "gave", "given", "give", "gives", "text", "texted", "sent", "send", "told", "tell", "forwarded", "messaged")
+
+    /**
+     * The clause [clause] speaks of the code when it says the value at [value]: "he texted 4821 to his mum", not "he was born in 1985".
+     * A mix of letters and digits is no ordinary word, so it always does.
+     */
+    fun speaksOfSecret(tokens: List<Token>, clause: List<Int>, value: IntRange): Boolean {
+        val text = textAt(tokens, value)
+        if (text.any(Char::isDigit) && text.any(Char::isLetter)) return true
+        if (clause.any { tokens[it].word in SPEAKS_OF }) return true
+        val next = tokens.getOrNull(value.last + 1)?.takeIf { it.sentence == tokens[value.last].sentence && !tokens[value.last].breaks }?.word
+        return clause.any { tokens[it].word in HANDED_OVER } && (next == null || next in PREPOSITIONS || next in setOf("by", "with", "and"))
     }
 
     /** The number or word at [range], written as in [Secret.text]. */

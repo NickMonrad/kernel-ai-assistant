@@ -208,5 +208,15 @@ class UnaskedSecretsTest {
         UnaskedSecrets.without(long, chat(long))
         val ms = (System.nanoTime() - start) / 1_000_000
         assertTrue(ms < 5_000, "took $ms ms")
+
+        val codes = (1000..2999)
+        val many = codes.map { "remember the gate code is $it" } + codes.joinToString(", and ") { "the gate code is $it" }
+        for (said in listOf(chat(*many.toTypedArray()), chat(many.last()), chat(codes.joinToString(" ") { "The gate code is $it. Save it." }))) {
+            val from = System.nanoTime()
+            UnaskedSecrets.without("The gate code is 2999", said)
+            val took = (System.nanoTime() - from) / 1_000_000
+            println("#2981 2,000 codes: $took ms")
+            assertTrue(took < 5_000, "2,000 codes took $took ms")
+        }
     }
 }
