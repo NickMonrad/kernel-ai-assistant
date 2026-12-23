@@ -24,7 +24,8 @@ internal class VoiceOutputAudioFocus(
     /** True when speech may play: focus is already held, or this request was granted. */
     fun request(): Boolean {
         if (held) return true
-        val candidate = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        // The same request object is reused after a loss, so release() can still abandon it.
+        val candidate = request ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -46,12 +47,9 @@ internal class VoiceOutputAudioFocus(
         return false
     }
 
-    /** Focus change from the system: a loss clears the held request so the next [request] asks again (#2372). */
+    /** Focus change from the system: a loss marks focus not held, so the next [request] asks again (#2372). */
     internal fun onFocusChange(change: Int) {
-        if (change < 0) {
-            held = false
-            request = null
-        }
+        if (change < 0) held = false
     }
 
     /** Abandons focus this output was granted. A refused or never-requested output has nothing to abandon. */

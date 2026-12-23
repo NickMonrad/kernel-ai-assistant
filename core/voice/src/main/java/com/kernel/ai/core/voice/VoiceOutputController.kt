@@ -72,8 +72,8 @@ sealed interface VoiceOutputEvent {
     object SpeakingStopped : VoiceOutputEvent
 
     /**
-     * The reply was refused audio focus, so it played nothing. Emitted just before its [SpeakingStopped], with no
-     * [SpeakingStarted] before it: a listener must not reopen the mic for a question the user never heard (#2372).
+     * Audio focus was refused for this reply's audio, so this session did not play. Earlier parts of the same reply may
+     * already have been heard. Emitted just before its [SpeakingStopped], with no [SpeakingStarted] before it (#2372).
      */
     object SpeakingRefused : VoiceOutputEvent
 

@@ -4,7 +4,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import io.mockk.every
-import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
@@ -69,7 +68,7 @@ class VoiceOutputAudioFocusTest {
     @Test
     fun `a focus loss keeps the granted request, so release abandons it once (#2372)`() {
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        justRun { audioManager.abandonAudioFocusRequest(any()) }
+        every { audioManager.abandonAudioFocusRequest(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         assertTrue(focus.request())
         focus.onFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
         focus.release()

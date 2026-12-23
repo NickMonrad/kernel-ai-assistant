@@ -2237,9 +2237,14 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice quick action whose routing throws releases its hold once`() = runTest(dispatcher) {
+    fun `voice quick action whose routing throws releases its hold once its error reply stops`() = runTest(dispatcher) {
         every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
         viewModel.executeAction("bad action", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        // The error reply is spoken and carries the hold until its speech stops (#2372).
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
 
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }

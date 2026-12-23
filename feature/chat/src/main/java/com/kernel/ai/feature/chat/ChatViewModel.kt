@@ -1491,7 +1491,7 @@ class ChatViewModel @Inject constructor(
                         _voicePlaybackState.value = VoicePlaybackState.Speaking(confirmedSpeechText ?: event.text)
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
-                        // Audio focus was refused for this reply: it played nothing, so nothing here reopens the mic (#2372).
+                        // Audio focus was refused for this session: nothing here reopens the mic (#2372).
                         val refused = speechRefused
                         speechRefused = false
                         if (voicePresynthesis.consumeStaleStop()) {
@@ -1533,8 +1533,12 @@ class ChatViewModel @Inject constructor(
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
-                            // The question was never heard: voice mode ends and the mic stays closed; the text stays on screen (#2372).
-                            refused -> _voiceMode.value = null
+                            // The question may not have been heard (focus was refused): voice mode ends, the mic stays closed,
+                            // and the text stays on screen. On a locked phone the held action's lapse still runs (#2372).
+                            refused -> {
+                                _voiceMode.value = null
+                                if (answerMicForHold) scheduleLockedAnswerLapse()
+                            }
                             // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
                             answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
                                 _voiceMode.value = null
