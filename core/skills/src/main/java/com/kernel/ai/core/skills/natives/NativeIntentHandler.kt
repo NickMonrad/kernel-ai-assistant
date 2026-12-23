@@ -3984,7 +3984,6 @@ class NativeIntentHandler @Inject constructor(
      */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
         val raw = params["query"].orEmpty()
-        forgetMemoryPending.lastQuery = raw
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
         val query = ForgetMemoryMatcher.clause(raw)
@@ -4001,14 +4000,20 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.DirectReply(it.reply)
         }
         return try {
-            val plan = planForget(query)
+            val newStatements = ForgetMemoryMatcher.newStatements(raw)
+            // A reason can be part of the fact ("I was late because …") or of the request, so the whole clause is tried first (#3006).
+            val whole = planForget(query)
+            val plan = (ForgetMemoryMatcher.withoutReason(query)?.takeIf { whole.isEmpty }?.let { planForget(it) } ?: whole)
+                .copy(newStatements = newStatements)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
                 // The profile can say it in a sentence that says more, which only the user can change (#3009).
                 val inProfile = if (plan.specific) ForgetMemoryReplies.inProfile(plan.profileRest(plan.deletion(null))) else ""
-                if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE + inProfile)
+                // The request stays out of memory here too, so what else it said is not lost without a word (#3006).
+                val notSaved = ForgetMemoryReplies.notSaved(newStatements)
+                if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE + inProfile + notSaved)
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
-                SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
+                SkillResult.DirectReply((if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT) + notSaved)
             } else {
                 askForget(ForgetAsk(plan))
             }
@@ -4083,7 +4088,8 @@ class NativeIntentHandler @Inject constructor(
         }
         val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
         try {
-            val now = planForget(asked.plan.query, before = asked.plan)
+            val now = planForget(asked.plan.query, before = asked.plan).copy(newStatements = asked.plan.newStatements)
+            val notSaved = ForgetMemoryReplies.notSaved(now.newStatements)
             val answer = when (val a = asked.answer(choice, now)) {
                 is ForgetAnswer.AskAgain -> return askForget(a.ask, a.changes)
                 is ForgetAnswer.Delete -> a
@@ -4097,7 +4103,7 @@ class NativeIntentHandler @Inject constructor(
                 }
                 val changed = answer.changedMemories
                 return SkillResult.DirectReply(
-                    if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed),
+                    (if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed)) + notSaved,
                 )
             }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
@@ -4125,7 +4131,7 @@ class NativeIntentHandler @Inject constructor(
                     dates = deletion.dates,
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
-                ),
+                ) + notSaved,
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()

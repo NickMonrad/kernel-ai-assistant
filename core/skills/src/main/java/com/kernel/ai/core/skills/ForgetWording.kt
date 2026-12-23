@@ -268,7 +268,7 @@ object ForgetWording {
 
     /** More talk after the request: "forget my car, tell me about the moa". Then a bare "got it" or "it's gone" may be about that. */
     private val MORE_TALK = Regex("[.!?;,]\\s+\\S+\\s+\\S")
-    private val CLAUSE_END = re("[.!?;,]\\s+|\\s+(?:and|then|but|also)\\s+")
+    private val CLAUSE_END = re("[.!?;,]\\s+(?:(?:and|then|but|also)\\s+)?|\\s+(?:and|then|but|also)\\s+")
 
     /**
      * [Asked.OUTRIGHT]: the whole message asks to forget something about the user. [Asked.IN_PASSING]: it holds such a
