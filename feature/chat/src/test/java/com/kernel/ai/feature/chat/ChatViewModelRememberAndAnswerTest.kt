@@ -353,6 +353,17 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { skillRegistry.get(any()) }
     }
 
+    /** #3022: the model tries to save here. The turn is read-only, so nothing happens, whatever the harmless words are. */
+    @Test
+    fun `the model may not act on a harmless sentence after a take-back`() = runTest(dispatcher) {
+        model("Okay.") { kernelAIToolSet.saveMemory("my shed code is 3302") }
+        for (said in listOf("Delete all my alarms. No, don't. I'm feeling a bit flat today.", "Cancel my 7am alarm. No, don't. I've got a sore knee.")) send(said)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(2, prompts.size)
+        assertTrue(prompts.none { "Delete all my alarms. No" in it }, "$prompts")
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
     @Test
     fun `a take-back with a call for help is answered, and nothing is stored`() = runTest(dispatcher) {
         model(advice)

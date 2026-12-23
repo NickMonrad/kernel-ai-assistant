@@ -94,10 +94,13 @@ class RouterRememberStatementDeviceTest {
         listOf("Turn on the torch. Don't turn it off.", "Cancel my Monday alarm. Don't cancel my Tuesday alarm.", "Check my timer. Cancel it.")
             .forEach { assertTrue(it, (router.route(it) as? RouteResult.Clauses)?.replyOnly == null) }
         // "It" is about the later command, and words for someone in the room do not stop a call for help.
-        listOf("Turn off the torch. Turn on the wifi. Don't turn it off." to 2, "Call 111. Don't do it!" to 1).forEach { (said, runs) ->
-            assertEquals(said, runs, (router.route(said) as RouteResult.Clauses).clauses.size)
-        }
-        listOf("call 111 oh my god no no", "Call 111, oh no, oh no.", "Call 111. Stop!")
+        assertEquals(2, (router.route("Turn off the torch. Turn on the wifi. Don't turn it off.") as RouteResult.Clauses).clauses.size)
+        // After a take-back the model may answer but not act, and a new command runs.
+        val flat = router.route("Delete all my alarms. No, don't. I'm feeling a bit flat today.") as RouteResult.Clauses
+        assertTrue(flat.clauses.isEmpty() && flat.handOff?.frame != null)
+        val timer = router.route("Delete all my alarms. No, don't. Can you set a timer for 5 minutes, please?") as RouteResult.Clauses
+        assertEquals("set_timer", (timer.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        listOf("Call 111. Don't do it!", "call 111 oh my god no no", "Call 111, oh no, oh no.", "Call 111. Stop!")
             .forEach { assertEquals(it, "make_call", (router.route(it) as RouteResult.RegexMatch).intent.intentName) }
         assertEquals("OK, I haven't done anything.", (router.route("Call 111. No, don't.") as RouteResult.Clauses).replyOnly)
         assertTrue(router.route("cancel the alarm called never mind").let { (it as? RouteResult.Clauses)?.replyOnly } == null)

@@ -374,4 +374,60 @@ class RouterCommandTakeBackTest {
             "Call Mum. No, don't. Call 111." to "make_call / I won't call Mum.",
         )
     }
+
+    /** True when a model that may run or change something gets any words of the turn. */
+    private fun modelMayAct(input: String): Boolean = when (val result = router.route(input)) {
+        is RouteResult.FallThrough -> result.frame == null
+        is RouteResult.Clauses -> result.handOff != null && result.handOff?.frame == null
+        else -> false
+    }
+
+    private val harmless = listOf(
+        "I'm feeling a bit flat today.", "I've got a sore knee.", "It's nice out.", "My dog is called Rex.", "Rugby was good last night.",
+        "I think I'll sleep in.", "Tell me a joke.", "What's the capital of Peru?", "Good morning.", "That was silly.", "Sorry about that.",
+        "I'm feeling a bit flat today. I'm not sure why.", "Sarah said set a timer for 5 minutes.",
+    )
+
+    /** The model could still do what was taken back, so after a take-back it may answer but not act, whatever is said. */
+    @Test
+    fun `after a take-back the model may not act on anything that was said`() {
+        val commands = listOf(
+            "Delete all my alarms.", "Cancel my 7am alarm.", "Add milk to my shopping list.", "Call Mum.", "Turn on the torch.",
+            "Set a timer for 5 minutes.", "Remember my gate code is 7719.", "Turn on the torch. Delete all my alarms.",
+        )
+        val backs = listOf("No, don't.", "Actually, don't.", "Never mind.", "No, don't. Never mind.")
+        val turns = commands.flatMap { command -> backs.flatMap { back -> harmless.map { "$command $back $it" } } } + harmless.flatMap {
+            listOf(
+                "Delete all my alarms. Don't delete them. $it", "Delete all my alarms. No. $it", "$it Delete all my alarms. No, don't.",
+                "Delete all my alarms. No, don't, ${it.replaceFirstChar(Char::lowercase)}", "Text Sarah I'm late. No, don't send it. $it",
+            )
+        }
+        assertEquals(emptyList<String>(), turns.filter(::modelMayAct))
+        val long = "Delete all my alarms. No, don't. " + "I'm feeling a bit flat today and I can't say why. ".repeat(5)
+        assertTrue(!modelMayAct(long) && router.route(long) is RouteResult.FallThrough)
+        assertOutcomes(
+            "Delete all my alarms. No, don't. I'm feeling a bit flat today." to "I won't delete all your alarms. / I'm feeling a bit flat today.",
+            "Cancel my 7am alarm. No, don't. I've got a sore knee." to "I won't cancel your 7am alarm. / I've got a sore knee.",
+            "What is 7 times 8? No, don't. I'm feeling a bit flat today." to "I won't do that. / I'm feeling a bit flat today.",
+        )
+        // Without a take-back the model may act as before.
+        assertTrue(modelMayAct("Cancel my 7am alarm. I'm feeling a bit flat today.") == modelMayActOnDev("Cancel my 7am alarm. I'm feeling a bit flat today."))
+        assertTrue(modelMayAct("Move my alarm to 8."))
+    }
+
+    private fun modelMayActOnDev(input: String) = (router.routeTurn(input) as? RouteResult.FallThrough)?.let { it.frame == null } == true
+
+    /** The other direction: the route left these turns to a model that could act, so a plain command after the take-back runs. */
+    @Test
+    fun `a new command after a take-back still runs`() = assertOutcomes(
+        "Delete all my alarms. No, don't. Set a timer for 5 minutes." to "set_timer / I won't delete all your alarms.",
+        "Delete all my alarms. No, don't. Set a timer for 5 minutes, please." to "set_timer / I won't delete all your alarms.",
+        "Delete all my alarms. No, don't. Can you set a timer for 5 minutes?" to "set_timer / I won't delete all your alarms.",
+        "Delete all my alarms. No, don't. Remind me at 5pm to feed the cat." to "add_reminder / I won't delete all your alarms.",
+        "Delete all my alarms. No, don't. Turn on the torch." to "toggle_flashlight_on / I won't delete all your alarms.",
+        "Cancel my 7am alarm. No, don't. Turn on the torch." to "toggle_flashlight_on / I won't cancel your 7am alarm.",
+        "Cancel my 7am alarm. No, don't. Text Sarah I'm late." to "send_sms / I won't cancel your 7am alarm.",
+        "Cancel my 7am alarm. No, don't. Remember my dog is called Rex." to "save_memory / I won't cancel your 7am alarm.",
+        "Delete all my alarms. No, don't. Text Sarah I'm late. I'm feeling a bit flat today." to "send_sms / I won't delete all your alarms.",
+    )
 }
