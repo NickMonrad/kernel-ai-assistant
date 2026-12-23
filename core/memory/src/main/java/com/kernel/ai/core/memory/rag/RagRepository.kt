@@ -45,6 +45,12 @@ class RagRepository @Inject constructor(
     companion object {
         private const val TAG = "RagRepository"
         private const val TABLE = "message_embeddings"
+        // Section headings for the long-term block. Culture entries are general NZ knowledge, not facts about
+        // the user; they must not sit under the user-facts heading (#3052).
+        private const val CORE_HEADER = "[Core Memories — permanent facts about the user]\n"
+        private const val CORE_FOOTER = "[End of core memories]"
+        private const val CULTURAL_HEADER = "[NZ Cultural Context — general New Zealand knowledge, not facts about the user]\n"
+        private const val CULTURAL_FOOTER = "[End of NZ cultural context]"
         private const val DEFAULT_TOP_K = 3
         private const val LONG_TERM_MEMORY_TOP_K = 6
         private const val FULL_KIWI_MEMORY_TOP_K = 6
@@ -165,6 +171,7 @@ class RagRepository @Inject constructor(
 
         // --- Core + Distilled Episodic Memories ---
         val coreMemoryLines = mutableListOf<String>()
+        val culturalMemoryLines = mutableListOf<String>()
         val distilledMemoryLines = mutableListOf<String>()
         // Core-tier lines split by source: "kiwi" is the NZ cultural corpus, the rest is user core memory.
         var coreLines = 0
@@ -203,28 +210,37 @@ class RagRepository @Inject constructor(
                 logVerbose("Distilled candidates (${distilledResults.size}): $distilledLog")
             }
 
-            val coreHeader = "[Core Memories — permanent facts about the user]\n"
-            val coreFooter = "[End of core memories]"
-            val coreOverhead = (coreHeader.length + coreFooter.length + charsPerToken - 1) / charsPerToken
-            var coreBudget = tokenBudgetRemaining - coreOverhead
+            // Each section's header is charged to the budget only when that section has its first line,
+            // so an empty section costs nothing (same accounting as before the split).
+            val coreOverhead = (CORE_HEADER.length + CORE_FOOTER.length + charsPerToken - 1) / charsPerToken
+            val culturalOverhead = (CULTURAL_HEADER.length + CULTURAL_FOOTER.length + charsPerToken - 1) / charsPerToken
+            var coreBudget = tokenBudgetRemaining
             for (result in coreResults.take(maxLongTermMemoryLines)) {
+                val isCultural = result.source == "kiwi"
                 val line = if (result.term.isNotEmpty() && result.definition.isNotEmpty()) {
                     Log.d(TAG, "NZ truth injected: [${result.term}] vibe=${result.source} dist=~${String.format("%.3f", 1f - result.score)}")
                     "[NZ Context: ${result.term}] ${result.definition}".take(400)
                 } else {
                     result.content.take(300)
                 }
+                val sectionEmpty = if (isCultural) culturalMemoryLines.isEmpty() else coreMemoryLines.isEmpty()
+                val headerCost = if (sectionEmpty) (if (isCultural) culturalOverhead else coreOverhead) else 0
                 val cost = (line.length + 1 + charsPerToken - 1) / charsPerToken
-                if (coreBudget - cost < 0) {
+                if (coreBudget - cost - headerCost < 0) {
                     logVerbose("Core OUT (budget): [${result.term}] cost=$cost budgetRemaining=$coreBudget")
                     break
                 }
-                coreMemoryLines.add(line)
-                if (result.source == "kiwi") culturalLines++ else coreLines++
-                coreBudget -= cost
+                if (isCultural) {
+                    culturalMemoryLines.add(line)
+                    culturalLines++
+                } else {
+                    coreMemoryLines.add(line)
+                    coreLines++
+                }
+                coreBudget -= cost + headerCost
                 logVerbose("Core IN: [${result.term}] cost=$cost budgetRemaining=$coreBudget")
             }
-            if (coreMemoryLines.isNotEmpty()) {
+            if (coreMemoryLines.isNotEmpty() || culturalMemoryLines.isNotEmpty()) {
                 tokenBudgetRemaining = coreBudget
             }
 
@@ -315,23 +331,31 @@ class RagRepository @Inject constructor(
             ).line(),
         )
 
-        if (coreMemoryLines.isEmpty() && distilledMemoryLines.isEmpty() && episodicLines.isEmpty()) return@withContext ""
+        if (coreMemoryLines.isEmpty() && culturalMemoryLines.isEmpty() &&
+            distilledMemoryLines.isEmpty() && episodicLines.isEmpty()
+        ) return@withContext ""
 
         buildString {
             append(framingHeader)
             if (coreMemoryLines.isNotEmpty()) {
-                append("[Core Memories — permanent facts about the user]\n")
+                append(CORE_HEADER)
                 coreMemoryLines.forEach { appendLine(it) }
-                append("[End of core memories]")
+                append(CORE_FOOTER)
+            }
+            if (culturalMemoryLines.isNotEmpty()) {
+                if (coreMemoryLines.isNotEmpty()) append("\n\n")
+                append(CULTURAL_HEADER)
+                culturalMemoryLines.forEach { appendLine(it) }
+                append(CULTURAL_FOOTER)
             }
             if (distilledMemoryLines.isNotEmpty()) {
-                if (coreMemoryLines.isNotEmpty()) append("\n\n")
+                if (coreMemoryLines.isNotEmpty() || culturalMemoryLines.isNotEmpty()) append("\n\n")
                 append("[Episodic Memories — summaries of past conversations]\n")
                 distilledMemoryLines.forEach { appendLine(it) }
                 append("[End of episodic memories]")
             }
             if (episodicLines.isNotEmpty()) {
-                if (coreMemoryLines.isNotEmpty() || distilledMemoryLines.isNotEmpty()) append("\n\n")
+                if (coreMemoryLines.isNotEmpty() || culturalMemoryLines.isNotEmpty() || distilledMemoryLines.isNotEmpty()) append("\n\n")
                 append("[Message History — earlier in this conversation]\n")
                 episodicLines.forEach { appendLine(it) }
                 append("[End of message history]")
