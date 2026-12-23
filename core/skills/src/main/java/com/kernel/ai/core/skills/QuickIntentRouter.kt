@@ -216,6 +216,10 @@ class QuickIntentRouter(
         ) : RouteResult() {
             data class Clause(val text: String, val result: RouteResult)
 
+            /** #3031: the part that calls an emergency number or service, or null. */
+            val emergencyCall: RegexMatch?
+                get() = clauses.firstNotNullOfOrNull { clause -> (clause.result as? RegexMatch)?.takeIf { isEmergencyCall(it.intent) } }
+
             init {
                 require(clauses.size in 1..MAX_CLAUSES) { "a joined request has 1 to $MAX_CLAUSES clauses" }
                 require(clauses.size >= 2 || skipped.isNotEmpty()) { "one clause is a joined request only with a skipped part" }
@@ -6097,11 +6101,10 @@ class QuickIntentRouter(
     fun isEmergencyCall(text: String, answerTo: String? = null): Boolean {
         if (!EmergencyCall.mayCall(text)) return false
         if (answerTo in RouterLeads.PAYLOAD_SLOTS || answerTo in DICTATED_NAME_SLOTS) return EmergencyCall.isOnlyCall(text)
-        val routed = route(text)
-        val results = (routed as? RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(routed)
-        return results.any { result ->
-            val intent = (result as? RouteResult.RegexMatch)?.intent
-            intent?.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
+        return when (val routed = route(text)) {
+            is RouteResult.Clauses -> routed.emergencyCall != null
+            is RouteResult.RegexMatch -> isEmergencyCall(routed.intent)
+            else -> false
         }
     }
 
@@ -7825,6 +7828,9 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+        private fun isEmergencyCall(intent: MatchedIntent): Boolean =
+            intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
+
 
         /** The default contract registry, shared by every router instance and safe to read during construction. */
         private val defaultContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry by lazy {
