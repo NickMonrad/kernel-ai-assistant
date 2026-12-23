@@ -79,21 +79,52 @@ internal object KeepRequest {
 
     /** The clauses of [text], with every way to say "remember" as that word. */
     fun clauses(text: String): List<String> {
-        val same = KEEP_PHRASE.replace(WANT_KEPT.replace(KEEP_THAT.replace(text, "remember $1"), "remember that"), "remember")
-        return same.split(SPLIT).map { LEADING.replace(it.trim(), "") }.filter { it.isNotEmpty() }
+        return asRemember(text).split(SPLIT).map { LEADING.replace(it.trim(), "") }.filter { it.isNotEmpty() }
     }
+
+    private fun asRemember(text: String) = KEEP_PHRASE.replace(WANT_KEPT.replace(KEEP_THAT.replace(text, "remember $1"), "remember that"), "remember")
+
+    /** A request in a sentence, with the user's own words before and after it. Null words could not be told from the request (#3135). */
+    class Found(val target: Target, val before: String?, val after: String?)
+
+    private val REPORTED = Regex("(?:\\b(?:says?|said|saying|goes|reads|wrote|(?:told|tells?|asked) (?:me|us|him|her|them))[\\s,:]*|[\"\u201c]\\s*)$")
+    private val BREAK = Regex("[,;:\u2013\u2014]\\s*")
+
+    /** The first request in [sentence] to keep a fact. Unlike [of] it does not count one that is only reported: "Mum says keep that in mind". */
+    fun find(sentence: String): Found? {
+        val lower = sentence.lowercase(java.util.Locale.ROOT).replace('\u2019', '\'')
+        val same = asRemember(lower)
+        for (verb in VERB.findAll(same)) {
+            val lead = same.substring(0, verb.range.first)
+            val from = BREAK.findAll(lead).lastOrNull()?.let { it.range.last + 1 } ?: 0
+            if (REPORTED.containsMatchIn(lead) || !isRequest(lead.substring(from), verb.value)) continue
+            val rest = same.substring(verb.range.last + 1)
+            val isLabel = rest.startsWith(":")
+            val target = if (isLabel) Target.OPEN else target(rest.trim(' ', ',').substringBefore(',').trimEnd('.', '!', '?').take(NEAR), verb.value)
+            if (target == Target.OTHER) continue
+            val isSame = lower.length == sentence.length
+            return Found(target, sentence.take(lead.length).takeIf { isSame && lower.startsWith(lead) }, after(rest, lower, sentence).takeIf { isSame })
+        }
+        return null
+    }
+
+    /** The words after the request. "Keep that in mind" was read as "remember that", so its "that" is not where [rest] has it. */
+    private fun after(rest: String, lower: String, sentence: String): String? =
+        listOf(rest, THAT_FIRST.replace(rest, "")).firstOrNull(lower::endsWith)?.let { sentence.takeLast(it.length) }
+
+    private val THAT_FIRST = Regex("^ $OBJECT\\b")
 
     fun mayAsk(text: String): Boolean = clauses(text).any { of(it) != Target.OTHER }
 
     /** What the user asks Jandal to keep in [clause]. */
-    fun of(clause: String): Target = VERB.findAll(clause).filter { isRequest(clause, it) }
+    fun of(clause: String): Target = VERB.findAll(clause).filter { isRequest(clause.substring(0, it.range.first), it.value) }
         .map { target(clause.substring(it.range.last + 1).take(NEAR), it.value) }.firstOrNull { it != Target.OTHER } ?: Target.OTHER
 
     /** What Jandal offers to keep in [clause], a clause of a question. */
     fun ofOffer(clause: String): Target = OFFER_VERB.find(clause)?.let { target(clause.substring(it.range.last + 1), it.value) } ?: Target.OTHER
 
-    private fun isRequest(clause: String, verb: MatchResult): Boolean {
-        val lead = clause.substring(maxOf(0, verb.range.first - NEAR), verb.range.first).trim()
+    private fun isRequest(before: String, verb: String): Boolean {
+        val lead = before.takeLast(NEAR).trim()
         if (lead.isEmpty()) return true
         if (DIRECT_NOT.containsMatchIn(lead) || DIRECT_QUESTION.containsMatchIn(lead) || PAST_QUESTION.containsMatchIn(lead)) return false
         if (DIRECT_ASK.containsMatchIn(lead)) return true
@@ -103,7 +134,7 @@ internal object KeepRequest {
         val last = words.last()
         if (last == "to") return words.getOrNull(words.size - 2) in BEFORE_TO || YOU_AT.containsMatchIn(lead.removeSuffix(" to"))
         // "Mum won't be home remember the gate code": any other word ends the sentence before. "The record store" does not.
-        return last in BEFORE_VERB || last in REQUEST_AFTER || (CLEAR_VERB.containsMatchIn(verb.value) && last !in NOT_AFTER)
+        return last in BEFORE_VERB || last in REQUEST_AFTER || (CLEAR_VERB.containsMatchIn(verb) && last !in NOT_AFTER)
     }
 
     private fun target(after: String, verb: String): Target {

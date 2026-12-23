@@ -1147,6 +1147,28 @@ internal fun replyAfterRefusedSave(reply: String, userAsked: Boolean, report: St
     }
 }
 
+/** Words about keeping the fact, in a reply of a turn that saved nothing (#3135): "Nut-free for Rosalind is definitely noted". */
+private val KEEPS_IT = Regex(
+    """\b(?:noted|remembered|memori[sz]ed|(?:saved|stored)(?! by)|in mind|to memory|my memory)\b|\b(?:i'll|i will|i've|i have) (?:\w+ ){0,2}(?:remember|keep|note|save|store)\b|\b(?:won't|will not) forget\b""",
+)
+
+/** [reply] with [report] first and without the sentences that say the fact is kept. Questions, offers and "not saved" stay. */
+internal fun replyAfterUnsaved(reply: String, report: String): String {
+    val left = replyAfterRefusedSave(reply, false, "", "").split(SENTENCE_BOUNDARY).filterNot { sentence ->
+        val text = sentence.lowercase().replace('\u2019', '\'').trim()
+        KEEPS_IT.containsMatchIn(text) && !text.endsWith("?") && !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(text.replace("won't forget", "").replace("not forget", ""))
+    }.joinToString("").trim()
+    val hasAnswer = left.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(left.lowercase().replace("understood", "ok"))
+    return if (hasAnswer) listOf(report, left).filter { it.isNotEmpty() }.joinToString("\n\n") else report
+}
+
+/** [reply] after Jandal itself saved, or could not save, a fact the user asked to keep (#3135). [report] says which. */
+internal fun withSaveOutcome(reply: String, report: String, saved: Boolean): String {
+    val shown = if (saved) replyAfterRefusedSave(reply, true, report, "") else replyAfterUnsaved(reply, report)
+    // Another action that did not run ("I've set an alarm") is not repeated beside the report.
+    return if (looksLikeToolConfirmation(shown.removePrefix(report))) report else shown
+}
+
 private fun withoutSaveClaims(line: String): String {
     var text = line
     var from = 0

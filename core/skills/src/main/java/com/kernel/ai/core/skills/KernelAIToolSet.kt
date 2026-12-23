@@ -449,6 +449,8 @@ class KernelAIToolSet @Inject constructor(
     /** Successful action-tool results in the current attempt, in call order (#2473). */
     private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
     private val turnToolNames = mutableListOf<String>()
+    /** run_intent actions that keep a fact in another place than memory (#3135). */
+    private val keepingIntents = listOf("add_reminder", "create_calendar_event", "save_important_date", "add_to_list", "create_list", "create_note")
     @Volatile private var terminalToolName: String? = null
     @Volatile private var terminalToolDetail: String? = null
     @Volatile private var terminalToolRequest: String? = null
@@ -592,6 +594,13 @@ class KernelAIToolSet @Inject constructor(
     fun saveConfirmationsInTurn(): String = savedThisTurn.joinToString("\n")
 
     private fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || "save_memory" in framedTurnGate?.ranIntents.orEmpty()
+
+    /**
+     * The model or the router saved, tried to save or may not save a memory in this turn, or put the fact in a reminder, calendar, list
+     * or note. The chat then does not save it itself (#3135).
+     */
+    fun saveHandledInTurn(): Boolean = saveFailedThisTurn || memorySavedInTurn() || framedTurnGate?.refusalForSkill("save_memory") != null ||
+        "save_memory" in turnToolNames || (terminalToolRequest?.let { request -> keepingIntents.any { it in request } } ?: false)
 
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest

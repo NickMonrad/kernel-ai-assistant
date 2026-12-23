@@ -85,6 +85,22 @@ class SaveMemoryGroundingSkillTest {
     private suspend fun save(content: String, route: IntentRoute = IntentRoute.LLM_TOOL, chat: String? = "chat") =
         skill.execute(SkillCall("save_memory", mapOf("content" to content), route = route, conversationId = chat))
 
+    @Test
+    fun `the chat does not save a fact itself after a save, a refused save or a refusing gate`() = runTest {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        assertFalse(toolSet.saveHandledInTurn())
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        assertTrue(toolSet.saveHandledInTurn())
+        toolSet.resetTurnState()
+        assertFalse(toolSet.saveHandledInTurn())
+        toolSet.saveMemory("Corin sleeps on the sofa")
+        assertTrue(toolSet.saveFailedInTurn() && toolSet.saveHandledInTurn())
+        toolSet.resetTurnState()
+        toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = setOf("save_memory"), readOnly = false))
+        assertTrue(toolSet.saveHandledInTurn())
+    }
+
     private fun verifySaves(count: Int) =
         coVerify(exactly = count) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
 
