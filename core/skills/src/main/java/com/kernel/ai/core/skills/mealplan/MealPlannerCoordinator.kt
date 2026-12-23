@@ -959,7 +959,7 @@ class MealPlannerCoordinator @Inject constructor(
         if (markPendingGeneration) {
             sessionRepository.markPendingGeneration(snapshot.sessionId, PendingGenerationKind.RECIPE, dayIndex)
         }
-        Log.d(TAG, "Recipe generation started: sessionId=${snapshot.sessionId}, dayIndex=$dayIndex, dayTitle=${day.title ?: "unnamed"}")
+        Log.d(TAG, "Recipe generation started: sessionId=${snapshot.sessionId}, dayIndex=$dayIndex, dayTitleLen=${day.title?.length ?: 0}")
         val rawRecipe = inferenceEngine.generateOnce(
             prompt = buildRecipeUserPrompt(snapshot, dayIndex),
             systemPrompt = buildRecipeSystemPrompt(),
@@ -994,7 +994,7 @@ class MealPlannerCoordinator @Inject constructor(
             rawModelJson = rawRecipe,
             groceries = groceries,
         )
-        Log.d(TAG, "Recipe generation success: sessionId=${snapshot.sessionId}, dayIndex=$dayIndex, title=${recipe.title}")
+        Log.d(TAG, "Recipe generation success: sessionId=${snapshot.sessionId}, dayIndex=$dayIndex, titleLen=${recipe.title.length}")
         return GeneratedRecipeResult(updated, recipe, day.title ?: recipe.title)
     }
     private suspend fun replaceDaysAndGenerateRecipes(
@@ -1283,7 +1283,7 @@ class MealPlannerCoordinator @Inject constructor(
                 proteinTags = replacement.proteinTags,
                 recipeGenerationPending = !markPendingGeneration,
             )
-            Log.d(TAG, "Replacement day generated: sessionId=${snapshot.sessionId}, dayIndex=$dayIndex, title=${replacement.title}")
+            Log.d(TAG, "Replacement day generated: sessionId=${snapshot.sessionId}, dayIndex=$dayIndex, titleLen=${replacement.title.length}")
             return updated
         } catch (e: MealPlanValidationException) {
             sessionRepository.clearPendingGeneration(snapshot.sessionId)
