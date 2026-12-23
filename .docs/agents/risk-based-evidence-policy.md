@@ -62,6 +62,37 @@ This section is the single home for device rules; other docs point here.
 
 ---
 
+## Batch testing
+
+Owner decision, 24 Dec 2026: phone tests run per batch, by risk. A phone run costs hours and an extra PR in the same app costs minutes, so small changes share one run and only really risky changes get their own.
+
+### Which changes go together
+
+| Kind of change | How it is tested and merged |
+|---|---|
+| Low risk, or medium risk that CI covers in full | No phone. Merge on review plus CI. |
+| Medium risk, and high risk that is not in the next row | In a batch of about 10 to 15 PRs. |
+| Really risky: calls and emergency requests; Room migrations and anything that deletes or rewrites stored data; model loading, downloads and the inference engine; permissions; release and signing | Alone, or only with PRs it is stacked on. |
+
+If unsure, test it alone and say why in the PR body. Emergency requests are never tried on a phone: they are "alone" for review and unit tests.
+
+### Steps
+
+1. **Collect.** A PR joins a batch when its independent Opus review is clean and its own CI is green. The batch does not replace the review.
+2. **Build one app.** Merge the PR heads into `batch/<build>-<n>`, cut from `origin/dev`, in merge order. Never add local-only debug commits. Run the full unit tests, lint and the golden gate on it. Write down the PR numbers, heads and conflict choices.
+3. **One list of checks.** Take from each PR only the checks that need a phone (real model, sound, heat, permissions, Android regex engine). Remove doubles. Name the PR on every row, so that a failure points to its cause.
+4. **Run it.** Typed checks run from a script that sends the message, waits for the reply and compares the reply, the log and the database with what is expected. An agent looks only at the failures. Use one phone, the S23U unless a check needs the S21. Use both only when the model size or the chip matters (S21: E-2B, S23U: E-4B). Voice checks get one session per batch with both phones, by day, at normal volume. Contacts, calendar and downloads get one session per batch, with the owner's OK where it is needed.
+5. **Judge.** A failure counts after one repeat. An Opus agent judges unclear ones. Rows with a wrong or missing transcript or typed text are not valid and are repeated.
+6. **Merge.**
+   - Everything passes: open one PR from the batch branch into `dev` and list the PRs in it. After green CI, merge it with a **merge commit**, not a squash. GitHub then marks the PRs in it as merged. Check that it did, and that their issues closed.
+   - Something fails: build the batch branch again without the PR that caused it (and without PRs stacked on it), repeat the checks of the PRs that touch the same code, and merge the rest. The PR that failed goes into the next batch.
+   - A check that can't run yet (the owner must agree, or a voice session is due) holds only its own PR, not the batch.
+7. **Keep the list.** Rows that found a fault go into the scripted set that runs on every batch.
+
+Don't wait for a full batch. When the phones are free, test what is ready.
+
+---
+
 ## Risk Tiers
 
 ### Low Risk
