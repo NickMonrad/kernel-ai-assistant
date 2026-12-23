@@ -54,7 +54,9 @@ private const val REFRESH_SETTLE_MS = 300L
 /**
  * #3017: how long a restarted recognizer listens before the start cue plays again. If the user began to speak
  * during the restart, the recognizer reports it only some time after it is ready (269 ms in the S23U log on #3017),
- * and a cue must not sound over them. The recognizer already listens during this time, so no words are lost.
+ * and the cue must not sound over them. The recognizer already listens during this time. The same delay means that
+ * speech which starts late in the hold (from about 130 ms) is reported after the cue, which then sounds over its
+ * first word.
  */
 internal const val RESTART_CUE_HOLD_MS = 400L
 
