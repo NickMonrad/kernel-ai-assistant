@@ -1,6 +1,7 @@
 package com.kernel.ai
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.kernel.ai.core.skills.QuickIntentRouter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,7 +76,23 @@ class QuickIntentRouterForgetMemoryDeviceTest {
     }
 
     @Test
-    fun birthdayForgetKeepsItsRule() {
-        assertNotForgetMemory("forget that Sarah’s birthday is in March")
+    fun aBirthdayForgetIsAForgetAndTheDatesListKeepsItsRule() {
+        assertForgetMemory("forget that Sarah’s birthday is in March", "Sarah’s birthday is in March")
+        assertNotForgetMemory("forget Sarah’s birthday from my important dates")
+    }
+
+    /** #3040: the whole wording table, on ICU. JVM: ForgetWordingRouteTest. */
+    @Test
+    fun everyWordingInTheTableRoutesAsOnTheJvm() {
+        val wrong = InstrumentationRegistry.getInstrumentation().context.assets.open("router/forget_wording.tsv")
+            .bufferedReader().readLines().filter { it.isNotBlank() && !it.startsWith("#") }.mapNotNull { line ->
+                val cells = line.split("\t")
+                val result = router.route(cells[0])
+                val intent = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
+                val isForget = intent?.intentName == "forget_memory"
+                val expected = cells[1] == "forget_memory"
+                line.takeIf { isForget != expected || (expected && intent?.params?.get("query") != cells[2]) }?.let { "$it -> $result" }
+            }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 }

@@ -439,17 +439,26 @@ object ForgetMessageMatcher {
         }
         val wanted = (memories + query).flatMapTo(HashSet()) { ForgetText(it).content }
         return eligible.indices.filter { quotes.containsKey(it) }.map { i ->
-            ForgetMessageCandidate(
-                id = eligible[i].id,
-                conversationId = eligible[i].conversationId,
-                sentenceTokens = split[i].map { it.tokens.toSet() }.filter { it.isNotEmpty() },
-                quote = quoteOf(quotes.getValue(i).text, wanted),
-                text = eligible[i].content,
-                sentence = quotes.getValue(i).text,
-                statedMemories = stating[i].orEmpty(),
-            )
+            candidate(eligible[i], quotes.getValue(i).text, split[i], wanted, stating[i].orEmpty())
         }
     }
+
+    /** [message], found by its [sentence]. [wanted]: the words that the quote should show. */
+    internal fun candidate(
+        message: ForgetMessageSource,
+        sentence: String,
+        sentences: List<ForgetText> = sentences(message.content).map(::ForgetText),
+        wanted: Set<String> = ForgetText(sentence).content,
+        statedMemories: Set<Int> = emptySet(),
+    ) = ForgetMessageCandidate(
+        id = message.id,
+        conversationId = message.conversationId,
+        sentenceTokens = sentences.map { it.tokens.toSet() }.filter { it.isNotEmpty() },
+        quote = quoteOf(sentence, wanted),
+        text = message.content,
+        sentence = sentence,
+        statedMemories = statedMemories,
+    )
 
     /** How the words start that a message must have one of to match anything, or null when that cannot be told. */
     private fun beginnings(asked: ForgetText, facts: List<ForgetText>, userName: Set<String>): Set<String>? {
@@ -572,6 +581,20 @@ object ForgetMemoryReplies {
     const val NEEDS_WHOLE_FACT =
         "I couldn't find a saved memory about that. Tell me the whole thing, like 'forget that my dog is called Biscuit', " +
             "and I'll check our chats too."
+    /** A birthday or anniversary that is nowhere (#2958). */
+    const val NO_DATE = "I couldn't find that date in your saved dates, your memories or our chats."
+
+    /** "her birthday", "birthdays": it does not say whose (#2958). */
+    const val WHOSE_DAY = "Whose is it? Say it like 'forget Mum's birthday' or 'forget my birthday'."
+
+    /** Two things to forget, where only one was understood (#2958). */
+    const val ONE_AT_A_TIME = "I haven't forgotten anything yet. Please tell me one thing to forget at a time."
+
+    /** A forget joined to another command: neither ran (#3040). */
+    const val JOINED = "I haven't done any of that yet. Please ask for them one at a time."
+
+    /** "Forget everything about me", "wipe your memory" (#3040). */
+    const val EVERYTHING = "I can't clear everything from here. You can see and delete what I remember in Settings, under Memory."
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
@@ -589,24 +612,50 @@ object ForgetMemoryReplies {
      */
     fun question(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE): String {
         val d = ask.deletion
-        val matches = ask.offered
+        val matches = d.memories
         val lead = changesNote(changes)
         // At most five are listed. The rest stay, and the user is told (#2954).
         val more = ask.plan.unlisted.let { if (it == 0 || ask.picked != null) "" else " There ${if (it == 1) "is" else "are"} $it more." }
-        if (matches.isEmpty()) return lead + withoutMemory(d.messages, d.summaries)
+        if (ask.mustChoose && ask.plan.aboutDate) return lead + whichDay(ask)
+        if (matches.isEmpty() && d.dates.isEmpty()) return lead + withoutMemory(d.messages, d.summaries)
         if (ask.mustChoose) {
             return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.deletion(setOf(it.id)) }}$more " +
-                "Which one should I forget? Say the number, or say all of them."
+                "Which one should I forget? Say the number, or say all of them." +
+                if (d.dates.isEmpty()) "" else " All of them also deletes ${savedDates(d.dates)}."
         }
         val notes = summaryNote(d.summaries) + if (d.messages.isEmpty()) "" else {
             " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages)}."
         }
+        if (matches.isEmpty()) {
+            val them = if (d.dates.size == 1) "it" else "them"
+            return "${lead}I found ${savedDates(d.dates)}. Shall I forget $them? Say yes to delete $them.$notes"
+        }
+        val dateNote = if (d.dates.isEmpty()) "" else " It also deletes ${savedDates(d.dates)}."
         return lead + if (matches.size == 1) {
-            "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$notes"
+            "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it.$dateNote$notes"
         } else {
-            "I found ${matches.size} memories about that: ${numbered(matches)}$more Shall I forget ${if (more.isEmpty()) "them all" else "these ${matches.size}"}? Say yes to delete them.$notes"
+            "I found ${matches.size} memories about that: ${numbered(matches)}$more Shall I forget ${if (more.isEmpty()) "them all" else "these ${matches.size}"}? Say yes to delete them.$dateNote$notes"
         }
     }
+
+    /** Two people with one name, or two dates for one person: "1. "Dave's birthday, 3 June" (1 memory, 1 chat message)." (#2958). */
+    private fun whichDay(ask: ForgetAsk): String {
+        val list = ask.offered.take(ForgetMemoryMatcher.MAX_MATCHES).withIndex().joinToString(" ") { (i, day) ->
+            val d = ask.plan.deletion(setOf(day.id))
+            val parts = listOfNotNull(
+                (if (d.memories.size == 1) "1 memory" else "${d.memories.size} memories").takeIf { d.memories.isNotEmpty() },
+                "the saved date".takeIf { d.dates.isNotEmpty() },
+                chatMessages(d.messages.size).takeIf { d.messages.isNotEmpty() },
+                chatSummaries(d.summaries.size).takeIf { d.summaries.isNotEmpty() },
+            )
+            "${i + 1}. \"${day.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
+        }
+        return "I found ${ask.offered.size} different ones: $list Which one should I forget? Say the number, or say all of them."
+    }
+
+    /** "the saved date Mum's birthday, 3 June" (#2958). */
+    private fun savedDates(dates: List<ForgetDate>): String =
+        "the saved ${if (dates.size == 1) "date" else "dates"} " + listed(dates.map { it.text })
 
     /** No saved memory: only chat messages, chat summaries or both. */
     private fun withoutMemory(messages: List<ForgetMessageCandidate>, summaries: List<ForgetSummary>): String {
@@ -631,6 +680,7 @@ object ForgetMemoryReplies {
             if (c.newMemories > 0) add("${c.newMemories} new ${if (c.newMemories == 1) "memory" else "memories"}")
             if (c.newSummaries > 0) add("${c.newSummaries} new ${if (c.newSummaries == 1) "chat summary" else "chat summaries"}")
             if (c.newMessages > 0) add("${c.newMessages} new ${if (c.newMessages == 1) "chat message" else "chat messages"}")
+            if (c.newDates > 0) add("${c.newDates} new saved ${if (c.newDates == 1) "date" else "dates"}")
             if (c.edited > 0) add("${c.edited} that changed")
         }
         return if (parts.isEmpty()) "" else "Since I asked, I found ${listed(parts)}. "
@@ -689,23 +739,32 @@ object ForgetMemoryReplies {
         profileStillMentions: Boolean = false,
         unlisted: Int = 0,
         changed: Int = 0,
+        dates: List<ForgetDate> = emptyList(),
+        datesFailed: Boolean = false,
     ): String {
         val profilePart = if (profileStillMentions) " Your profile still mentions it. You can change it in Settings, under User Profile." else ""
-        val tail = profilePart +
+        val gone = dates.takeUnless { datesFailed }.orEmpty()
+        val tail = (if (datesFailed) " I couldn't delete ${savedDates(dates)}. You can remove it under Important dates in Settings." else "") +
+            profilePart +
             (if (unlisted == 0) "" else " There ${if (unlisted == 1) "is 1 more memory that mentions" else "are $unlisted more memories that mention"} it. Ask again to forget ${if (unlisted == 1) "it" else "them"}.") +
             (if (changed == 0) "" else " ${changedMemories(changed)}")
         val stopped = if (markedCount == 0) "" else
             "I found that ${mentionVerb(markedCount)} it; ${stay(markedCount)} visible in the chat."
         // "The 2 chat messages I found": loosely worded mentions can be left, so it does not say that every one is gone (#3050).
         val msgs = if (markedCount == 0) "" else "the ${chatMessages(markedCount).removePrefix("1 ")}"
-        if (matches.isEmpty()) {
+        if (matches.isEmpty() && gone.isEmpty()) {
             return when {
+                summaryCount == 0 && markedCount == 0 -> "That didn't work.$tail"
                 summaryCount == 0 -> "Okay, I stopped using $msgs $stopped$tail"
                 markedCount == 0 -> "Okay, I deleted ${chatSummaries(summaryCount)}.$tail"
                 else -> "Okay, I deleted ${chatSummaries(summaryCount)} and stopped using $msgs $stopped$tail"
             }.replace("  ", " ")
         }
-        val head = if (matches.size == 1) "Forgotten: \"${matches[0].text}\"." else "Forgotten ${matches.size} memories."
+        val head = when {
+            matches.isEmpty() -> "Forgotten: ${savedDates(gone)}."
+            matches.size == 1 -> "Forgotten: \"${matches[0].text}\"."
+            else -> "Forgotten ${matches.size} memories."
+        } + if (matches.isEmpty() || gone.isEmpty()) "" else " I also deleted ${savedDates(gone)}."
         val summaryPart = if (summaryCount == 0) "" else " I also deleted ${chatSummaries(summaryCount)}."
         val msgPart = if (markedCount == 0) "" else " I also stopped using $msgs $stopped"
         return "$head$summaryPart$msgPart$tail"

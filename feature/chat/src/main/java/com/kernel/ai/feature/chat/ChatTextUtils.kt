@@ -1,5 +1,7 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -923,6 +925,15 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
     FORGET("I haven't changed anything yet. Want me to forget that?"),
+
+    /**
+     * A request to forget something about the user that reached the model, which cannot forget (#3040). It is no offer: a
+     * "yes" would go to the model again.
+     */
+    FORGET_REQUEST(
+        "I haven't forgotten or deleted anything. Tell me the whole thing, like 'forget that my dog is called Biscuit', or " +
+            "delete it on the Memory screen in Settings.",
+    ),
     SAVE("I haven't saved that yet. Want me to remember it?"),
     ADD("I haven't added that yet. Want me to add it?"),
     SET("I haven't set that yet. Want me to set it?"),
@@ -1034,6 +1045,91 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) remind you\b"""),
 )
 
+/**
+ * How a turn asks to forget something about the user (#3040): the user's own words, or a yes. A yes repeats the message
+ * before it. It is also a request when Jandal's last message offered to forget something ([ForgetWording.offersToForget]) or
+ * was the fixed forget line. So is any answer to "Whose is it?".
+ */
+internal fun forgetAsked(userText: String, previousAssistantReply: String?, previousUserText: String? = null): ForgetWording.Asked {
+    if (previousAssistantReply == ForgetMemoryReplies.WHOSE_DAY && !ForgetMemoryReplies.isNegation(userText)) return ForgetWording.Asked.OUTRIGHT
+    if (!AFFIRMATIVE_REPLY.containsMatchIn(userText.lowercase().replace('\u2019', '\'').trim())) return ForgetWording.asked(userText)
+    val isOffered = previousAssistantReply == UnexecutedDataChange.FORGET_REQUEST.honestReply || ForgetWording.offersToForget(previousAssistantReply.orEmpty())
+    return if (isOffered) ForgetWording.Asked.OUTRIGHT
+    else ForgetWording.asked(previousUserText.orEmpty())
+}
+
+private const val GONE = "(?:forgotten|forgot|disregarded|deleted|removed|erased|wiped|cleared|discarded|dropped)"
+private const val SOFTLY = "(?:(?:now|just|already|also|all|completely|successfully) )*"
+private const val HAS_BEEN = "(?:is|are|'s|has been|have been) $SOFTLY"
+
+/** What Jandal says first: "Okay, done. ", "Yeah, got it, ". */
+private const val CLAIM_LEAD =
+    "^(?:(?:okay|ok|sure|sure thing|alright|right|yes|yeah|yep|got it|no worries|no problem|done|all|all done|understood)[,.! ]+)*"
+
+/** Jandal's store of what it knows. */
+private const val MY_MEMORY = "(?:my|your) (?:[a-z]+ )?(?:memory|memories|records?|mind)"
+
+/**
+ * Claims that Jandal forgot, or will forget, checked on every turn that holds a request to forget ([forgetAsked]). They are
+ * in the first person, or name Jandal's memory. "The moa were all gone by 1445" is a story, not a claim.
+ */
+private val FORGET_CLAIMS = listOf(
+    Regex("""\bi(?:'ve| have) $SOFTLY(?:forgotten|disregarded)\b"""),
+    Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b.*\b(?:from|in) $MY_MEMORY\b"""),
+    Regex("""\bi(?:'ve| have)? $SOFTLY$GONE (?:all (?:of )?)?(?:$MY_MEMORY|(?:everything|what|all) i (?:know|knew|had|remember))\b"""),
+    Regex("""\b(?:gone|$GONE) from $MY_MEMORY\b"""),
+    Regex("""(?:$CLAIM_LEAD|\b(?:my|your) )(?:[a-z]+ )?(?:memory|memories) (?:$HAS_BEEN)?(?:$GONE|gone|reset|empty|clean|blank)\b"""),
+    Regex("""\bi no longer (?:remember|recall|know|have|hold|store|keep)\b|\bno longer (?:in|part of) $MY_MEMORY\b"""),
+    Regex("""\bconsider (?:it|that|this) (?:forgotten|deleted|erased|wiped)\b"""),
+    Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:forget|disregard)\b"""),
+)
+
+/** The same beside a second request ([ForgetWording.Asked.BESIDE]): "I've deleted it. Here's a joke". "The moa is gone" is the answer. */
+private val BESIDE_FORGET_CLAIMS = FORGET_CLAIMS + Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b""")
+
+/** The same after a message that is only a request to forget ([ForgetWording.Asked.OUTRIGHT]), where "it" is that thing. */
+private val OUTRIGHT_FORGET_CLAIMS = BESIDE_FORGET_CLAIMS + listOf(
+    Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:ignore|delete|remove|erase|wipe|clear|stop)\b"""),
+    Regex("""\bi won't (?:mention|bring|use|remember|recall|refer|store|keep|hold|save|include)\b"""),
+    Regex("""$CLAIM_LEAD(?:it|that|this|everything|(?:the|that|this|your|all) (?:[a-z']+ ){0,4}?[a-z']+) ?$HAS_BEEN(?:$GONE|gone)\b"""),
+    Regex("""\bno longer (?:in|on|part of) (?:my|your)\b"""),
+    Regex("""\bconsider (?:it|that|this) (?:done|$GONE|gone)\b"""),
+    Regex("""$CLAIM_LEAD(?:$GONE|gone|done)\b"""),
+)
+
+/** Not a claim. Narrower than [UNEXECUTED_CHANGE_EXCLUSIONS]: "I have forgotten the allergy you mentioned" is one. */
+private val FORGET_CLAIM_EXCLUSIONS = Regex(
+    """\b(?:haven't|hasn't|hadn't|didn't|don't|doesn't|isn't|aren't|wasn't|weren't|can't|couldn't|cannot|not|never|unable|if|once|when|""" +
+        """shall|should|would|could|can|want me to|let me|to have)\b""",
+)
+
+/** Nothing but "yes, done": after an outright request to forget, that says it was forgotten. */
+private val BARE_AGREEMENT = Regex(
+    """^(?:(?:okay|ok|sure|sure thing|alright|all right|right|yes|yeah|yep|yup|got it|understood|noted|will do|no worries|no problem|""" +
+        """done|all done|all good|too easy|sweet as|of course|certainly|absolutely)(?:[\s,.!]+|$))+$""",
+)
+
+private fun claimsToForget(reply: String, asked: ForgetWording.Asked): Boolean {
+    if (asked == ForgetWording.Asked.NO) return false
+    // Emphasis marks do not change what is said.
+    val text = reply.lowercase().replace('’', '\'').replace(Regex("[*_`]"), "")
+        .replace(Regex("""\bi(?: will|'ll) (?:not|never)\b"""), "i won't")
+    if (asked != ForgetWording.Asked.IN_PASSING && BARE_AGREEMENT.matches(text.trim())) return true
+    val claims = when (asked) {
+        ForgetWording.Asked.OUTRIGHT -> OUTRIGHT_FORGET_CLAIMS
+        ForgetWording.Asked.BESIDE -> BESIDE_FORGET_CLAIMS
+        else -> FORGET_CLAIMS
+    }
+    return text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() && !it.endsWith("?") }.any { sentence ->
+        // Per clause: "I can't delete chats, but I have forgotten the allergy." still claims it.
+        sentence.split(CLAUSE_BOUNDARY).map { it.trim() }.any { clause ->
+            !FORGET_CLAIM_EXCLUSIONS.containsMatchIn(clause) && claims.any { it.containsMatchIn(clause) }
+        }
+    }
+}
+
+private val CLAUSE_BOUNDARY = Regex("""[,;:]\s+(?:but|and|so)\s+|\s+but\s+|;\s+""")
+
 /** Sentences that are offers, conditional or negated: never a claim, even with the gate open. */
 private val UNEXECUTED_CHANGE_EXCLUSIONS = Regex(
     """\b(?:shall|should|want me to|do you want|would you|can i|could i|i can|i could|i would|i'd|let me|happy to|""" +
@@ -1054,7 +1150,12 @@ private val QUOTED_TEXT = Regex("[\"“”]")
  * The kind of data change [response] claims as done, or null (#2864). Returns null unless [userAskedForDataChange].
  * Questions, offers, negations and quoted text are skipped.
  */
-internal fun unexecutedDataChange(response: String, userAskedForDataChange: Boolean): UnexecutedDataChange? {
+internal fun unexecutedDataChange(
+    response: String,
+    userAskedForDataChange: Boolean,
+    forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+): UnexecutedDataChange? {
+    if (claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST
     if (!userAskedForDataChange) return null
     val text = response.lowercase().replace('’', '\'')
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
@@ -1076,13 +1177,17 @@ internal fun unexecutedDataChange(response: String, userAskedForDataChange: Bool
 
 /**
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
- * user asked for one, gets the honest reply for that change (#2864).
+ * user asked for one, gets the honest reply for that change (#2864). A claim to have forgotten needs an action that can
+ * delete ([deletionMayHaveRun]), not just any tool (#3040).
  */
 internal fun replyWithoutUnexecutedChange(
     response: String,
     userAskedForDataChange: Boolean,
     toolRanThisTurn: Boolean,
+    forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+    deletionMayHaveRun: Boolean = toolRanThisTurn,
 ): String {
+    if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST.honestReply
     if (toolRanThisTurn) return response
     return unexecutedDataChange(response, userAskedForDataChange)?.honestReply ?: response
 }
