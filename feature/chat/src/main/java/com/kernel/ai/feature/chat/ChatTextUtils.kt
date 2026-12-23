@@ -1016,7 +1016,7 @@ internal fun replyWithoutUnexecutedChange(
 }
 
 /** Shown when a reply was nothing but a denial of a save that was made in the same turn (#2956). */
-internal const val SAVE_STANDS_REPLY = "That's still saved."
+internal const val SAVE_STANDS_REPLY = "What you asked me to remember is saved."
 
 private const val DENIAL_LEAD = "^(?:(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it),? )*"
 private const val THE_MEMORY = "(?:it|that|this|they|the (?:fact|note|memory|information|detail)s?)"
@@ -1031,14 +1031,20 @@ private val SAVE_DENIALS = listOf(
     // "It's not saved.", "It's not in the saved memory anymore.", "Nothing was saved."
     Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)?(?:n't| not| never| no longer)(?: been| being)? (?:(?:saved|stored|remembered|recorded|kept)$DENIAL_END|$IN_MEMORY$DENIAL_END)"),
     Regex("${DENIAL_LEAD}nothing (?:is|was|has been) (?:saved|stored|remembered|recorded|kept)$DENIAL_END"),
-    // "I haven't saved that.", "I won't keep it.", "I don't have that saved."
+    // "I haven't saved that.", "I won't keep it." Not "I don't have that saved.": it may be about something else.
     Regex("${DENIAL_LEAD}i(?:'ve| have| did| do| will|'ll)?(?:n't| not| never| won't)+ (?:save|saved|store|stored|keep|kept|remember|remembered|record|recorded) $THE_MEMORY$DENIAL_END"),
-    Regex("${DENIAL_LEAD}i (?:don't|do not|no longer) have $THE_MEMORY(?: (?:saved|stored|recorded))?(?: $IN_MEMORY)(?: (?:any ?more|now))*$|${DENIAL_LEAD}i (?:don't|do not|no longer) have $THE_MEMORY (?:saved|stored|recorded)$DENIAL_END"),
-    // "It's gone.", "I've removed it from memory."
-    Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)(?: now)?(?: been)? (?:gone|deleted|removed|erased|forgotten|wiped|cleared)$DENIAL_END"),
-    Regex("${DENIAL_LEAD}i(?:'ve| have| will|'ll)? (?:deleted?|removed?|erased?|forgotten|forget|wiped|cleared) $THE_MEMORY$DENIAL_END"),
+    // "It's gone from memory.", "I've removed it from your notes." Without the memory it may be about anything ("It's gone.").
+    Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)(?: now)?(?: been)? (?:gone|deleted|removed|erased|forgotten|wiped|cleared) $IN_MEMORY$DENIAL_END"),
+    Regex("${DENIAL_LEAD}i(?:'ve| have| will|'ll)? (?:deleted?|removed?|erased?|forgotten|forget|wiped|cleared) $THE_MEMORY $IN_MEMORY$DENIAL_END"),
 )
-private val LEAD_ONLY = Regex("^(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it|[^a-z0-9])*$")
+private val LEAD_ONLY = Regex("^(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it|[^a-z0-9]+)*$")
+private const val DENIAL_PART_CHARS = 120
+
+/** "If it's not saved, tell me.": every part of such a sentence belongs to the condition. */
+private val CONDITION_LEAD = Regex("^[^a-z]*(?:(?:so|but|and|ok|okay),? )?(?:if|when|once|unless|until)\\b")
+
+/** [SENTENCE_BOUNDARY], with bold or italic marks kept with the sentence that they close. */
+private val MARKED_SENTENCE_BOUNDARY = Regex("(?<=[.!?\\n])(?!\\*)|(?<=[.!?]\\*{1,3})(?!\\*)")
 private val DENIAL_PART = Regex("(?<=[,;])(?= )|(?= (?:and|but|so) )")
 
 /**
@@ -1048,20 +1054,25 @@ private val DENIAL_PART = Regex("(?<=[,;])(?= )|(?= (?:and|but|so) )")
 internal fun withoutSaveDenials(response: String, savedMemory: String?): String {
     if (savedMemory == null) return response
     var changed = false
-    val kept = response.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
+    val kept = response.split(MARKED_SENTENCE_BOUNDARY).joinToString("") { sentence ->
+        if (sentence.trimEnd('*').endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
         val parts = sentence.split(DENIAL_PART)
-        val left = parts.filterNot { !sentence.endsWith("?") && deniesSave(it) }
+        val left = parts.filterNot(::deniesSave)
         if (left.size == parts.size) return@joinToString sentence
         changed = true
         val text = left.joinToString("").trim().removePrefix("so ").removePrefix("but ").removePrefix("and ").trimEnd(',', ';')
         if (LEAD_ONLY.containsMatchIn(text.lowercase())) return@joinToString ""
         " " + text.replaceFirstChar { it.uppercase() } + if (text.last() in ".!?") "" else "."
     }
-    return if (changed) kept.trim().ifEmpty { SAVE_STANDS_REPLY } else response
+    if (!changed) return response
+    // A mark whose other half went with the denial is left out.
+    val text = if (kept.split("**").size % 2 == 0) kept.replace("**", "") else kept
+    return text.trim().ifEmpty { SAVE_STANDS_REPLY }
 }
 
 private fun deniesSave(part: String): Boolean {
-    val text = part.lowercase().replace('\u2019', '\'').trim().trim('.', '!', ',', ';', ' ')
+    if (part.length > DENIAL_PART_CHARS) return false
+    val text = part.lowercase().replace('\u2019', '\'').replace("*", "").trim().trim('.', '!', ',', ';', ' ')
     return SAVE_DENIALS.any { it.containsMatchIn(text) }
 }
 

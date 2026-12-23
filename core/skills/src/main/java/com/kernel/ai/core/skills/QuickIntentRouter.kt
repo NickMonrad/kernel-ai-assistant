@@ -6091,7 +6091,9 @@ class QuickIntentRouter(
         // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
         // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
-        return withoutUntrueLines(answerBesideRemember(input, routeTurn(input)))
+        val routed = routeTurn(input)
+        if (input.length > RememberTurn.MAX_CHARS) return routed
+        return withoutUntrueLines(answerBesideRemember(input, routed))
     }
 
     /**
