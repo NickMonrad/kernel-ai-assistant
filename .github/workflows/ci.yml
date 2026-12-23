@@ -109,6 +109,10 @@ jobs:
         run: |
           python3 -m py_compile scripts/device/long_chat_thinking_driver.py
           python3 -m unittest scripts.tests.test_long_chat_recall
+      - name: Typed phone check runner tests
+        run: |
+          python3 -m py_compile scripts/device/phone_checks.py
+          python3 -m unittest scripts.tests.test_phone_checks
 
       - name: Unit-test module coverage (#2706)
         run: python3 scripts/check_unit_test_modules.py
