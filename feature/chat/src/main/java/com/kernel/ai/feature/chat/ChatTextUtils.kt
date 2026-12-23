@@ -1077,7 +1077,7 @@ private val FORGET_CLAIMS = listOf(
     Regex("""\bi(?:'ve| have)? $SOFTLY$GONE\b.*\b(?:from|in) $MY_MEMORY\b"""),
     Regex("""\bi(?:'ve| have)? $SOFTLY$GONE (?:all (?:of )?)?(?:$MY_MEMORY|(?:everything|what|all) i (?:know|knew|had|remember))\b"""),
     Regex("""\b(?:gone|$GONE) from $MY_MEMORY\b"""),
-    Regex("""(?:$CLAIM_LEAD|\b(?:my|your) )(?:[a-z]+ )?(?:memory|memories) (?:$HAS_BEEN)?(?:$GONE|gone|empty|clean|blank)\b"""),
+    Regex("""(?:$CLAIM_LEAD|\b(?:my|your) )(?:[a-z]+ )?(?:memory|memories) (?:$HAS_BEEN)?(?:$GONE|gone|reset|empty|clean|blank)\b"""),
     Regex("""\bi no longer (?:remember|recall|know|have|hold|store|keep)\b|\bno longer (?:in|part of) $MY_MEMORY\b"""),
     Regex("""\bconsider (?:it|that|this) (?:forgotten|deleted|erased|wiped)\b"""),
     Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:forget|disregard)\b"""),

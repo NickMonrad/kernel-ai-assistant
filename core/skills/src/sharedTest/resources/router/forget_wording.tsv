@@ -374,3 +374,139 @@ Forget this conversation	model
 Tidy this up and forget the commas	model
 You know what, forget my shoe size	model
 Hey Jandal can you please just forget that I ever had a boat	forget_memory	I ever had a boat
+Forget that I drive a Corolla	forget_memory	I drive a Corolla
+Forget I hate coriander	forget_memory	I hate coriander
+Can you forget my blood type	forget_memory	my blood type
+Could you please forget where I work	forget_memory	I work
+Forget my mum's phone number	forget_memory	my mum's phone number
+forget about my knee injury	forget_memory	my knee injury
+Please forget what I told you about Aroha	forget_memory	Aroha
+Forget what I said about my sister	forget_memory	my sister
+hey jandal forget that i moved to nelson	forget_memory	i moved to nelson
+ok so forget that i'm a nurse	forget_memory	i'm a nurse
+Forget the name of my cat	forget_memory	the name of my cat
+Forget my cat's name	forget_memory	my cat
+Forget Pickles	forget_memory	Pickles
+Forget about Pickles	forget_memory	Pickles
+Forget my favourite colour is green	forget_memory	my favourite colour is green
+I need you to forget my address	forget_memory	my address
+I'd like you to forget that I smoke	forget_memory	I smoke
+You can forget my old address now	forget_memory	my old address
+Forget my dad's birthday	forget_memory	my dad's birthday
+forget dads birthday	forget_memory	dads birthday
+Forget I ever mentioned Rangi	forget_memory	Rangi
+Forget that I told you I was pregnant	model
+Delete the memory about my car	forget_memory	my car
+Erase what you remember about my ex	forget_memory	my ex
+Remove what you know about my diet	forget_memory	my diet
+Wipe everything you know about my job	forget_memory	my job
+Clear your memory of my address	forget_memory	my address
+Delete my phone number from your memory	forget_memory	my phone number
+Take my address out of your memory	forget_memory	my address
+Get rid of what you know about my kids	forget_memory	my kids
+Stop remembering that I have a dog	forget_memory	I have a dog
+Would you mind forgetting where I live	forget_memory	I live
+I want my health info forgotten	forget_memory	my health info
+Forget all about my old flat	forget_memory	my old flat
+Forget everything about my divorce	forget_memory	my divorce
+um yeah forget my height	forget_memory	my height
+nah actually forget that I like jazz	forget_memory	I like jazz
+sorry can you forget my weight	forget_memory	my weight
+Forget that my brother lives in Perth	forget_memory	my brother lives in Perth
+Forget we have a boat	forget_memory	we have a boat
+Forget my partner's allergic to shellfish	forget_memory	my partner's allergic to shellfish
+Forget the fact that I snore	forget_memory	I snore
+Forget my allergy	forget_memory	my allergy
+Forget my shoe size please	forget_memory	my shoe size
+Forget my middle name, thanks	forget_memory	my middle name
+Forget that thing I said about work	model
+Forget the code I gave you for the gate	forget_memory	the code
+Forget which school my kids go to	model
+Forget I live in Dunedin	forget_memory	I live in Dunedin
+forget im left handed	forget_memory	im left handed
+Could you forget everything	forget_memory	everything
+Delete all your memories of me	forget_memory	everything
+Reset your memory	forget_memory	everything
+Erase everything you've learned about me	forget_memory	everything
+Forget everything we talked about	forget_memory	everything
+Forget who my doctor is	forget_memory	my doctor
+Please delete that I'm diabetic	forget_memory	I'm diabetic
+Lose my address	model
+Don't remember that I'm diabetic	model
+Unremember my address	model
+Remove my birthday from memory	forget_memory	my birthday
+Can you delete the memory that I play golf	forget_memory	I play golf
+Forget Aroha's my sister	forget_memory	Aroha's my sister
+Forget that Aroha is my sister and that Rangi is my brother	forget_memory	Aroha is my sister and that Rangi is my brother
+Forget my old job and my old boss	forget_memory	my old job and my old boss
+Forget what my wife does for work	forget_memory	my wife does for work
+Remove Mum's birthday from your memory	forget_memory	Mum's birthday
+Take Bubbles out of your memory	forget_memory	Bubbles
+Take milk off the list	remove_from_list
+Reset my phone	model
+Delete that my car is red	forget_memory	my car is red
+Take a photo	model
+Take a note that I like tea	create_note
+Delete that I said that	model
+Forget everything we said	forget_memory	everything
+Don't remember this	model
+Forget it all	model
+Forget the pasta	model
+Forget the alarm I just set	model
+Forget the timer please	model
+Forget my timer	model
+Don't forget Mum's birthday	save_memory
+Don't let me forget the bins	model
+Did I forget anything	model
+Did you forget my name?	model
+I forgot my keys	model
+I'll never forget that trip	model
+Why do people forget names?	model
+How do I forget someone	model
+Remind me not to forget my passport	model
+Never forget me	model
+Play Forget You by CeeLo Green	play_media
+What does forget-me-not mean	model
+Forget the weather, what's on tomorrow	model
+Forget pizza	forget_memory	pizza
+Forget turning on the lights	model
+Forget the third step	model
+Forget that last sentence	model
+Forget about the reminder	model
+Forget the meeting tomorrow	model
+Let's forget about it	model
+let's forget dinner	model
+Let's not forget the milk run	model
+Delete my alarm	cancel_alarm
+Delete the last one	model
+Delete my shopping list	model
+Remove eggs from the list	remove_from_list
+Clear the list	model
+Clear my list	model
+Wipe the slate clean	model
+Erase the whiteboard	model
+Clear the timer	cancel_timer
+Delete my reminder about golf	model
+Remove the reminder to call Aroha	remove_from_list
+Cancel my birthday reminder	model
+Remove Dad's birthday	remove_important_date
+Delete the anniversary	remove_important_date
+Reset the timer	model
+How much memory do I have left	get_system_info
+What's in your memory	model
+Do you remember my birthday	model
+Remember that I forgot my keys	save_memory
+Remember my wife hates onions	save_memory
+Text Aroha forget dinner	model
+Tell Rangi to forget about the car	send_sms
+Write a poem about forgetting my father	model
+What happens if I forget my PIN	model
+I forget what day it is	model
+Sometimes I forget my medication	model
+Stop the music	stop_media
+Stop reminding me about the bins	model
+Get rid of the second paragraph	model
+Get rid of quiet mode	model
+Clear the air	model
+Forget the diet, I want chips	model
+Forget about dinner, let's order in	model

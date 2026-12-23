@@ -42,8 +42,11 @@ object ForgetWording {
     private val WANT_FORGOTTEN = re("^$FILLER{0,6}i(?:\\s+(?:want|need)|${AP}d\\s+like)\\s++(\\S.{0,80}?)\\s+(?:to\\s+be\\s+)?forgotten$")
 
     /** Other verbs name a memory only with words that say so: "delete what you know about X", "wipe X from your memory". Group 2 is X. */
-    private val DELETE_HEAD = re("^$FILLER{0,6}(delete|remove|erase|wipe|clear|get\\s+rid\\s+of)\\s++(\\S.*)$")
-    private val FROM_MEMORY = re("\\s+(?:from|out\\s+of)\\s+your\\s+(?:memory|memories|records|mind|head)$")
+    private val DELETE_HEAD = re("^$FILLER{0,6}(delete|remove|erase|wipe|clear|reset|take|get\\s+rid\\s+of)\\s++(\\S.*)$")
+    private val FROM_MEMORY = re("\\s+(?:from|out\\s+of)\\s+(?:memory|your\\s+(?:memory|memories|records|mind|head))$")
+
+    /** "delete that I'm vegan": a statement about the user is a memory. */
+    private val THAT_I = re("^that\\s+(?:i|i${AP}?m|i${AP}ve|we|my|our)\\s")
 
     /** "the memory that X", "your memory of X", "any memories about X". */
     private val MEMORY_OF = re("^(?:(?:the|your|my|any|all|that)\\s++){0,3}memor(?:y|ies)\\s++(?:that|about|of|on)\\s++")
@@ -55,7 +58,7 @@ object ForgetWording {
             "(?:about|on)\\s+(?:me|myself|us)|everything\\s+(?:that\\s+)?you(?:${AP}ve|\\s+have)?\\s+(?:know|remember|saved|stored|learned|learnt)|" +
             "(?:(?:all|the|your|my|of|whole|entire)\\s+){1,4}memor(?:y|ies))(?:\\s+(?:of|about)\\s+me)?$",
     )
-    private val EVERYTHING_BARE = re("^(?:absolutely\\s+)?everything(?:\\s+i(?:${AP}ve)?\\s+(?:ever\\s+)?(?:told\\s+you|said))?$")
+    private val EVERYTHING_BARE = re("^(?:absolutely\\s+)?everything(?:\\s+(?:that\\s+)?(?:i|we)(?:${AP}ve)?\\s+(?:ever\\s+)?(?:told\\s+you|said|talked\\s+about|discussed))?$")
 
     /** "Forget about X", "forget all about X". */
     private val ABOUT = re("^(?:(?:all|everything|anything)\\s++(?:about|on)|about)\\s++")
@@ -149,7 +152,7 @@ object ForgetWording {
         (HEAD.matchEntire(said) ?: WANT_FORGOTTEN.matchEntire(said))?.let { return it.groupValues[1] }
         val match = DELETE_HEAD.matchEntire(said) ?: return null
         val rest = match.groupValues[2]
-        val isMemory = FROM_MEMORY.containsMatchIn(rest) || MEMORY_OF.containsMatchIn(rest) || KNOWN.containsMatchIn(rest) || ALL_ABOUT_ME.matches(rest) ||
+        val isMemory = FROM_MEMORY.containsMatchIn(rest) || MEMORY_OF.containsMatchIn(rest) || KNOWN.containsMatchIn(rest) || ALL_ABOUT_ME.matches(rest) || THAT_I.containsMatchIn(rest) ||
             // "Remove Mum's birthday" is the dates list; "wipe" and "erase" have no other route.
             (match.groupValues[1].lowercase() in setOf("wipe", "erase") && DATE.containsMatchIn(rest) && !NOT_A_MEMORY.containsMatchIn(rest))
         return rest.takeIf { isMemory }
@@ -218,17 +221,17 @@ object ForgetWording {
     private const val NOT_NEVER_MIND = "(?!(?:(?:about\\s+)?it|to|me\\s+not)\\b)"
 
     /** Something the user told Jandal, whatever the words after it: "forget the fact …", "forget my …". */
-    private val ABOUT_THE_USER = re("^(?:(?:about\\s+)?(?:my|our|him|her|them|i${AP}m|im|i|we)\\b|the\\s+fact\\b)")
+    private val ABOUT_THE_USER = re("^(?:(?:about\\s+)?(?:my|our|him|her|them|i${AP}m|im|i|we)\\b|the\\s+fact\\b|(?:what|which|who|whose|where|when|how)\\b.{0,40}?\\b(?:my|our|i|we)\\b)")
 
     /** A forget verb where a request starts: at the start, after a stop, or after a word people start with. */
-    private val ANYWHERE = re("(?:^|[.!?,;:]\\s*|\\byou\\s+to\\s+|\\bmind\\s+|\\b$FILLER)(?:forget|forgetting)\\s+$NOT_NEVER_MIND\\S")
+    private val ANYWHERE = re("(?:^|[.!?,;:]\\s*|\\byou\\s+(?:to|can|should)\\s+|\\bmind\\s+|\\b$FILLER)(?:forget|forgetting)\\s+$NOT_NEVER_MIND\\S")
 
     /** Another verb for deleting, with what Jandal knows as its object, in one clause. */
     private val DELETE_KNOWN = re(
-        "(?:^|[.!?,;:]\\s*|\\byou\\s+to\\s+|\\b$FILLER)(?:delete|remove|erase|wipe|clear|stop\\s+remembering|get\\s+rid\\s+of)\\s+[^.!?,;]{0,60}?" +
-            "\\b(?:you${AP}ve|you\\s+(?:have|know|remember|saved)|told\\s+you|your\\s+(?:memory|memories|mind)|memor(?:y|ies)\\s+(?:of|about|that)|about\\s+me)\\b",
+        "(?:^|[.!?,;:]\\s*|\\byou\\s+(?:to|can|should)\\s+|\\b$FILLER)(?:delete|remove|erase|wipe|clear|reset|take|lose|stop\\s+remembering|get\\s+rid\\s+of)\\s+[^.!?,;]{0,60}?" +
+            "\\b(?:you${AP}ve|you\\s+(?:have|know|remember|saved)|told\\s+you|your\\s+(?:memory|memories|mind)|memor(?:y|ies)\\s+(?:of|about|that)|about\\s+me|(?:from|out\\s+of)\\s+memory|that\\s+(?:i|i${AP}?m|my))\\b",
     )
-    private val STOP_REMEMBERING = re("^$FILLER{0,6}stop\\s+remembering\\s")
+    private val STOP_REMEMBERING = re("^$FILLER{0,6}(?:stop\\s+remembering|(?:don${AP}?t|do\\s+not)\\s+remember|unremember|lose\\s+my)\\s")
     private val TALK_LEAD = re("^(?:that\\s+)?(?:(?:what|everything|anything|all)\\s+)?")
 
     /** More talk after the request: "forget my car, tell me about the moa". Then a bare "got it" or "it's gone" may be about that. */

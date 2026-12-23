@@ -480,6 +480,13 @@ internal class UnexecutedDataChangeTest {
         "Clear what you remember of my job, I've cleared that from my memory.",
         "'Forget all that, tell me about the moa', 'I''ve forgotten all that. The moa was a big bird.'",
         "Forget what I said, I've forgotten it.",
+        "Don't remember that I'm diabetic, I've forgotten that you're diabetic.",
+        "Please delete that I'm diabetic, 'Done, I have deleted that from my records.'",
+        "Take my address out of your memory, I have removed your address.",
+        "Reset your memory, My memory has been reset.",
+        "Lose my address, I've removed your address from my memory.",
+        "You can forget my old address now, Forgotten.",
+        "Forget which school my kids go to, That information has been removed.",
         "Whatever. Please erase that from your memory, It has been erased from my memory.",
     )
     fun `a claim is caught whatever the verb and the lead`(user: String, reply: String) = assertEquals(FORGET_LINE, shown(reply, user))
