@@ -104,9 +104,10 @@ object ForgetProfileMatcher {
      * - it has a word that only the removed sentences had: it can have come from nowhere else;
      * - or all its words are in the removed sentences, and no sentence that stays has them all.
      * All other values stay as they are. When a value that goes has a word of its own, it may hold another fact ("lives in
-     * Dunedin with a dog called Biscuit"). Then the result is null: without a structure the prompt uses the text, which has it.
+     * Dunedin with a dog called Biscuit"). Then the lines of [newText] become the facts, so the prompt has all that is left, and only
+     * the name stays apart: the regex parser cannot read every name again ("I'm Māia", "I'm Zoë").
      */
-    internal fun without(structure: UserProfileYaml, removed: List<String>, newText: String, name: ForgetUserName): UserProfileYaml? {
+    internal fun without(structure: UserProfileYaml, removed: List<String>, newText: String, name: ForgetUserName): UserProfileYaml {
         fun wordsOf(text: String) = ForgetText(name.shorten(text)).bare - name.stems
         fun Set<String>.hasWord(word: String) = any { ForgetText.sameWord(it, word) }
         val gone = removed.flatMapTo(HashSet(), ::wordsOf)
@@ -123,9 +124,10 @@ object ForgetProfileMatcher {
         // One field says what the value is: "location: Dunedin" is not backed by "I work in Dunedin", so the text is read again.
         val parsed = UserProfileParser.parse(newText)
         fun String?.keptAs(field: String?) = this?.takeUnless { v -> goes(v) { field != null && wordsOf(field).let { f -> it.all { w -> f.hasWord(w) } } } }
-        val gaveName = removed.map { ForgetText(name.shorten(it)) }.any { it.givesUserName(name.stems, name.stems) || it.introduces(name.stems) }
+        fun givesName(sentence: String) = ForgetText(name.shorten(sentence)).let { it.givesUserName(name.stems, name.stems) || it.introduces(name.stems) }
+        val isNameGone = removed.any(::givesName) && ProfileText.sentences(newText).none { givesName(it.text) }
         val kept = structure.copy(
-            name = structure.name?.takeUnless { gaveName && parsed.name == null },
+            name = structure.name?.takeUnless { isNameGone },
             role = structure.role.keptAs(parsed.role),
             location = structure.location.keptAs(parsed.location),
             environment = structure.environment.kept(),
@@ -133,7 +135,8 @@ object ForgetProfileMatcher {
             rules = structure.rules.kept(),
             facts = structure.facts.kept(),
         )
-        return kept.takeUnless { losesMore }
+        if (!losesMore) return kept
+        return UserProfileYaml(name = kept.name, facts = newText.lines().map { it.trim() }.filter { it.isNotEmpty() })
     }
 
     private const val BE = "be"

@@ -28,6 +28,7 @@ class ForgetProfileMatcherTest {
             "I'm diabetic" to "About me:\n- I'm diabetic",
             "I'm diabetic" to "My flatmate:\nI like tea.\n\nAbout me:\n\nI'm diabetic.",
             "I live in Dunedin" to "I live in Dunedin\nI like jazz",
+            "I live in Dunedin" to "Allergic to nuts\nI live in Dunedin",
         )
         assertEquals(emptyList<Any>(), cases.filter { (fact, profile) -> removes(fact, profile).size != 1 })
     }
@@ -75,7 +76,10 @@ class ForgetProfileMatcherTest {
             "my dog is called Biscuit" to "**My flatmate**\nI have a dog called Biscuit.",
             "I like tea" to "Things my sister says\n\n- I like tea",
             "I like tea" to "Pretend that\nI like tea.",
+            "I like tea" to "Brother\n- I like jazz\n- I like tea",
+            "I like tea" to "My flatmate\n\nI like tea.",
             // The next sentence takes it back.
+            "I have a cat" to "I have a cat. Had, I mean.",
             "I live in Dunedin" to "I live in Dunedin\n(mostly)",
             "my dog is called Biscuit" to "I have a dog called Biscuit. Not any more.",
             "I live in Dunedin" to "I live in Dunedin.\n\nThat was last year.",
@@ -136,10 +140,34 @@ class ForgetProfileMatcherTest {
     }
 
     @Test
-    fun `a value that joined two facts clears the structure, so the text is used`() {
+    fun `when a value joined two facts, the lines of the text become the facts and the name stays`() {
+        for (who in listOf("Māia", "Zoë", "Hēmi", "sam")) {
+            val text = "i'm $who. I have a dog called Biscuit.\n\n- I live in Dunedin. I'm Catholic.\nI like jazz."
+            val structure = UserProfileYaml(name = who, facts = listOf("Lives in Dunedin with a dog called Biscuit", "likes jazz"))
+            val edit = ForgetProfileMatcher.edit(text, ProfileText.sentences(text).filter { "Biscuit" in it.text }, ForgetUserName(who))
+            assertEquals(
+                UserProfileYaml(name = who, facts = listOf("i'm $who.", "- I live in Dunedin. I'm Catholic.", "I like jazz.")),
+                edit.structure(structure),
+            )
+        }
+    }
+
+    @Test
+    fun `a forgotten name does not stay when the text becomes the facts`() {
+        val text = "I'm Catholic. My name is Māia. I live in Gore."
+        val structure = UserProfileYaml(name = "Māia", facts = listOf("Māia is her name and she lives in Gore", "name and home: Gore"))
+        val removed = ProfileText.sentences(text).filter { "Māia" in it.text }
+        assertEquals(null, ForgetProfileMatcher.edit(text, removed, ForgetUserName("Māia")).structure(structure).name)
+        val twice = "My name is Māia. I'm Māia."
+        val one = ProfileText.sentences(twice).take(1)
+        assertEquals("Māia", ForgetProfileMatcher.edit(twice, one, ForgetUserName("Māia")).structure(structure).name)
+    }
+
+    @Test
+    fun `a joined value keeps every other fact of the text`() {
         val joined = UserProfileYaml(facts = listOf("Lives in Dunedin with a dog called Biscuit", "likes jazz"))
         assertEquals(
-            null,
+            UserProfileYaml(facts = listOf("I live in Dunedin. I like jazz.")),
             structureAfter(joined, "I have a dog called Biscuit. I live in Dunedin. I like jazz.", "I have a dog called Biscuit."),
         )
     }

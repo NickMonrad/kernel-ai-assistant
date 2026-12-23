@@ -140,13 +140,12 @@ interface MemoryRepository {
 
 /**
  * Takes [sentences] out of the user profile (#3009). [expectedText] is the profile they were found in. [structure] takes the
- * same facts out of the parsed profile, which is what the system prompt uses; null clears it, and every reader then uses the
- * text. No model runs.
+ * same facts out of the parsed profile, which is what the system prompt uses. No model runs.
  */
 class ForgetProfileEdit(
     val expectedText: String,
     val sentences: List<ProfileSentence>,
-    val structure: (UserProfileYaml) -> UserProfileYaml?,
+    val structure: (UserProfileYaml) -> UserProfileYaml,
 ) {
     val newText: String = ProfileText.without(expectedText, sentences)
 }

@@ -20,7 +20,6 @@ import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
-import com.kernel.ai.core.memory.profile.UserProfileParser
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetProfileEdit
@@ -772,8 +771,9 @@ class ChatViewModelForgetMemoryTest {
 
     @Test
     fun `the open chat's next prompt no longer has a sentence that left the profile (#3009)`() = runTest(dispatcher) {
-        var profile = "I'm Nick. I have a dog called Biscuit. I like jazz."
-        var structure: UserProfileYaml? = UserProfileParser.parse(profile)
+        var profile = "I'm Nick. I have a dog called Biscuit. I like jazz.\nI live in Gore."
+        // One value holds two facts, as the model writes them.
+        var structure: UserProfileYaml? = UserProfileYaml(name = "Nick", facts = listOf("Lives in Gore with a dog called Biscuit", "likes jazz"))
         coEvery { userProfileRepository.getName() } returns "Nick"
         coEvery { userProfileRepository.get() } answers { profile }
         coEvery { userProfileRepository.getStructured() } answers { structure }
@@ -801,7 +801,7 @@ class ChatViewModelForgetMemoryTest {
         advanceUntilIdle()
 
         val prompt = prompts.last()
-        assertTrue("[User Profile]" in prompt && "jazz" in prompt, prompt)
+        listOf("[User Profile]", "name: Nick", "I'm Nick. I like jazz.", "I live in Gore.").forEach { assertTrue(it in prompt, prompt) }
         assertFalse("dog called" in prompt.substringAfter("[User Profile]").substringBefore("\n\n["), prompt)
     }
 }

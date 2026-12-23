@@ -29,10 +29,17 @@ object ProfileText {
         "(?<![\\p{L}\\p{N}])(?:says?|said|saying|writes|wrote|written|told|tells|quote|example|pretend|imagine|suppose|if|that)(?![\\p{L}\\p{N}]).*(?<![.!?])$",
         RegexOption.IGNORE_CASE,
     )
+    private val MARK = Regex("[.!?,;]")
+    private val VERB = Regex(
+        "(?<![\\p{L}\\p{N}])(?:i|im|we|am|is|are|was|has|have|had|like|love|hate|live|work|play|eat|drive|own|speak|take|need|want|enjoy|prefer|allergic)" +
+            "s?(?![\\p{L}\\p{N}])",
+        RegexOption.IGNORE_CASE,
+    )
+    private const val MAX_HEADING_WORDS = 4
     private val TAKES_BACK = Regex(
-        "^\\s*(?:[-*•–]\\s+)?[(\"'\\u201C\\u2018]?(?:not|nope|never|until|till|formerly|once|maybe|or|but|except|unless|if|only|though|although|actually|well|" +
+        "^\\s*(?:[-*•–]\\s+)?[(\"'\\u201C\\u2018]?(?:not|nope|never|until|till|formerly|had|was|were|i mean|rather|sorry|correction|once|maybe|or|but|except|unless|if|only|though|although|actually|well|" +
             "just|kidding|joking|for now|this|that|that['\\u2019]?s|it|it['\\u2019]?s|used to|no longer|no more|no[,.!])(?![\\p{L}\\p{N}])" +
-            "|(?<![\\p{L}\\p{N}])(?:any\\s?more|no longer|used to|not true|joke|joking|kidding)(?![\\p{L}\\p{N}])",
+            "|(?<![\\p{L}\\p{N}])(?:any\\s?more|no longer|used to|i mean|not true|joke|joking|kidding)(?![\\p{L}\\p{N}])",
         RegexOption.IGNORE_CASE,
     )
 
@@ -53,10 +60,16 @@ object ProfileText {
             // A heading holds until the next one, also after an empty line.
             if (isAlone && HEADING_MARK.containsMatchIn(said)) heading = said.replace(HEADING_MARK, "").trim('*', ' ', ':')
             else if (HEADING_END.containsMatchIn(said) || (isAlone && LEADS_IN.containsMatchIn(said))) heading = said.replace(HEADING_END, "")
+            else if (isAlone && isShortHeading(said, before, text, r.last)) heading = said
             val next = ranges.getOrNull(n + 1)?.let(text::substring)
             ProfileSentence(said, label, isOpen(before), next != null && (next.startsWith("(") || TAKES_BACK.containsMatchIn(next)), cutOf(text, ranges, n, lineStart))
         }
     }
+
+    /** "Brother" or "My flatmate" on its own line with more below it. "I like tea" and "Allergic to nuts" say something themselves. */
+    private fun isShortHeading(said: String, before: String, text: String, last: Int): Boolean =
+        before.isBlank() && text.substring(last + 1).isNotBlank() && said.split(' ').size <= MAX_HEADING_WORDS &&
+            !MARK.containsMatchIn(said) && !VERB.containsMatchIn(said)
 
     /** [text] without [cuts], which are sentences of this same text. The rest is as the user wrote it. */
     fun without(text: String, cuts: List<ProfileSentence>): String {
