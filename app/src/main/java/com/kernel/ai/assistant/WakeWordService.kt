@@ -1,5 +1,6 @@
 package com.kernel.ai.assistant
 import com.kernel.ai.core.inference.diagnostics.WakeCategory
+import com.kernel.ai.core.inference.diagnostics.WakeDailyMeterHolder
 
 import android.app.KeyguardManager
 import android.app.Notification
@@ -523,6 +524,7 @@ internal suspend fun runWakeCommandHandoff(
     sessionJournal.start()
     var completed = false
     var cancellationCategory = "stt_no_final_result"
+    var speechFollowed = false
 
     try {
         val sessionResult = runWakeCaptureSession(onFinalError = onError) { attempt ->
@@ -549,6 +551,7 @@ internal suspend fun runWakeCommandHandoff(
 
         cancellationCategory = sessionResult.cancellationCategory
         val transcript = sessionResult.transcript
+        speechFollowed = transcript != null
 
         if (transcript != null && isCancelled()) {
             // #1930: the user closed the overlay after capture; the command must not run.
@@ -576,6 +579,8 @@ internal suspend fun runWakeCommandHandoff(
         cancellationCategory = "session_failed"
         Log.e(TAG, "WakeWordService: wake session failed", e)
     } finally {
+        // #3057: the daily Hey Jandal summary counts this wake as followed by speech or not.
+        WakeDailyMeterHolder.captureEnded(generationId, speechFollowed)
         finalizeWakeSession(sessionJournal, completed, cancellationCategory)
         onSessionTerminal()
     }
