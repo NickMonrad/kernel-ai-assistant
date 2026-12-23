@@ -343,6 +343,27 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a remember or a question beside a forget gets the fixed line, saves nothing, and the model is not asked`() = runTest(dispatcher) {
+        modelReplies("Got it.")
+        val viewModel = createViewModel(QuickIntentRouter())
+        advanceUntilIdle()
+        val said = listOf(
+            "Remember my gate code is 7719. Forget my shed code.", "Forget my shed code. Remember my gate code is 7719.",
+            "Remember that my gate code is 7719, then forget my shed code", "Forget my shed code, then remember that my gate code is 7719",
+            "Save that my gate code is 7719 and forget my shed code", "Forget my shed code. What's the weather?",
+        )
+        for (text in said) {
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+        coVerify(exactly = said.size) { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) }
+        coVerify(exactly = said.size) { conversationRepository.addMessage(any(), eq("assistant"), eq(ForgetMemoryReplies.JOINED), any(), any(), any()) }
+    }
+
+    @Test
     fun `only the claims of a save leave the reply`() {
         fun shown(reply: String, asked: Boolean = false, confirmations: String = "") = replyAfterRefusedSave(reply, asked, "REPORT", confirmations)
         val plain = "Keep the leftovers in a sealed box. You can save the sauce for later. Do you want the recipe?"

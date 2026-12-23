@@ -6092,7 +6092,33 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return emergencyCallFirst(input, RouteResult.FallThrough(input = input.trim()))
-        return emergencyCallFirst(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))
+        return emergencyCallFirst(input, besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)))
+    }
+
+    /**
+     * #3134: a request to forget that a save or the search query took in. "Remember that X, then forget Y" saves nothing and
+     * "Forget X. What's the weather?" searches for nothing: the chat asks for one request at a time ([ForgetWording.isJoined]).
+     */
+    private fun besideForget(input: String, routed: RouteResult): RouteResult {
+        if (input.length > RouterClauses.PASTE_CHARS) return routed
+        val joined = RouteResult.FallThrough(input = input.trim(), frame = FallThroughFrame.UnsafeClauses)
+        val intents = when (routed) {
+            is RouteResult.RegexMatch -> listOf(routed.intent)
+            is RouteResult.Clauses -> routed.clauses.mapNotNull { (it.result as? RouteResult.RegexMatch)?.intent }
+            else -> return routed
+        }
+        if (intents.any { it.intentName == "save_memory" && ForgetWording.isHeldInSave(it.params["content"].orEmpty()) }) {
+            return if (ForgetWording.isJoined(input, isRefused = true, ::isDeviceCommand)) joined else routed
+        }
+        if (routed !is RouteResult.RegexMatch || routed.intent.intentName != "forget_memory") return routed
+        val beside = ForgetWording.questionBeside(input) ?: return routed
+        return when {
+            // "Forget my shed code. Is that ok?" asks about the request itself.
+            !beside.isOther -> routeSingle(beside.request).takeIf { (it as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" } ?: routed
+            // "Forget Paris. How much is Rome?" goes on talking: a bare name beside a question is left to the model, as after a comma.
+            beside.kind == ForgetWording.Kind.NAME -> RouteResult.FallThrough(input = input.trim())
+            else -> joined
+        }
     }
 
     /**
@@ -6348,6 +6374,8 @@ class QuickIntentRouter(
         // other command and drop the forget (#3040).
         val forgets = parts.indices.filter { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }
         if (forgets.isNotEmpty()) {
+            // "Remember I get tired and forget my keys" is one fact (#3134): it routes as one save.
+            if (parts.size == 2 && forgets == listOf(1) && ForgetWording.isHabit(text)) return null
             return if (parts.indices.none { it !in forgets && RouterClauses.hasHead(parts[it]) }) null
             else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
@@ -6491,11 +6519,11 @@ class QuickIntentRouter(
     /** A command after a full stop, which [FORGET_AND_COMMAND_RE] does not read. */
     private val FORGET_THEN_COMMAND_RE = Regex("""[.!?]\s+(?:please\s+)?(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
 
-    /** True when [clause] is a command that this router runs on the phone: a timer, a call, a text, a list item. Not a question. */
+    /** True when [clause] is a command that this router runs on the phone: a timer, a call, a text, a list item, a memory to save. Not a question. */
     fun isDeviceCommand(clause: String): Boolean {
         if (!RouterClauses.hasHead(clause)) return false
         return when (val result = route(clause)) {
-            is RouteResult.RegexMatch -> !result.intent.intentName.startsWith("get_") && result.intent.intentName !in setOf("forget_memory", "save_memory")
+            is RouteResult.RegexMatch -> !result.intent.intentName.startsWith("get_") && result.intent.intentName != "forget_memory"
             is RouteResult.NeedsSlot -> true
             else -> false
         }

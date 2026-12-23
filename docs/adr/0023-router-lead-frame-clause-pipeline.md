@@ -248,7 +248,7 @@ first words after its own leads decide how far it reaches:
     the line goes into the spoken line too.
 - **"make sure I X" is a payload.** X never runs as a command: it is read as a reminder-style payload
   (coordinator decision, 18 Dec 2026, PR #2730).
-- **`forget_memory` is never joined** (#2581 veto kept): a forget clause beside another command falls through framed, so neither runs (#3040).
+- **`forget_memory` is never joined** (#2581 veto kept): a forget clause beside another command falls through framed, so neither runs (#3040). The chat then asks for one request at a time. The same goes for a save that would take the forget in as text ("remember that X, then forget Y") and for a question in the next sentence ("Forget X. What's the weather?") (#3134).
 - **Clauses with a deterministic result run in order.** A list add, a reminder, an alarm and a message draft all
   have one.
 - **Superseded for PR a2.2 (coordinator decision, 18 Dec 2026, PR #2730): a joined request no longer builds a

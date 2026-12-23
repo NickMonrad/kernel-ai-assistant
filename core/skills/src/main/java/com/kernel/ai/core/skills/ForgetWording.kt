@@ -268,7 +268,7 @@ object ForgetWording {
 
     /** More talk after the request: "forget my car, tell me about the moa". Then a bare "got it" or "it's gone" may be about that. */
     private val MORE_TALK = Regex("[.!?;,]\\s+\\S+\\s+\\S")
-    private val CLAUSE_END = re("[.!?;,]\\s+|\\s+(?:and|then|but|also)\\s+")
+    private val CLAUSE_END = re("[.!?;,]\\s+(?:(?:and|then|but|also)\\s+)?|\\s+(?:and|then|but|also)\\s+")
 
     /**
      * [Asked.OUTRIGHT]: the whole message asks to forget something about the user. [Asked.IN_PASSING]: it holds such a
@@ -315,12 +315,88 @@ object ForgetWording {
 
     /**
      * True when [message] joins a request to forget with another command, so neither runs (#3040). [isCommand] says whether
-     * a part is something Jandal would do on the phone ("set a timer"); a question or more talk goes to the model. A bare
+     * a part is something Jandal would do on the phone ("set a timer"); a question in a sentence of its own after the request
+     * counts too ([questionBeside]). Any other question or more talk goes to the model. A bare
      * name counts only with a capital or when the router has already refused the joined request ([isRefused]).
      */
     fun isJoined(message: String, isRefused: Boolean, isCommand: (String) -> Boolean): Boolean {
         val (forgets, others) = parts(message)
         val requests = forgets.mapNotNull { read(it) }.filter { it.kind != Kind.EVERYTHING }
-        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any(isCommand))
+        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any { isCommand(it) || SAVE_THAT.matches(it) }) ||
+            questionBeside(message)?.let { it.isOther && it.kind != Kind.NAME && it.kind != Kind.EVERYTHING } == true
+    }
+
+    /** "Save that and forget my shed code": a save of what was just said is a command too. */
+    private val SAVE_THAT = re("^(?:please\\s+)?(?:save|remember|note|keep)\\s+(?:that|this|it)[\\s.!,]*$")
+
+    private val SAVE_HEAD = re("^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:remember|save|note)\\s+(?:that\\s+)?")
+
+    /** True when [message] saves one fact in which "forget" is what someone does: "remember I get tired and forget my keys". */
+    internal fun isHabit(message: String): Boolean {
+        val head = SAVE_HEAD.find(message) ?: return false
+        val content = message.substring(head.range.last + 1)
+        val joiner = JOINER.findAll(content).firstOrNull { FORGET_VERB.containsMatchIn(content.substring(it.range.last + 1)) } ?: return false
+        return joiner.groupValues[1].isEmpty() && HABIT.containsMatchIn(content.substring(0, joiner.range.first))
+    }
+
+    /** A joiner before a request to forget. Group 1 ends a sentence, group 2 is "then", group 3 a comma, else a bare "and". */
+    private val JOINER = re("([.!?;]\\s+(?:(?:and|then|also)\\s+){0,2})|((?:,\\s*|\\s+)(?:and\\s+)?then\\s+)|(,\\s*(?:(?:and|also)\\s+)?)|\\s+and\\s+(?:also\\s+)?")
+    private val FORGET_VERB = re("^(?:(?:please|now|just|also)\\s+){0,2}(?:forget|stop\\s+remembering|delete|remove|erase|wipe)\\s")
+
+    /** A verb of what is so, or a past: "I like tea, then forget X" is no habit. "I get tired, then forget my keys" is one. */
+    private const val STATE = "(?:am|are|was|were|have|had|like|love|hate|prefer|live|work|need|want|own|know|\\p{L}+ed)\\b"
+    private val HABIT = re(
+        "\\b(?:(?:i|we|you|they|people|kids)\\s+(?!$STATE)\\p{L}|(?:if|when|whenever|once|can|could|will|would|may|might|must|should|do|does|did|" +
+            "don${AP}t|doesn${AP}t|says?|said|told|asked|goes|called|let|lets|makes?)\\b|(?:tends?|wants?|likes?|has|have|needs?|used|going|trying|is)\\s+to\\b)",
+    )
+    private val PERSON = re("\\b(?:i|we|you|they)(?:${AP}\\p{L}+)?\\b")
+    private val ONE_THING_IS = re("(?:\\b(?:is|was|has|likes|loves|hates|lives|works|prefers)\\b|\\p{L}${AP}s\\s)")
+
+    /**
+     * True when [content], the text of a memory to save, goes on with a request to forget something: "my gate code is 7719,
+     * then forget my shed code" (#3134). "I get tired and forget my keys" is a fact: after a bare "and" the words before it
+     * must be about one thing or another person, who "forgets".
+     */
+    internal fun isHeldInSave(content: String): Boolean = JOINER.findAll(" $content").any { joiner ->
+        val rest = " $content".substring(joiner.range.last + 1)
+        if (!FORGET_VERB.containsMatchIn(rest)) return@any false
+        val request = read(RouterLeads.strip(rest.substring(0, CLAUSE_END.find(rest)?.range?.first ?: rest.length)).text) ?: return@any false
+        val isStop = joiner.groupValues[1].isNotEmpty()
+        val isThen = joiner.groupValues[2].isNotEmpty()
+        if (request.kind == Kind.NAME && !((isStop || isThen) && request.query.first().isUpperCase())) return@any false
+        val fact = " $content".substring(0, joiner.range.first)
+        when {
+            request.kind == Kind.EVERYTHING -> false
+            isStop || fact.isBlank() -> true
+            HABIT.containsMatchIn(fact) -> false
+            isThen || joiner.groupValues[3].isNotEmpty() -> true
+            else -> ONE_THING_IS.containsMatchIn(fact) && !PERSON.containsMatchIn(fact)
+        }
+    }
+
+    /** [request] is the message up to a question about the request itself ("Is that ok?"). [isOther]: it holds another question. */
+    internal data class QuestionBeside(val request: String, val kind: Kind, val isOther: Boolean)
+
+    private val SENTENCE_STOP = re("(?<!\\b(?:Mr|Ms|Dr|St|Mrs))[.!?]+\\s+")
+    private val QUESTION = re(
+        "\\?\\s*$|^(?:(?:what|who|where|when|how|why)${AP}?s|(?:what|who|where|when|how|why|which)\\s+(?:is|are|was|were|do|does|did|can|could|will|would|should|much|many|about|time|old|far|long))\\b",
+    )
+    private val ABOUT_THE_REQUEST = re(
+        "^(?:(?:is|was|would)\\s+(?:that|this|it)\\s+(?:be\\s+)?(?:ok|okay|alright|all\\s+right|fine|possible)|(?:can|could|will|would)\\s+you(?:\\s+please)?(?:\\s+do\\s+(?:that|this|it))?|" +
+            "got\\s+(?:it|that)|did\\s+you\\s+get\\s+that|understood|ok|okay|alright|all\\s+good|please|yeah|right|cool)(?:\\s+(?:please|for\\s+me|with\\s+you|mate|jandal))?[\\s?!.]*$",
+    )
+
+    /** What a message asks that opens with a request to forget and has a question in a later sentence (#3134), or null. */
+    internal fun questionBeside(message: String): QuestionBeside? {
+        val text = message.trim()
+        val stops = SENTENCE_STOP.findAll(text).toList()
+        if (stops.isEmpty()) return null
+        val kind = read(RouterLeads.strip(text.substring(0, stops.first().range.first)).text)?.kind ?: return null
+        val starts = stops.map { it.range.last + 1 }
+        val sentences = starts.mapIndexed { at, start -> text.substring(start, starts.getOrNull(at + 1) ?: text.length).trim() }
+        if (sentences.none { QUESTION.containsMatchIn(it) }) return null
+        val isOther = sentences.any { QUESTION.containsMatchIn(it) && !ABOUT_THE_REQUEST.matches(it) }
+        val end = sentences.indices.reversed().takeWhile { ABOUT_THE_REQUEST.matches(sentences[it]) }.lastOrNull()
+        return QuestionBeside(if (end == null) text else text.substring(0, stops[end].range.first), kind, isOther)
     }
 }
