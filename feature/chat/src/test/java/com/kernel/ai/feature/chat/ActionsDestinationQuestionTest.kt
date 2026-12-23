@@ -242,7 +242,8 @@ class ActionsDestinationQuestionTest {
         val unrouted = PlaceReplySweep.commandReplies - routed.toSet()
         println("SWEEP quickactions unrouted=${unrouted.size} ${unrouted.take(100)}")
         // The shape rule decides which replies are commands; the others are places and are swept as names above.
-        for (command in routed.filter { placeReplyRunsOtherCommand(it, sweepRouter.route(it), "navigate_to", "destination") }) {
+        val commands = routed.filter { placeReplyRunsOtherCommand(it, sweepRouter.route(it), "navigate_to", "destination") }
+        for (command in commands) {
             runIntent.calls.clear()
             viewModel.executeAction("navigate to $tooLong")
             advanceUntilIdle()
@@ -257,7 +258,7 @@ class ActionsDestinationQuestionTest {
             viewModel.onSlotReply("never mind")
             advanceUntilIdle()
         }
-        println("SWEEP quickactions commands=${routed.size} failures=${failures.size} ${failures.take(20)}")
+        println("SWEEP quickactions commands=${commands.size} kept_as_place=${routed.size - commands.size} failures=${failures.size} ${failures.take(20)}")
         assertTrue(failures.isEmpty(), "commands kept as places or left the question open: $failures")
     }
 
