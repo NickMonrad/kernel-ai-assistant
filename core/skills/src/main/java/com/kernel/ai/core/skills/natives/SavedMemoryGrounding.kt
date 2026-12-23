@@ -39,6 +39,10 @@ class SavedMemoryCheck @Inject constructor(
         return grounding.verdict(older)
     }
 
+    /** The messages of the chat, for [UnaskedSecrets]. Empty without a chat, so that no secret counts as asked for. */
+    suspend fun chat(conversationId: String?): List<UnaskedSecrets.Said> =
+        conversationId?.let { messageDao.getModelFacingByConversation(it) }.orEmpty().map { UnaskedSecrets.Said(it.role == "user", it.content) }
+
     /**
      * What the user's last message confirms of Jandal's reply before it ("yes, remember that"). Nothing when an earlier reply
      * in this chat used a tool that can bring in other people's text: a web page or an email must not get into memory this way.

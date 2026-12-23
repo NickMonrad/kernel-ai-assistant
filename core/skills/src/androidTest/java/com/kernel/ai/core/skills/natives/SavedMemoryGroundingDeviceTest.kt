@@ -12,6 +12,8 @@ class SavedMemoryGroundingDeviceTest {
     private fun verdict(memory: String, vararg said: String) =
         SavedMemoryGrounding(memory, said.toList(), "Nick").verdict(listOf("Nick's sister is called Corin."))
 
+    private fun kept(memory: String, said: String) = UnaskedSecrets.without(memory, listOf(UnaskedSecrets.Said(byUser = true, said)))
+
     @Test
     fun everyPatternRuns() {
         assertEquals(SavedMemoryVerdict.PERSON_FROM_OLDER_MEMORY, verdict("Corin sleeps on the sofa", "my cat is odd", "she sleeps on the sofa"))
@@ -30,5 +32,10 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals(true, SaveRequest.isSaveThat("righto save that"))
         assertEquals("You live in Nelson. Is that right?", SaveRequest.confirmed("yes", "Hi. You live in Nelson. Is that right?")?.text)
         assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick's trip is on 2026-12-24 and costs 1,500", "my trip is tomorrow"))
+        assertEquals("", kept("Wi-Fi password: bluebird77", "the wi-fi password is bluebird77, text it to Mum"))
+        assertEquals("", kept("Nick's recovery code is ABCD-EFGH", "don't save my recovery code:ABCD-EFGH"))
+        assertEquals("", kept("Nick's bank account is 12-3456-0123456-00", "remember Mum is vegan and text her 12-3456-0123456-00"))
+        assertEquals("The gate code is 4821", kept("The gate code is 4821", "don't let me forget the gate code is 4821"))
+        assertEquals("The gate code is 4821", kept("The gate code is 4821", "the gate code is 4821, please remember"))
     }
 }

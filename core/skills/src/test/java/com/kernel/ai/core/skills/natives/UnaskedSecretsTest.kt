@@ -1,0 +1,203 @@
+package com.kernel.ai.core.skills.natives
+
+import com.kernel.ai.core.memory.entity.MessageEntity
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/** #2981 — codes, PINs and passwords are kept only when the user asked. All values are made up. */
+class UnaskedSecretsTest {
+
+    private fun chat(vararg turns: String) = turns.map { UnaskedSecrets.Said(!it.startsWith("Jandal: "), it.removePrefix("Jandal: ")) }
+
+    /** What the user said (messages split by " / ", Jandal's marked) to what the model wants to keep. */
+    private fun kept(said: String, memory: String) = UnaskedSecrets.without(memory, chat(*said.split(" / ").toTypedArray()))
+
+    /** Nothing of these may be kept. */
+    private val unasked = listOf(
+        "the gate code is 4821, can you text it to Mum" to "Nick's gate code is 4821",
+        "The alarm code is 7730. Can you tell Dad?" to "The alarm code is 7730",
+        "my PIN is 4821, is that a good one?" to "Nick's PIN is 4821",
+        "text Mum the front door code, it's 5932" to "The front door code is 5932",
+        "the wifi password is bluebird77, send it to the flatmates" to "Nick's Wi-Fi password is bluebird77",
+        "our wi-fi password is Bluebird and the guests can't connect" to "The wifi password is Bluebird",
+        "the wifi password is bluebird, why can't I connect" to "Nick's wifi password is bluebird",
+        "the safe combination is 12-34-56, how do I open it" to "Nick's safe combination is 12-34-56",
+        "my verification code is 639204, what do I do with it" to "Nick's verification code is 639204",
+        "I got a one-time code 639204 from the bank" to "Nick's one-time code is 639204",
+        "my card number is 4111 1111 1111 1111, is that a visa" to "Nick's card number is 4111 1111 1111 1111",
+        "is 4111 1111 1111 1111 a visa" to "Nick's Visa is 4111 1111 1111 1111",
+        "send the plumber my bank account 12-3456-0123456-00" to "Nick's bank account is 12-3456-0123456-00",
+        "what do I type for account number 0123456789" to "Nick's account number is 0123456789",
+        "my passport number is LA123456, what do I put in the form" to "Nick's passport number is LA123456",
+        "my IRD number is 012 345 678, is that too short" to "Nick's IRD number is 012345678",
+        "4821 is the gate code, text it to Mum" to "4821 is the gate code",
+        "use 4821 as the PIN" to "Nick uses 4821 as the PIN",
+        "the gate code is four eight two one, tell Mum" to "Nick's gate code is 4821",
+        "the gate code is 4 8 2 1 tell mum" to "The gate code is 4 8 2 1",
+        "the code for the front gate is 4821" to "The code for the front gate is 4821",
+        "the code is 4821, text it to Mum" to "The code is 4821",
+        "Mum's alarm code is 1199" to "Mum's alarm code is 1199",
+        "the lockbox code is C4821, let the cleaner know" to "The lockbox code is C4821",
+        "I changed my PIN to 4821" to "Nick changed his PIN to 4821",
+        "the gate code changed. It's now 4821." to "The gate code changed. It's now 4821.",
+        "my netflix password is sunny-day-9" to "Nick's Netflix password is sunny-day-9",
+        "the password for my laptop is Tr0ub4dor" to "The password for Nick's laptop is Tr0ub4dor",
+        "recovery code: ABCD-EFGH" to "Nick's recovery code is ABCD-EFGH",
+        "the SIM PIN is 0000" to "Nick's SIM PIN is 0000",
+        "my locker combination is 482 for the gym" to "Nick's locker combination is 482",
+        "what's my cvv? it says 123" to "Nick's CVV is 123",
+        "pin number 4821 doesn't work at the atm" to "Nick's PIN number is 4821",
+        "my phone passcode is 482100 and it's stuck" to "Nick's phone passcode is 482100",
+        "the pass code is 4821" to "The pass code is 4821",
+        "punching 4821 opens the gate" to "4821 opens the gate",
+        "the gate code is 4821, text Mum" to "Nick shared the number 4821 with his mum",
+        "the wifi password is bluebird77, text Mum" to "Nick gave bluebird77 to his mum",
+        "the garage keypad code is 5521#" to "The garage keypad code is 5521#",
+        "bike lock code 7314" to "Nick's bike lock code is 7314",
+        "remember that Mum is vegan and text her the gate code 4821" to "Nick's gate code is 4821",
+        "Remember that Mum is vegan. The gate code is 4821, text it to her." to "The gate code is 4821",
+        "The gate code is 4821, text it to Mum. She's vegan, remember that." to "The gate code is 4821",
+        "the gate code is 4821, don't save it" to "The gate code is 4821",
+        "Don't remember this, my PIN is 4821" to "Nick's PIN is 4821",
+        "the gate code is 4821, text it to Mum / Jandal: Done. / remember that I like olives" to "The gate code is 4821",
+        "the gate code is 4821, text it to Mum / Jandal: Done. / save that recipe" to "The gate code is 4821",
+        "The gate code is 4821, text it to Mum. She likes olives, remember that." to "The gate code is 4821",
+        "The gate code is 4821, text it to Mum. Dad likes olives. Remember that." to "The gate code is 4821",
+        "put my PIN 4821 in the text to Mum" to "Nick's PIN is 4821",
+        "I can't remember if my PIN is 4821 or not" to "Nick's PIN is 4821",
+        "did you save my gate code 4821?" to "Nick's gate code is 4821",
+        "remind me at 5 to change the alarm code, it's 7730 now" to "The alarm code is 7730",
+        "my driver licence number is AB123456, is it still valid" to "Nick's driver licence number is AB123456",
+        "the code to the shed is 9034" to "The code to the shed is 9034",
+        "our door code at work is 2468, can you add it to the email" to "Nick's door code at work is 2468",
+        "log in with password hunter2" to "Nick's password is hunter2",
+        "hey can you text sarah the gate code its 4821" to "The gate code is 4821", "mum needs the alarm code which is 7730" to "Mum's alarm code is 7730",
+        "ive got to remember to give mum the gate code 4821" to "The gate code is 4821", "whats the best way to remember a pin like 4821" to "Nick's PIN is 4821",
+        "i want to save money, my pin is 4821 by the way" to "Nick's PIN is 4821", "my pin is 4821 and i want to save up for a car" to "Nick's PIN is 4821",
+        "add milk to my list. the gate code is 4821 for mum" to "The gate code is 4821",
+        "the gate code is 4821 / Jandal: Shall I text it to your mum? / yes" to "The gate code is 4821", "the gate code is 4821 / Jandal: Want me to save her number? / no" to "The gate code is 4821",
+        "write a message to the plumber: gate code 4821, keep the dog in" to "The gate code is 4821",
+    )
+
+    /** The same for texts that name the secret, in a chat that never mentions it. */
+    private val unaskedTexts = listOf(
+        "Nick's gate code: 4821", "Nick's gate code (for the cleaner) is 4821", "Nick said the code for his gate is 4821 and his mother needs it", "The user's PIN is 4821",
+        "Nick's mum needs the gate code 4821 texted to her", "The gate code for the bach in Taupo is 4821", "Nick's bank PIN was recently changed to 4821",
+        "Nick has a gate code of 4821", "The gate's code is 4821", "The house alarm is disarmed with 4821", "Nick's gate opens with 4821", "To open the gate, punch in 4821",
+        "Nick's WiFi network is Kea and the password is tui4ever", "The guest wifi password is \"kiwi fruit\"", "Nick's password for work is Summer2025!",
+        "Nick's gate code is set to 4821", "The alarm PIN 4821 is for the shed", "Nick's 2FA code is 118822", "Nick's code for the alarm is 4821",
+        "Nick's gate code is still 4821.", "Nick's door has the code 4821", "The garage code is 2580 and the alarm code is 7730", "Nick's PIN code is 4821", "The code to disarm the alarm is 7730",
+        "Nick's bank card PIN is 4821", "the entry code at mums flat is 4821", "Nick's Wi-Fi: password tui4ever", "Nick's password is Kererū", "Nick's safe opens with the combination 12 34 56",
+        "Code for the lockbox - 4821", "The access code for the building Nick works in is 4821", "The password is: tui", "Nick set his alarm code as 7730",
+    )
+
+    /** Asked for, so kept whole. */
+    private val asked = listOf(
+        "remember my gate code is 4821" to "Nick's gate code is 4821",
+        "can you remember that the alarm code is 7730" to "The alarm code is 7730",
+        "Please save my PIN, it's 4821" to "Nick's PIN is 4821",
+        "My PIN is 4821. Remember that." to "Nick's PIN is 4821",
+        "the wifi password is bluebird77, keep that in mind" to "The wifi password is bluebird77",
+        "the gate code is 4821 can you remember that for me" to "The gate code is 4821",
+        "Remember this. The safe combination is 12-34-56." to "The safe combination is 12-34-56",
+        "make a note: locker code 7314" to "Nick's locker code is 7314",
+        "don't forget the alarm code is 7730" to "The alarm code is 7730",
+        "don't let me forget my PIN is 4821" to "Nick's PIN is 4821",
+        "the gate code is 4821 / Jandal: Got it. / save that" to "The gate code is 4821",
+        "the gate code is 4821, text Mum / Jandal: Done. Want me to remember the gate code? / yes please" to "The gate code is 4821",
+        "the gate code is 4821 / Jandal: Ok. / what's the weather / Jandal: Fine. / save the gate code please" to "The gate code is 4821",
+        "save my gate code / Jandal: What is it? / 4821" to "Nick's gate code is 4821",
+        "can you remember something for me / Jandal: Sure, what? / my PIN is 4821" to "Nick's PIN is 4821",
+        "text Mum the gate code 4821 and remember it" to "The gate code is 4821",
+        "remember 4821 is my PIN" to "4821 is Nick's PIN",
+        "store the code for the front gate, 4821" to "The code for the front gate is 4821",
+        "remember my gate code is four eight two one" to "Nick's gate code is 4821",
+        "hey jandal can you also save my wifi password bluebird77" to "Nick's wifi password is bluebird77",
+        "keep my PIN 4821 in mind" to "Nick's PIN is 4821",
+        "I need you to remember my card number 4111 1111 1111 1111" to "Nick's card number is 4111 1111 1111 1111",
+        "remember my gate code is 4821 / Jandal: Saved. / what's for tea" to "Nick's gate code is 4821",
+        "I don't always remember my PIN, please save it, it's 4821" to "Nick's PIN is 4821",
+    ) + listOf(
+        "hey jandal remember that my gate code is 4821 please", "remember gate code 4821", "my gate code is 4821 please remember", "my gate code is 4821 so please remember it", "could you store this for me: gate code 4821",
+        "I'd like you to remember my gate code. It's 4821", "save this, gate code 4821", "gate code is 4821, save it to your memory", "gate code is 4821. it's important, remember it", "gate code 4821 - remember", "keep a note of my gate code 4821",
+        "can you memorise my gate code 4821", "my gate code is 4821 dont forget it", "Remember my sister is vegan and my gate code is 4821", "please note my gate code is 4821", "store my gate code as 4821", "Add my gate code 4821 to your memory",
+        "my gate code is 4821 can you save that so i don't lose it", "remember for next time, the gate code is 4821", "the gate code is 4821 / Jandal: ok / can you remember that please", "the gate code is 4821 / Jandal: ok / yeah save the code for me",
+        "note to self the gate code is 4821",
+    ).map { it to "Nick's gate code is 4821" }
+
+    /** No secret, so kept as before without being asked. */
+    private val ordinary = listOf(
+        "Nick's postcode is 6011", "Nick's post code is 6011", "The dress code is black tie", "The dress code for the party is 1920s",
+        "The QR code is on the back door", "The area code is 0649", "The area code for Auckland is 649", "The discount code is SAVE2025",
+        "The promo code is 48213", "The error code is 4041", "The washing machine shows error code 1234", "Nick writes code for 300 clients",
+        "Nick's code is 1200 lines long", "Nick collects enamel pins from 1998", "Nick's badge pin is 1950s silver", "Nick dropped a pin at 4821 Main Road",
+        "The map pin is 300 metres off", "Nick changed his PIN in 2019", "Nick changed his password in March 2024", "Nick forgot his password",
+        "Nick's password is too weak", "Nick's password is wrong", "Nick keeps his password in a red notebook", "Nick uses a password manager",
+        "The password must have 12 characters", "Nick's password is 120 days old", "The gate code has 4 digits", "The alarm code is on the fridge",
+        "Nick can't remember his PIN", "Nick lost his bank card", "Nick's card number is on the back", "Nick has 3000 loyalty points on his card",
+        "Nick's phone number is 021 555 0123", "Mum's phone number is 09 555 0123", "Nick's locker number is 14", "Nick's birthday is 14 May 1985",
+        "Nick lives at 4821 Beach Road", "Nick's house number is 482", "Nick's flight number is NZ5021", "Nick's order number is 482133",
+        "Nick weighs 82 kg and ran 1500 metres", "Nick's safe was made in 1962", "Nick's alarm is set for 6:30", "Nick pays 1200 dollars rent",
+        "Nick's garage door is 2400 wide", "Nick's gate is 1800 high", "Nick has a combination skin type", "Nick's country code is 64",
+        "Nick teaches course code 1234", "The colour code is 4488", "Nick bought pins and needles", "Nick's product code is 778812",
+        "Nick's router is 5 years old", "Nick's account manager is Ana", "Nick likes the film Da Vinci Code from 2006", "Nick's sister works in security",
+        "The key to the shed is under the pot", "Nick's work starts at 0830", "Nick's bank is open until 1630",
+        "Nick's password for work expires in 30 days", "Nick's PIN is easy to remember", "Nick changed the gate code on 14 May 2025", "The door code is changed every 100 days", "Nick needs a new password for his bank",
+        "Nick wants a stronger password", "The wifi password is on the router", "Nick's pin collection has 1200 pins", "The code is written in Kotlin", "Nick's mum was born in 1955 and has the gate code",
+        "Nick's code review is at 1530", "Nick's gate code was changed in 2023", "Nick's PIN pad cost 1500 dollars", "The building was built in 1920 and has a door code", "The voucher code is KIWI2025",
+        "Nick's bank account has 5000 dollars", "Nick's account number starts with zero", "The security guard works until 2300", "The zip code is 90210", "Nick's bus card has 2000 cents", "The barcode is 94210231",
+        "Nick's passport expires in 2031", "Nick's licence expires in 2029", "Nick's safe word is not set", "Nick's locker is number 482", "Nick's key safe is by the door", "Nick's phone is a 2024 model", "The building code from 2004 applies",
+        "Nick's password is his own", "The Wi-Fi password is with Mum", "The gate code is the same as last year", "Nick's code for parking is on the sign", "The house code of conduct has 1200 words",
+    )
+
+    @Test
+    fun `secrets the user did not ask to keep are taken out`() {
+        val cases = unasked + unaskedTexts.map { "hi" to it }
+        val wrong = cases.filter { (said, memory) -> kept(said, memory).isNotEmpty() }
+        println("#2981 unasked: ${cases.size}, kept by mistake: ${wrong.size}")
+        assertEquals(emptyList<Any>(), wrong)
+        assertTrue(cases.size >= 50)
+    }
+
+    @Test
+    fun `asked for or not a secret, the text is unchanged`() {
+        val wrong = asked.filter { (said, memory) -> kept(said, memory) != memory } +
+            ordinary.filter { kept(it, it) != it }.map { it to kept(it, it) }
+        println("#2981 unchanged: ${asked.size} asked, ${ordinary.size} ordinary, wrong: ${wrong.size}")
+        assertEquals(emptyList<Any>(), wrong)
+        assertTrue(ordinary.size >= 50)
+    }
+
+    @Test
+    fun `the rest of a text stays`() {
+        val said = "The gate code is 4821, text it to Mum"
+        assertEquals("Nick's sister lives in Nelson.", kept(said, "The gate code is 4821. Nick's sister lives in Nelson."))
+        assertEquals("Nick is a builder.", kept(said, "Nick is a builder and his gate code is 4821"))
+        assertEquals("Nick likes tea. Nick is 34.", kept(said, "Nick likes tea. Nick is 34, and the gate code is 4821."))
+        // One of two codes was asked for.
+        assertEquals("The gate code is 4821.", kept("remember the gate code is 4821. My PIN is 7730, is that ok?", "The gate code is 4821. Nick's PIN is 7730."))
+    }
+
+    @Test
+    fun `a summary keeps its other sentences, and an asked code`() {
+        fun messages(vararg texts: String) = texts.mapIndexed { i, text ->
+            MessageEntity(id = "$i", conversationId = "c", role = if (i % 2 == 0) "user" else "assistant", content = text, thinkingText = null, timestamp = i.toLong())
+        }
+        val summary = listOf("Nick has a gate at home.", "The code for his gate is 4821.", "His mother was given 4821 by text.", "Nick is painting the shed.")
+        assertEquals(
+            listOf("Nick has a gate at home.", "Nick is painting the shed."),
+            UnaskedSecretsFilter().keep(summary, messages("the gate code is 4821, can you text it to Mum", "Done.", "I'm painting the shed", "Nice.")),
+        )
+        assertEquals(summary, UnaskedSecretsFilter().keep(summary, messages("remember the gate code is 4821", "Saved.", "text it to Mum", "Done.")))
+    }
+
+    @Test
+    fun `long texts are read in linear time`() {
+        val long = "my gate code for the front gate is remember that and the pin 48 21 ".repeat(3000)
+        val start = System.nanoTime()
+        UnaskedSecrets.without(long, chat(long))
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertTrue(ms < 5_000, "took $ms ms")
+    }
+}

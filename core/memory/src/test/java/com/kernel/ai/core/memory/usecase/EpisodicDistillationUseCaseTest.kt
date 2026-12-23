@@ -40,6 +40,7 @@ class EpisodicDistillationUseCaseTest {
     private val mealPlanSessionRepository: MealPlanSessionRepository = mockk()
 
     private lateinit var useCase: EpisodicDistillationUseCase
+    private var summaryFilter: (List<String>) -> List<String> = { it }
 
     private val conversationId = "conv-1"
     private val storedSentence = "My sister lives in Nelson and she loves hiking."
@@ -60,6 +61,7 @@ class EpisodicDistillationUseCaseTest {
     fun setUp() {
         useCase = EpisodicDistillationUseCase(
             messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
+            summaryFilter = { sentences, _ -> summaryFilter(sentences) },
         )
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns emptyList()
         coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
@@ -106,6 +108,19 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(sources.captured.isNotEmpty(), "the store must be checked against the messages the run read")
         assertEquals(emptyList<String>(), stored)
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    @Test
+    fun `the summary filter runs before the store, and the rest of the summary is stored`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed("The gate code for the house is 4821.\n$storedSentence"))
+        summaryFilter = { sentences -> sentences.filterNot { "4821" in it } }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertEquals(listOf(storedSentence), stored)
+        coVerify(exactly = 0) { embeddingEngine.embedDocument(match { "4821" in it }) }
+        assertTrue(distilledStamped)
     }
 
     /** Sentences the store received, in order: the stand-in for what the repository would write (#2939). */

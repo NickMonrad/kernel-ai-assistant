@@ -93,6 +93,7 @@ class EpisodicDistillationUseCase @Inject constructor(
     private val inferenceEngine: InferenceEngine,
     private val embeddingEngine: EmbeddingEngine,
     private val mealPlanSessionRepository: MealPlanSessionRepository,
+    private val summaryFilter: SummaryFilter,
 ) {
 
     companion object {
@@ -300,6 +301,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
             val transcriptTokens = tokenize(transcript)
             val sentences = response.lines()
                 .map { LEADING_JUNK.replace(it.trim(), "") }
+                // First, so that no later step sees or logs an unasked code (#2981).
+                .let { summaryFilter.keep(it, messages) }
                 .filter { it.length >= MIN_SENTENCE_LENGTH }
                 .filterNot { isEphemeralSentence(it) }
                 .filter { sentence ->

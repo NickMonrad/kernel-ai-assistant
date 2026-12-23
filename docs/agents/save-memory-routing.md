@@ -12,3 +12,5 @@ Do not add patterns without checking.
 `normaliseSaveContent()` handles full first-person conjugation: `I'm`/`I am` → `Name is`, `I have` → `Name has`, `I prefer/like/…` → conjugated third-person, bare `I` → `Name` (catch-all), `my` → `Name's`. Applied on both Tier 2 and Tier 3 code paths.
 
 Text that the model writes (Tier 3) is saved only when the user's own messages in this chat support it, with Jandal's previous reply added after "yes, remember that" (`SavedMemoryGrounding`, #2452). A person or pet that only an older memory names is refused. Tier 2 saves are not checked.
+
+Codes, PINs, passwords, card and ID numbers are saved only when the user asks for it, in the same message, right after it, or later by name (`UnaskedSecrets`, #2981). They are taken out of what the model saves, of chat summaries (`SummaryFilter`) and of the intro reply for the profile. The rest of the text stays.
