@@ -247,3 +247,6 @@ Call 111. Don't do that!
 call 111 don't do that
 Call 111, he's choking
 call 111 he's choking
+# #3064: these two were ordinary sentences. They may open the phone app now, because the user still has to press call.
+Call police then Mum
+call police then mum

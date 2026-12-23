@@ -4,13 +4,18 @@ import android.content.Context
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.voice.VoiceOutputController
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 /** ADR 0023 step 2 (a2.1b): a joined request from the home-screen voice widget opens chat; it runs nothing in place. */
@@ -50,5 +55,35 @@ class JoinedRequestHandoffTest {
 
         coVerify(exactly = 1) { navigator.navigateToChat(context, input) }
         coVerify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    /** #3064: the skill is a recorder, so nothing dials. */
+    @Test
+    fun `a joined emergency request from the widget runs only the call in place`() = runTest {
+        val calls = mutableListOf<SkillCall>()
+        val recorder = object : Skill {
+            override val name = "run_intent"
+            override val description = "Run intent"
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("done").also { calls += call }
+        }
+        val skillRegistry = mockk<SkillRegistry>()
+        every { skillRegistry.get(any()) } answers { recorder.takeIf { firstArg<String>() == "run_intent" } }
+        val navigator = mockk<WidgetNavigator>(relaxed = true)
+        val handler = VoiceCommandHandler(
+            quickIntentRouter = QuickIntentRouter(),
+            skillRegistry = skillRegistry,
+            voiceOutputController = mockk<VoiceOutputController>(relaxed = true),
+            quickActionDao = mockk<QuickActionDao>(relaxed = true),
+            navigator = navigator,
+            placeQuestionOffers = PlaceQuestionOffers(),
+        )
+
+        for (input in listOf("turn on the torch and call 111", "he's not breathing call 111 and turn on the torch")) {
+            calls.clear()
+            handler.handle(input, mockk(relaxed = true))
+            assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to "111")), calls.map { it.arguments }, input)
+        }
+        coVerify(exactly = 0) { navigator.navigateToChat(any(), any()) }
     }
 }

@@ -12,7 +12,7 @@ Definitions name no classes or constants; doc references are allowed. The `In co
 
 The three-tier request path in `docs/SPECIFICATION.md` §2. Tier 1 is the on-device "Hey Jandal" wake word, which starts a voice turn. Tier 2 is the intent router, which handles simple device actions without a language model. Tier 3 is the LLM route, where the resident Gemma model reasons and calls tools. A request the intent router does not handle moves to Tier 3.
 
-- Not to be confused with: the memory tiers in `docs/ROADMAP.md` (current conversation, episodic, core memories), which use the same numbers for something else.
+- Not to be confused with: the memory tiers in older notes and issues (current conversation, episodic, core memories), which use the same numbers for something else.
 - Avoid: "Tier 1 regex". An older research note puts regex in Tier 1; regex is the first stage of Tier 2.
 - In code: Tier 2 is `QuickIntentRouter`; Tier 3 is `LiteRtInferenceEngine`.
 

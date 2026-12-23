@@ -68,8 +68,8 @@ For manual setup without a host machine:
 
 | File | Approx. size | Required | Source |
 |------|--------------|----------|--------|
-| `gemma-4-E2B-it.litertlm` | ~2.4 GB | Yes, launch-compatible tier | [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) |
-| `gemma-4-E4B-it.litertlm` | ~3.4 GB | Optional flagship tier | [litert-community/gemma-4-E4B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) |
+| `gemma-4-E2B-it.litertlm` | 2,481,831,936 bytes | Yes, launch-compatible tier | [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) at revision `c6a1202a829ddd234650c1adaebfa7215c935c8b` (sha256 `3bbd6af6…`) |
+| `gemma-4-E4B-it.litertlm` | 3,486,040,064 bytes | Optional flagship tier | [litert-community/gemma-4-E4B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) at revision `b36a48015f01c40eb6f973fc4dd3b7e67d1f734e` (sha256 `5fe10535…`) |
 | `mobile_actions_q8_ekv1024.litertlm` | ~289 MB | Optional / experimental | [litert-community/functiongemma-270m-ft-mobile-actions](https://huggingface.co/litert-community/functiongemma-270m-ft-mobile-actions) |
 
 ### Arctic Embed M v1.5 (`.tflite` + `vocab.txt`)
@@ -79,7 +79,7 @@ For manual setup without a host machine:
 | `arctic-embed-m-v1.5-int8.tflite` | 113,850,784 bytes | CPU inference; converted from `Snowflake/snowflake-arctic-embed-m-v1.5` at pinned revision `e58a8f756156a1293d763f17e3aae643474e9b8a` |
 | `vocab.txt` | 231,508 bytes | Uncased WordPiece vocabulary from the same pinned upstream revision |
 
-The validated model and vocabulary SHA-256 digests are recorded in the Phase B evidence report and release provenance; they are not compiled into the app, so Model Management's forced Update can fetch a later compatible asset from the same rolling URL. Both assets are ungated and require no Hugging Face account. The temporary public HTTPS host is the rolling GitHub release [`model-arctic-embed-m-v1.5-current`](https://github.com/NickMonrad/kernel-ai-assistant/releases/tag/model-arctic-embed-m-v1.5-current). Long-term publication to `litert-community` is tracked separately in #1563 and is not a #1559 blocker.
+The app pins the SHA-256 digest of both assets in `KernelModel.kt`, and checks it on every download. **The asset at the `model-arctic-embed-m-v1.5-current` tag must never be replaced**, because installed apps check its hash. A new model file gets a new tag and an app change. This replaces the approach in #1559, where a later asset could come from the same URL. Both assets are ungated and require no Hugging Face account. The temporary public HTTPS host is the GitHub release [`model-arctic-embed-m-v1.5-current`](https://github.com/NickMonrad/kernel-ai-assistant/releases/tag/model-arctic-embed-m-v1.5-current). Long-term publication to `litert-community` is tracked separately in #1563 and is not a #1559 blocker.
 
 ## Speech, wake-word, and voice asset sources
 
