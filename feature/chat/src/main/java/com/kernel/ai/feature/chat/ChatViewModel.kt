@@ -3490,6 +3490,76 @@ class ChatViewModel @Inject constructor(
         sendMessage(SubmitMode.Text)
     }
 
+    /** #3126: the keyboard's Send key while an answer is generated. Only a call for help goes through; other text stays in the box. */
+    fun sendCallForHelpWhileGenerating() {
+        // The answer can end just before the tap: then this is an ordinary send.
+        if (!inferenceEngine.isGenerating.value) sendMessage() else emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text)
+    }
+
+    /**
+     * #3126: a call for help never waits for the profile, the model or a reset. In the intro chat, while the model loads or answers,
+     * and for a command that comes with a reset, this opens the phone app through the make_call path and returns true. Every other
+     * turn returns false and routes as before. A running answer goes on (without speech). The intro question stays open, and a due
+     * reset is left for the next message.
+     */
+    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode): Boolean {
+        val busy = inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
+        if (!busy && !pendingIntro && !needsConversationReset) return false
+        val convId = conversationId ?: return false
+        // A due reset drops the open question before routing, so the words are not an answer to it.
+        val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
+        if (!quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
+        val routed = quickIntentRouter.route(text)
+        val call = ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)
+            ?.intent ?: return false
+        // #3064: what the reply adds about the other parts of the words, which do not run.
+        val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+        fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
+
+        stopVoicePlayback(leaveHandoffAck = true)
+        suppressVoiceOutputForCurrentResponse = false
+        if (busy) _voiceMode.value = null
+        replaceInputText("")
+        // As in a normal turn, a call for help ends an open question and a held action, so a later "yes" runs nothing old.
+        dropQuestionsForEmergencyCall(convId)
+        pendingPlaceDidYouMean = null
+        if (LockedActionGate.isHeldIn(convId)) LockedActionGate.cancelPending()
+        val firstMessage = _messages.value.isEmpty()
+        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
+        viewModelScope.launch {
+            val skill = skillRegistry.get(call.intentName)
+            val params = if (skill != null) call.params else mapOf("intent_name" to call.intentName) + call.params
+            val result = (skill ?: skillRegistry.get("run_intent"))?.let { SkillOutcomeEvents.execute(it, params, IntentRoute.QUICK_REGEX) }
+            conversationRepository.addMessage(convId, "user", text)
+            if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
+                val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
+                conversationRepository.renameConversation(convId, placeholder)
+                _conversationTitle.value = placeholder
+                titleIsPlaceholder = true
+            }
+            // Set only when the reply is there: a running answer that ends before this must not take the voice flag.
+            val voice = submitMode == SubmitMode.Voice
+            when (result) {
+                is SkillResult.DirectReply -> {
+                    appendAssistantMessageWithToolCall(convId, noted(result.content), call.intentName, params.toString(), isSuccess = true, speak = false)
+                    pendingVoiceReply = voice
+                    speakAssistantReplyIfNeeded(noted(result.content), spokenSummaryFrom(result)?.let(::noted))
+                }
+                is SkillResult.CapabilityRequired -> {
+                    pendingVoiceReply = voice
+                    presentCapabilityRequired(convId, text, call.intentName, call.params, submitMode, result)
+                }
+                else -> {
+                    val reply = (result as? SkillResult.Success)?.content ?: (result as? SkillResult.Failure)?.error ?: "I couldn't complete that request."
+                    appendAssistantMessage(convId, noted(reply), shouldIndex = false, speak = false)
+                    pendingVoiceReply = voice
+                    speakAssistantReplyIfNeeded(noted(reply), result?.let(::spokenSummaryFrom)?.let(::noted))
+                }
+            }
+        }
+        return true
+    }
+
     fun logFirstVisibleResponseFeedback() {
         if (!BuildConfig.DEBUG || firstVisibleFeedbackLogged || !_isPreparingResponse.value) return
         firstVisibleFeedbackLogged = true
@@ -3551,6 +3621,8 @@ class ChatViewModel @Inject constructor(
             }
             return
         }
+
+        if (!safeRunIntentTest && emergencyCallEndsTurn(text, submitMode)) return
 
         // Voice mode: if generating or loading, reset voice state and return (preserves original behaviour)
         // #2673 (M2): a yes or no to a live hold needs no engine, so it is answered while the engine is busy.

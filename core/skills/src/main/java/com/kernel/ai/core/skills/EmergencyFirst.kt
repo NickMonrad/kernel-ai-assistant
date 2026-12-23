@@ -122,7 +122,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         // "I'll open the door and you call 111"
         val text = ownWords(endBack(part.text)?.first ?: part.text).let { if (part.joined && at > 0) it.replaceFirst(YOU_RE, "") else it }
         val named = EmergencyCall.namedIn(text)
-        val target = (if (text.length <= RouterClauses.PASTE_CHARS) EmergencyCall.askedIn(text) else null) ?: EmergencyCall.askedAnywhere(text)
+        val target = (if (text.length <= RouterClauses.PASTE_CHARS) EmergencyCall.askedIn(text)?.takeUnless { named != null && EmergencyCall.isOtherCaller(text.substring(0, named.first)) } else null) ?: EmergencyCall.askedAnywhere(text)
         if (named == null && target == null) return Reading.None
         val prefix = named?.let { text.substring(0, it.first) }.orEmpty()
         val after = named?.let { text.substring(it.last + 1) }.orEmpty()
@@ -131,7 +131,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
             // The user goes on about what is happening, so the call is theirs: "if he comes back call the police, he's got a knife".
             !goesOn && (isTold(input, parts, at, prefix) || isOnSign(parts, at, prefix) || isConditional(parts, at, prefix)) -> Reading.Held
             SEARCH_END_RE.containsMatchIn(prefix) || ABOUT_RE.containsMatchIn(after) || isLater(parts, at, after) -> Reading.Held
-            isInMessage(parts, at, prefix) || isListItem(parts, at, after) -> Reading.Held
+            isInMessage(parts, at, prefix) -> if (EMAIL_RE.containsMatchIn(parts[sentenceStart(parts, at)].text)) Reading.Unclear else Reading.Held
+            isListItem(parts, at, after) -> Reading.Held
             // "Remember my gate code is 7719. Call 111." The call has its own sentence. Not in "translate this: help! Call 111!".
             isOwnSentence(parts, at) && EmergencyCall.commandAtStart(text) != null -> Reading.Asked(target ?: checkNotNull(EmergencyCall.commandAtStart(text)))
             isAsked(parts, at) || isWritten(parts, at) || WRITTEN_RE.containsMatchIn(prefix) || REMINDER_RE.containsMatchIn(prefix) -> Reading.Unclear
@@ -231,7 +232,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     private fun isLater(parts: List<Part>, at: Int, after: String): Boolean = LATER_RE.containsMatchIn(after) && parts.drop(at + 1).none { it.text.any(Char::isLetterOrDigit) }
 
     private fun isOwnSentence(parts: List<Part>, at: Int): Boolean = at > 0 && parts[at].stopped && !parts[at].colon &&
-        parts.subList(maxOf(0, at - MAX_PARTS_BACK), at + 1).none { it.colon || EmergencyCall.isTextWork(it.text) && !WRITTEN_RE.containsMatchIn(it.text) || MESSAGE_RE.containsMatchIn(it.text) || INSTRUCTIONS_RE.containsMatchIn(it.text) }
+        parts.subList(maxOf(0, at - MAX_PARTS_BACK), at + 1).none { it.colon || EmergencyCall.isTextWork(it.text) && !WRITTEN_RE.containsMatchIn(it.text) || INSTRUCTIONS_RE.containsMatchIn(it.text) }
 
     /** "Should I lock the door and call 111": the question goes on to the call. */
     private fun isAsked(parts: List<Part>, at: Int): Boolean = at > 0 && isJoinedOn(parts, at) && SHOULD_RE.containsMatchIn(parts[at - 1].text)
@@ -361,9 +362,16 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
             sentences.flatMap { RouterClauses.split(it.replace(EDGE_JOIN_RE, "").trim()) }
         }
         .map { RouterLeads.strip(it).text.replace(EDGE_JOIN_RE, "").replace(EDGE_END_RE, "") }
+        .map(::commandAfterStatement)
         .filter { it.contains(' ') && EmergencyCall.namedIn(it) == null && !RouterClauses.hasNegation(it) && !NO_COMMAND_RE.containsMatchIn(it) && isCommand(it) }
         .map { it.replaceFirstChar(Char::lowercase) }
         .distinct().take(MAX_NAMED)
+
+    /** "she's fitting start a stopwatch": the command that starts after a statement or a condition with nothing between them. */
+    private fun commandAfterStatement(text: String): String {
+        if (!NO_COMMAND_RE.containsMatchIn(text)) return text
+        return COMMAND_WORD_RE.findAll(text).take(MAX_NAMED).map { text.substring(it.range.last + 1) }.firstOrNull { !NO_COMMAND_RE.containsMatchIn(it) && isCommand(it) } ?: text
+    }
 
     private fun isCommand(text: String): Boolean = QUESTION_RE.containsMatchIn(text) || SEARCH_RE.containsMatchIn(text) || when (val route = plainRoute(text)) {
         is RouteResult.RegexMatch -> route.intent.intentName != "save_memory" || RouterClauses.isExplicitSave(text) || KEEP_RE.containsMatchIn(text)
@@ -401,7 +409,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         /** A command right after "call an ambulance" with nothing between them. */
         val BARE_COMMAND_RE = Regex(
             """\s(?=(?:(?:turn|switch)\s+(?:on|off|the)|(?:set|start)\s+(?:a|an|the|my)|(?:stop|pause)\s+(?:the|my)|open\s+(?:the|my)|play\s+\S+|""" +
-                """add\s+\S+\s+\S+|text\s+\S+|(?:call|ring|phone)\s+\S+|what['’]?s\s+the|(?:un)?lock\s+(?:the|my)|send\s+\S+|remind\s+me|cancel\s+(?:the|my))\b)""",
+                """add\s+\S+\s+\S+|text\s+\S+|(?:call|ring|phone(?!\s+numbers?\b))\s+\S+|what['’]?s\s+the|(?:un)?lock\s+(?:the|my)|send\s+\S+|remind\s+me|cancel\s+(?:the|my))\b)""",
             CASE,
         )
 
@@ -436,7 +444,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
         /** "When Mum fell she hit her head" tells what happened. */
         val PAST_WHEN_RE = Regex(
-            """$LEAD(?:when|once|as\s+soon\s+as)\s+(?:(?:my|our|the|his|her|a|an)\s+)?(?:\S+\s+){1,4}?(?:got|came|found|woke|went|saw|was|were|had|heard|fell|hit|left|ran|took|ate|drank|cut|broke|bit|said|told|""" +
+            """$LEAD(?:when|once|as\s+soon\s+as)\s+(?:(?:my|our|the|his|her|a|an)\s+)?(?:\S+\s+){1,4}?(?<!\b(?:is|are|be|been|get|gets)\s)(?:got|came|found|woke|went|saw|was|were|had|heard|fell|hit|left|ran|took|ate|drank|cut|broke|bit|said|told|""" +
                 """lost|felt|threw|stood|sat|lay|swung|shot|began|did|tried|(?!(?:need|bleed|feed|speed|bed|shed|tired|red|scared|hundred|exceed|succeed)\b)[a-z]{2,}ed)\b""",
             CASE,
         )
@@ -472,8 +480,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         /** Words on a sign, up to where they start. Only advice counts, so "the sign says stop he's hurt" is not only a sign. */
         val SIGN_RE = Regex("""\b$SIGN[\s,:"“'‘]+(?=$|if\b|in\s|for\s|when\b|emergency|danger|see\s|$ORDER\b)""", CASE)
 
-        /** Someone else's order: "he said run", "my doctor told me to rest". Not a report of what is wrong: "he told me he can't breathe". */
-        val TOLD_ORDER_RE = Regex("""\b(?:$TELLS[\s,:"“'‘]+(?:that\s+)?(?:(?:(?:i|we|you)\s+(?:should|must|have\s+to|need\s+to|ought\s+to)|to|not\s+to)\s+\S|$ORDER\b))""", CASE)
+        /** Someone else's order: "my doctor told me to rest". Not "he said run", which can end there, and not "he told me he can't breathe". */
+        val TOLD_ORDER_RE = Regex("""\b(?:$TELLS[\s,:"“'‘]+(?:that\s+)?(?:(?:(?:i|we|you)\s+(?:should|must|have\s+to|need\s+to|ought\s+to)|to|not\s+to)\s+\S))""", CASE)
 
         val SELF_END_RE = Regex("""\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:just|already)\s+)?$""", CASE)
 
@@ -487,8 +495,11 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
             CASE,
         )
 
-        val SEARCH_RE = Regex("""$LEAD(?:google|search|look\s+up)\b""", CASE)
-        val SEARCH_END_RE = Regex("""$LEAD(?:google|search(?:\s+(?:for|up|the\s+(?:web|internet)\s+for))?|look\s+up)\s*$""", CASE)
+        /** "Hey Google, call 111" is said to the phone. It is not a search for the words. */
+        private const val NOT_ASSISTANT = """(?!\s*(?:hey|ok|okay)[\s,]+google\b)"""
+        val ASSISTANT_RE = Regex("""^\s*(?:hey|ok|okay)[\s,]+google\b[\s,]*""", CASE)
+        val SEARCH_RE = Regex("""^$NOT_ASSISTANT$LEAD(?:google|search|look\s+up)\b""", CASE)
+        val SEARCH_END_RE = Regex("""^$NOT_ASSISTANT$LEAD(?:google|search(?:\s+(?:for|up|the\s+(?:web|internet)\s+for))?|look\s+up)\s*$""", CASE)
         val ADD_RE = Regex("""$LEAD(?:add|put)\b""", CASE)
         val TO_LIST_RE = Regex("""\s(?:to|on|onto)\s+(?:my|the|our)\s+(?:\S+\s+){0,3}list\b""", CASE)
 
@@ -523,10 +534,18 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         val SENDS_RE = Regex("""$LEAD(?:text|message|whatsapp|sms|email|send)\b""", CASE)
         /** A note of what to do: "remember what to do in a fire. Get out. Call 111." */
         val INSTRUCTIONS_RE = Regex("""\b(?:what\s+to\s+do|how\s+to|steps|instructions|rules?|plan|in\s+case|in\s+an?\s+(?:fire|emergency|earthquake|flood))\b""", CASE)
+        val EMAIL_RE = Regex("""${LEAD}email\b""", CASE)
         val CALL_START_RE = Regex("""^(?:please\s+)?(?:call|ring|phone|dial)\s""", CASE)
         val MESSAGE_ANYWHERE_RE = Regex("""(?<=\w)\s+(?=(?:text|message|whatsapp|email)\s+\S)""", CASE)
 
         val SHOULD_RE = Regex("""$LEAD(?:(?:should|do)\s+(?:i|we)|what\s+(?:happens|if))\b""", CASE)
+
+        /** The space before a command word. Not after "to", "can't" or the person who does it: "he won't stop the car", "I told him to open the door". */
+        val COMMAND_WORD_RE = Regex(
+            """(?<=\w)(?<!\b(?:to|will|can|did|do|does|i|he|she|we|they|you|it|and|the|a|my|not|just))(?<!['’](?:t|ll|d))\s+""" +
+                """(?=(?:turn|switch|start|set|stop|play|open|add|text|message|call|ring|phone|lock|unlock|send|share|find|pause|remind|take|record|put|show|google|search|email|navigate)\s+\S)""",
+            CASE,
+        )
 
         /** A question that can be asked again. */
         val QUESTION_RE = Regex("""^(?:what|where|who|how|why|when|which|should|is|are|does|do|did|will|can\s+i)(?:['’]s)?\s+\S+\s+\S""", CASE)
@@ -542,7 +561,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
         /** Looks like a command and is said to someone in the room, or says nothing to do. */
         val NO_COMMAND_RE = Regex(
-            """^(?:get\s+(?!me\b|rid\b)|go\b|wait|hold|come|look|help|if\b|when\b|unless\b|(?:stop|cancel|leave|do|check|tell|find|show|save)\s+(?:it|that|this|him|her|them|something)\b|never\s+mind|""" +
+            """^(?:get\s+(?!me\b|rid\b)|go\b|wait|hold|come|look|help|if\b|when\b|unless\b|(?:stop|cancel|leave|do|check|tell|find|show|save)\s+(?:it|that|this|him|her|them|something)\b|never\s+mind|forget\s+(?:it|that|about|(?:the|my|that)\s+(?:music|song|torch|lights?|timer|alarm|text|message|weather|list|call|email|reminder|radio|volume))\b|""" +
                 """(?:i|we|he|she|it|they|there|someone|somebody|my|our|his|her)(?:['’]\w+)?\s|(?:hes|shes|im|theres|theyre)\s|(?:can|could|do|did|are)\s+(?:you|anyone|he|she)\s+(?:hear|there|listening|breathing|ok))""",
             CASE,
         )

@@ -107,7 +107,7 @@ class QuickIntentRouterEmergencyCallTest {
             "how do I get an ambulance", "I need 111", "send the police a letter", "I needed an ambulance", "who said I need the police",
             "She said, I need an ambulance.", "Write a story. I need an ambulance.", "If he falls again, we need an ambulance", "my favourite song is call the police",
             "tell me a joke it starts with call the police", "how do kids call 111", "what happens when someone calls 111", "dont call 111", "we learned in school call 111",
-            "Remember my dad's plan is to call 111", "Text Sam, I need an ambulance", "My mum said, call the police.", "tell Mum to call 111", "Text Hemi I'm hurt. Call 111.",
+            "Remember my dad's plan is to call 111", "Text Sam, I need an ambulance", "My mum said, call the police.", "tell Mum to call 111", "Text Hemi I'm hurt call 111",
             "play Call the Police by LCD Soundsystem", "how do I call 111", "Aroha rang 111", "delete my reminder to call 111", "set a timer for 111 seconds",
         ],
     )
@@ -422,6 +422,30 @@ class QuickIntentRouterEmergencyCallTest {
         }
     }
 
+    /** #3126: words after the service, spellings, short names and recogniser mistakes. */
+    @ParameterizedTest
+    @MethodSource("callsWithMoreWords")
+    fun `a service with more words after it is an emergency call`(phrase: String) =
+        assertTrue(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+
+    /** #3126: other things and people that are named after a service. */
+    @ParameterizedTest
+    @MethodSource("otherThings")
+    fun `another thing or person named after a service is not an emergency call`(phrase: String) =
+        assertFalse(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+
+    @ParameterizedTest
+    @ValueSource(strings = [" ", "a", "a ", "station ", "or the ", "'s ", "on 1", "my old ", "dave tomorrow ", "at the ", "5 kea "])
+    fun `a very long text after a service is read quickly`(filler: String) {
+        for (start in listOf("call an ambulance ", "call ambo dave ", "I need the police ")) {
+            val text = start + filler.repeat(40_000 / filler.length) + "!"
+            assertTimeoutPreemptively(Duration.ofSeconds(5), { router.isEmergencyCall(text) }, start)
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { EmergencyCall.serviceIn(text.substringAfter("call ")) }, start)
+            // The whole router is already slow on this one, so only the rule for the service is timed.
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { EmergencyCall.serviceIn(start.substringAfter("call ") + "please ".repeat(6_000) + "!") }, start)
+        }
+    }
+
     companion object {
         private fun lines(name: String) = QuickIntentRouterEmergencyCallTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines().filterNot { it.startsWith("#") }
 
@@ -439,5 +463,11 @@ class QuickIntentRouterEmergencyCallTest {
 
         @JvmStatic
         fun calls() = lines("calls.txt")
+
+        @JvmStatic
+        fun callsWithMoreWords() = lines("calls-3126.txt") + lines("calls-3126-review.txt")
+
+        @JvmStatic
+        fun otherThings() = lines("ordinary-3126.txt") + lines("ordinary-3126-review.txt")
     }
 }

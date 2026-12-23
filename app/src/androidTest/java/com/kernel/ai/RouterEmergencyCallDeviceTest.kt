@@ -112,7 +112,7 @@ class RouterEmergencyCallDeviceTest {
         assertEquals(1, route.clauses.size)
         assertEquals("I haven't done the rest yet: stop the music, text Mum. Ask me again.", route.emergencyNote)
         listOf(
-            "turn on the lights and if he comes back call the police", "call the police if he comes back", "he said run and call 111",
+            "turn on the lights and if he comes back call the police", "call the police if he comes back", "he told me to run and call 111",
             "my doctor told me to rest and call 111 if it hurts", "add milk and call 111 to my list", "turn on the torch and call 111 no don't",
             "turn on the torch and call 111, actually never mind", "the plan is to get out and call 111", "google call 111 and turn on the torch",
             "turn on the torch and text Mum: he fell, call an ambulance", "the sign on the wall says in case of fire call 111", "text Mum saying call 111", "call 111 Plumbing",

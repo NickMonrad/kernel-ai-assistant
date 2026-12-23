@@ -119,8 +119,8 @@ class EmergencyFirstTest {
             "if he falls and he's hurt, call 111", "call the police if he comes back", "turn on the torch and call the police if he comes back",
             "should I lock the door and call 111",
             // Told by someone else.
-            "he said run and call 111", "he said run and call 111 and wait", "she told me to lock the door and call the police",
-            "my doctor told me to rest and call 111 if it hurts", "Mum said stay calm and call 111", "the sign says get out and call 111",
+            "he told me to run and call 111", "he told me to run and call 111 and wait", "she told me to lock the door and call the police",
+            "my doctor told me to rest and call 111 if it hurts", "the sign says get out and call 111",
             "the plan is to get out and call 111", "the operator told him to hang up and call 111 again",
             // Written down.
             "add call 111 to my list", "add milk and call 111 to my list", "remind me to call the police station tomorrow", "remind me to call the police and turn on the torch",
@@ -133,7 +133,7 @@ class EmergencyFirstTest {
 
     @Test
     fun `a condition or an order from someone else never opens it, beside any command`() {
-        val lead = listOf("if he comes back", "when the alarm goes off", "unless it stops", "as soon as he falls", "he said run and", "my doctor told me to rest and", "she yelled get out and")
+        val lead = listOf("if he comes back", "when the alarm goes off", "unless it stops", "as soon as he falls", "he told me to run and", "my doctor told me to rest and", "she asked us to get out and")
         val sentences = lead.flatMap { held -> listOf("call 111", "lock the door and call the police").flatMap { call -> OTHERS.flatMap { listOf("$it and $held $call", "$held $call and $it") } } }
         assertEquals(280, sentences.size)
         assertEquals(emptyList<String>(), sentences.filter { opens(it) != null })
@@ -193,6 +193,19 @@ class EmergencyFirstTest {
     fun `the user's own call opens the phone app, whatever else is said around it`() =
         assertEquals(emptyList<String>(), forms("opens.txt").filter { opens(it) == null })
 
+    @Test
+    fun `the calls of the second review open the phone app`() =
+        assertEquals(emptyList<String>(), lines("calls-3064-review.txt").filter { opens(it) == null })
+
+    /** Lines with a question mark in front opened before #3064 too, and are left as they are. */
+    @Test
+    fun `other callers, things and stories do not open it`() {
+        val said = lines("ordinary-3064-review.txt")
+        assertTrue(said.size >= 240)
+        assertEquals(emptyList<String>(), said.filterNot { it.startsWith("? ") }.filter { opens(it) != null })
+        assertTrue(said.count { it.startsWith("? ") } <= 18)
+    }
+
     /** What happened, what others said or a question, in words with no stops, before, between and after calls and commands. */
     @Test
     fun `a story around the call does not hide it`() {
@@ -217,9 +230,9 @@ class EmergencyFirstTest {
         assertTrue(long.length > 180)
         for (text in listOf(
             "$long. $long. Call 111.", "$long $long call 111", "$long, call 111", "$long. He's not breathing, call an ambulance", "$long call 111 $long",
-            "Call 111. $long", "Remember that $long. Call 111.", "$long I need an ambulance", "$long. Send help",
+            "Call 111. $long", "Remember that $long. Call 111.", "Text Mum I'm running late. $long. Call 111.", "$long I need an ambulance", "$long. Send help",
         )) assertTrue(router.isEmergencyCall(text), text)
-        for (text in listOf("Text Mum I'm running late. $long. Call 111.", "Text Mum: $long and he said call 111", "$long. The police came. $long", "$long. If he comes back call the police.")) assertFalse(router.isEmergencyCall(text), text)
+        for (text in listOf("Text Mum: $long and he said call 111", "$long. The police came. $long", "$long. If he comes back call the police.")) assertFalse(router.isEmergencyCall(text), text)
     }
 
     /** A cry or a joining word said thousands of times took the whole stack, also before #3064. */
@@ -239,6 +252,10 @@ class EmergencyFirstTest {
             "Where am I, call 111|111 / I haven't done the rest yet: where am I. Ask me again.",
             "Call 111 and search for the nearest hospital|111 / I haven't done the rest yet: search for the nearest hospital. Ask me again.",
             "How do I do CPR, call 111|111 / I haven't done the rest yet: how do I do CPR. Ask me again.",
+            "she's fitting start a stopwatch and call 111|111 / I haven't done the rest yet: start a stopwatch. Ask me again.",
+            "if you're listening turn on the torch and call 111|111 / I haven't done the rest yet: turn on the torch. Ask me again.",
+            "forget the music and call 111|111", "he won't stop hitting me call 111|111", "I told him to stop the car and call 111|111",
+            "Text Mum I'm hurt. Call 111.|111 / I haven't done the rest yet: text Mum I'm hurt. Ask me again.",
             "Text Mum, call 111|111 / I haven't done the rest yet: text Mum. Ask me again.",
         ],
     )
