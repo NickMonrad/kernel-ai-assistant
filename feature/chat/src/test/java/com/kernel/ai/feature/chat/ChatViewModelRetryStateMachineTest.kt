@@ -2819,6 +2819,8 @@ class ChatViewModelRetryStateMachineTest {
     @Test
     fun `blank retry on a near-full window shrinks history to zero before refusing`() = runTest(dispatcher) {
         // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
+        // #2879 sweep on this scenario: lengths 5,600 to 6,050 repeats reach the shrink; 5,500 to 5,550 fit with history kept;
+        // 6,100 and above are refused before any model call. 5,825 is the middle of the range.
         setUpBlankRetryScenario()
         coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(
@@ -2846,7 +2848,7 @@ class ChatViewModelRetryStateMachineTest {
         val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
-        viewModel.onInputChanged("Please explain this text " + "w ".repeat(6_250))
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(5_825))
         viewModel.sendMessage()
         advanceUntilIdle()
 
@@ -2857,6 +2859,93 @@ class ChatViewModelRetryStateMachineTest {
         )
         assertTrue(savedContents.last().contains("Here is the explanation."), savedContents.last())
     }
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    @Test
+    fun `a message above the blank-retry range is refused honestly, with no model call`() = runTest(dispatcher) {
+        // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
+        // #2879 sweep on this scenario: lengths 5,600 to 6,050 repeats reach the shrink; 5,500 to 5,550 fit with history kept;
+        // 6,100 and above are refused before any model call. 5,825 is the middle of the range.
+        setUpBlankRetryScenario()
+        coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m1",
+                conversationId = "conv-restored",
+                role = "user",
+                content = "u".repeat(2400),
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m2",
+                conversationId = "conv-restored",
+                role = "assistant",
+                content = "a".repeat(2400),
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Complete(durationMs = 0)), // first pass: blank
+            flowOf(GenerationResult.Token("Here is the explanation."), GenerationResult.Complete(durationMs = 0)), // retry
+        )
+
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(6_100))
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+        assertTrue(savedContents.last().contains("too long for this chat's context window"), savedContents.last())
+        assertFalse(savedContents.any { it.isBlank() }, savedContents.toString())
+    }
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
 
     // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
 
