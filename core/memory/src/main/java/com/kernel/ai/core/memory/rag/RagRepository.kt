@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.dao.MessageMarker
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.MemorySearchResult
 import com.kernel.ai.core.memory.repository.MemoryStatus
@@ -621,15 +622,17 @@ class RagRepository @Inject constructor(
     /**
      * The ids of every message in a forgotten exchange (#2939). A forgotten message (or a forget command) takes its
      * adjacent reply with it, and the reply's own unmarked row must not return the fact in other words. The exchange partner is
-     * the adjacent message of the other role.
+     * the adjacent message of the other role. A forgotten reply alone takes nothing with it (#3050): the message before it
+     * was read by the same forget and does not state the fact, and it can hold another fact that must still be found.
      */
     private suspend fun forgottenExchangeIds(conversationId: String): Set<String> {
-        // Grouped exactly like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to
-        // the next user message. A forgotten message in it takes every message of it.
+        // Grouped like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to the next
+        // user message. A forgotten user message or a forget command in it takes every message of it.
         val out = HashSet<String>()
         var exchange = mutableListOf<MessageMarker>()
         fun flush() {
-            if (exchange.any { it.forgetState != null }) exchange.forEach { out += it.id }
+            val takesAll = exchange.any { it.forgetState == ForgetState.COMMAND || (it.forgetState != null && it.role == "user") }
+            exchange.filter { takesAll || it.forgetState != null }.forEach { out += it.id }
             exchange = mutableListOf()
         }
         for (marker in messageDao.chatMarkers(conversationId)) {

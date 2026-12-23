@@ -16,6 +16,41 @@ object ForgetState {
     /** Counts every change to a message's forget state in this process (#2939). A chat screen copies the marks when it changes. */
     fun version(): Long = version.get()
 
+    private val forgets = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * Counts the forgets that ran in this process (#3050), not the marks of forget commands. A reply whose turn began at
+     * another count was written from what the model knew before the forget: see ConversationRepository.markIfForgotSince.
+     */
+    fun forgets(): Long = forgets.get()
+
+    private val running = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * Runs a confirmed forget, from before it reads the messages until after its transaction (#3050). A reply saved in
+     * between is not in what the forget read, and [forgets] counts only in the transaction, so [forgotSince] is also
+     * true while [block] runs. A forget that ends without forgetting anything counts nothing.
+     */
+    suspend fun <T> whileForgetting(block: suspend () -> T): T {
+        running.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            running.decrementAndGet()
+        }
+    }
+
+    /**
+     * True when a reply whose turn began at [count], and which is saved by now, may have been missed by a forget. The
+     * running forget is read first: when it ends in between, its count is already there.
+     */
+    fun forgotSince(count: Long): Boolean = running.get() > 0 || forgets.get() != count
+
+    /** Called inside the forget's transaction. */
+    internal fun forgetRan() {
+        forgets.incrementAndGet()
+    }
+
     /** Called after a forget state is written, in the same process. */
     fun changed() {
         version.incrementAndGet()

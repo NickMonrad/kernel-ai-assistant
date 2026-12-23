@@ -18,6 +18,7 @@ import androidx.room.withTransaction
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.junit5.MockKExtension
@@ -685,6 +686,23 @@ class MemoryRepositoryImplTest {
         assertEquals(listOf(saved[0].createdAt, null, null), saved.map { it.saidAt })
         assertEquals(MemoryOrigin.UNKNOWN, saved[2].origin)
         assertTrue(saved.all { it.status == "active" && it.lastConfirmedAt == null })
+    }
+
+    @Test
+    fun `a forget drops the links to the forgotten messages when it marks them`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("core-1") } returns 1L
+        coEvery { messageEmbeddingDao.getRowIdsForMessages(any()) } returns emptyList()
+        coEvery { messageEmbeddingDao.deleteForMessages(any()) } just Runs
+        coEvery { messageDao.markForgetState(any(), any()) } returns 1
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m1", "m1"))
+
+        coVerify(exactly = 1) { coreDao.getRowIdAndDelete("core-1") }
+        coVerifyOrder {
+            messageDao.markForgetState(listOf("m1"), "forgotten")
+            memorySourceDao.deleteForMessages(listOf("m1"))
+        }
     }
 
     @Test
