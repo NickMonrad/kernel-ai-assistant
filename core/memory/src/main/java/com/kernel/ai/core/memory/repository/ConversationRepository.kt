@@ -107,13 +107,27 @@ class ConversationRepository @Inject constructor(
     suspend fun markForgetCommand(messageIds: List<String>) = withContext(NonCancellable) {
         val ids = messageIds.distinct()
         if (ids.isEmpty()) return@withContext
+        markAndDropFromIndex(ids) { messageDao.markForgetState(ids, ForgetState.COMMAND) }
+        ForgetState.changed()
+    }
+
+    /**
+     * Records that chat decided not to index [messageIds] (#2988), so a rebuild or a repair does not index them. A rebuild
+     * may have indexed one between its save and this call, so its index row and vector go too.
+     */
+    suspend fun excludeFromIndex(messageIds: List<String>) = withContext(NonCancellable) {
+        if (messageIds.isEmpty()) return@withContext
+        markAndDropFromIndex(messageIds) { messageDao.markIndexExcluded(messageIds) }
+    }
+
+    /** Runs [mark] and deletes the messages' index rows in one transaction, then drops their vectors. */
+    private suspend fun markAndDropFromIndex(ids: List<String>, mark: suspend () -> Unit) {
         val rowIds = db.withTransaction {
             val rows = embeddingDao.getRowIdsForMessages(ids)
             embeddingDao.deleteForMessages(ids)
-            messageDao.markForgetState(ids, ForgetState.COMMAND)
+            mark()
             rows
         }
-        ForgetState.changed()
         rowIds.forEach { rowId ->
             runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
         }

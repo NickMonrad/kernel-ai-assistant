@@ -239,7 +239,13 @@ private const val STATE_INITIAL_QUERY_USED = "initialQueryUsed"
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 
 /** A chat turn this ViewModel is running: its conversation and the stop request its user may make (#2389). */
-private class LiveTurn(val convId: String, val cancellationRequest: AtomicBoolean)
+private class LiveTurn(val convId: String, val cancellationRequest: AtomicBoolean) {
+    /**
+     * #2988: false once the turn indexed something, or ended without a real answer. Otherwise chat left the whole exchange
+     * out of the index, so the user's message is stored as left out too.
+     */
+    @Volatile var leavesUserMessageOut = true
+}
 
 /**
  * Runs [block] to completion even after the turn's viewModelScope is cancelled, so the in-flight marker is always ended
@@ -867,7 +873,28 @@ class ChatViewModel @Inject constructor(
     /** Indexes a saved message for RAG and records it as live (#2875, B2). */
     private suspend fun indexForRag(messageId: String, convId: String, text: String) {
         liveWindowSavedIds += messageId
+        keepUserMessageIndexable(convId)
         ragRepository.indexMessage(messageId, convId, text)
+    }
+
+    /** The running turn of [convId] does not store its user message as left out of the index (#2988). */
+    private fun keepUserMessageIndexable(convId: String) {
+        liveTurns.values.filter { it.convId == convId }.forEach { it.leavesUserMessageOut = false }
+    }
+
+    /**
+     * Stores that chat leaves a saved message out of the index (#614), so a full rebuild leaves it out as well (#2988).
+     * A write that fails must not fail the turn.
+     */
+    private suspend fun leaveOutOfIndex(messageId: String) {
+        if (messageId.isBlank()) return
+        try {
+            conversationRepository.excludeFromIndex(listOf(messageId))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("KernelAI", "index_exclusion_not_stored: ${e.javaClass.simpleName}")
+        }
     }
 
     /** Leaves voice mode after a failed reply, so a failure does not leave voice capture running (N10, #2410). */
@@ -2513,7 +2540,7 @@ class ChatViewModel @Inject constructor(
         var savedId: String? = null
         if (persist) {
             savedId = conversationRepository.addMessage(convId, "assistant", content, messageId = msgId)
-            if (shouldIndex) indexForRag(savedId, convId, content)
+            if (shouldIndex) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
@@ -2556,6 +2583,7 @@ class ChatViewModel @Inject constructor(
                         message to ok
                     }
                     conversationRepository.addMessage(convId, "assistant", result.first, messageId = replyId)
+                    leaveOutOfIndex(replyId)
                     result
                 }
             } finally {
@@ -2693,7 +2721,7 @@ class ChatViewModel @Inject constructor(
                 messageId = msgId,
             )
             if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId)
-            if (shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content)
+            if (shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
@@ -3766,9 +3794,10 @@ class ChatViewModel @Inject constructor(
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
+                keepUserMessageIndexable(convId)
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
@@ -3778,6 +3807,7 @@ class ChatViewModel @Inject constructor(
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
                     conversationRepository.addMessage(convId, "assistant", message, thinking, messageId = assistantMsgId)
+                    if (!isModelText) leaveOutOfIndex(assistantMsgId)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
@@ -4743,7 +4773,10 @@ class ChatViewModel @Inject constructor(
             }
             if (runDirectBypassAndNzTurns()) return@launch
             // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
-            if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) return@launch
+            if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) {
+                keepUserMessageIndexable(convId)
+                return@launch
+            }
             // _isLoadingModel is always cleared by the outer finally block below.
 
             Log.d("KernelAI", "ADB_MODEL_STATE commandId=$commandId status=generating route=llm_fallthrough")
@@ -5665,6 +5698,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     if (!safeRunIntentTest) {
                                         conversationRepository.addMessage(convId, "assistant", fallback, thinking, messageId = assistantMsgId)
+                                        leaveOutOfIndex(assistantMsgId)
                                     }
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
@@ -5875,6 +5909,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
+                                    if (savedId != null) leaveOutOfIndex(savedId)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6029,6 +6064,8 @@ class ChatViewModel @Inject constructor(
                                         indexForRag(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
                                     indexForRag(savedAssistantMsgId, convId, displayContent)
+                                } else if (savedAssistantMsgId != null) {
+                                    leaveOutOfIndex(savedAssistantMsgId)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6083,6 +6120,7 @@ class ChatViewModel @Inject constructor(
                         is GenerationResult.Error -> {
                             generationResultReceived = true
                             generationErrored = true
+                            keepUserMessageIndexable(convId)
                             val voiceTurn = pendingVoiceReply
                             _voiceMode.value = null
                             pendingVoiceReply = false
@@ -6163,9 +6201,11 @@ class ChatViewModel @Inject constructor(
                                     } else {
                                         looksLikeUnambiguousToolCall(fullContent)
                                     }
+                                val partialReply = fullContent.takeIf { it.isNotBlank() && !unsafe }
                                 persistHonestActionFailure(
                                     thinking,
-                                    message = fullContent.takeIf { it.isNotBlank() && !unsafe } ?: "Sorry, I ran into an error.",
+                                    message = partialReply ?: "Sorry, I ran into an error.",
+                                    isModelText = partialReply != null,
                                 )
                             }
                             needsHallucinationRetry = false
@@ -6254,15 +6294,18 @@ class ChatViewModel @Inject constructor(
                 }
                 finishLoadSkillAbortProbe(loadSkillResultAborted)
             }
-        }.invokeOnCompletion {
+        }.invokeOnCompletion { cause ->
             if (turnInFlightUserMsgId.isNotEmpty()) {
-                liveTurns.remove(turnInFlightUserMsgId)
+                val endedTurn = liveTurns.remove(turnInFlightUserMsgId)
+                // A stopped or failed turn made no choice about the user's message, so only a finished turn stores one (#2988).
+                val leaveOut = cause == null && !turnCancellationRequest.get() && endedTurn?.leavesUserMessageOut == true
                 // Closing the chat cancels a reply without saving it, so its marker stays and the notice shows on reopen.
                 // A user Stop is not a cut-off turn, so its marker clears even when the chat has already closed (#2389).
                 if (viewModelScope.isActive || turnCancellationRequest.get()) {
                     launchOutlivingTurn {
                         conversationRepository.clearPendingReply(convId, turnInFlightUserMsgId)
                         LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
+                        if (leaveOut) leaveOutOfIndex(turnInFlightUserMsgId)
                     }
                 } else {
                     LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
@@ -7138,6 +7181,7 @@ class ChatViewModel @Inject constructor(
         val userUiId = UUID.randomUUID().toString()
         _messages.update { it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text) }
         conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
+        leaveOutOfIndex(userUiId)
         if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
             val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
             conversationRepository.renameConversation(convId, placeholder)

@@ -42,7 +42,8 @@ import kotlinx.coroutines.withContext
  *
  * Messages chat chose not to index (for example "Torch is on", #614) have no row and are never indexed by the integrity
  * check or a repair. The integrity check re-indexes only messages whose row it removed because its vector was missing.
- * A full rebuild still indexes every message from Room (see the Build 15 issue on #614).
+ * A full rebuild and every repair skip them too, by the decision chat stored on the message (#2988). Messages saved before
+ * that column carry no decision, so a full rebuild still indexes those.
  */
 @Singleton
 class EmbeddingIndexMigration @Inject constructor(
@@ -324,8 +325,8 @@ class EmbeddingIndexMigration @Inject constructor(
 
     /**
      * Repairs the lost message rows (#2940 round 4). Text is read only for the lost rows' messages, by id, in chunks.
-     * A row whose message is gone, forgotten, blank or an interrupted notice is deleted. Returns the messages whose
-     * vector could not be written.
+     * A row whose message is gone, forgotten, left out by chat, blank or an interrupted notice is
+     * deleted. Returns the messages whose vector could not be written.
      */
     private suspend fun repairMessageRows(drift: MessageDrift): Set<String> {
         val failed = mutableSetOf<String>()
@@ -333,7 +334,7 @@ class EmbeddingIndexMigration @Inject constructor(
         val messages = modelFacingMessages(drift.lostRows.map { it.messageId }).associateBy { it.id }
         for (row in drift.lostRows) {
             val message = messages[row.messageId]
-            if (message == null || !isIndexableText(message)) {
+            if (message == null || !mayIndex(message)) {
                 messageEmbeddingDao.deleteByRowIds(listOf(row.rowId))
                 continue
             }
@@ -436,7 +437,7 @@ class EmbeddingIndexMigration @Inject constructor(
         // A retry reads only its own messages by id; a full pass reads the model-facing table once.
         val candidates = if (only != null) modelFacingMessages(only) else messageDao.getAllForEmbedding()
         for (message in candidates) {
-            if (message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) continue
+            if (!mayIndex(message)) continue
             if (message.id in vectorized) continue
             try {
                 indexMessage(message)
@@ -477,13 +478,13 @@ class EmbeddingIndexMigration @Inject constructor(
         }
     }
 
-    /** True when the message has no forget state and is not blank or an interrupted-turn notice. */
-    private fun isIndexableText(message: MessageEntity): Boolean =
-        message.content.isNotBlank() && !isInterruptedTurnNotice(message.role, message.content)
+    /** True when chat did not leave the message out (#2988) and it is not blank or an interrupted-turn notice. */
+    private fun mayIndex(message: MessageEntity): Boolean =
+        !message.indexExcluded && message.content.isNotBlank() && !isInterruptedTurnNotice(message.role, message.content)
 
-    /** True while the message exists and is not forgotten (#2939). A missing message reads as not indexable. */
+    /** True while the message exists and is neither forgotten (#2939) nor left out by chat (#2988). A missing message reads as not indexable. */
     private suspend fun isIndexable(messageId: String): Boolean =
-        messageEmbeddingDao.messageForgetStateById(messageId) == ""
+        messageEmbeddingDao.indexBlockById(messageId) == ""
 
     /** Message ids whose vector is really in the index, so a pass skips only messages that are done. */
     private suspend fun vectorizedMessageIds(): Set<String> =

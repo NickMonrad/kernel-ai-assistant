@@ -352,7 +352,7 @@ class MemoryRepositoryImpl @Inject constructor(
     override suspend fun messagesForForgetMatching(excludeMessageId: String?): List<ForgetMessageSource> =
         withContext(Dispatchers.IO) {
             // The request being handled is left out by id: a repeated request or another message cannot stand in for it.
-            messageDao.getAllForEmbedding()
+            messageDao.getAllModelFacing()
                 .filter { it.id != excludeMessageId }
                 .map { ForgetMessageSource(it.id, it.conversationId, it.role, it.content) }
         }
