@@ -184,11 +184,11 @@ class KernelAIToolSetActionConfirmationTest {
         every { registry.get("save_memory") } returns skill
 
         toolSet.withFramedTurnGate(null) {
-            toolSet.setTurnSourceMessage("msg-1")
+            toolSet.setTurnSourceMessages(listOf("msg-0", "msg-1"))
             toolSet.saveMemory("keeps bees")
         }
         toolSet.withFramedTurnGate(null) { toolSet.saveMemory("keeps bees") }
 
-        assertEquals(listOf(listOf("msg-1"), emptyList()), calls.map { it.sourceMessageIds })
+        assertEquals(listOf(listOf("msg-0", "msg-1"), emptyList()), calls.map { it.sourceMessageIds })
     }
 }

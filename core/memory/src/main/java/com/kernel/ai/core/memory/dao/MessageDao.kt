@@ -63,7 +63,7 @@ interface MessageDao {
 
     /** The user messages among [ids] that a memory may name as its source: still stored and not forgotten (#1828, #2939). */
     @Query(
-        "SELECT id, conversationId, timestamp FROM messages " +
+        "SELECT id, conversationId, timestamp, content FROM messages " +
             "WHERE id IN (:ids) AND role = 'user' AND forget_state IS NULL",
     )
     suspend fun getMemorySources(ids: List<String>): List<SourceMessage>
@@ -94,4 +94,4 @@ interface MessageDao {
 data class MessageMarker(val id: String, val role: String, val forgetState: String?)
 
 /** A user message as the source of a memory (#1828). */
-data class SourceMessage(val id: String, val conversationId: String, val timestamp: Long)
+data class SourceMessage(val id: String, val conversationId: String, val timestamp: Long, val content: String)

@@ -126,6 +126,7 @@ bulk_add_to_list (two or more items) for that instead.
                     embeddingVector = vector ?: floatArrayOf(),
                     origin = savedMemoryOrigin(call.route),
                     sourceMessageIds = call.sourceMessageIds,
+                    statesFact = sourceCheck(call.route, content, userName),
                 )
                 Log.d(TAG, "SaveMemorySkill: stored core memory — '${content.take(60)}'")
                 // Success: action result — LLM narration appropriate

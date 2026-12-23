@@ -76,10 +76,15 @@ interface EpisodicMemoryDao {
     @Query("SELECT rowId FROM episodic_memories WHERE id = :id LIMIT 1")
     suspend fun getRowIdById(id: String): Long?
 
-    /** The user's edit of a saved text. It confirms the memory; a text the user did not write becomes confirmed (#1828). */
+    /**
+     * The user's edit of a saved text (#1828). New text is the user's own, and the old said date is not its date. Saving the
+     * same text again only confirms it. Call it through the repository, which also drops the source links of the old text.
+     */
     @Query(
         "UPDATE episodic_memories SET content = :content, vectorized = 0, last_confirmed_at = :confirmedAt, " +
-            "origin = CASE origin WHEN 'user_stated' THEN origin ELSE 'user_confirmed' END WHERE id = :id",
+            "said_at = CASE WHEN content = :content THEN said_at END, " +
+            "origin = CASE WHEN content != :content THEN 'user_edited' " +
+            "WHEN origin IN ('user_stated', 'user_edited') THEN origin ELSE 'user_confirmed' END WHERE id = :id",
     )
     suspend fun updateContent(id: String, content: String, confirmedAt: Long)
 

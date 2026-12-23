@@ -76,7 +76,7 @@ class ChatViewModelMemorySourceTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a model turn names its message to the tools`() = runTest(dispatcher) {
+    fun `a model turn names its message and the one before it to the tools`() = runTest(dispatcher) {
         val fallThrough = mockk<QuickIntentRouter>(relaxed = true) {
             every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
         }
@@ -84,7 +84,9 @@ class ChatViewModelMemorySourceTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         say(vm, "Tell me about the sea")
+        say(vm, "And the lakes")
 
-        verify { kernelAIToolSet.setTurnSourceMessage(userIds.single()) }
+        verify { kernelAIToolSet.setTurnSourceMessages(listOf(userIds[0])) }
+        verify { kernelAIToolSet.setTurnSourceMessages(userIds.toList()) }
     }
 }

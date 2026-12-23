@@ -17,6 +17,7 @@ interface MemoryRepository {
     /**
      * Store a permanent cross-conversation memory. [origin] is a [MemoryOrigin]. [sourceMessageIds] are the messages it came
      * from (#1828): those that are stored user messages and not forgotten are linked, in the transaction that saves it.
+     * With [statesFact], only the newest of them whose text passes it is linked; without one, the date said stays unknown.
      */
     suspend fun addCoreMemory(
         content: String,
@@ -30,6 +31,7 @@ interface MemoryRepository {
         metadataJson: String = "{}",
         origin: String = MemoryOrigin.UNKNOWN,
         sourceMessageIds: List<String> = emptyList(),
+        statesFact: ((String) -> Boolean)? = null,
     ): String
     /** Search BOTH tiers; core ranked above episodic. Agent identity memories use separate topK.
      *  Kiwi (NZ corpus) entries are also searched and merged into the result (using [kiwiTopK]). */
@@ -58,9 +60,9 @@ interface MemoryRepository {
     suspend fun deleteEpisodicMemory(id: String)
     /** Prune: episodic older than 30 days or count > 500; core capped at 200. */
     suspend fun prune()
-    /** The user edited a core memory: saves the text and that the user confirmed it, optionally updating its vector. */
+    /** The user edited a core memory: saves the text, drops the source links of the old text (#1828), optionally updates its vector. */
     suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray? = null)
-    /** The user edited an episodic memory: saves the text and that the user confirmed it, and re-embeds it. */
+    /** The user edited an episodic memory: saves the text, drops the source links of the old text (#1828), and re-embeds it. */
     suspend fun updateEpisodicMemory(id: String, newContent: String, newVector: FloatArray)
     /** Count core memories by source (e.g. "jandal_persona"). Used to detect stale seeded flag. */
     suspend fun countCoreMemoriesBySource(source: String): Int

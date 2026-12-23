@@ -629,7 +629,7 @@ class MemoryRepositoryImplTest {
         coEvery { memorySourceDao.insertAll(capture(links)) } just Runs
         // The DAO leaves out a reply, a forgotten message and a message that was never stored.
         coEvery { messageDao.getMemorySources(listOf("m1", "m2", "gone")) } returns
-            listOf(SourceMessage("m1", "chat-a", 100L), SourceMessage("m2", "chat-b", 200L))
+            listOf(SourceMessage("m1", "chat-a", 100L, "I keep bees"), SourceMessage("m2", "chat-b", 200L, "Two hives"))
         stubPrune()
 
         val id = repository.addCoreMemory(
@@ -646,6 +646,30 @@ class MemoryRepositoryImplTest {
             ),
             links.captured,
         )
+    }
+
+    @Test
+    fun `with a check only the newest message that states the fact is linked, and none leaves the date unknown`() = runTest {
+        val saved = mutableListOf<CoreMemoryEntity>()
+        val links = mutableListOf<List<MemorySourceEntity>>()
+        coEvery { coreDao.insert(capture(saved)) } returns 7L
+        coEvery { memorySourceDao.insertAll(capture(links)) } just Runs
+        coEvery { messageDao.getMemorySources(any()) } returns listOf(
+            SourceMessage("m1", "chat-a", 100L, "I keep bees"),
+            SourceMessage("m2", "chat-a", 200L, "My bees are calm"),
+            SourceMessage("m3", "chat-a", 300L, "Remember that"),
+        )
+        stubPrune()
+
+        listOf("bees", "goats").forEach { word ->
+            repository.addCoreMemory(
+                "keeps $word", "agent", floatArrayOf(), origin = MemoryOrigin.MODEL_EXTRACTED,
+                sourceMessageIds = listOf("m1", "m2", "m3"), statesFact = { word in it },
+            )
+        }
+
+        assertEquals(listOf(200L, null), saved.map { it.saidAt })
+        assertEquals(listOf(listOf("m2"), emptyList()), links.map { l -> l.map { it.messageId } })
     }
 
     @Test

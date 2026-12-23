@@ -4099,6 +4099,7 @@ class NativeIntentHandler @Inject constructor(
                     embeddingVector = vector ?: floatArrayOf(),
                     origin = savedMemoryOrigin(route),
                     sourceMessageIds = sourceMessageIds,
+                    statesFact = sourceCheck(route, content, userName),
                 )
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
             }

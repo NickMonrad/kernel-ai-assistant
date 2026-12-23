@@ -120,17 +120,17 @@ class KernelAIToolSet @Inject constructor(
                 block()
             } finally {
                 framedTurnGate = null
-                turnSourceMessageId = null
+                turnSourceMessageIds = emptyList()
             }
         }
 
-    /** The user message whose generation is running, so a memory the model saves names it as its source (#1828). */
+    /** The user messages a memory saved by the running generation may come from (#1828). */
     @Volatile
-    private var turnSourceMessageId: String? = null
+    private var turnSourceMessageIds: List<String> = emptyList()
 
-    /** Names the user message of the running generation. Call it inside [withFramedTurnGate], which clears it. */
-    fun setTurnSourceMessage(messageId: String?) {
-        turnSourceMessageId = messageId
+    /** Names the user message of the running generation and the one before it. Call it inside [withFramedTurnGate], which clears it. */
+    fun setTurnSourceMessages(messageIds: List<String>) {
+        turnSourceMessageIds = messageIds
     }
 
     /** Sets the gate directly. Production code arms it only through [withFramedTurnGate]; tests may set it. */
@@ -1282,7 +1282,7 @@ class KernelAIToolSet @Inject constructor(
             arguments = args,
             maxToolResultTokens = maxToolResultTokens,
             route = IntentRoute.LLM_TOOL,
-            sourceMessageIds = listOfNotNull(turnSourceMessageId),
+            sourceMessageIds = turnSourceMessageIds,
         )
         return try {
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }

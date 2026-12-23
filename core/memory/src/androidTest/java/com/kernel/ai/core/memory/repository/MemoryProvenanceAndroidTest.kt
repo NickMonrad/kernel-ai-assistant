@@ -201,20 +201,54 @@ class MemoryProvenanceAndroidTest {
     }
 
     @Test
-    fun theUsersEditConfirmsAMemory() = runBlocking {
-        val said = conversations.addMessage("chat", "user", "I keep bees.")
-        distil(listOf(said), "The user keeps wasps." to vector(1))
-        val summary = database.episodicMemoryDao().getAll().single()
-        val typed = saveCore("keeps bees", 2)
+    fun aModelSaveNamesOnlyTheMessageThatStatesTheFact() = runBlocking {
+        val said = conversations.addMessage("chat", "user", "I live in Napier.")
+        val request = conversations.addMessage("chat", "user", "Remember that.")
+        suspend fun save(word: String, axis: Int) = memory.addCoreMemory(
+            "lives in $word", "agent", vector(axis), origin = MemoryOrigin.MODEL_EXTRACTED,
+            sourceMessageIds = listOf(said, request), statesFact = { word in it },
+        )
 
-        memory.updateEpisodicMemory(summary.id, "The user keeps bees.", vector(1))
-        memory.updateCoreMemory(typed, "keeps many bees")
+        val stated = save("Napier", 1)
+        val notStated = save("Nelson", 2)
 
-        val edited = database.episodicMemoryDao().getAll().single()
-        assertEquals(MemoryOrigin.USER_CONFIRMED, edited.origin)
-        assertNotNull(edited.lastConfirmedAt)
-        assertEquals(MemoryOrigin.USER_STATED, core(typed)!!.origin)
-        assertNotNull(core(typed)!!.lastConfirmedAt)
+        assertEquals(listOf(said), database.memorySourceDao().getForCoreMemory(stated).map { it.messageId })
+        assertEquals(emptyList<Any>(), database.memorySourceDao().getForCoreMemory(notStated))
+        assertNull(core(notStated)!!.saidAt)
+    }
+
+    @Test
+    fun anEditDropsWhereTheOldTextCameFrom() = runBlocking {
+        val said = conversations.addMessage("chat", "user", "I live in Napier.")
+        distil(listOf(said), "The user lives in Napier." to vector(1))
+        val summary = database.episodicMemoryDao().getAll().single().id
+        val coreId = saveCore("lives in Napier", 2, listOf(said))
+
+        memory.updateEpisodicMemory(summary, "The user lives in Nelson.", vector(1))
+        memory.updateCoreMemory(coreId, "lives in Nelson")
+
+        val episodic = database.episodicMemoryDao().getAll().single()
+        val core = core(coreId)!!
+        assertEquals(listOf(MemoryOrigin.USER_EDITED, MemoryOrigin.USER_EDITED), listOf(episodic.origin, core.origin))
+        assertEquals(listOf(null, null), listOf(episodic.saidAt, core.saidAt))
+        assertNotNull(episodic.lastConfirmedAt)
+        assertNotNull(core.lastConfirmedAt)
+        assertEquals(emptyList<Any>(), database.memorySourceDao().getForEpisodicMemory(summary))
+        assertEquals(emptyList<Any>(), database.memorySourceDao().getForCoreMemory(coreId))
+    }
+
+    @Test
+    fun savingTheSameTextAgainOnlyConfirmsIt() = runBlocking {
+        val said = conversations.addMessage("chat", "user", "I live in Napier.")
+        distil(listOf(said), "The user lives in Napier." to vector(1))
+        val before = database.episodicMemoryDao().getAll().single()
+
+        memory.updateEpisodicMemory(before.id, before.content, vector(1))
+
+        val after = database.episodicMemoryDao().getAll().single()
+        assertEquals(MemoryOrigin.USER_CONFIRMED, after.origin)
+        assertEquals(before.saidAt, after.saidAt)
+        assertEquals(listOf(said), database.memorySourceDao().getForEpisodicMemory(before.id).map { it.messageId })
     }
 
     private suspend fun core(id: String) = database.coreMemoryDao().getAll().singleOrNull { it.id == id }

@@ -18,7 +18,10 @@ object MemoryOrigin {
     /** The user's own words: "remember that ...", or typed on the Memory screen. */
     const val USER_STATED = "user_stated"
 
-    /** Written by something else, then edited or accepted by the user. */
+    /** The user rewrote the saved text on the Memory screen. */
+    const val USER_EDITED = "user_edited"
+
+    /** Written by something else, then accepted unchanged by the user. */
     const val USER_CONFIRMED = "user_confirmed"
 
     /** Written by the model: its save_memory call, or a chat summary. */

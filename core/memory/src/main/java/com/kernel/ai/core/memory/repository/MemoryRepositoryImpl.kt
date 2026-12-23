@@ -133,6 +133,7 @@ class MemoryRepositoryImpl @Inject constructor(
         metadataJson: String,
         origin: String,
         sourceMessageIds: List<String>,
+        statesFact: ((String) -> Boolean)?,
     ): String {
         val indexCurrent = indexMigration.ensureCurrent()
         val id = UUID.randomUUID().toString()
@@ -159,7 +160,9 @@ class MemoryRepositoryImpl @Inject constructor(
         } else {
             // The sources are read in the transaction that links them, so a message forgotten meanwhile gets no link (#2939).
             db.withTransaction {
-                val sources = memorySources(sourceMessageIds)
+                val stored = memorySources(sourceMessageIds)
+                val sources = if (statesFact == null) stored
+                else listOfNotNull(stored.filter { statesFact(it.content) }.maxByOrNull { it.timestamp })
                 val inserted = coreDao.insert(entity.copy(saidAt = sources.maxOfOrNull { it.timestamp } ?: entity.saidAt))
                 db.memorySourceDao().insertAll(
                     sources.map {
@@ -365,7 +368,10 @@ class MemoryRepositoryImpl @Inject constructor(
 
     override suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray?) {
         val indexCurrent = indexMigration.ensureCurrent()
-        coreDao.updateContent(id, newContent, System.currentTimeMillis())
+        db.withTransaction {
+            db.memorySourceDao().deleteForEditedCoreMemory(id, newContent)
+            coreDao.updateContent(id, newContent, System.currentTimeMillis())
+        }
         val rowId = coreDao.getRowIdById(id)
         if (indexCurrent && newVector != null && newVector.isNotEmpty() && rowId != null && rowId > 0) {
             ensureCoreVecTable(newVector.size)
@@ -377,7 +383,10 @@ class MemoryRepositoryImpl @Inject constructor(
 
     override suspend fun updateEpisodicMemory(id: String, newContent: String, newVector: FloatArray) {
         val indexCurrent = indexMigration.ensureCurrent()
-        episodicDao.updateContent(id, newContent, System.currentTimeMillis())
+        db.withTransaction {
+            db.memorySourceDao().deleteForEditedEpisodicMemory(id, newContent)
+            episodicDao.updateContent(id, newContent, System.currentTimeMillis())
+        }
         val rowId = episodicDao.getRowIdById(id)
         if (indexCurrent && newVector.isNotEmpty() && rowId != null && rowId > 0) {
             ensureEpisodicVecTable(newVector.size)

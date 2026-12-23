@@ -237,14 +237,14 @@ Core memories are stored in the `core_memories` Room table with the following fi
 | `metadataJson` | String | JSON blob with tags, era, etc. (NZ truths only) |
 | `status` | String | `active`, `superseded` or `archived`. Every writer saves `active` today |
 | `superseded_by` | String? | `id` of the memory that replaced it |
-| `said_at` | Long? | When the user said it: the time of the newest source message. Null when not known |
+| `said_at` | Long? | The time of the newest source message. For a distilled memory that is the time of the run's messages, not of the fact. Null when not known, and after the text is edited |
 | `valid_to` | Long? | When it stopped being true |
-| `origin` | String | `user_stated`, `user_confirmed`, `model_extracted`, `app_generated`, or `unknown` (saved before DB v66) |
+| `origin` | String | `user_stated`, `user_edited`, `user_confirmed`, `model_extracted`, `app_generated`, or `unknown` (saved before DB v66) |
 | `last_confirmed_at` | Long? | When the user last edited or accepted the saved text |
 
 The last six fields are on `episodic_memories` too (DB v66, #1828).
 
-**Source messages:** `memory_sources` links a core or episodic memory to the user messages it came from, several per memory, with each message's chat and time. A link goes with its memory (foreign key). It has no foreign key to the message or chat, so a core memory's links outlive a deleted chat. Forgetting a message, or marking it as a forget request, removes its links in the same transaction. A distilled memory is linked to every user message of its run. A memory saved outside a chat has no links.
+**Source messages:** `memory_sources` links a core or episodic memory to the user messages it came from, several per memory, with each message's chat and time. A link goes with its memory (foreign key). It has no foreign key to the message or chat, so a core memory's links outlive a deleted chat. Forgetting a message, or marking it as a forget request, removes its links in the same transaction. A distilled memory is linked to every user message of its run. A memory the model saves with `save_memory` is linked to the user's message, or else the one before it, only if that message shares a content word with the saved text. A memory saved outside a chat has no links, and editing a memory's text drops its links.
 
 **Active rows only:** `searchMemories()` passes the active row IDs to the vector search, so an inactive memory takes no place in the top-k. Deleting or forgetting a memory also deletes every memory it replaced, down the chain.
 

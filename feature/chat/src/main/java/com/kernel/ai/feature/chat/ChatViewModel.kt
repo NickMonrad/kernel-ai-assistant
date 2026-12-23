@@ -1883,7 +1883,7 @@ class ChatViewModel @Inject constructor(
         thinkingOff: Boolean,
         finalRetry: Boolean,
         turnGate: FramedTurnGate?,
-        savedUserMsgId: String,
+        memorySourceIds: List<String>,
     ): Flow<GenerationResult> {
         // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
         if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
@@ -1903,7 +1903,7 @@ class ChatViewModel @Inject constructor(
         // each turn's post-processing after the generation ends (latency only).
         return flow {
             kernelAIToolSet.withFramedTurnGate(turnGate) {
-                kernelAIToolSet.setTurnSourceMessage(savedUserMsgId.ifBlank { null })
+                kernelAIToolSet.setTurnSourceMessages(memorySourceIds)
                 emitAll(source)
             }
         }
@@ -3800,6 +3800,8 @@ class ChatViewModel @Inject constructor(
             // Hoisted so the Complete handler can index the user message after knowing whether
             // any device-action tools were called during LLM inference.
             var savedUserMsgId = ""
+            // The user messages a memory the model saves in this turn may come from: this one and the one before it (#1828).
+            var memorySourceIds = emptyList<String>()
 
             // Overflow-recovery rebuild, assigned inside the pre-inference block that owns the history locals (#2409).
             // Returns whether the blank-response retry fits beside the rebuilt conversation (#2404). Other rebuilds return true.
@@ -3856,6 +3858,7 @@ class ChatViewModel @Inject constructor(
                 liveTurns[userMsgId] = LiveTurn(convId, turnCancellationRequest)
                 conversationRepository.addUserMessageMarkingPending(convId, userMsgId, text, ProcessToken.value)
                 savedUserMsgId = userMsgId
+                memorySourceIds = _messages.value.filter { it.role == ChatMessage.Role.USER }.takeLast(2).map { it.id }
             }
             // User indexing is deferred to the LLM Complete handler — skipped for non-indexable
             // device tools and safe debug probes.
@@ -5482,7 +5485,7 @@ class ChatViewModel @Inject constructor(
                 thinkingOff = thinkingOffForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 turnGate = turnGate,
-                savedUserMsgId = savedUserMsgId,
+                memorySourceIds = memorySourceIds,
             )
             // END is recorded however the flow ends: normal, error or cancel (#2389).
             // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed
@@ -5789,7 +5792,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // E2E marker: legacy assistant reply size (content is not logged)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
-                                tryExecuteToolCall(fullContent, turnGate, savedUserMsgId)
+                                tryExecuteToolCall(fullContent, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
                             LockedActionGate.turnHoldText()?.let { hold ->
@@ -6623,12 +6626,12 @@ class ChatViewModel @Inject constructor(
      * Returns null for ParseError/UnknownSkill so Gemma-4 output is treated as plain text.
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
-    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, savedUserMsgId: String): Pair<ToolCallInfo, String>? {
+    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        val result = skillExecutor.execute(extracted, framedTurnGate, listOf(savedUserMsgId))
+        val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }

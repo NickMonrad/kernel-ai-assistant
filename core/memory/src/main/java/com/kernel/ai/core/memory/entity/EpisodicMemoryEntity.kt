@@ -20,7 +20,10 @@ data class EpisodicMemoryEntity(
     @ColumnInfo(name = "status", defaultValue = "active") val status: String = "active",
     /** The `id` of the memory that replaced this one, or null (#1828). */
     @ColumnInfo(name = "superseded_by") val supersededBy: String? = null,
-    /** When the user said it, or null when that is not known. [createdAt] is when it was saved. */
+    /**
+     * The time of the newest user message of the summarised run, or null. It is not the time of the fact, which may be older:
+     * a rule like "the newest fact wins" must not trust it. [createdAt] is when it was saved.
+     */
     @ColumnInfo(name = "said_at") val saidAt: Long? = null,
     /** When it stopped being true, or null. */
     @ColumnInfo(name = "valid_to") val validTo: Long? = null,
