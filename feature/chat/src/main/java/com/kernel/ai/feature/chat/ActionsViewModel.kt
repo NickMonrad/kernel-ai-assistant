@@ -2351,7 +2351,7 @@ class ActionsViewModel @Inject constructor(
         }
         Log.d(
             TAG,
-            "ActionsViewModel: slot prompt=\"${_pendingSlot.value?.request?.promptMessage}\" " +
+            "ActionsViewModel: slot prompt for slot=${_pendingSlot.value?.request?.missingSlot?.name} " +
                 "autoRearm=$shouldAutoStartVoiceSlotReply spokenResponsesEnabled=$spokenResponsesEnabled",
         )
         speakForVoice(
