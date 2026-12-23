@@ -2,6 +2,7 @@ package com.kernel.ai.core.memory.profile
 
 import android.util.Log
 import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -122,9 +123,17 @@ Rules for extraction:
                 it.copy(location = keepLocationFromInput(it.location, freeText))
             }
             if (result != null) {
-                Log.d(TAG, "Profile LLM extraction succeeded (yamlLen=${result.toYaml().length})")
+                Log.d(
+                    TAG,
+                    if (DebugVerboseLog.active()) "Profile LLM extraction succeeded:\n${result.toYaml()}"
+                    else "Profile LLM extraction succeeded (yamlLen=${result.toYaml().length})",
+                )
             } else {
-                Log.w(TAG, "Profile LLM extraction: JSON parse failed (rawLen=${raw.length})")
+                Log.w(
+                    TAG,
+                    if (DebugVerboseLog.active()) "Profile LLM extraction: JSON parse failed. Raw response:\n$raw"
+                    else "Profile LLM extraction: JSON parse failed (rawLen=${raw.length})",
+                )
             }
             result
         } catch (e: Exception) {

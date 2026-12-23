@@ -158,7 +158,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                     val coreMemories = runCatching {
                         ragRepository.getAllUserCoreMemories()
                     }.getOrElse { e ->
-                        Log.w(TAG, "getAllUserCoreMemories failed: ${e.javaClass.simpleName}", e)
+                        Log.w(TAG, "getAllUserCoreMemories failed: ${e.javaClass.simpleName}")
                         emptyList()
                     }
                     val savedMemories = if (coreMemories.isNotEmpty()) {
@@ -167,13 +167,13 @@ remember about me" queries, present the returned saved user facts as a concise l
                         val episodicFallback = runCatching {
                             ragRepository.searchCoreAndEpisodic(query, topK, includeSiblingContext = false)
                         }.getOrElse { e ->
-                            Log.w(TAG, "generic self-query episodic fallback failed: ${e.javaClass.simpleName}", e)
+                            Log.w(TAG, "generic self-query episodic fallback failed: ${e.javaClass.simpleName}")
                             emptyList()
                         }
                         filterSearchMemoryResults(query, episodicFallback, emptyList()).memoryResults
                     }
                     val profile = runCatching { userProfileRepository.getStructuredOrParsed() }.getOrElse { e ->
-                        Log.w(TAG, "getStructuredOrParsed failed: ${e.javaClass.simpleName}", e)
+                        Log.w(TAG, "getStructuredOrParsed failed: ${e.javaClass.simpleName}")
                         UserProfileYaml()
                     }
                     // Profile first (name, role, location, environment, facts, context, rules as preferences),
@@ -211,7 +211,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 val messageResults = runCatching {
                     ragRepository.searchMessages(query, conversationId, topK)
                 }.getOrElse { e ->
-                    Log.w(TAG, "searchMessages failed: ${e.javaClass.simpleName}", e)
+                    Log.w(TAG, "searchMessages failed: ${e.javaClass.simpleName}")
                     emptyList()
                 }.filter { result ->
                     !isPreferenceRecall ||
@@ -220,7 +220,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 val memoryResults = runCatching {
                     ragRepository.searchCoreAndEpisodic(query, topK, includeSiblingContext = false)
                 }.getOrElse { e ->
-                    Log.w(TAG, "searchCoreAndEpisodic failed: ${e.javaClass.simpleName}", e)
+                    Log.w(TAG, "searchCoreAndEpisodic failed: ${e.javaClass.simpleName}")
                     emptyList()
                 }
                 val filtered = filterSearchMemoryResults(
@@ -264,7 +264,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 // naturally instead of exposing the raw search list.
                 SkillResult.Success(sb.toString().trimEnd())
             } catch (e: Exception) {
-                Log.e(TAG, "SearchMemorySkill failed", e)
+                Log.e(TAG, "SearchMemorySkill failed: ${e.javaClass.simpleName}")
                 SkillResult.Failure(name, e.message ?: "Failed to search memories")
             }
         }

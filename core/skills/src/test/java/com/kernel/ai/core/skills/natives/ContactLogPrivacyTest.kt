@@ -42,6 +42,11 @@ class ContactLogPrivacyTest {
             logCall.findAll(File(path).readText()).map { it.value }.filter { words.containsMatchIn(it) }.toList()
         }
         assertTrue(offenders.isEmpty(), "log lines that carry search text or classifier input:\n" + offenders.joinToString("\n"))
+
+        // Log.w(TAG, msg, e) prints the exception message, which can echo the input. Log the class name instead (#3093).
+        val withThrowable = logCall.findAll(File("src/main/java/com/kernel/ai/core/skills/natives/SearchMemorySkill.kt").readText())
+            .map { it.value }.filter { Regex(",\\s*e\\)$").containsMatchIn(it) }.toList()
+        assertTrue(withThrowable.isEmpty(), "search log lines that pass the exception:\n" + withThrowable.joinToString("\n"))
     }
 
     @Test

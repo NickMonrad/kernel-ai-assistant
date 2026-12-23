@@ -1,6 +1,7 @@
 package com.kernel.ai.core.memory.repository
 
 import android.util.Log
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
 import com.kernel.ai.core.memory.profile.UserProfileExtractionUseCase
@@ -73,7 +74,11 @@ class UserProfileRepository @Inject constructor(
         val trimmed = text.take(maxLength)
         val parsed = extractionUseCase.extract(trimmed)
             ?: UserProfileParser.parse(trimmed).also { fallback ->
-                Log.d("KernelAI", "Profile regex fallback (yamlLen=${fallback.toYaml().length})")
+                Log.d(
+                    "KernelAI",
+                    if (DebugVerboseLog.active()) "Profile regex fallback:\n${fallback.toYaml()}"
+                    else "Profile regex fallback (yamlLen=${fallback.toYaml().length})",
+                )
             }
         val json = if (parsed.isEmpty()) null else parsed.toJson()
         dao.upsert(
