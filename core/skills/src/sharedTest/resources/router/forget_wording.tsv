@@ -234,3 +234,69 @@ Forget what I told you about the timer	forget_memory	the timer
 Forget my birthday, set a timer for 5 minutes	framed
 Forget Kiri and Tama's anniversary	forget_memory	Kiri and Tama's anniversary
 forget dads birthday is in june	forget_memory	dads birthday is in june
+could you please forget my shoe size	forget_memory	my shoe size
+forget hana's my cousin	forget_memory	hana's my cousin
+forget that hana is my cousin	forget_memory	hana is my cousin
+hey can you forget i own a kayak	forget_memory	i own a kayak
+forget everything i told you about my surgery	forget_memory	my surgery
+forget my sister's anniversary cheers	forget_memory	my sister's anniversary
+actually forget i'm vegetarian	forget_memory	i'm vegetarian
+ok forget i'm vegetarian	forget_memory	i'm vegetarian
+forget wiremu	forget_memory	wiremu
+forget about wiremu's address	forget_memory	wiremu's address
+forget the kayak	model
+forget i was sick last week	forget_memory	i was sick last week
+forget we have a dog	forget_memory	we have a dog
+forget that i hate coriander	forget_memory	i hate coriander
+I'm not vegetarian any more, forget it	model
+I'm not vegetarian any more, forget that	model
+please forget i'm scared of heights, thanks	forget_memory	i'm scared of heights
+can you forget that I take blood pressure pills	forget_memory	I take blood pressure pills
+forget my kids' names	forget_memory	my kids' names
+forget my kid's school	forget_memory	my kid's school
+i'd like you to forget all about my divorce	forget_memory	my divorce
+would you mind forgetting my address	model
+i want my address forgotten	model
+wipe my birthday	model
+stop remembering I'm vegetarian	model
+you don't need to remember my shoe size	model
+forget what i said earlier about hana	forget_memory	hana
+forget the thing about my knee	forget_memory	my knee
+forget anything about hana	forget_memory	hana
+forget it's my birthday	model
+forget my name	forget_memory	my name
+forget what i told you	model
+forget dinner, let's do lunch	model
+forget that alarm	model
+forget the alarm I told you about	model
+forget the lights	model
+forget the washing	model
+forget chips and dip	forget_memory	chips and dip
+forget the bit about hana	forget_memory	hana
+forget turning on the lamp	model
+forget turn on the lamp	smart_home_on
+forget play some music	play_media
+forget calling Hana	forget_memory	calling Hana
+forget the reminder about hana	model
+forget my reminder for hana	model
+forget our trip to Rotorua	forget_memory	our trip to Rotorua
+forget Rotorua	forget_memory	Rotorua
+forget music	forget_memory	music
+forget about the music	model
+forget english, speak te reo	model
+forget sleep	forget_memory	sleep
+don't you forget my birthday	model
+you won't forget my birthday will you	model
+i forget my birthday	model
+did I forget my birthday	model
+let's not forget Hana's birthday	model
+never forget my birthday	model
+make sure I don't forget Hana's birthday	model
+remind me not to forget my keys	model
+text hana don't forget the milk	model
+note forget Hana	save_memory
+forget 5 May	model
+forget my birthday present ideas list	model
+forget the birthday reminder	model
+forget my birthday reminder	model
+forget my birthday party	forget_memory	my birthday party

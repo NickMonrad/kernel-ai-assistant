@@ -27,7 +27,7 @@ object ForgetWording {
     /** "forget X", also "just forget X", "I want you to forget X" and "you can forget X". Group 1 is X. */
     private val HEAD = re(
         "^(?:(?:i(?:${AP}d|\\s+would)?\\s+(?:want|need|like)\\s+you\\s+to|you\\s+(?:can|should))\\s++)?" +
-            "(?:(?:just|please)\\s++){0,2}forget\\s++(\\S.*)$",
+            "(?:(?:just|please|actually|also|oh|and)\\b,?\\s++){0,3}forget\\s++(\\S.*)$",
     )
 
     /** "Forget about X", "forget all about X". */
@@ -145,11 +145,11 @@ object ForgetWording {
         val words = words(rest)
         val first = bare(words.first())
         if (first in NO_SUBJECT || ABOUT_THE_TALK.containsMatchIn(rest)) return null
-        // A birthday goes with any words around it: "the wedding anniversary", "Mum's birthday is 3 June".
-        if (DATE.containsMatchIn(rest) && words.size <= MAX_DATE_WORDS) return Kind.DATE
-        if (FIRST_PERSON.containsMatchIn(rest) || THIRD_PERSON.containsMatchIn(rest)) return Kind.STATEMENT
         // Who owns a clock item, a list or a message does not make it a memory; a statement about one is ("the alarm code is 12").
         val isObject = !explicit && NOT_A_MEMORY.containsMatchIn(rest)
+        // A birthday goes with any words around it: "the wedding anniversary", "Mum's birthday is 3 June".
+        if (!isObject && DATE.containsMatchIn(rest) && words.size <= MAX_DATE_WORDS) return Kind.DATE
+        if (FIRST_PERSON.containsMatchIn(rest) || THIRD_PERSON.containsMatchIn(rest)) return Kind.STATEMENT
         if (NAMED_STATEMENT.containsMatchIn(rest)) return Kind.STATEMENT
         if (isObject) return null
         if (OWNED.containsMatchIn(rest) || NAMED_OWNER.containsMatchIn(rest)) return Kind.POSSESSION
@@ -183,6 +183,8 @@ object ForgetWording {
             "forget\\s+$NOT_NEVER_MIND\\S",
     )
 
+    /** Requests the router does not read: "stop remembering my address", "would you mind forgetting it", "I want that forgotten". */
+    private val OTHER_REQUEST = re("^(?:please\\s+)?stop\\s+remembering\\s|\\bmind\\s+forgetting\\s|\\bi\\s+(?:want|need)\\s[^.!?]{1,60}\\sforgotten\\b")
     private val TALK_LEAD = re("^(?:what|everything|anything|all)\\s+")
     private val MEMORY_WORD = re("\\bmemor(?:y|ies)\\b")
 
@@ -193,6 +195,7 @@ object ForgetWording {
     fun asked(message: String): Asked {
         val lead = RouterLeads.strip(message)
         val text = RouterLeads.stripTrailingSignOffs(lead.text)
+        if (OTHER_REQUEST.containsMatchIn(text)) return Asked.OUTRIGHT
         if (message.trim().endsWith("?") && !lead.politeQuestion) return Asked.NO
         if (!ANYWHERE.containsMatchIn(text)) return Asked.NO
         val rest = afterForget(text) ?: return Asked.IN_PASSING

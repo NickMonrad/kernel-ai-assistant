@@ -639,7 +639,7 @@ object ForgetMemoryReplies {
     ): String {
         val profilePart = if (profileStillMentions) " Your profile still mentions it. You can change it in Settings, under User Profile." else ""
         val gone = dates.takeUnless { datesFailed }.orEmpty()
-        val tail = (if (datesFailed) " I couldn't delete ${savedDates(dates)}. You can remove it under Important Dates in Settings." else "") +
+        val tail = (if (datesFailed) " I couldn't delete ${savedDates(dates)}. You can remove it under Important dates in Settings." else "") +
             profilePart +
             (if (unlisted == 0) "" else " There ${if (unlisted == 1) "is 1 more memory that mentions" else "are $unlisted more memories that mention"} it. Ask again to forget ${if (unlisted == 1) "it" else "them"}.") +
             (if (changed == 0) "" else " ${changedMemories(changed)}")

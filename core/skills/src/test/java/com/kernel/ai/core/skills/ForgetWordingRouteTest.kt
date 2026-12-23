@@ -35,6 +35,7 @@ class ForgetWordingRouteTest {
         strings = [
             "Forget I'm allergic to peanuts", "Forget Bubbles.", "Can you please forget about my old job", "forget everything you know about me",
             "Forget me", "forget all my memories", "Forget what I told you about my knee",
+            "Stop remembering I'm vegetarian", "Would you mind forgetting my address?", "I want my address forgotten", "Actually, forget I'm vegetarian",
         ],
     )
     fun `a request about the user is outright`(message: String) = assertEquals(ForgetWording.Asked.OUTRIGHT, ForgetWording.asked(message))
