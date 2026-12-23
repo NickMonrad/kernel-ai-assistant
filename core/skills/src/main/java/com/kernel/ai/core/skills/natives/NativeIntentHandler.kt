@@ -4001,10 +4001,7 @@ class NativeIntentHandler @Inject constructor(
         }
         return try {
             val newStatements = ForgetMemoryMatcher.newStatements(raw)
-            // A reason can be part of the fact ("I was late because …") or of the request, so the whole clause is tried first (#3006).
-            val whole = planForget(query)
-            val plan = (ForgetMemoryMatcher.withoutReason(query)?.takeIf { whole.isEmpty }?.let { planForget(it) } ?: whole)
-                .copy(newStatements = newStatements)
+            val plan = planForget(query).copy(newStatements = newStatements)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
                 // The profile can say it in a sentence that says more, which only the user can change (#3009).

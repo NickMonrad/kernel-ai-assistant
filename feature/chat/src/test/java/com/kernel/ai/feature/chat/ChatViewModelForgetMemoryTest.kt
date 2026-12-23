@@ -767,7 +767,7 @@ class ChatViewModelForgetMemoryTest {
         val cases = listOf(
             "Forget that I'm allergic to nuts, I'm allergic to kiwifruit" to "yes",
             "Forget that I'm allergic to nuts. I'm allergic to kiwifruit now." to "yes",
-            "Forget that I'm allergic to nuts, because that's wrong" to "yes",
+            "Forget that I'm allergic to nuts, because that's wrong" to null,
             "Forget that I'm allergic to nuts, thanks mate" to "yes",
             "Forget that I'm allergic to nuts, I'm allergic to kiwifruit" to "no",
             "Forget that I'm allergic to nuts and remember I'm allergic to kiwifruit" to null,
@@ -790,7 +790,7 @@ class ChatViewModelForgetMemoryTest {
             advanceUntilIdle()
 
             say(vm, request)
-            awaitConversation(vm, if (answer == null) ForgetMemoryReplies.JOINED else "Shall I forget it?")
+            awaitConversation(vm, if (answer != null) "Shall I forget it?" else if ("remember" in request) ForgetMemoryReplies.JOINED else ForgetMemoryReplies.NO_MATCH)
             if (answer != null) say(vm, answer)
             if (answer == "yes") {
                 awaitConversation(vm, "Forgotten:")

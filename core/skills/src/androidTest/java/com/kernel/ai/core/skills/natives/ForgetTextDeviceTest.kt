@@ -116,6 +116,5 @@ class ForgetTextDeviceTest {
         assertEquals(listOf("he's called max"), ForgetMemoryMatcher.newStatements("my dog is called biscuit he's called max"))
         assertEquals(listOf("actually I live in Napier"), ForgetMemoryMatcher.newStatements("I live in Taupo, actually I live in Napier"))
         assertEquals(emptyList<String>(), ForgetMemoryMatcher.newStatements("my dog is called Biscuit. It's not true"))
-        assertEquals("my dog is called Biscuit", ForgetMemoryMatcher.withoutReason("my dog is called Biscuit, because that's wrong"))
     }
 }

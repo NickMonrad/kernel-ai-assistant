@@ -6493,17 +6493,25 @@ class QuickIntentRouter(
 
     /** True when [clause] is a command that this router runs on the phone: a timer, a call, a list item, or something to save (#3006). Not a question. */
     fun isDeviceCommand(clause: String): Boolean {
-        if (RouterClauses.isExplicitSave(clause) || SAVE_THAT_RE.containsMatchIn(clause)) return true
+        if (SAVE_FACT_RE.containsMatchIn(clause)) return true
         if (!RouterClauses.hasHead(clause)) return false
         return when (val result = route(clause)) {
-            is RouteResult.RegexMatch -> !result.intent.intentName.startsWith("get_") && result.intent.intentName != "forget_memory"
+            is RouteResult.RegexMatch -> !result.intent.intentName.startsWith("get_") && result.intent.intentName !in setOf("forget_memory", "save_memory")
             is RouteResult.NeedsSlot -> true
             else -> false
         }
     }
 
-    /** "note that it's a Toyota", "don't forget that he's called Max": to save, as "remember …" is (#3006). */
-    private val SAVE_THAT_RE = Regex("""^(?:please\s+)?(?:note|make\s+a\s+note|don['’]?t\s+forget|do\s+not\s+forget)\s+that\s+\S""", RegexOption.IGNORE_CASE)
+    /**
+     * A fact to save (#3006): "save that …", "note that it's a Toyota", "remember he's called Max", "remember my new one is red".
+     * Not "I work hard and save every week" or "… and remember names".
+     */
+    private val SAVE_FACT_RE = Regex(
+        """^(?:please\s+)?(?:(?:remember|save|note|make\s+a\s+note|don['’]?t\s+forget|do\s+not\s+forget)\s+that\s+\S""" +
+            """|remember\s++(?!(?:when|how|what|where|who|whom|whose|if|whether|why)\b)""" +
+            """(?:(?:i|he|she|it|they|we)(?:['’]\p{L}+)?\s+\S|(?:[^\s,]+\s+){1,5}?(?:is|are|was|were|has|have)\s))""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Two requests to forget in one: "forget Bubbles and forget Rex". */
     private val AND_FORGET_RE = Regex("""(?:\b(?:and|then|also)|[,;.!?])\s+(?:please\s+)?forget\s+\S""", RegexOption.IGNORE_CASE)

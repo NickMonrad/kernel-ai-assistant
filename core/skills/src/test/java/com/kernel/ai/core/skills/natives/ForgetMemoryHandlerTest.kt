@@ -1732,20 +1732,20 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
-    fun aReasonNeitherHidesTheMemoryNorCountsAsNew() {
-        for (request in listOf("my dog is called Biscuit because he died", "my dog is called Biscuit, because that's not his name")) {
-            Store(core = listOf("Nick's dog is called Biscuit"))
-            assertHas(ask(request), "Shall I forget it?")
-            assertEquals("Forgotten: \"Nick's dog is called Biscuit\".", answer("yes"))
+    fun aReasonNeverLeadsToAnotherFact() {
+        Store(core = listOf("Nick is allergic to peanuts", "Nick was late because of the ferry"))
+        for (request in listOf("I'm allergic to cos lettuce", "I was late because of the rain")) {
+            assertEquals(ForgetMemoryReplies.NO_MATCH, ask(request))
         }
     }
 
     @Test
-    fun aReasonThatIsPartOfTheFactPicksThatFact() {
-        Store(core = listOf("Nick was late because of the ferry", "Nick was late for netball"))
-        val question = ask("I was late because of the ferry")
-        assertHas(question, "\"Nick was late because of the ferry\"")
-        assertLacks(question, "netball")
+    fun onlyOneShortStatementIsQuoted() {
+        val whole = " I haven't saved the rest of your message. Say it again if you want me to remember it."
+        assertEquals(notSaved, ForgetMemoryReplies.notSaved(listOf("he's called Max")))
+        assertEquals(whole, ForgetMemoryReplies.notSaved(listOf("he's called Max", "he's three")))
+        assertEquals(whole, ForgetMemoryReplies.notSaved(listOf("he's " + "very ".repeat(20) + "big")))
+        assertEquals("", ForgetMemoryReplies.notSaved(emptyList()))
     }
 
     @Test
