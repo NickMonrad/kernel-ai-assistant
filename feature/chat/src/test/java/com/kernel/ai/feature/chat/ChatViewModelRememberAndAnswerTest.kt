@@ -448,4 +448,46 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
         assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?", reply = "I've turned on the heater.")
     }
+
+    /** Phone finding: the save stays, so nothing may say that it was not kept, and the model never gets the words. */
+    @Test
+    fun `a sentence about the thing in the fact gets no line and no model turn, typed or spoken`() = runTest(dispatcher) {
+        model("It's not in the saved memory anymore.")
+        for (said in listOf("Please don't keep it.", "Don't store it.", "Don't hang on to it.")) {
+            for (voice in listOf(false, true)) {
+                contents.clear()
+                shown.clear()
+                spoken.clear()
+                send("Remember the milk is off. $said", voice)
+                assertEquals(listOf("the milk is off"), contents, said)
+                assertEquals(1, shown.size, "$said $shown")
+                assertTrue((shown + spoken).none { "won't" in it || "anymore" in it }, "$said $shown $spoken")
+            }
+        }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a real take-back beside the same fact stores nothing and says so`() = runTest(dispatcher) {
+        model(advice)
+        for (said in listOf("Don't save that.", "Please don't keep it in your memory.")) {
+            shown.clear()
+            send("Remember the milk is off. $said")
+            assertEquals(listOf("I won't save that."), shown, said)
+        }
+        assertEquals(emptyList<String>(), contents)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a model that says the memory is gone is neither shown nor spoken`() = runTest(dispatcher) {
+        for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model("It's not in the saved memory anymore. $advice")
+            send(remember, voice)
+            assertEquals(advice, shown.last(), "voice=$voice")
+            assertTrue(spoken.none { "anymore" in it }, "$spoken")
+        }
+    }
 }

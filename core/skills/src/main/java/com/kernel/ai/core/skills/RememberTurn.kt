@@ -64,10 +64,16 @@ internal object RememberTurn {
 
     /** Not "keep", "store" or "record": "The milk is off. Don't keep it." is part of the fact. */
     private const val SAVE_VERB = "(?:save|remember)"
-    private const val DONT_SAVE = "(?:please )?(?:don't|dont|do not) $SAVE_VERB (?:that|it|this)"
+    private const val DONT = "(?:please )?(?:don't|dont|do not)"
+
+    /** With "in your memory" the other verbs name the save too. */
+    private const val DONT_SAVE =
+        "$DONT (?:$SAVE_VERB (?:that|it|this)(?: (?:one|note|fact|memory))?|remember (?:that|it|this) for me|(?:$SAVE_VERB|keep|store|record|put|add) (?:that|it|this) (?:to|in|into) (?:(?:your|the|my) )?memory)"
+    private const val DONT_WANT_SAVED =
+        "(?:i don't want you to $SAVE_VERB (?:that|it|this)|i don't want (?:that|it|this) (?:saved|remembered))"
     private const val TAKE_BACK_CORE =
         "(?:$DONT_SAVE" +
-            "|i don't want you to $SAVE_VERB (?:that|it|this)" +
+            "|$DONT_WANT_SAVED" +
             "|(?:scrap|scratch) that|forget (?:it|that|this)|forget (?:that )?i said (?:that|it|anything)" +
             "|never ?mind(?: that| it)?" +
             "|(?:i'm |i am |i was )?(?:just |only )?(?:kidding|joking))"
@@ -80,7 +86,7 @@ internal object RememberTurn {
             "|^(?:oh,? |wait,? )?(?:actually,? (?:no|don't)|(?:no|nah),? don't|on second thoughts?,? (?:no|don't)" +
             "|(?:actually|no|on second thoughts?),? (?:please )?(?:don't|dont) bother)$TAKE_BACK_TAIL$",
     )
-    private val EXPLICIT_TAKE_BACK_RE = Regex("^$TAKE_BACK_LEAD(?:$DONT_SAVE|i don't want you to $SAVE_VERB (?:that|it|this))(?:,.*|$TAKE_BACK_TAIL)$")
+    private val EXPLICIT_TAKE_BACK_RE = Regex("^$TAKE_BACK_LEAD(?:$DONT_SAVE|$DONT_WANT_SAVED)(?:,.*|$TAKE_BACK_TAIL)$")
 
     /** "Don't save that, I've fallen": the words after the comma are something else, and the model answers them. */
     private val TAKE_BACK_THEN_RE = Regex("^$TAKE_BACK_LEAD$DONT_SAVE(?: yet)?, ")
@@ -109,6 +115,44 @@ internal object RememberTurn {
      * fact it may be part of the fact.
      */
     fun isBareDont(sentence: String): Boolean = BARE_DONT_RE.containsMatchIn(plainText(sentence))
+
+    // ── About the thing in the fact: "The milk is off. Don't keep it." ───────────────────────────────────────────────
+
+    private const val NOT_KEEP =
+        "(?:(?:no|just|but|and|so|also|then|ok|okay|actually|oh|wait),? )*(?:please,? )?(?:just )?" +
+            "(?:$DONT|never|i (?:don't|do not) want (?:you )?to) (?:bother )?" +
+            "(?:keep|keeping|store|storing|save|saving|remember|record|recording|log|note|retain|write|jot|(?:hang|hold|hanging|holding) (?:on to|onto))"
+    private const val KEEP_END = "(?:,? (?:please|any ?more|any longer|for (?:long|me|now|later)|yet|there|here|down|around|at all|again|ever))*"
+
+    /** At most one word after "in the", so words that belong to something else ("in here help") never match. */
+    private val KEEPS_IT_RE = Regex(
+        "^$NOT_KEEP (?:down )?(?:it|that|this|them|these|those)(?: down)?" +
+            "(?: (?:in|on|at|under|near|inside) (?:the|my|your|our) [a-z]+| at home)?$KEEP_END$",
+    )
+    private val KEEPS_ANYTHING_RE = Regex("^$NOT_KEEP\\b")
+    private val BARE_NOT_RE = Regex("^(?:just )?(?:please )?(?:just )?(?:don't|dont|do not)(?: bother)?(?:,? please)?$")
+    private val NOT_WORD_RE = Regex("\\b(?:don't|dont|do not|never)\\b")
+
+    /**
+     * "Don't keep it.", "Please don't hang on to it.", "Don't bother.": about the thing, when [sentence] comes after a saved fact
+     * and is not a [takeBack]. The fact stays saved, so nothing may answer "I won't keep it." Returns what is left to answer: ""
+     * when nothing is, "I've fallen" for "Don't keep it, I've fallen", and null when [sentence] is something else.
+     *
+     * Only verbs of keeping count. A miss costs a model turn, and any other "don't" still gets one ("Don't let it spread.").
+     */
+    fun aboutKeeping(sentence: String): String? {
+        if (isAboutKeeping(sentence)) return ""
+        val negation = NOT_WORD_RE.find(sentence.lowercase().replace('\u2019', '\'')) ?: return null
+        val comma = sentence.indexOf(',', negation.range.last)
+        return if (comma > 0 && isAboutKeeping(sentence.substring(0, comma))) sentence.substring(comma + 1).trim() else null
+    }
+
+    private fun isAboutKeeping(sentence: String): Boolean =
+        plainText(sentence).let { KEEPS_IT_RE.containsMatchIn(it) || BARE_NOT_RE.containsMatchIn(it) }
+
+    /** "Don't store the gate code.": the line "I won't store the gate code." is untrue beside a save, whatever the object is. */
+    fun refusesKeeping(sentence: String): Boolean =
+        aboutKeeping(sentence) != null || KEEPS_ANYTHING_RE.containsMatchIn(plainText(sentence))
 
     // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
 
@@ -170,6 +214,6 @@ internal object RememberTurn {
         return PLAIN_RES.any { it.containsMatchIn(text) }
     }
 
-    /** True when the model answers [sentence]. When in doubt, it does. */
-    fun needsAnswer(sentence: String): Boolean = !isThanks(sentence) && !isLeadWord(sentence) && !isPlain(sentence)
+    /** True when the model answers [sentence]. When in doubt, it does. [aboutKeeping] is left out: the save stands. */
+    fun needsAnswer(sentence: String): Boolean = aboutKeeping(sentence) != "" && !isThanks(sentence) && !isLeadWord(sentence) && !isPlain(sentence)
 }

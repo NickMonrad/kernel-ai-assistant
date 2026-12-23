@@ -84,6 +84,22 @@ class RouterRememberStatementDeviceTest {
             "Remember the milk is off. Don't store it.", "Remember the meeting is private. Don't record it.",
             "Remember the shop is shut on Mondays. Don't bother.",
         ).forEach { assertTrue(it, (router.route(it) as? RouteResult.Clauses)?.clauses?.isEmpty() != true) }
+        // Nothing beside the save: no "I won't keep it." line and no model turn.
+        listOf(
+            "Please don't keep it.", "Don\u2019t store it.", "Don't hang on to it.", "Please don't hold on to it any longer.",
+            "Don't keep it in the fridge.", "Don't write it down.", "Don't bother.",
+        ).forEach { assertTrue(it, router.route("Remember the milk is off. $it") is RouteResult.RegexMatch) }
+        val advice = router.route("Remember the milk is off. Don't keep it, I've fallen.") as RouteResult.Clauses
+        assertTrue(advice.skipped.isEmpty())
+        assertEquals("I've fallen.", advice.handOff?.handOff)
+    }
+
+    @Test
+    fun aTakeBackThatNamesTheMemorySavesNothing() {
+        listOf("Please don't keep it in your memory.", "Don't save that note.", "I don't want that saved.").forEach { said ->
+            val result = router.route("Remember the milk is off. $said") as RouteResult.Clauses
+            assertTrue(said, result.clauses.isEmpty() && result.handOff == null)
+        }
     }
 
     @Test

@@ -288,4 +288,74 @@ class RouterRememberAndAnswerTest {
         router.route("$gate" + " ".repeat(20_000) + "x" + "\n".repeat(20_000) + "\u2019 ".repeat(5_000))
         assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
     }
+
+    /** The reply lines and the words for the model beside what is saved. */
+    private fun beside(input: String): Pair<List<String>, String?> = when (val result = router.route(input)) {
+        is RouteResult.Clauses -> result.skipped.map { QuickIntentRouter.wontLine(it) } to result.handOff?.handOff
+        else -> emptyList<String>() to null
+    }
+
+    /**
+     * Phone finding: "Please don't keep it." is about the milk, so the fact stays saved. Then "I won't keep it." is untrue, and
+     * the model that got the words said "It's not in the saved memory anymore."
+     */
+    @Test
+    fun `no reply line and no model turn for a sentence about the thing in a saved fact`() {
+        val verbs = listOf("keep it", "store it", "record it", "hang on to it", "hang onto it any longer", "hold on to it", "keep that", "log it",
+            "keep it for me", "keep it in the fridge", "keep them", "write it down", "note that down",
+            "bother", "bother keeping it")
+        val said = verbs.flatMap { listOf("Don't $it.", "Please don't $it.", "Don\u2019t $it, please.", "Do not $it.", "Just don't $it.") } +
+            listOf("Never keep it.", "Don't.")
+        val wrong = said.filter { beside("Remember the milk is off. $it") != (emptyList<String>() to null) || saves(router.route("Remember the milk is off. $it")).size != 1 }
+        assertEquals(emptyList<String>(), wrong.map { "$it ${beside("Remember the milk is off. $it")}" })
+        listOf(
+            "Remember the milk is off. No, don't keep it.", "Remember the milk is off. I don't want to keep it.",
+            "Remember the milk is off and don't keep it.", "Remember the meeting is private. Don't record it.",
+            "Hey Jandal, remember the milk is off. Please don't keep it.",
+        ).forEach {
+            assertEquals(emptyList<String>() to null, beside(it), it)
+            assertEquals(1, saves(router.route(it)).size, it)
+        }
+        val torch = router.route("Remember the milk is off. Turn on the torch. Don't keep it.") as RouteResult.Clauses
+        assertEquals(2 to emptyList<String>(), torch.clauses.size to torch.skipped)
+    }
+
+    @Test
+    fun `what else is said beside such a sentence is still answered`() {
+        assertEquals(emptyList<String>() to "I've fallen.", beside("Remember the milk is off. Don't keep it, I've fallen."))
+        assertEquals(emptyList<String>() to "I've fallen.", beside("Remember the milk is off. Don't keep it. I've fallen."))
+        listOf("Don't hang up, I'm bleeding.", "Don't leave me.", "Don't let it spread.", "Don't let me eat it.", "Don't keep it I've fallen.", "Don't keep it in here help.",
+            "Don't know how to stop it.", "Don't feel it anymore.", "Don't store the gate code.").forEach {
+            assertEquals(it, beside("Remember the milk is off. $it").second)
+        }
+    }
+
+    @Test
+    fun `a line that says the fact is not stored never stands beside the save`() {
+        listOf("Don't store the gate code.", "Don't save my gate code.", "Don't keep the number.", "Don't hold on to the milk.").forEach {
+            assertEquals(1, saves(router.route("$gate $it")).size, it)
+            assertEquals(emptyList<String>(), beside("$gate $it").first, it)
+        }
+    }
+
+    @Test
+    fun `a line that is true beside the save stays`() {
+        assertEquals(listOf("I won't drink it."), beside("Remember the milk is off. Don't drink it.").first)
+        assertEquals(listOf("I won't turn on the torch."), beside("$gate Don't turn on the torch.").first)
+        assertEquals(listOf("I won't turn it off."), beside("$gate Turn on the torch. Don't turn it off.").first)
+        assertEquals(listOf("I won't call them."), beside("$gate Don't call them.").first)
+    }
+
+    /** The other direction: these name the save or the memory, so nothing is saved and the reply says so. */
+    @Test
+    fun `a real take-back still saves nothing and says so`() {
+        listOf(
+            "Don't save that.", "Please don't save it.", "Don't remember that.", "Actually, don't save that.", "Scrap that.", "Don't save it to your memory.",
+            "Don't save it in memory.", "Please don't keep it in your memory.", "Don't store that in memory.", "Don't put it in your memory.",
+            "Don't save that note.", "Don't save this one.", "Don't remember it for me.", "I don't want that saved.", "I don't want it remembered.",
+        ).forEach {
+            assertEquals(emptyList<String>(), saves(router.route("Remember the milk is off. $it")), it)
+            assertEquals(listOf("I won't save that.") to null, beside("Remember the milk is off. $it"), it)
+        }
+    }
 }

@@ -5677,7 +5677,8 @@ class ChatViewModel @Inject constructor(
                                     else -> toolCallResult!!.second
                                 }
                                 // A swapped result is not indexed, and the history is rebuilt so the model sees the honest reply (#2864).
-                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply == resultContent }
+                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply == resultContent } ||
+                                    withoutSaveDenials(fullContent, turnGate?.savedMemory).let { it != fullContent && it == resultContent }
                                 if (resultClaimReplaced) afterTurnReplayReason = "unexecutedClaimReplaced"
 
                                 // E2E marker: assistant reply text (collapse newlines to avoid logcat splits)
@@ -6032,7 +6033,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                 persistHonestActionFailure(
                                     thinking,
-                                    message = fullContent.takeIf { it.isNotBlank() && !unsafe } ?: "Sorry, I ran into an error.",
+                                    message = withoutSaveDenials(fullContent, turnGate?.savedMemory).takeIf { it.isNotBlank() && !unsafe } ?: "Sorry, I ran into an error.",
                                 )
                             }
                             needsHallucinationRetry = false

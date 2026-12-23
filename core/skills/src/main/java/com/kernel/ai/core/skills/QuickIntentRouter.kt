@@ -6091,7 +6091,24 @@ class QuickIntentRouter(
         // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
         // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
-        return answerBesideRemember(input, routeTurn(input))
+        return withoutUntrueLines(answerBesideRemember(input, routeTurn(input)))
+    }
+
+    /**
+     * #2956: a fact was saved, so the reply may not say "I won't keep it." for a sentence about the thing in it ("Remember the
+     * milk is off. Please don't keep it."). A line about another command stays ("I won't turn on the torch.").
+     */
+    private fun withoutUntrueLines(route: RouteResult): RouteResult {
+        if (route !is RouteResult.Clauses || route.takenBack != null || route.clauses.none { isMemorySave(it.result) }) return route
+        val onlySaves = route.clauses.all { isMemorySave(it.result) }
+        val lines = route.skipped.filter { part ->
+            RememberTurn.aboutKeeping(part) == null && !(onlySaves && RememberTurn.refusesKeeping(part))
+        }
+        return when {
+            lines.size == route.skipped.size -> route
+            lines.isEmpty() && route.handOff == null && route.clauses.size == 1 -> route.clauses.single().result
+            else -> route.copy(skipped = lines)
+        }
     }
 
     /**
@@ -6114,7 +6131,7 @@ class QuickIntentRouter(
             isMemorySave(saved) -> {
                 if (rest.none { RememberTurn.needsAnswer(it.text) }) return saved
                 val head = RouteResult.Clauses.Clause(sentences.first().text, saved)
-                RouteResult.Clauses(input.trim(), listOf(head), modelHandOff(rest.map { it.text }, input))
+                RouteResult.Clauses(input.trim(), listOf(head), modelHandOff(rest.mapNotNull { toAnswer(it.text) }, input))
             }
             saved is RouteResult.Clauses && isMemorySave(saved.clauses.firstOrNull()?.result) -> {
                 // "My baby is choking." is a save of its own on this route, and "Don't hang up, I'm bleeding." a dropped part.
@@ -6122,11 +6139,17 @@ class QuickIntentRouter(
                     .filter { isMemorySave(it.result) && !RouterClauses.isExplicitSave(it.text) }.map { it.text }
                 val dropped = saved.skipped.takeIf { saved.clauses.all { clause -> isMemorySave(clause.result) } }.orEmpty()
                     .filterNot { isNegatedCommand(it) || RememberTurn.takeBack(it) == "" }
-                val answer = (ownSaves + dropped).filter { RememberTurn.needsAnswer(it) }
+                val answer = (ownSaves + dropped).filter { RememberTurn.needsAnswer(it) }.mapNotNull(::toAnswer)
                 if (answer.isEmpty()) saved else saved.copy(handOff = modelHandOff(answer, input))
             }
             else -> saved
         }
+    }
+
+    /** [sentence] for the model, without the words about the thing in the saved fact: it could say that the save is gone. */
+    private fun toAnswer(sentence: String): String? = when (val left = RememberTurn.aboutKeeping(sentence)) {
+        null -> sentence
+        else -> left.takeIf { it.isNotBlank() }
     }
 
     /**

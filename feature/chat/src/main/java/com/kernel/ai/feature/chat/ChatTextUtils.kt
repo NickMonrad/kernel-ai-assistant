@@ -1002,7 +1002,7 @@ internal fun unexecutedDataChange(
 
 /**
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
- * user asked for one, gets the honest reply for that change (#2864).
+ * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).
  */
 internal fun replyWithoutUnexecutedChange(
     response: String,
@@ -1011,7 +1011,58 @@ internal fun replyWithoutUnexecutedChange(
     savedMemory: String? = null,
 ): String {
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response, userAskedForDataChange, savedMemory)?.honestReply ?: response
+    val text = withoutSaveDenials(response, savedMemory)
+    return unexecutedDataChange(text, userAskedForDataChange, savedMemory)?.honestReply ?: text
+}
+
+/** Shown when a reply was nothing but a denial of a save that was made in the same turn (#2956). */
+internal const val SAVE_STANDS_REPLY = "That's still saved."
+
+private const val DENIAL_LEAD = "^(?:(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it),? )*"
+private const val THE_MEMORY = "(?:it|that|this|they|the (?:fact|note|memory|information|detail)s?)"
+private const val IN_MEMORY = "(?:to|in|from|part of) (?:(?:my|your|the) )?(?:saved )?(?:memory|memories|notes|records)"
+private const val DENIAL_END = "(?: $IN_MEMORY)?(?: (?:any ?more|any longer|now|yet|either|for you))*$"
+
+/**
+ * One part of a sentence that says a memory is not stored, or is gone. The whole part must say only that, so "It's not stored in
+ * the fridge" and "It's gone off" are not denials.
+ */
+private val SAVE_DENIALS = listOf(
+    // "It's not saved.", "It's not in the saved memory anymore.", "Nothing was saved."
+    Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)?(?:n't| not| never| no longer)(?: been| being)? (?:(?:saved|stored|remembered|recorded|kept)$DENIAL_END|$IN_MEMORY$DENIAL_END)"),
+    Regex("${DENIAL_LEAD}nothing (?:is|was|has been) (?:saved|stored|remembered|recorded|kept)$DENIAL_END"),
+    // "I haven't saved that.", "I won't keep it.", "I don't have that saved."
+    Regex("${DENIAL_LEAD}i(?:'ve| have| did| do| will|'ll)?(?:n't| not| never| won't)+ (?:save|saved|store|stored|keep|kept|remember|remembered|record|recorded) $THE_MEMORY$DENIAL_END"),
+    Regex("${DENIAL_LEAD}i (?:don't|do not|no longer) have $THE_MEMORY(?: (?:saved|stored|recorded))?(?: $IN_MEMORY)(?: (?:any ?more|now))*$|${DENIAL_LEAD}i (?:don't|do not|no longer) have $THE_MEMORY (?:saved|stored|recorded)$DENIAL_END"),
+    // "It's gone.", "I've removed it from memory."
+    Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)(?: now)?(?: been)? (?:gone|deleted|removed|erased|forgotten|wiped|cleared)$DENIAL_END"),
+    Regex("${DENIAL_LEAD}i(?:'ve| have| will|'ll)? (?:deleted?|removed?|erased?|forgotten|forget|wiped|cleared) $THE_MEMORY$DENIAL_END"),
+)
+private val LEAD_ONLY = Regex("^(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it|[^a-z0-9])*$")
+private val DENIAL_PART = Regex("(?<=[,;])(?= )|(?= (?:and|but|so) )")
+
+/**
+ * [response] without its claims that the memory stored in this turn ([savedMemory]) is not stored (#2956). Only those words go:
+ * "It's not saved, so call 111 now." keeps "Call 111 now." A reply that said nothing else becomes [SAVE_STANDS_REPLY].
+ */
+internal fun withoutSaveDenials(response: String, savedMemory: String?): String {
+    if (savedMemory == null) return response
+    var changed = false
+    val kept = response.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
+        val parts = sentence.split(DENIAL_PART)
+        val left = parts.filterNot { !sentence.endsWith("?") && deniesSave(it) }
+        if (left.size == parts.size) return@joinToString sentence
+        changed = true
+        val text = left.joinToString("").trim().removePrefix("so ").removePrefix("but ").removePrefix("and ").trimEnd(',', ';')
+        if (LEAD_ONLY.containsMatchIn(text.lowercase())) return@joinToString ""
+        " " + text.replaceFirstChar { it.uppercase() } + if (text.last() in ".!?") "" else "."
+    }
+    return if (changed) kept.trim().ifEmpty { SAVE_STANDS_REPLY } else response
+}
+
+private fun deniesSave(part: String): Boolean {
+    val text = part.lowercase().replace('\u2019', '\'').trim().trim('.', '!', ',', ';', ' ')
+    return SAVE_DENIALS.any { it.containsMatchIn(text) }
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */
