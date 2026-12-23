@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
 import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -240,7 +241,8 @@ class ActionsDestinationQuestionTest {
         val routed = PlaceReplySweep.commandReplies.filter { sweepRouter.route(it) !is QuickIntentRouter.RouteResult.FallThrough }
         val unrouted = PlaceReplySweep.commandReplies - routed.toSet()
         println("SWEEP quickactions unrouted=${unrouted.size} ${unrouted.take(100)}")
-        for (command in routed) {
+        // The shape rule decides which replies are commands; the others are places and are swept as names above.
+        for (command in routed.filter { placeReplyRunsOtherCommand(it, sweepRouter.route(it), "navigate_to", "destination") }) {
             runIntent.calls.clear()
             viewModel.executeAction("navigate to $tooLong")
             advanceUntilIdle()
@@ -257,5 +259,23 @@ class ActionsDestinationQuestionTest {
         }
         println("SWEEP quickactions commands=${routed.size} failures=${failures.size} ${failures.take(20)}")
         assertTrue(failures.isEmpty(), "commands kept as places or left the question open: $failures")
+    }
+
+    @Test
+    fun `round 4 - the commands that must run run in Quick Actions, and no destination is navigated`() = runTest(dispatcher) {
+        val failures = mutableListOf<String>()
+        for (command in ROUND4_MUST_RUN) {
+            runIntent.calls.clear()
+            viewModel.executeAction("navigate to $tooLong")
+            advanceUntilIdle()
+            viewModel.onSlotReply(command)
+            advanceUntilIdle()
+            val openPlace = viewModel.pendingSlot.value?.request?.let { isPlaceSlot(it.missingSlot.name) } == true
+            val navigated = runIntent.calls.any { it.arguments["intent_name"] == "navigate_to" }
+            if (openPlace || navigated) failures += "'$command' openPlace=$openPlace navigated=$navigated"
+            viewModel.onSlotReply("never mind")
+            advanceUntilIdle()
+        }
+        assertTrue(failures.isEmpty(), "commands that must run were taken as the place: $failures")
     }
 }

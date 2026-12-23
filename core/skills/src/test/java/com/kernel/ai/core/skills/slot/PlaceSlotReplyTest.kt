@@ -8,17 +8,18 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * #2979 review rounds 1 and 2: how a destination or weather-place reply is read. Real router with the production contracts.
- * Every place is made up or a public NZ place. The sweep of place names and commands runs in the chat tests.
+ * #2979 review: how a destination or weather-place question reads its reply. Real router with the production contracts.
+ * Rule (round 4): the answer is the place unless the reply clearly has the shape of a command and the router reads that
+ * intent. Every name here is made up, or a public NZ place.
  */
 class PlaceSlotReplyTest {
 
     private val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
 
-    private fun runsOther(reply: String, pending: String, slot: String = "destination"): Boolean =
+    private fun runsOther(reply: String, pending: String = "navigate_to", slot: String = "destination"): Boolean =
         placeReplyRunsOtherCommand(reply, router.route(reply), pending, slot)
 
-    // ── M3: the cleaned reply is the destination ───────────────────────────────────────────────
+    // ── Cleaning ─────────────────────────────────────────────────────────────────────────────
 
     @Test
     fun `a destination reply keeps only the place, whatever leads it`() {
@@ -60,11 +61,10 @@ class PlaceSlotReplyTest {
     }
 
     @Test
-    fun `a bare command word is not a destination and asks again`() {
+    fun `a bare command word gives an empty place, so the validator asks again`() {
         for (reply in listOf("navigate", "navigate to", "directions", "take me to", "drive to", "get me to")) {
-            assertFalse(destinationValidAsPlace(reply), reply)
+            assertEquals("", normalizeDestinationReply(reply), reply)
         }
-        assertTrue(destinationValidAsPlace("Taupo"))
     }
 
     @Test
@@ -72,6 +72,7 @@ class PlaceSlotReplyTest {
         assertEquals("Taupo", normalizeLocationReply("in Taupo"))
         assertEquals("Taupo", normalizeLocationReply("for Taupo"))
         assertEquals("Taupo", normalizeLocationReply("at Taupo please"))
+        assertEquals("Torch Bay", normalizeLocationReply("weather in Torch Bay"))
         assertEquals("Whakatāne", normalizeLocationReply("Whakatāne"))
     }
 
@@ -94,82 +95,92 @@ class PlaceSlotReplyTest {
         assertFalse(isPlaceCancelReply("Taupo"))
     }
 
-    // ── H1: a place name that starts with a command word is still the place ─────────────────────
+    // ── The answer is the place ──────────────────────────────────────────────────────────────
 
     @Test
-    fun `a place name that starts with a command word is kept as the place, not run`() {
+    fun `a place name that starts with a command word stays the place`() {
         val places = listOf(
             "Ring Road", "Ring Road Cafe", "Call Street", "Phone Street", "Dial Street", "Remember Me Cafe",
             "Note Street", "Kill Devil Hill", "Open Bay Islands", "open home", "Start Street", "Play Street",
-            "Pause Cafe", "Waitomo turn off", "airport drop off",
-            "Time Street", "Torch Bay", "Alarm Road", "Weather Station Road", "Text Street", "Message Bay",
+            "Pause Cafe", "Time Street", "Torch Bay", "Alarm Road", "Weather Station Road", "Text Street",
+            "Message Bay", "Road to Nowhere Cafe", "the Waitomo turn off", "Turn Off Tap Bar", "Turn on Red Bar",
+            "Light on the Hill", "airport drop off", "Waitomo turn off",
         )
         for (name in places) {
-            assertFalse(runsOther(name, "navigate_to"), "'$name' must stay the place")
+            assertFalse(runsOther(name), "'$name' must stay the place (${router.route(name)::class.simpleName})")
         }
     }
 
     @Test
-    fun `the two smart-home place endings route as smart-home and stay places`() {
-        assertTrue(router.route("airport drop off") is QuickIntentRouter.RouteResult.RegexMatch)
-        assertEquals("smart_home_off", (router.route("airport drop off") as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
-        assertEquals("smart_home_off", (router.route("Waitomo turn off") as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
-    }
-
-    @Test
-    fun `a command reply with no place word runs as that command`() {
-        for (command in listOf("call mum", "set a timer for 5 minutes", "delete all my alarms", "what's the weather")) {
-            assertTrue(runsOther(command, "navigate_to"), "'$command' must run")
+    fun `a call, text or email to a saved name stays the place, since the router cannot see the contact list`() {
+        for (reply in listOf("call mum", "text mum", "call mum at work", "email sam about work", "Call Me Sam", "Ring Pizza")) {
+            assertFalse(runsOther(reply), "'$reply' stays the place")
         }
     }
 
     @Test
-    fun `a smart-home command for another intent runs`() {
-        for (command in listOf("turn on the torch", "switch off the heater")) {
-            assertTrue(runsOther(command, "navigate_to"), "'$command' routes ${router.route(command)::class.simpleName}")
+    fun `a call to the, my, home or work, or to an emergency service, is a command`() {
+        for (reply in listOf("call home", "ring work", "call the school", "ring the hospital", "ring my wife",
+            "call an ambulance", "call the police")) {
+            assertTrue(runsOther(reply), "'$reply' routes ${router.route(reply)::class.simpleName}")
+        }
+    }
+
+    // ── Commands with their shape ────────────────────────────────────────────────────────────
+
+    @Test
+    fun `a timer, alarm, weather, time or list command with a command verb or question word runs`() {
+        for (reply in listOf("set a timer for 5 minutes", "what's the weather", "what time is it", "add milk to my list")) {
+            assertTrue(runsOther(reply), "'$reply' routes ${router.route(reply)::class.simpleName}")
         }
     }
 
     @Test
-    fun `a weather place reply that is a regex command runs its own place, and a place name stays a place`() {
-        assertTrue(runsOther("what's the weather tomorrow", "get_weather", "location"))
-        assertTrue(runsOther("weather in Taupo", "get_weather", "location"))
-        assertFalse(runsOther("Ring Road", "get_weather", "location"))
-    }
-
-    @Test
-    fun `a command with a preposition before a place-word ending runs as the command`() {
-        assertTrue(runsOther("turn on the heater at home", "navigate_to"), "heater at home must run")
-    }
-
-    @Test
-    fun `a place with a preposition inside it stays a place when the router does not read a command`() {
-        assertFalse(runsOther("Road to Nowhere Cafe", "navigate_to"), "Road to Nowhere Cafe must stay a place")
-        assertFalse(runsOther("the Waitomo turn off", "navigate_to"), "the Waitomo turn off must stay a place")
-        assertFalse(runsOther("Open Bay Islands", "navigate_to"), "Open Bay Islands must stay a place")
-    }
-
-    @Test
-    fun `a three-word save or note reply stays the place`() {
-        for (reply in listOf("Remember Me Florist", "Note Taker", "Take Note Ponsonby", "Remember Me Music")) {
-            assertFalse(runsOther(reply, "navigate_to"), "'$reply' must stay the place")
+    fun `a smart-home or torch command runs, and a place that only names a device stays the place`() {
+        for (reply in listOf("turn on the torch", "switch off the heater", "turn on the heater at home", "lights off", "heater off")) {
+            assertTrue(runsOther(reply), "'$reply' routes ${router.route(reply)::class.simpleName}")
         }
     }
 
     @Test
-    fun `a longer save or note reply runs as the command`() {
+    fun `a cancel of something that exists runs`() {
+        assertTrue(runsOther("delete all my alarms"), "delete all my alarms routes ${router.route("delete all my alarms")::class.simpleName}")
+    }
+
+    @Test
+    fun `a longer save or note runs, and a short one or a preposition place stays the place`() {
         for (reply in listOf("remember that the gate code is 4417", "note to self buy milk")) {
-            assertTrue(runsOther(reply, "navigate_to"), "'$reply' routes ${router.route(reply)::class.simpleName}")
+            assertTrue(runsOther(reply), "'$reply' routes ${router.route(reply)::class.simpleName}")
+        }
+        for (reply in listOf("Remember Me Florist", "Note Taker", "Take Note Ponsonby", "Remember Me Music",
+            "Remember Me at Takapuna Beach")) {
+            assertFalse(runsOther(reply), "'$reply' stays the place")
         }
     }
 
     @Test
-    fun `a same-intent destination reply is not another command, so it fills the question`() {
-        assertFalse(runsOther("navigate to Taupo", "navigate_to"))
-        assertFalse(runsOther("take me home", "navigate_to"))
+    fun `open or play of a known service runs, and an unknown name stays the place`() {
+        assertTrue(runsOther("open Spotify"), "open Spotify routes ${router.route("open Spotify")::class.simpleName}")
+        assertFalse(runsOther("Open Air Gym"))
+        assertFalse(runsOther("Play It Again Sports"))
+        assertFalse(runsOther("Pause Yoga"))
     }
 
-    /** True when [reply] is a destination the validator accepts (the same check the slot uses). */
-    private fun destinationValidAsPlace(reply: String): Boolean =
-        SlotValidationRegistry().validate("navigate_to", "destination", normalizeDestinationReply(reply)).isValid
+    @Test
+    fun `a same-intent destination reply fills the question`() {
+        assertFalse(runsOther("navigate to Taupo"))
+        assertFalse(runsOther("take me home"))
+    }
+
+    @Test
+    fun `a weather command runs for the weather place, and a place answer fills it`() {
+        assertTrue(runsOther("what's the weather tomorrow", pending = "get_weather", slot = "location"))
+        assertFalse(runsOther("weather in Taupo", pending = "get_weather", slot = "location"))
+        assertFalse(runsOther("Ring Road", pending = "get_weather", slot = "location"))
+    }
+
+    @Test
+    fun `a joined request fills the question as the place`() {
+        assertFalse(runsOther("turn on the torch and set a timer for 5 minutes"))
+    }
 }

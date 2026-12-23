@@ -9,6 +9,7 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.isPlaceSlot
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
 import io.mockk.every
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -82,8 +83,10 @@ class PlaceReplyRound3ChatTest : ChatViewModelTestFixture() {
             advanceUntilIdle()
             val asPlace = executed.any { it.contains("dest=$phrase") || it.startsWith("run_intent intent=navigate_to") }
             val openPlace = slotFillerManager.pendingRequestFor(convId)?.let { isPlaceSlot(it.missingSlot.name) } == true
-            if (isCommandRoute(route)) {
+            if (placeReplyRunsOtherCommand(phrase, route, "navigate_to", "destination")) {
                 if (openPlace || asPlace) failures += "'$phrase' (${kind(route)}) openPlace=$openPlace executed=$executed"
+            } else if (isCommandRoute(route)) {
+                unread += "'$phrase' (${kind(route)}) kept as the place by the shape rule"
             } else {
                 unread += "'$phrase' (${kind(route)}) executed=$executed"
             }
@@ -92,6 +95,31 @@ class PlaceReplyRound3ChatTest : ChatViewModelTestFixture() {
         unread.forEach { println("ROUND3 UNREAD $it") }
         println("ROUND3 natural failures=${failures.size} $failures")
         assertTrue(failures.isEmpty(), "commands the router reads that were kept as a place or left open: $failures")
+    }
+
+    @Test
+    fun `round 4 - the commands that must run run in chat, and no destination is navigated`() = runTest(dispatcher) {
+        useRealValidators()
+        every { skillRegistry.get(any()) } answers { recorder(firstArg()) }
+        val vm = createViewModel(contractRouter)
+        advanceUntilIdle()
+        val failures = mutableListOf<String>()
+        for (command in ROUND4_MUST_RUN) {
+            slotFillerManager.dropQuestion(convId)
+            advanceUntilIdle()
+            vm.onInputChanged("take me to $tooLong")
+            vm.sendMessage()
+            advanceUntilIdle()
+            executed.clear()
+            vm.onInputChanged(command)
+            vm.sendMessage()
+            advanceUntilIdle()
+            val openPlace = slotFillerManager.pendingRequestFor(convId)?.let { isPlaceSlot(it.missingSlot.name) } == true
+            if (openPlace || executed.any { it.startsWith("navigate_to") || it.contains("dest=$command") }) {
+                failures += "'$command' executed=$executed"
+            }
+        }
+        assertTrue(failures.isEmpty(), "commands that must run were taken as the place: $failures")
     }
 
     @Test
@@ -158,4 +186,10 @@ internal val ROUND3_PLACELESS_NAMES: List<String> = listOf(
     "Email Me Designs", "Text Me Books", "Ring Ring Pizza", "Call Me Sam", "Play Time Toys", "Pause and Play",
     "Delete Me Records", "Take Two Hair", "Turn It Up Music", "Sing It Karaoke", "Stop Thief Pizza",
     "Dial Tone Records", "Remember Me Music", "Read Between Lines Books",
+)
+
+/** #2979 round 4: commands that must run when a place question is open. */
+internal val ROUND4_MUST_RUN: List<String> = listOf(
+    "call home", "ring work", "call the school", "ring the hospital", "lights off", "heater off", "set a timer",
+    "turn on the torch", "turn on the heater at home", "delete all my alarms",
 )

@@ -173,7 +173,7 @@ class SlotFillerManager @Inject constructor(
         }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
-        if (normalizedMessage.isBlank()) {
+        if (normalizedMessage.isBlank() && !isPlaceSlot(pending.missingSlot.name)) {
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }

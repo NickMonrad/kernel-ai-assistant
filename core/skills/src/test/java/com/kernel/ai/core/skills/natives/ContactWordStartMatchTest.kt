@@ -315,30 +315,22 @@ class ContactWordStartMatchTest {
     }
 
     /**
-     * #2979 round 3: a call reply to a place question runs make_call with the contact the router reads. With made-up
-     * contacts, each of these must not dial. A direct dial is printed for the coordinator, not hidden.
+     * #2979 round 4: a call reply to a place question never reaches the handler unless it is "the"/"my"/home/work or an
+     * emergency. The handler accepts one whole word of a contact ("Pizza" dials "Bella Pizza"), so a reply such as "Ring
+     * Pizza" must be read as the place. Made-up contacts are named here, nobody is dialled.
      */
     @Test
-    fun `round 3 - a call reply to a place question does not dial a made-up contact`() {
-        val contacts = listOf("Sam", "Bells", "Tone", "Maybe")
+    fun `round 4 - a call reply that names a contact by one word is kept as the place`() {
         val router = com.kernel.ai.core.skills.QuickIntentRouter(
             intentContractRegistry = com.kernel.ai.core.skills.intent.IntentContractRegistry(),
         )
         val replies = listOf(
-            "Call Me Sam", "Ring o' Bells", "Dial Tone Records", "Call Me Maybe Karaoke", "Phone Repairs Plus", "Ring Ring Pizza",
+            "Phone Repairs", "Phone World", "Ring Pizza", "Call Me Sam", "Ring o' Bells", "Dial Tone Records",
+            "Call Me Maybe Karaoke", "Ring Ring Pizza", "Phone Repairs Plus", "Call Shop", "Ring Fencing",
         )
-        val dialed = mutableListOf<String>()
-        for (reply in replies) {
-            val route = router.route(reply)
-            val contact = (route as? com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch)
-                ?.intent?.params?.get("contact")
-            println("ROUND3 CALL '$reply' route=${route::class.simpleName} contact=$contact")
-            if (contact == null) continue
-            val f = fixture(contacts)
-            val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to contact)) }
-            println("ROUND3 CALL '$reply' result=${result::class.simpleName}")
-            if (result is SkillResult.Success) dialed += reply
+        val reachesHandler = replies.filter {
+            com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand(it, router.route(it), "navigate_to", "destination")
         }
-        assertTrue(dialed.isEmpty(), "these replies dial a made-up contact directly: $dialed")
+        assertTrue(reachesHandler.isEmpty(), "these call replies would reach the handler from a place question: $reachesHandler")
     }
 }

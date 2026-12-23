@@ -6,6 +6,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
 import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -957,7 +958,8 @@ class ChatViewModelValidatorQuestionTest : ChatViewModelTestFixture() {
         val routed = PlaceReplySweep.commandReplies.filter { sweepRouter.route(it) !is QuickIntentRouter.RouteResult.FallThrough }
         val unrouted = PlaceReplySweep.commandReplies - routed.toSet()
         println("SWEEP chat unrouted=${unrouted.size} ${unrouted.take(100)}")
-        for (command in routed) {
+        // The shape rule decides which replies are commands; the others are places and are swept as names above.
+        for (command in routed.filter { placeReplyRunsOtherCommand(it, sweepRouter.route(it), "navigate_to", "destination") }) {
             calls.clear()
             vm.onInputChanged("take me to $tooLongDestination")
             vm.sendMessage()

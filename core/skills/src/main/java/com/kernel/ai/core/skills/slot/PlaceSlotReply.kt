@@ -104,13 +104,22 @@ fun isHerePlaceReply(text: String): Boolean = HERE_PLACE.matches(text.trim())
 fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim())
 
 /**
- * True when a reply to a place question is a command that runs instead of filling the question (#2979 review).
+ * True when a reply to a place question is a command that runs instead of filling the question (#2979, round 4).
  *
- * Order: (1) a reply that ends in a place word is a place, unless a preposition (at, in, to, for, from, on, near) comes
- * before its last phrase and the router reads the reply as a command ("remind me at work" runs; "Road to Nowhere Cafe"
- * stays a place); (2) a same-intent weather command runs with its own place and day; (3) a `smart_home_*` match is a place
- * unless the reply starts with turn, switch or shut; (4) another intent's regex match, slot-needing match or joined request
- * runs. Everything else fills the question. A slot that is not a place never takes this rule.
+ * The answer is the place, unless the reply clearly has the shape of one of these commands, and the router reads it as
+ * that intent:
+ * - a call, text or email to "the …" or "my …", or to "home" or "work", or any emergency service. A call or text to a
+ *   saved name is a place: the router cannot tell a saved name from a place here, and a wrong place only opens Maps.
+ * - a timer, alarm, reminder, weather, time or list command that starts with a command verb or a question word, and
+ *   does not end in a place word.
+ * - a smart-home or torch command: "turn/switch/shut" with "the" or "my" or a device, or a device with "on"/"off" at the
+ *   end. "Turn Off Tap Bar" is a place.
+ * - a cancel of something that exists: "delete …", "cancel …", "remove …" on a cancel intent.
+ * - a save or note of more than three words that starts "remember" or "note", or starts "remember that" or "note to
+ *   self". Never when a preposition comes before a place word at the end ("Remember Me at Takapuna Beach").
+ * - open or play or pause of a known service only ("open Spotify").
+ * A joined request (clauses), a classifier match, a fall-through and a same-intent answer fill the question as before,
+ * except a same-intent weather command. A slot that is not a place never takes this rule.
  */
 fun placeReplyRunsOtherCommand(
     reply: String,
@@ -119,37 +128,85 @@ fun placeReplyRunsOtherCommand(
     slotName: String,
 ): Boolean {
     if (!isPlaceSlot(slotName)) return false
-    val text = withoutClosingPolite(reply)
-    // A short save or note ("Remember Me Florist", "Note Taker") is a name the owner said, not a note: it stays the place.
-    if (text.split(Regex("\\s+")).size <= SHORT_SAVE_WORDS && route.isSaveOrNote()) return false
-    val intent = when (route) {
-        is QuickIntentRouter.RouteResult.RegexMatch -> route.intent.intentName
-        is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent.intentName
-        is QuickIntentRouter.RouteResult.Clauses -> return !endsInPlaceWord(text) || PREPOSITION_BEFORE.containsMatchIn(" $text ")
+    val matched = when (route) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> route.intent
+        is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent
         else -> return false
     }
-    val isCommand = intent != pendingIntent || intent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
-    if (endsInPlaceWord(text) && !(isCommand && PREPOSITION_BEFORE.containsMatchIn(" $text "))) return false
-    if (intent == pendingIntent) return intent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
-    if (intent.startsWith("smart_home_") && !SMART_HOME_VERB.containsMatchIn(text)) return false
-    return true
+    val intent = matched.intentName
+    if (intent == pendingIntent && intent != "get_weather") return false
+    return isCommandShape(intent, withoutClosingPolite(reply), matched.params["contact"])
 }
 
-/** A save or note reply of this many words or fewer stays the place (#2979 round 3). */
-private const val SHORT_SAVE_WORDS = 3
-
-private fun QuickIntentRouter.RouteResult.isSaveOrNote(): Boolean {
-    val name = when (this) {
-        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName
-        is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName
-        else -> return false
-    }
-    return name == "save_memory" || name == "create_note"
+/** The shape check for one intent. Each intent group has its own shape, so a shape only counts for its own intent. */
+private fun isCommandShape(intent: String, text: String, contact: String?): Boolean = when (intent) {
+    "make_call", "send_sms", "send_email" -> contact != null && (isThe(contact) || contact.lowercase() in SELF_PLACES) ||
+        EMERGENCY.containsMatchIn(text)
+    "smart_home_on", "smart_home_off", "toggle_flashlight_on", "toggle_flashlight_off" -> TURN_SHAPE.containsMatchIn(text)
+    "set_timer", "set_alarm", "add_reminder", "get_weather", "get_time", "add_to_list", "create_list", "get_list_items",
+    "get_timer_remaining" -> COMMAND_LEAD.containsMatchIn(text) && !endsInPlaceWord(text)
+    "cancel_timer", "cancel_timer_named", "cancel_alarm" -> CANCEL_LEAD.containsMatchIn(text)
+    "save_memory", "create_note" ->
+        (SAVE_THAT.containsMatchIn(text) || SAVE_LEAD.containsMatchIn(text) && text.split(Regex("\\s+")).size > 3) &&
+            !preposesPlace(text)
+    "open_app", "play_media", "pause_media" -> serviceAfterVerb(text)
+    else -> false
 }
 
-/** A preposition with a word before and after it, as in "remind me at work" or "Road to Nowhere Cafe". */
-private val PREPOSITION_BEFORE = Regex("""\s(?:at|in|to|for|from|on|near)\s""", RegexOption.IGNORE_CASE)
+/** "the" or "my" as the first word of a contact or a reply target: "the school", "my wife". */
+private fun isThe(contact: String): Boolean {
+    val first = contact.trim().lowercase().substringBefore(' ')
+    return first == "the" || first == "my"
+}
 
-private val SMART_HOME_VERB = Regex("""^(?:turn|switch|shut)\b""", RegexOption.IGNORE_CASE)
+/** Self places a call or text may name: "call home", "phone work". */
+private val SELF_PLACES = setOf("home", "work")
+
+private val EMERGENCY = Regex(
+    """\b(?:ambulance|police|fire\s+brigade|fire\s+department|fire\s+service|emergency|111|999)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** A command verb or a question word at the start of a timer, alarm, reminder, weather, time or list reply. */
+private val COMMAND_LEAD = Regex(
+    """^(?:set|add|remind|wake|create|make|cancel|what|what's|whats|how|how's|hows|when|when's|whens|is|tell|give|check|get)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val CANCEL_LEAD = Regex("""^(?:delete|cancel|remove)\b""", RegexOption.IGNORE_CASE)
+
+/** Smart home and torch: "turn/switch/shut" with "the" or "my", or with a device; or a device with "on" or "off" last. */
+private val TURN_SHAPE = Regex(
+    """^(?:(?:turn|switch|shut)\s+(?:on\s+|off\s+)?(?:the|my)\b|""" +
+        """(?:turn|switch|shut)\s+(?:on|off)\s+(?:$DEVICES)\b|""" +
+        """(?:the\s+|my\s+)?(?:$DEVICES)\b.*\b(?:on|off)$)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private const val DEVICES =
+    "lights?|lamp|heater|heating|fan|tv|television|torch|flashlight|blinds|aircon|air conditioner|speaker|plug|socket|fridge|radiator|hot water"
+
+/** A save or note that starts "remember that" or "note to self". */
+private val SAVE_THAT = Regex("""^(?:remember\s+that\b|note\s+to\s+self\b)""", RegexOption.IGNORE_CASE)
+
+/** A save or note that starts "remember" or "note"; it runs only with more than three words. */
+private val SAVE_LEAD = Regex("""^(?:remember|note)\b""", RegexOption.IGNORE_CASE)
+
+/** A preposition with a place word at the end: "Remember Me at Takapuna Beach" stays the place. */
+private fun preposesPlace(text: String): Boolean =
+    PREPOSITION.containsMatchIn(" $text ") && endsInPlaceWord(text)
+
+private val PREPOSITION = Regex("""\s(?:at|in|to|for|from|on|near)\s""", RegexOption.IGNORE_CASE)
+
+/** "open Spotify", "play the music": the verb, then a known service. Any other object is a place. */
+private fun serviceAfterVerb(text: String): Boolean {
+    val match = Regex("""^(?:open|play|pause)\s+(?:the\s+|my\s+)?(.+)$""", RegexOption.IGNORE_CASE).find(text) ?: return false
+    return match.groupValues[1].trim().lowercase() in KNOWN_SERVICES
+}
+
+private val KNOWN_SERVICES = setOf(
+    "spotify", "youtube", "netflix", "maps", "camera", "calendar", "calculator", "clock", "gallery", "photos",
+    "messages", "gmail", "email", "chrome", "whatsapp", "settings", "notes", "contacts", "music", "podcasts",
+)
 
 private fun withoutClosingPolite(text: String): String = text.trim().replace(TRAILING_POLITE, "").trim()
