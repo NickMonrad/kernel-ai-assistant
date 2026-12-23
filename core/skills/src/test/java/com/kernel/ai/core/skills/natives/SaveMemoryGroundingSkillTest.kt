@@ -1,6 +1,8 @@
 package com.kernel.ai.core.skills.natives
 
 import android.util.Log
+import com.kernel.ai.core.skills.SkillOutcomeEvents
+import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.dao.MessageDao
@@ -24,7 +26,6 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import org.json.JSONObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -173,7 +174,6 @@ class SaveMemoryGroundingSkillTest {
         assertTrue(
             confirms("Nick prefers window seats on long haul flights", "user" to "hi", "assistant" to "Aisle or window seat on long haul flights?", "user" to "window"),
         )
-        assertTrue(confirms("Nick prefers coffee", "user" to "hi", "assistant" to "Do you prefer tea or coffee?", "user" to "the second one"))
     }
 
     @Test
@@ -201,19 +201,36 @@ class SaveMemoryGroundingSkillTest {
     fun `a reply is not confirmed when outside content came into the chat`() {
         val turns = arrayOf("user" to "hi", "assistant" to "A page.", "user" to "ok", "assistant" to "Your bank is Kauri Mutual.", "user" to "yes, remember that")
         val memoryText = "Nick's bank is Kauri Mutual"
-        fun json(skill: String, request: String = "{}", tools: String? = null) =
-            JSONObject().put("skillName", skill).put("requestJson", request).apply { tools?.let { put("turnTools", it) } }.toString()
+        val local = """{"skillName":"set_timer"}"""
 
         assertTrue(confirms(memoryText, *turns))
-        assertTrue(confirms(memoryText, *turns, tools = mapOf(1 to json("set_timer"))))
-        assertTrue(confirms(memoryText, *turns, tools = mapOf(1 to json("run_intent", """{"intent_name":"set_alarm","parameters":"{}"}""", "load_skill>run_intent"))))
-        listOf(
-            json("query_wikipedia"), json("search_memory"), json("run_js"), json("a_new_tool"), json("run_intent"), "not json",
-            json("run_intent", """{"intent_name":"read_calendar_events"}"""),
-            json("save_memory", tools = "query_wikipedia>save_memory"),
-            json("run_intent", """{"intent_name":"set_alarm"}""", "run_intent>run_intent"),
-        ).forEach { assertFalse(confirms(memoryText, *turns, tools = mapOf(1 to it)), it) }
-        assertFalse(confirms(memoryText, *turns, tools = mapOf(3 to json("query_wikipedia"))))
+        assertTrue(confirms(memoryText, *turns, tools = mapOf(1 to local)))
+        listOf(OutsideContent.marked(null), OutsideContent.marked(local), "not json").forEach {
+            assertFalse(confirms(memoryText, *turns, tools = mapOf(1 to it)), it)
+            assertFalse(confirms(memoryText, *turns, tools = mapOf(3 to it)), it)
+        }
+    }
+
+    @Test
+    fun `every tool that is not on the local list counts as outside content`() = runBlocking {
+        suspend fun counts(name: String, vararg arguments: Pair<String, String>): Boolean {
+            val before = OutsideContent.runs()
+            val tool = mockk<Skill>(relaxed = true) { coEvery { execute(any()) } returns SkillResult.Success("text") }
+            SkillOutcomeEvents.execute(tool, SkillCall(name, mapOf(*arguments)))
+            return OutsideContent.runs() > before
+        }
+        for (name in listOf("query_wikipedia", "search_memory", "run_js", "get_weather_gps", "a_new_tool", "run_intent")) assertTrue(counts(name), name)
+        assertTrue(counts("run_intent", "intent_name" to "read_calendar_events"))
+        for (name in listOf("set_timer", "load_skill", "save_memory")) assertFalse(counts(name), name)
+        assertFalse(counts("run_intent", "intent_name" to "set_alarm"))
+    }
+
+    @Test
+    fun `a native save runs the check once`() = runTest {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        coVerify(exactly = 1) { messages.getModelFacingByConversation("chat") }
     }
 
     @Test

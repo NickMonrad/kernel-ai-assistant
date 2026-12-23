@@ -9,6 +9,4 @@ data class ToolCallInfo(
     val isSuccess: Boolean,
     val presentation: ToolPresentation? = null,
     val spokenSummary: String? = null,
-    /** Every tool of the turn, in order ("query_wikipedia>run_intent"), when there was more than this one (#2452). */
-    val turnTools: String? = null,
 )

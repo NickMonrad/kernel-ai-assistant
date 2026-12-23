@@ -10,7 +10,6 @@ fun ToolCallInfo.toJsonString(): String = JSONObject().apply {
     put("isSuccess", isSuccess)
     presentation?.let { put("presentation", ToolPresentationJson.toJsonObject(it)) }
     spokenSummary?.let { put("spokenSummary", it) }
-    turnTools?.let { put("turnTools", it) }
 }.toString()
 
 fun toolCallInfoFromJson(json: String?): ToolCallInfo? {
@@ -24,7 +23,6 @@ fun toolCallInfoFromJson(json: String?): ToolCallInfo? {
             isSuccess = obj.getBoolean("isSuccess"),
             presentation = obj.optJSONObject("presentation")?.let(ToolPresentationJson::fromJsonObject),
             spokenSummary = obj.optString("spokenSummary").takeIf { it.isNotBlank() },
-            turnTools = obj.optString("turnTools").takeIf { it.isNotBlank() },
         )
     }.getOrNull()
 }

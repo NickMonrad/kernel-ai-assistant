@@ -137,7 +137,7 @@ bulk_add_to_list (two or more items) for that instead.
                 val content = normaliseSaveContent(rawContent, userName)
                 // #2452 — text the model chose must rest on what the user said in this chat. The user's own "remember that ..."
                 // takes the router's path and is not checked.
-                if (call.route == IntentRoute.LLM_TOOL) {
+                if (call.route == IntentRoute.LLM_TOOL && !call.alreadyChecked) {
                     val verdict = savedMemoryCheck.verdict(content, call.conversationId, userName)
                     if (verdict != SavedMemoryVerdict.SUPPORTED) {
                         Log.i(TAG, "SaveMemorySkill: not saved, verdict=$verdict")

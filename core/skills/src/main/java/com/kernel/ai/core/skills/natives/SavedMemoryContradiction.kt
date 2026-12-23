@@ -32,7 +32,8 @@ internal class SavedMemoryContradiction(said: List<List<SavedWord>>, private val
         val claimed = if (prefers < 0) memory else memory.take(prefers) + memory.drop(prefers).takeWhile { it.norm !in COMPARING }
         fun inMemory(word: String) = claimed.any { same(it.norm, word) }
         return clauses.withIndex().any { (n, clause) ->
-            val not = clause.indexOfFirst { it.norm in NOT }
+            // A leading "no" is an order, not a fact: "no nuts for my son, he's allergic".
+            val not = clause.indices.firstOrNull { clause[it].norm in NOT && (it > 0 || clause[it].norm != "no") } ?: -1
             if (not < 0) return@any false
             val after = clause.drop(not + 1).map { it.norm }.filter { it !in SavedMemoryText.SMALL && it !in ADVERBS }
             val verb = after.firstOrNull() ?: return@any false

@@ -75,6 +75,7 @@ import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
+import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SaveRequest
@@ -1862,6 +1863,17 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** [spoken] for a reply shown as [shown]: voice also says the refusal that [withSaveReport] put on the screen (#2452). */
+    private fun spokenWithSaveReport(shown: String, spoken: String): String {
+        val report = kernelAIToolSet.takeIf { it.saveFailedInTurn() }?.saveReportInTurn()?.takeIf { it.isNotBlank() } ?: return spoken
+        val said = report.replace("✓ ", "")
+        return when {
+            !shown.startsWith(report) || spoken.contains(report) -> spoken
+            shown == report || spoken.isBlank() -> said
+            else -> "$said\n\n$spoken"
+        }
+    }
+
     /** What the user sees when the model wrote nothing and no tool has a result to show. After a refused save they asked for, that is the refusal. */
     private fun blankReplyText(): String =
         kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
@@ -1873,6 +1885,9 @@ class ChatViewModel @Inject constructor(
         val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
         return if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
     }
+
+    private fun saveReported(): Boolean =
+        kernelAIToolSet.saveFailedInTurn() && userAskedForSave() && kernelAIToolSet.saveReportInTurn().isNotBlank()
 
     private fun userAskedForSave(): Boolean {
         val messages = _messages.value
@@ -1891,11 +1906,28 @@ class ChatViewModel @Inject constructor(
             presentation = kernelAIToolSet.terminalToolPresentation(),
             spokenSummary = kernelAIToolSet.terminalToolSpokenSummary()
                 ?: kernelAIToolSet.terminalToolPresentation()?.toSpokenSummary(),
-            turnTools = kernelAIToolSet.turnToolSequence().takeIf { '>' in it },
         )
     }
 
-    private fun terminalToolCallJson(): String? = terminalToolCallInfo()?.toVisibleToolCallInfo()?.toJsonString()
+    /** [OutsideContent.runs] when the last reply was stored. A run after it belongs to the next reply. */
+    private val outsideRunsStored = java.util.concurrent.atomic.AtomicLong(OutsideContent.runs())
+
+    /** Stores a reply. Every assistant row goes through here, so a reply that may hold outside content is always marked (#2452). */
+    private suspend fun storeReply(
+        convId: String,
+        content: String,
+        thinking: String? = null,
+        toolCallJson: String? = null,
+        messageId: String = UUID.randomUUID().toString(),
+    ): String {
+        val runs = OutsideContent.runs()
+        val outside = outsideRunsStored.getAndSet(runs) != runs
+        return conversationRepository.addMessage(
+            convId, "assistant", content, thinking,
+            toolCallJson = if (outside) OutsideContent.marked(toolCallJson) else toolCallJson,
+            messageId = messageId,
+        )
+    }
 
     /**
      * Loads Gemma-4 for a model turn if it is not ready. Returns false when the turn has already ended with a message:
@@ -2541,7 +2573,7 @@ class ChatViewModel @Inject constructor(
         _messages.update { it + msg }
         var savedId: String? = null
         if (persist) {
-            savedId = conversationRepository.addMessage(convId, "assistant", content, messageId = msgId)
+            savedId = storeReply(convId, content, messageId = msgId)
             if (shouldIndex) indexForRag(savedId, convId, content)
         }
         if (speak) {
@@ -2584,7 +2616,7 @@ class ChatViewModel @Inject constructor(
                         val message = if (ok) IntroChat.savedReply(userProfileRepository.getName()) else IntroChat.SAVE_FAILED_REPLY
                         message to ok
                     }
-                    conversationRepository.addMessage(convId, "assistant", result.first, messageId = replyId)
+                    storeReply(convId, result.first, messageId = replyId)
                     result
                 }
             } finally {
@@ -2716,8 +2748,8 @@ class ChatViewModel @Inject constructor(
         )
         _messages.update { it + msg }
         if (persist) {
-            val savedId = conversationRepository.addMessage(
-                convId, "assistant", content,
+            val savedId = storeReply(
+                convId, content,
                 toolCallJson = toolCall.toJsonString(),
                 messageId = msgId,
             )
@@ -3795,7 +3827,7 @@ class ChatViewModel @Inject constructor(
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE, toolCallJson: String? = null) {
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 _messages.update { msgs ->
@@ -3806,7 +3838,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    conversationRepository.addMessage(convId, "assistant", message, thinking, toolCallJson = toolCallJson, messageId = assistantMsgId)
+                    storeReply(convId, message, thinking, messageId = assistantMsgId)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
@@ -5715,10 +5747,9 @@ class ChatViewModel @Inject constructor(
                                         }
                                     }
                                     if (!safeRunIntentTest) {
-                                        conversationRepository.addMessage(
-                                            convId, "assistant", fallback, thinking,
-                                            // A tool's own text is stored as such, or it would count as Jandal's words (#2452).
-                                            toolCallJson = if (toolConfirmation != null) terminalToolCallJson() else null,
+                                        storeReply(
+                                            convId, fallback, thinking,
+                                            toolCallJson = if (toolConfirmation != null) terminalToolCallInfo()?.toVisibleToolCallInfo()?.toJsonString() else null,
                                             messageId = assistantMsgId,
                                         )
                                     }
@@ -5727,7 +5758,7 @@ class ChatViewModel @Inject constructor(
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
                                         indexForRag(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
-                                    finalizeVoicePlaybackForResponse(spokenFallback)
+                                    finalizeVoicePlaybackForResponse(spokenWithSaveReport(fallback, spokenFallback))
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
@@ -5847,6 +5878,7 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                        saveReported = saveReported(),
                                     )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -5883,7 +5915,8 @@ class ChatViewModel @Inject constructor(
                                     }
                                     postToolText.trim().ifBlank { toolCall.spokenSummary.orEmpty() }
                                 } else {
-                                    toolSpokenOverrideFor(resultContent, toolCall.resultText, toolCall.spokenSummary) ?: resultContent
+                                    toolSpokenOverrideFor(resultContent, toolCall.resultText, toolCall.spokenSummary)
+                                        ?.let { spokenWithSaveReport(resultContent, it) } ?: resultContent
                                 }
                                 finalizeVoicePlaybackForResponse(
                                     withModelCalendarReply(spokenToolReply, shapeOnly = nativeToolCall != null),
@@ -5893,9 +5926,9 @@ class ChatViewModel @Inject constructor(
                                 val savedId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    conversationRepository.addMessage(
-                                        convId, "assistant", resultContent,
-                                        thinkingText = thinking,
+                                    storeReply(
+                                        convId, resultContent,
+                                        thinking = thinking,
                                         toolCallJson = toolCall.toJsonString(),
                                         messageId = assistantMsgId,
                                     )
@@ -6036,6 +6069,7 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                        saveReported = saveReported(),
                                     )
                                 }
                                 _messages.update { msgs ->
@@ -6055,7 +6089,7 @@ class ChatViewModel @Inject constructor(
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    conversationRepository.addMessage(convId, "assistant", displayContent, thinking, messageId = assistantMsgId)
+                                    storeReply(convId, displayContent, thinking, messageId = assistantMsgId)
                                 }
                                 // Don't index hallucination error messages — they're noise (#614).
                                 // Don't index LLM wrappers around device actions — stale device state
@@ -6206,7 +6240,6 @@ class ChatViewModel @Inject constructor(
                                 persistHonestActionFailure(
                                     thinking,
                                     message = fullContent.takeIf { it.isNotBlank() && !unsafe } ?: "Sorry, I ran into an error.",
-                                    toolCallJson = terminalToolCallJson(),
                                 )
                             }
                             needsHallucinationRetry = false
@@ -6332,7 +6365,6 @@ class ChatViewModel @Inject constructor(
         val partialContent = activeStreamingContent.toString()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
-        val toolCallJson = terminalToolCallJson()
 
         // The streaming message keeps its on-screen id when it is saved (#2939).
         val partialId = _messages.value.lastOrNull { it.isStreaming }?.id ?: UUID.randomUUID().toString()
@@ -6346,7 +6378,7 @@ class ChatViewModel @Inject constructor(
         // Persist partial content to Room if we have anything streamed.
         if (partialContent.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             viewModelScope.launch {
-                val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking, toolCallJson = toolCallJson, messageId = partialId)
+                val savedId = storeReply(convId, partialContent, partialThinking, messageId = partialId)
                 indexForRag(savedId, convId, partialContent)
             }
         }
@@ -6744,7 +6776,7 @@ class ChatViewModel @Inject constructor(
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             runBlocking {
-                conversationRepository.addMessage(convId, "assistant", content, thinking)
+                storeReply(convId, content, thinking)
             }
         }
         // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the

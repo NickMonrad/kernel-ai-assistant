@@ -1243,7 +1243,8 @@ class KernelAIToolSet @Inject constructor(
         }
         framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         // #2452: a refusal is told to the model only. It records no terminal tool, so the model's answer to the user is kept.
-        if (refusesSave(content)) {
+        val refused = refusesSave(content)
+        if (refused == true) {
             saveFailedThisTurn = true
             lastSaveRefused = true
             attemptLoadSkillCalled = false
@@ -1257,7 +1258,7 @@ class KernelAIToolSet @Inject constructor(
         }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
-        val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
+        val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder, alreadyChecked = refused == false)
         lastToolResult = result["result"] ?: result["error"]
         lastSaveRefused = false
         if (result["error"] == null && !lastToolWasDirectReply) lastToolResult?.let(savedThisTurn::add)
@@ -1265,10 +1266,10 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    private fun refusesSave(content: String): Boolean {
-        val skill = skillRegistry.get().get("save_memory") as? SaveMemorySkill ?: return false
-        // A failed check goes on to the skill, which fails in the usual way and saves nothing.
-        return runCatching { runBlocking { skill.refuses(content, turnConversationId) } }.getOrDefault(false)
+    /** Null when the check did not run. The skill then runs it, and saves nothing if it fails again. */
+    private fun refusesSave(content: String): Boolean? {
+        val skill = skillRegistry.get().get("save_memory") as? SaveMemorySkill ?: return null
+        return runCatching { runBlocking { skill.refuses(content, turnConversationId) } }.getOrNull()
     }
 
     @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather. To delete a memory the user can say 'forget that ...' or use the Memory screen; you have no tool that deletes memories.")
@@ -1300,6 +1301,7 @@ class KernelAIToolSet @Inject constructor(
         args: Map<String, String>,
         diagnosticOrder: Int?,
         maxToolResultTokens: Int? = null,
+        alreadyChecked: Boolean = false,
     ): Map<String, String> {
         if (isSafeModelTestActive() && !isAllowedSafeModelTestDispatch(skillName, args)) {
             JandalEvents.record("skill", skillName, "route" to IntentRoute.LLM_TOOL, "success" to false, "outcome" to IntentOutcome.FAILURE)
@@ -1339,6 +1341,7 @@ class KernelAIToolSet @Inject constructor(
             maxToolResultTokens = maxToolResultTokens,
             route = IntentRoute.LLM_TOOL,
             conversationId = turnConversationId,
+            alreadyChecked = alreadyChecked,
         )
         return try {
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }

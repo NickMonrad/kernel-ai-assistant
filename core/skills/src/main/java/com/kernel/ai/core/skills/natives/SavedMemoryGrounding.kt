@@ -5,11 +5,10 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.ContactLookupRecovery
-import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.natives.SavedMemoryText.Relation
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
-import org.json.JSONObject
 import javax.inject.Singleton
 
 /** Why a memory text written by the model may or may not be saved (#2452). Safe to log: it holds no memory text. */
@@ -48,35 +47,11 @@ class SavedMemoryCheck @Inject constructor(
         val replies = messages.take(maxOf(last, 0)).filter { it.role == "assistant" }
         val reply = replies.lastOrNull() ?: return null
         val confirmed = SaveRequest.confirmed(messages[last].content, reply.content) ?: return null
-        return confirmed.takeIf { replies.all { usedOnlyLocalTools(it.toolCallJson) } }
-    }
-
-    private fun usedOnlyLocalTools(toolCallJson: String?): Boolean {
-        if (toolCallJson.isNullOrBlank()) return true
-        val call = runCatching { JSONObject(toolCallJson) }.getOrNull() ?: return false
-        val tools = call.optString("turnTools").split('>').filter { it.isNotBlank() } + call.optString("skillName")
-        // One stored request names one intent, so a second run_intent in the turn is unknown.
-        if (call.optString("turnTools").split('>').count { it == RUN_INTENT } > 1) return false
-        val intent = INTENT_NAME.find(call.optString("requestJson"))?.let { KernelAIToolSet.resolveRunIntentName(it.groupValues[1]) }
-        return tools.all { it in LOCAL_TOOLS || (it == RUN_INTENT && call.optString("skillName") == RUN_INTENT && intent in LOCAL_TOOLS) }
+        return confirmed.takeIf { replies.none { OutsideContent.isMarked(it.toolCallJson) } }
     }
 
     private companion object {
         const val MAX_MESSAGES = 20
-        const val RUN_INTENT = "run_intent"
-        val INTENT_NAME = Regex("\"intent_name\"\\s*:\\s*\"([^\"]+)\"")
-
-        /** Tools whose result is only Jandal's own words, the phone's state or what the user asked for. Any other tool is outside content. */
-        val LOCAL_TOOLS = setOf(
-            "load_skill", "save_memory", "get_system_info", "get_time", "get_date", "get_battery", "get_date_diff",
-            "toggle_flashlight_on", "toggle_flashlight_off", "toggle_dnd_on", "toggle_dnd_off", "toggle_wifi", "toggle_bluetooth",
-            "toggle_airplane_mode", "toggle_hotspot", "set_volume", "set_brightness",
-            "set_alarm", "cancel_alarm", "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "get_timer_remaining",
-            "start_stopwatch", "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
-            "add_to_list", "bulk_add_to_list", "create_list", "remove_from_list", "add_reminder", "create_note",
-            "save_important_date", "remove_important_date", "create_calendar_event",
-            "calculate_arithmetic", "convert_units", "convert_cooking_measure",
-        )
     }
 }
 

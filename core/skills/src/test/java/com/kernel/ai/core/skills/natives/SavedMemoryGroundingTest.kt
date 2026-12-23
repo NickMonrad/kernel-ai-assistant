@@ -211,6 +211,7 @@ class SavedMemoryGroundingTest {
         Case("Nick's car is due for a warrant in March", "my car's warrant is due in march") to true,
         Case("Nick lives in Dunedin", "I used to live in Napier but now I live in Dunedin") to true,
         Case("Nick doesn't have any allergies", "no allergies") to true,
+        Case("Nick's son is allergic to nuts", "no nuts for my son, he's allergic") to true,
         Case("Nick is not a morning person", "I'm not a morning person") to true,
         Case("Nick wants to avoid spicy food", "I can't handle spicy food") to true,
         Case("Nick smokes", "I don't smoke") to false,

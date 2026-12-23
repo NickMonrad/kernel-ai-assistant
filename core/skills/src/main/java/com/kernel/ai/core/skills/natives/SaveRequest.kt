@@ -53,23 +53,10 @@ object SaveRequest {
         if (words.isEmpty() || words.size > SHORT_ANSWER || '?' in text || words.any { it in NO || it in SOMEONE }) return null
         val said = SavedMemoryText.words(text)
         val numbers = SavedMemoryText.numbers(said)
-        chosen(words, plain(question))?.let { return Confirmed(question, setOf(it)) }
         if (numbers.isNotEmpty()) return Confirmed(question, numbers.toSet())
         val asked = SavedMemoryText.words(question).map { SavedMemoryText.stem(it.norm) }.toSet()
         val picked = said.map { it.norm }.filter { it !in SavedMemoryText.SMALL && SavedMemoryText.stem(it) in asked }
         return if (picked.isEmpty()) null else Confirmed(question, picked.toSet())
-    }
-
-    /** "The second one" for "tea or coffee?" is "coffee". */
-    private fun chosen(words: List<String>, question: String): String? {
-        val sides = question.split(" or ")
-        if (sides.size != 2) return null
-        fun strong(side: String) = words(side).filter { it !in SavedMemoryText.SMALL }
-        return when {
-            words.any { it == "first" || it == "former" } -> strong(sides[0]).lastOrNull()
-            words.any { it == "second" || it == "latter" || it == "last" } -> strong(sides[1]).firstOrNull()
-            else -> null
-        }
     }
 
     private fun isBareSave(words: List<String>): Boolean {
