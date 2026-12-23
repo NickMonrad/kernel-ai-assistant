@@ -118,7 +118,7 @@ docs/triage-phase-labels
 
 ### Rules
 
-- Branch off `dev` (hotfixes: off `main`) — never off another feature branch
+- Branch off `dev` (hotfixes: off `main`) — off another feature branch only for a stacked PR (see "Batch testing" in `.docs/agents/risk-based-evidence-policy.md`)
 - One issue per branch where practical; complex epics may span one branch but should still be scoped
 - Delete the branch after merge (`--delete-branch` flag on `gh pr merge`)
 
