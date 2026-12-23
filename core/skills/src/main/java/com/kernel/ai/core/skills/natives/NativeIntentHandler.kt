@@ -1814,8 +1814,7 @@ class NativeIntentHandler @Inject constructor(
         // #3031: before any permission or contact lookup. Only a contact with the exact name of a service comes first.
         val service = EmergencyCall.serviceIn(said)
         val savedService = service?.let { contactNamedLikeService(it) }
-        // A confirmed number or name (a yes to "Did you mean ...?") never reaches the dialler (review r3 H1).
-        if (savedService == null && params[CONTACT_CHOICE_CONFIRM] == null) {
+        if (savedService == null) {
             val number = EmergencyCall.numberIn(said, emergencyDialler::isEmergencyNumber) ?: service?.let { emergencyDialler.localNumber() }
             if (number != null) return emergencyDialler.open(number)
         }
