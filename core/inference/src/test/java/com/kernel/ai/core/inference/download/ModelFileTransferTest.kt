@@ -1,5 +1,6 @@
 package com.kernel.ai.core.inference.download
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -242,16 +244,20 @@ class ModelFileTransferTest {
     }
 
     @Test
+    @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     fun `cancelling during a blocked read frees the lock so the next install finishes`() = runBlocking {
         val firstStarted = java.util.concurrent.CountDownLatch(1)
         val first = Script(Reply(200, whole, beforeRead = { firstStarted.countDown() }, blockUntilClosed = true))
         var secondDone = false
         val second = Script(Reply(200, whole))
+        var cancelledNotFailed = false
         val a = launch(Dispatchers.IO) {
             try {
                 ModelFileTransfer.install(request(), first.open)
-            } catch (expected: IOException) {
-                // the blocked read is ended by the disconnect
+            } catch (cancelled: CancellationException) {
+                // the disconnect ends the blocked read, and the cancel is reported as a cancellation, not a failure
+                cancelledNotFailed = true
+                throw cancelled
             }
         }
         firstStarted.await()
@@ -262,6 +268,7 @@ class ModelFileTransferTest {
             secondDone = true
         }
         withTimeout(10_000) { b.join() }
+        assertTrue(cancelledNotFailed)
         assertTrue(secondDone)
         assertTrue(out().readBytes().contentEquals(whole))
     }
@@ -269,7 +276,8 @@ class ModelFileTransferTest {
     @Test
     fun `a read timeout is a retryable failure that keeps the partial and its address record`() {
         val script = Script(Reply(200, whole, beforeRead = { n -> if (n == 2) throw SocketTimeoutException("read timed out") }))
-        assertThrows(IOException::class.java) { install(script) }
+        val error = assertThrows(IOException::class.java) { install(script) }
+        assertEquals("The connection stalled. Try the download again.", error.message)
         assertTrue(tmp().exists())
         assertEquals(url, PartialDownload.sourceFile(tmp()).readText())
         assertFalse(out().exists())
