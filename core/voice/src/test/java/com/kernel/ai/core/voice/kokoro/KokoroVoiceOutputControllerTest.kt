@@ -518,6 +518,7 @@ class KokoroVoiceOutputControllerTest {
             val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there."))
             session.append("Hello there.", isFinal = true)
 
+            assertEquals(VoiceOutputEvent.SpeakingRefused, withTimeout(5_000) { events.receive() })
             assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
             assertFalse(sink.opened.await(0, TimeUnit.SECONDS), "a refused reply must not open a track")
             assertEquals(0, sink.writes.get())

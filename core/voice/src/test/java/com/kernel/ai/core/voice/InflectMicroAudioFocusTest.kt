@@ -94,6 +94,7 @@ class InflectMicroAudioFocusTest {
 
             controller.openStreamingSession(VoiceSpeakRequest("Hello there.")).append("Hello there.", isFinal = true)
 
+            assertEquals(VoiceOutputEvent.SpeakingRefused, withTimeout(5_000) { events.receive() })
             assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
             assertEquals(0, sink.opened.get())
             assertEquals(0, sink.writes.get())

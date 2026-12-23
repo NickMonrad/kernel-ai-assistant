@@ -6656,26 +6656,6 @@ class ActionsViewModelVoiceTest {
         assertEquals("flower", calls.single().arguments["item"])
     }
 
-}
-
-private class ActionsAdmissionAwareVoiceInputController(
-    private val delegate: VoiceInputController,
-) : VoiceInputController by delegate, VoiceCaptureAdmissionController {
-    val cancelledSessionIds = mutableListOf<Long>()
-    override val captureActivity = MutableStateFlow(false)
-
-    override suspend fun startListening(
-        mode: VoiceCaptureMode,
-        onSessionAdmitted: (Long) -> Unit,
-    ): VoiceInputStartResult {
-        val result = delegate.startListening(mode)
-        if (result is VoiceInputStartResult.Started) onSessionAdmitted(result.captureSessionId)
-        return result
-    }
-
-    override fun cancelListening(captureSessionId: Long) {
-        cancelledSessionIds += captureSessionId
-    }
 
     @Test
     fun `a refused slot prompt does not auto start the slot reply mic (#2372)`() = runTest(dispatcher) {
@@ -6703,5 +6683,25 @@ private class ActionsAdmissionAwareVoiceInputController(
         runCurrent()
 
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+    }
+}
+
+private class ActionsAdmissionAwareVoiceInputController(
+    private val delegate: VoiceInputController,
+) : VoiceInputController by delegate, VoiceCaptureAdmissionController {
+    val cancelledSessionIds = mutableListOf<Long>()
+    override val captureActivity = MutableStateFlow(false)
+
+    override suspend fun startListening(
+        mode: VoiceCaptureMode,
+        onSessionAdmitted: (Long) -> Unit,
+    ): VoiceInputStartResult {
+        val result = delegate.startListening(mode)
+        if (result is VoiceInputStartResult.Started) onSessionAdmitted(result.captureSessionId)
+        return result
+    }
+
+    override fun cancelListening(captureSessionId: Long) {
+        cancelledSessionIds += captureSessionId
     }
 }

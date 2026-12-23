@@ -285,19 +285,19 @@ class VoiceReplyStream<T>(
 
     private suspend fun playAudio() {
         var track: VoicePcmTrack? = null
-        var focusRefused = false
         val gaps = PlaybackGapMeter(sampleRate)
         try {
             for (chunk in audio) {
                 playedCount.incrementAndGet()
                 if (!isCurrent() || finishing.get()) break
-                // A refused reply still takes its chunks off the channel, so the producer finishes, but writes none.
-                if (focusRefused) continue
                 val waveform = chunk.samples
                 val active = track ?: openTrack()?.also { track = it }
                 if (active == null) {
-                    focusRefused = true
-                    continue
+                    // Audio focus refused: nothing will play. End the reply now, so a producer waiting for lookahead room
+                    // stops and the rest is not synthesized (#2372).
+                    closeAudio()
+                    audio.cancel()
+                    break
                 }
                 val arrival = clock()
                 // Ready before the audio already queued ran out: the producer was not late, so a gap here is playback.

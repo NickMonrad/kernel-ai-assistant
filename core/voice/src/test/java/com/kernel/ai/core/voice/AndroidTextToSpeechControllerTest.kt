@@ -306,7 +306,7 @@ class AndroidTextToSpeechControllerTest {
 
             assertEquals(VoiceOutputResult.Spoken, result)
             verify(exactly = 0) { factory.created.single().speak(any(), any(), any(), any()) }
-            assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
+            assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingRefused, VoiceOutputEvent.SpeakingStopped), events)
             verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
         }
 

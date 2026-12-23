@@ -18,10 +18,12 @@ internal class VoiceOutputAudioFocus(
     private val engine: String,
 ) {
     @Volatile private var request: AudioFocusRequest? = null
+    /** True while focus granted to this output is held. Cleared by a focus loss, so the next [request] asks again. */
+    @Volatile private var held = false
 
     /** True when speech may play: focus is already held, or this request was granted. */
     fun request(): Boolean {
-        if (request != null) return true
+        if (held) return true
         val candidate = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -31,11 +33,12 @@ internal class VoiceOutputAudioFocus(
             )
             .setAcceptsDelayedFocusGain(false)
             .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener { change -> onFocusChange(change) }
             .build()
         val result = audioManager().requestAudioFocus(candidate)
         if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             request = candidate
+            held = true
             Log.i(tag, "$engine audio focus request: granted")
             return true
         }
@@ -44,12 +47,18 @@ internal class VoiceOutputAudioFocus(
     }
 
     /** Focus change from the system: a loss clears the held request so the next [request] asks again (#2372). */
-    internal fun onFocusChange(change: Int) = Unit
+    internal fun onFocusChange(change: Int) {
+        if (change < 0) {
+            held = false
+            request = null
+        }
+    }
 
     /** Abandons focus this output was granted. A refused or never-requested output has nothing to abandon. */
     fun release() {
         request?.let { audioManager().abandonAudioFocusRequest(it) }
         request = null
+        held = false
     }
 
     private fun resultName(result: Int): String = when (result) {

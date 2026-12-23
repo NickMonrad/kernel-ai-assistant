@@ -692,6 +692,7 @@ class AndroidTextToSpeechController @Inject constructor(
             if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) return@synchronized null
             activePlayback = null
             cancelPlaybackTimeout()
+            if (playback.focusRefused) pendingEvents += PendingEvent(VoiceOutputEvent.SpeakingRefused)
             VoiceOutputTrace.logSpeakingStopped("android_tts")
             pendingEvents += PendingEvent(VoiceOutputEvent.SpeakingStopped, playback.finished)
             playback

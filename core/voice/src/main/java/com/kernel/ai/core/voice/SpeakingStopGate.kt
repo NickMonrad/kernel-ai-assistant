@@ -48,6 +48,7 @@ internal class SpeakingStopGate(private val deliver: (VoiceOutputEvent) -> Unit)
     fun endRefused() {
         synchronized(lock) {
             startedToken = NO_TOKEN
+            pending += VoiceOutputEvent.SpeakingRefused
             pending += VoiceOutputEvent.SpeakingStopped
         }
         drain()

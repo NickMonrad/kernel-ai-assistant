@@ -473,6 +473,7 @@ class SherpaOnnxStreamEndTest {
         is VoiceOutputEvent.SpeakingStarted -> "started:${event.text}"
         VoiceOutputEvent.SpeakingStopped -> "stopped"
         VoiceOutputEvent.KokoroMemoryFallback -> "kokoro-memory-fallback"
+        VoiceOutputEvent.SpeakingRefused -> "refused"
     }
 
     private fun awaitStreamEnd(): String {
@@ -492,7 +493,8 @@ class SherpaOnnxStreamEndTest {
         session.append("The first sentence.", isFinal = false)
         session.append("The second sentence.", isFinal = true)
 
-        assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
+        assertEquals(VoiceOutputEvent.SpeakingRefused, withTimeout(5_000) { events.receive() })
+            assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
         assertTrue(events.tryReceive().isFailure, "a refused reply must not report anything else")
         verify(exactly = 0) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
@@ -510,7 +512,8 @@ class SherpaOnnxStreamEndTest {
         val result = withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The reply.")) }
 
         assertEquals(VoiceOutputResult.Spoken, result)
-        assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
+        assertEquals(VoiceOutputEvent.SpeakingRefused, withTimeout(5_000) { events.receive() })
+            assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
         verify(exactly = 0) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
         verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
         collector.cancel()

@@ -723,6 +723,9 @@ class ActionsViewModel @Inject constructor(
                             onSlotPromptPlaybackStarted()
                         }
                     }
+                    // Refused focus: the stop that follows has no start, and the slot mic only auto-starts after an audible
+                    // start, so the mic stays closed without further state (#2372, #2078).
+                    VoiceOutputEvent.SpeakingRefused -> Unit
                     VoiceOutputEvent.SpeakingStopped -> {
                         endAnswerSpeechHold()
                         _voicePlaybackState.value = VoicePlaybackState.Idle

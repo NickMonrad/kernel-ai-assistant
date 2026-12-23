@@ -5197,26 +5197,6 @@ class ChatViewModelVoiceTest {
         assertEquals(emptyList<SkillCall>(), calls)
         coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
     }
-}
-
-private class ChatAdmissionAwareVoiceInputController(
-    private val delegate: VoiceInputController,
-) : VoiceInputController by delegate, VoiceCaptureAdmissionController {
-    val cancelledSessionIds = mutableListOf<Long>()
-    override val captureActivity = MutableStateFlow(false)
-
-    override suspend fun startListening(
-        mode: VoiceCaptureMode,
-        onSessionAdmitted: (Long) -> Unit,
-    ): VoiceInputStartResult {
-        val result = delegate.startListening(mode)
-        if (result is VoiceInputStartResult.Started) onSessionAdmitted(result.captureSessionId)
-        return result
-    }
-
-    override fun cancelListening(captureSessionId: Long) {
-        cancelledSessionIds += captureSessionId
-    }
 
     @Test
     fun `a refused back-and-forth reply keeps the mic closed instead of re-arming (#2372)`() = runTest(dispatcher) {
@@ -5268,5 +5248,25 @@ private class ChatAdmissionAwareVoiceInputController(
 
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         assertTrue(viewModel.voiceMode.value == null, "voice mode must end after a refused question")
+    }
+}
+
+private class ChatAdmissionAwareVoiceInputController(
+    private val delegate: VoiceInputController,
+) : VoiceInputController by delegate, VoiceCaptureAdmissionController {
+    val cancelledSessionIds = mutableListOf<Long>()
+    override val captureActivity = MutableStateFlow(false)
+
+    override suspend fun startListening(
+        mode: VoiceCaptureMode,
+        onSessionAdmitted: (Long) -> Unit,
+    ): VoiceInputStartResult {
+        val result = delegate.startListening(mode)
+        if (result is VoiceInputStartResult.Started) onSessionAdmitted(result.captureSessionId)
+        return result
+    }
+
+    override fun cancelListening(captureSessionId: Long) {
+        cancelledSessionIds += captureSessionId
     }
 }
