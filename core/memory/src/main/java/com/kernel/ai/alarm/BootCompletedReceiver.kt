@@ -53,6 +53,13 @@ open class BootCompletedReceiver : BroadcastReceiver() {
                         }
                     }
 
+                // Missed reminders are shown by the app's list reminder receiver, not here: no service starts at boot (#2209).
+                if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+                    context.sendBroadcast(
+                        Intent(ListNotificationScheduler.ACTION_MISSED_AT_BOOT).setPackage(context.packageName),
+                    )
+                }
+
                 val (hour, minute) = importantDateNotificationPreferences.getNotificationTime()
                 importantDateDao.getAllWithNotificationEnabled().forEach { date ->
                     scheduleBootReminder {
