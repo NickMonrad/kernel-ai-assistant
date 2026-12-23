@@ -311,4 +311,17 @@ class PlaceSlotReplyTest {
             assertFalse(runsOther(reply), "'$reply' stays the place (${router.route(reply)::class.simpleName})")
         }
     }
+
+    @Test
+    fun `round 5 - parts that had no failing test`() {
+        for (r in listOf("call nanna", "call granddad", "call 021-555-0199", "call (09) 555 0199",
+            "lights off please", "remember the gate code is 4417", "remember that song")) assertTrue(runsOther(r), r)
+        for (r in listOf("call Mary Jane at work", "call Mary Jane on speaker"))
+            assertTrue(runsOther(r, contacts = savedNames("Mary Jane")), r)
+        for (r in listOf("Phone Pa Road", "Call 42", "What Time Is It Cafe", "Is It Raining Cafe", "Make a List Cafe",
+            "tell mum I'm late")) assertFalse(runsOther(r), r)
+        var lookups = 0
+        assertFalse(runsOther("tell Nicola I'm late", contacts = SavedNameCheck { lookups++; true }))
+        assertEquals(0, lookups)
+    }
 }

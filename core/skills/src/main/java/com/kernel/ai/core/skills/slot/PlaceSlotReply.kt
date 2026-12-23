@@ -200,7 +200,7 @@ private val SEND_TO = Regex("""^send\s+(?:a\s+|an\s+)?(?:text|message|sms|email|
 private fun isNumberContact(contact: String): Boolean =
     NUMBER_CONTACT.matches(contact.trim()) && contact.count { it.isDigit() } >= 3
 
-private val NUMBER_CONTACT = Regex("""\+?[\d\s]+""")
+private val NUMBER_CONTACT = Regex("""[+(]?[\d\s().-]+""")
 
 /** True for a reply that starts with a call, text or email verb. Only such replies ask the contact list. */
 fun startsWithCallVerb(text: String): Boolean = startsWithContactVerb(text)
