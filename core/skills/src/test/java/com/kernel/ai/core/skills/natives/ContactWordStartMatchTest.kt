@@ -146,6 +146,11 @@ class ContactWordStartMatchTest {
         NameCase("my mum", listOf("Mum"), "Mum"),
         NameCase("mum", listOf("Mum"), "Mum"),
         NameCase("nic", listOf("Nicola Smith"), "Nicola Smith"),
+        // #3048 must-fix: the contact whose full name was said wins over one that has the word.
+        NameCase("my mum", listOf("My Mum", "Mum Taylor"), "My Mum"),
+        NameCase("my mum", listOf("Mum Taylor", "My Mum"), "My Mum"),
+        NameCase("the boss", listOf("The Boss", "Boss Burgers"), "The Boss"),
+        NameCase("the boss", listOf("Boss Burgers", "The Boss"), "The Boss"),
     )
 
     private class Fixture(
@@ -364,6 +369,30 @@ class ContactWordStartMatchTest {
         val f = fixture(listOf("Grant Jones", "Gran Smith"))
         val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "my gran")) }
         assertEquals("Calling Gran Smith", assertInstanceOf(SkillResult.Success::class.java, result).content)
+    }
+
+    /** #3048 must-fix: the full name that was said wins for a call, a text and an email. */
+    @TestFactory
+    fun `full name said wins over a contact with the word, for call text and email`(): List<DynamicTest> = listOf(
+        Triple("my mum", listOf("My Mum", "Mum Taylor"), "My Mum"),
+        Triple("my mum", listOf("Mum Taylor", "My Mum"), "My Mum"),
+        Triple("the boss", listOf("The Boss", "Boss Burgers"), "The Boss"),
+        Triple("the boss", listOf("Boss Burgers", "The Boss"), "The Boss"),
+    ).flatMap { (said, contacts, expected) ->
+        listOf("make_call", "send_sms", "send_email").map { skill ->
+            DynamicTest.dynamicTest("$skill \"$said\" in $contacts -> $expected") {
+                val f = fixture(contacts)
+                val params = mapOf("contact" to said, "message" to "hi", "subject" to "hi", "body" to "hi")
+                when (skill) {
+                    "make_call" -> {
+                        val result = runBlocking { f.handler.handle(skill, params) }
+                        assertEquals("Calling $expected", assertInstanceOf(SkillResult.Success::class.java, result).content)
+                    }
+                    "send_sms" -> assertEquals(expected, resolvePhone(f, said, contacts))
+                    else -> assertEquals(expected, resolveEmail(f, said, contacts))
+                }
+            }
+        }
     }
 
     @Test
