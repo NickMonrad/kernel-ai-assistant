@@ -6077,16 +6077,23 @@ class QuickIntentRouter(
         // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
         // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
         val original = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
-        // #2999: "half 5" in the time position of a reminder or alarm routes as "5:30". A fall-through keeps the user's words.
-        // A rewritten sentence is used only when it gives a reminder or alarm with its time. Otherwise the user's sentence routes
-        // as before, so no sentence gets worse.
+        val own = routeStripped(original)
+        // #2999: "half 5" in the time position of a reminder or alarm routes as "5:30". The user's own sentence routes first.
+        // The rewrite is used only when the own sentence is a fall-through, or a reminder or alarm still missing its time
+        // (same intent), and the rewrite gives that reminder or alarm with its time. Otherwise the own sentence routes as before.
         val input = ReminderHalfHour.asClock(original)
-        if (input == original) return routeStripped(input)
-        val rewritten = routeStripped(input)
-        val givesTimedReminder = rewritten is RouteResult.RegexMatch &&
-            rewritten.intent.intentName in setOf("add_reminder", "set_alarm") && "time" in rewritten.intent.params
-        return if (givesTimedReminder) rewritten else routeStripped(original)
+        if (input == original) return own
+        val rewritten = routeStripped(input) as? RouteResult.RegexMatch ?: return own
+        if (rewritten.intent.intentName !in REMINDER_INTENTS || "time" !in rewritten.intent.params) return own
+        return when (own) {
+            is RouteResult.NeedsSlot ->
+                if (own.intent.intentName == rewritten.intent.intentName) rewritten else own
+            is RouteResult.RegexMatch, is RouteResult.ClassifierMatch -> own
+            else -> rewritten
+        }
     }
+
+    private val REMINDER_INTENTS = setOf("add_reminder", "set_alarm")
 
     private fun routeStripped(input: String): RouteResult {
         // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
