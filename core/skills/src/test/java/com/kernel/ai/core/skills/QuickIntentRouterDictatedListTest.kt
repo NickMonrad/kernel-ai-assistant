@@ -226,7 +226,7 @@ class QuickIntentRouterDictatedListTest {
 
     /**
      * Best of three after one warm-up call, so a busy CI machine does not fail the test. The limit only has to catch a
-     * regex that backtracks out of control; it is not a speed target.
+     * regex that backtracks out of control; it is not a speed target. At 40,000 spaces a quadratic one is over the limit.
      */
     private fun assertRoutesInBoundedTime(input: String) {
         val label = "'${input.take(20)}...' (${input.length} characters)"
@@ -241,12 +241,12 @@ class QuickIntentRouterDictatedListTest {
 
     @Test
     fun `a long run of spaces after the colon routes in bounded time and falls through`() {
-        assertRoutesInBoundedTime("here is my list:" + " ".repeat(20_000))
+        assertRoutesInBoundedTime("here is my list:" + " ".repeat(40_000))
     }
 
     @Test
     fun `hostile whitespace shapes route in bounded time without adding`() {
-        val spaces = " ".repeat(20_000)
+        val spaces = " ".repeat(40_000)
         for (input in listOf("my$spaces" + "list is x?", "here is my$spaces" + "list x", "here is my list:$spaces" + "x?")) {
             assertRoutesInBoundedTime(input)
         }
