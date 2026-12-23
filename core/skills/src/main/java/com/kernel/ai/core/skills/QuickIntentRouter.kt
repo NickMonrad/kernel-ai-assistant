@@ -714,6 +714,9 @@ class QuickIntentRouter(
         .takeIf { it.isNotBlank() }
         ?.takeUnless { it.lowercase() in placeholderContacts }
 
+    /** #3031: who to call. An emergency number or service loses the words said after it ("111. He's choking"). */
+    private fun callContact(raw: String): String? = EmergencyCall.target(raw) ?: normalizeOptionalContact(raw)
+
     private fun normalizeOptionalItem(raw: String): String? = raw.trim()
         .takeIf { it.isNotBlank() }
         ?.takeUnless { it.lowercase() in placeholderItems }
@@ -4391,7 +4394,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                normalizeOptionalContact(match.groupValues[1])?.let { mapOf("contact" to it) } ?: emptyMap()
+                callContact(match.groupValues[1])?.let { mapOf("contact" to it) } ?: emptyMap()
             },
             requiredSlots = slotContract("make_call"),
         ),
@@ -4403,7 +4406,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                normalizeOptionalContact(match.groupValues[1])?.let { mapOf("contact" to it) } ?: emptyMap()
+                callContact(match.groupValues[1])?.let { mapOf("contact" to it) } ?: emptyMap()
             },
             requiredSlots = slotContract("make_call"),
         ),
@@ -6084,8 +6087,35 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
-        return withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)
+        return emergencyCallFirst(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))
     }
+
+    /**
+     * #3031: a request to call an emergency number is never lost to the words around it. [routed] stands when it makes that call
+     * itself, or holds the words as text (a reminder, a list item, a message). A joined request keeps its other parts, unless one
+     * before the call would stop the turn there.
+     */
+    private fun emergencyCallFirst(input: String, routed: RouteResult): RouteResult {
+        val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent
+        val target = when {
+            routed is RouteResult.Clauses && routed.clauses.size > 1 -> {
+                val at = routed.clauses.indexOfFirst { EmergencyCall.commandAtStart(it.text) != null }
+                val stopped = at > 0 && routed.clauses.take(at).any { clause ->
+                    (clause.result as? RouteResult.RegexMatch)?.intent?.intentName.let { it == null || it in AppLaunchIntents.LEAVES_APP }
+                }
+                if (stopped) EmergencyCall.commandAtStart(routed.clauses[at].text) else null
+            }
+            routed is RouteResult.FallThrough && routed.frame == FallThroughFrame.Conditional -> null
+            // Words kept in a slot are dictated ("remind me tomorrow, call 111"), except in the contact of another call.
+            intent != null && intent.intentName != "make_call" && intent.params.values.any { value ->
+                CALL_WORD_RE.containsMatchIn(value)
+            } -> EmergencyCall.commandAtStart(input)
+            else -> EmergencyCall.commandIn(input, lost = intent != null)
+        } ?: return routed
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "make_call", params = mapOf("contact" to target), source = "regex"))
+    }
+
+    private val CALL_WORD_RE = Regex("""\b(?:call|ring|dial|phone)\b""", RegexOption.IGNORE_CASE)
 
     /**
      * #2831: a slot value the user spoke loses its trailing sentence punctuation ("mum." is "mum"). Only a value that appears

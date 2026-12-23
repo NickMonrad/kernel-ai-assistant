@@ -51,6 +51,7 @@ import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
@@ -67,6 +68,7 @@ import com.kernel.ai.core.skills.ImportantDateRecovery
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 import com.kernel.ai.core.skills.intent.CalendarHour
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -144,7 +146,7 @@ interface ClockAlertController {
  *   play_plex               — Plex deep link (params: title)
  *   navigate_to             — Google Maps / geo: URI (params: destination)
  *   find_nearby             — geo: URI nearby search (params: query)
- *   make_call               — ACTION_DIAL with contact resolution (params: contact)
+ *   make_call               — ACTION_CALL with contact resolution; ACTION_DIAL for an emergency number (params: contact)
  *   add_to_list             — Insert item into list (params: item, list_name) — returns DirectReply
  *   bulk_add_to_list        — Insert multiple items at once (params: items (CSV or JSON array), list_name?) — returns DirectReply
  *   create_list             — Create a named list (params: list_name)
@@ -1632,7 +1634,15 @@ class NativeIntentHandler @Inject constructor(
     // ── Phone Call ────────────────────────────────────────────────────────────
 
     private suspend fun makeCall(params: Map<String, String>): SkillResult {
-        val contact = params["contact"] ?: return SkillResult.Failure("make_call", "No contact specified")
+        val said = params["contact"] ?: return SkillResult.Failure("make_call", "No contact specified")
+        // #3031: before any permission or contact lookup. Only a contact with the exact name of a service comes first.
+        val service = EmergencyCall.serviceIn(said)
+        val savedService = service?.let { contactNamedLikeService(it) }
+        if (savedService == null) {
+            val number = EmergencyCall.numberIn(said, ::isEmergencyNumber) ?: service?.let { localEmergencyNumber() }
+            if (number != null) return openEmergencyDialler(number)
+        }
+        val contact = savedService ?: said
         if (isVoicemailTarget(contact)) {
             return openVoicemail(contact)
         }
@@ -1663,6 +1673,8 @@ class NativeIntentHandler @Inject constructor(
                     technicalDetail = "Self-reference without own number: $contact",
                 )
             }
+        // #3031: a contact can be saved with an emergency number.
+        EmergencyCall.numberIn(phoneNumber, ::isEmergencyNumber)?.let { return openEmergencyDialler(it) }
         return try {
             // Use ACTION_CALL to auto-dial (hands-free use case — e.g. driving).
             val canCall = context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
@@ -1682,6 +1694,63 @@ class NativeIntentHandler @Inject constructor(
             SkillResult.Success("Calling ${match?.displayName?.takeIf { it.isNotBlank() } ?: contact}")
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure("make_call", "No phone app available")
+        }
+    }
+
+    /**
+     * #3031: opens the dialler with [number] filled in. Android does not let an app call an emergency number, so the reply says
+     * what the user has to do and never that a call is on its way. [SkillResult.DirectReply] keeps the model from rewording it.
+     */
+    private fun openEmergencyDialler(number: String): SkillResult = try {
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+        SkillResult.DirectReply(
+            if (LockedActionGate.isLockedNow()) {
+                "Unlock your phone and press call to ring $number, or tap Emergency on the lock screen."
+            } else {
+                "Press call to ring $number."
+            },
+        )
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Emergency dialler did not open: ${e.javaClass.simpleName}")
+        SkillResult.Failure(
+            skillName = "make_call",
+            error = "I couldn't open the phone app. Ring $number yourself.",
+            technicalDetail = "No dialler: ${e.javaClass.simpleName}",
+        )
+    }
+
+    /** True for the fixed numbers, and for any other that Android knows for this SIM, network or country. Needs no permission. */
+    private fun isEmergencyNumber(number: String): Boolean = number in EmergencyCall.NUMBERS ||
+        runCatching { context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number) }.getOrDefault(false)
+
+    /** The emergency number of the country the phone is in now, else of its SIM, else 111. */
+    private fun localEmergencyNumber(): String {
+        val country = runCatching {
+            val telephony = context.getSystemService(TelephonyManager::class.java)
+            telephony.networkCountryIso.ifBlank { telephony.simCountryIso }
+        }.getOrNull().orEmpty()
+        return EmergencyCall.localNumber(country)
+    }
+
+    /**
+     * The name of a saved contact or nickname called exactly [service] ("the police" or "police"), when it has one number to call.
+     * Never on a locked phone: the lock gate lets an emergency request through, and only the dialler may follow from that.
+     */
+    private suspend fun contactNamedLikeService(service: String): String? {
+        if (LockedActionGate.isLockedNow()) return null
+        val names = listOf(service, service.replace(Regex("^(?:the|an|a)\\s+", RegexOption.IGNORE_CASE), "")).distinct()
+        val canRead = context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        return withContext(Dispatchers.IO) {
+            names.firstOrNull { name ->
+                val saved = resolvesWithoutContacts(name) || canRead && runCatching {
+                    queryContactDisplayNames("${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} = ? COLLATE NOCASE", arrayOf(name)).isNotEmpty()
+                }.getOrDefault(false)
+                saved && resolveContactNumber(name) != null
+            }
         }
     }
 
