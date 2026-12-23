@@ -284,6 +284,22 @@ class RagRepositoryTest {
     }
 
     @Test
+    fun `getRelevantContext — a higher-scoring culture entry does not push a long user fact out of the 4K budget`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(id = "kiwi-1", content = "", source = "kiwi", score = 0.99f,
+                term = "Kererū", definition = "A native New Zealand wood pigeon."),
+            MemorySearchResult(id = "core-1", content = "U".repeat(300), source = "core", score = 0.90f),
+        )
+
+        // 204 tokens is the 4K-window episodic budget. The long user fact costs ~101 tokens and fits once its heading is charged.
+        val result = ragRepository.getRelevantContext("what is my bird called", conversationId = "c", maxTokens = 204)
+
+        assertTrue(result.contains("U".repeat(300)), "Long user fact must stay in the budget")
+        assertFalse(result.contains("[NZ Cultural Context"), "The culture section no longer fits once the user fact is charged first")
+    }
+
+    @Test
     fun `getRelevantContext — core memories appear before episodic memories in output`() = runTest {
         val sharedVector = floatArrayOf(0.5f, 0.5f, 0.0f)
 
@@ -377,9 +393,9 @@ class RagRepositoryTest {
                 MessageEntity(id = "msg-c", conversationId = "conv-1", role = "assistant", content = "Long SECRETBODY " + "x".repeat(400),
                     thinkingText = null, timestamp = 2L),
             )
-            // Budget: core and distilled lines take ~130 tokens of 200 first; the message budget left (~40) fits the
+            // Budget: core and distilled lines take ~130 tokens of 236 first (was 200 before the cultural heading, #3052); the message budget left (~40) fits the
             // short line (~13) and not the long one (~105).
-            ragRepository.getRelevantContext("shed", conversationId = "conv-1", maxTokens = 236) // +36: cultural heading (#3052)
+            ragRepository.getRelevantContext("shed", conversationId = "conv-1", maxTokens = 236)
 
             val logged = mutableListOf<String>()
             verify { Log.d("RagRepository", capture(logged)) }

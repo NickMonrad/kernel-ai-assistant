@@ -215,7 +215,11 @@ class RagRepository @Inject constructor(
             val coreOverhead = (CORE_HEADER.length + CORE_FOOTER.length + charsPerToken - 1) / charsPerToken
             val culturalOverhead = (CULTURAL_HEADER.length + CULTURAL_FOOTER.length + charsPerToken - 1) / charsPerToken
             var coreBudget = tokenBudgetRemaining
-            for (result in coreResults.take(maxLongTermMemoryLines)) {
+            // Selection stays by score. Budgeting and output then put user facts before culture entries, so a
+            // culture entry with a higher score cannot push a user fact out of the budget (#3052 review).
+            val selectedCore = coreResults.take(maxLongTermMemoryLines)
+            val budgetOrder = selectedCore.filter { it.source != "kiwi" } + selectedCore.filter { it.source == "kiwi" }
+            for (result in budgetOrder) {
                 val isCultural = result.source == "kiwi"
                 val line = if (result.term.isNotEmpty() && result.definition.isNotEmpty()) {
                     Log.d(TAG, "NZ truth injected: [${result.term}] vibe=${result.source} dist=~${String.format("%.3f", 1f - result.score)}")
