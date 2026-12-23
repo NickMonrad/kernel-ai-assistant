@@ -379,7 +379,8 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
     TONIGHT_AT_TWELVE_RE.find(cleaned)?.takeIf { hours == 12 }?.let { m ->
         // "tonight at 12:30" is 00:30 tomorrow: the minutes are kept.
         val minutes = (m.groupValues[1].ifEmpty { m.groupValues[2] }).ifEmpty { "00" }
-        return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes", "day" to "tomorrow")
+        // Round 2: no day. The handler picks today if the time is still ahead, otherwise tomorrow.
+        return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes")
     }
     if (dayPart == "morning") return alarmClockParams(raw, now)
     val evening = hasEveningCue(cleaned) || dayPart != null

@@ -106,6 +106,9 @@ class RelativeTimeVoiceAnswerTest {
         assertAnswer("in two hours", "23:30", "T=01:30 D=tomorrow")
     }
 
+    private fun dayShown(answer: String): String =
+        if (answer.contains("tonight", ignoreCase = true)) "(handler)" else "today"
+
     /** An alarm answer through the real slot filler: the time the alarm would be set to, and its day ("today" by default). */
     private fun alarmOutcome(answer: String, clock: String): String {
         val (hour, minute) = clock.split(":").map { it.toInt() }
@@ -113,7 +116,8 @@ class RelativeTimeVoiceAnswerTest {
         val manager = SlotFillerManager(IntentContractRegistry())
         manager.startSlotFill("alarm", PendingSlotRequest("set_alarm", emptyMap(), SlotSpec("time", "What time?")))
         return when (val result = manager.onUserReply("alarm", answer, now = now)) {
-            is SlotFillResult.Completed -> "T=${result.params["time"]} D=${result.params["day"] ?: "today"}"
+            // Round 2: an am time tonight stores no day; the handler decides (today if still ahead, else tomorrow).
+            is SlotFillResult.Completed -> "T=${result.params["time"]} D=${result.params["day"] ?: dayShown(answer)}"
             is SlotFillResult.NeedsMore -> "ASK(${result.request.missingSlot.name})"
             is SlotFillResult.InvalidSlot -> "INVALID"
             else -> result::class.simpleName ?: "OTHER"
@@ -152,7 +156,7 @@ class RelativeTimeVoiceAnswerTest {
         val cancelled = setOf("cancel the 8pm one", "cancel 20", "stop, 8pm", "never mind, 8pm")
         val report = mutableListOf("answer\tclock\ttyped\tvoice")
         val failures = mutableListOf<String>()
-        for (clock in listOf("14:00", "23:30")) for (answer in answers) {
+        for (clock in listOf("14:00", "23:30", "00:30")) for (answer in answers) {
             val typed = alarmOutcome(answer, clock)
             val voice = alarmOutcome(VoiceCommandNormalizer.normalize(answer), clock)
             report += listOf(answer, clock, typed, voice).joinToString("\t")
@@ -225,8 +229,8 @@ class RelativeTimeVoiceAnswerTest {
         val perClock = listOf(
             Triple("20 tonight", "14:00", "T=20:00 D=today"),
             Triple("20 tonight", "23:30", "T=20:00 D=today"),
-            Triple("tonight at 12", "14:00", "T=00:00 D=tomorrow"),
-            Triple("tonight at 12", "23:30", "T=00:00 D=tomorrow"),
+            Triple("tonight at 12", "14:00", "T=00:00 D=(handler)"),
+            Triple("tonight at 12", "23:30", "T=00:00 D=(handler)"),
         )
         for ((answer, clock, want) in perClock) {
             val typed = alarmOutcome(answer, clock)
