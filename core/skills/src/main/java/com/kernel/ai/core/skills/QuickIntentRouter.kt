@@ -6088,7 +6088,15 @@ class QuickIntentRouter(
         return when (own) {
             is RouteResult.NeedsSlot ->
                 if (own.intent.intentName == rewritten.intent.intentName) rewritten else own
-            is RouteResult.RegexMatch, is RouteResult.ClassifierMatch -> own
+            // The own sentence already has a time. A leading rewrite with the same intent and the same time keeps the user's
+            // words ("remind me at half 5 go to the gym": the own route drops "go to"). A trailing rewrite never replaces it.
+            is RouteResult.RegexMatch -> {
+                val leadingOnly = ReminderHalfHour.asClock(original, trailing = false) != original
+                val sameTimedReminder = own.intent.intentName == rewritten.intent.intentName &&
+                    own.intent.params["time"] == rewritten.intent.params["time"]
+                if (leadingOnly && sameTimedReminder) rewritten else own
+            }
+            is RouteResult.ClassifierMatch -> own
             else -> rewritten
         }
     }

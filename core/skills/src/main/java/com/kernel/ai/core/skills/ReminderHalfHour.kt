@@ -61,19 +61,19 @@ internal object ReminderHalfHour {
      * [input] with the one time-position "half N" rewritten as "N:30"; [input] unchanged when it is not a reminder or alarm
      * sentence, or has no "half N" right after the lead.
      */
-    fun asClock(input: String): String {
+    fun asClock(input: String, trailing: Boolean = true): String {
         val trimmed = input.trim()
         // The router's lead stripping ("please", "can you", "hey", the app name) comes off first; the lead words are put back.
         val body = RouterLeads.strip(trimmed).text
         if (body.isEmpty() || !trimmed.endsWith(body)) return input
         if (!LEAD_RE.containsMatchIn(body)) return input
         val prefix = trimmed.substring(0, trimmed.length - body.length)
-        val rewritten = rewriteTimePosition(body) ?: return input
+        val rewritten = rewriteTimePosition(body, trailing) ?: return input
         return prefix + rewritten
     }
 
     /** [body] with its time-position "half N" rewritten, or null when there is none. */
-    private fun rewriteTimePosition(body: String): String? {
+    private fun rewriteTimePosition(body: String, trailing: Boolean): String? {
         AFTER_LEAD_PREFIX.find(body)?.let { m ->
             val hour = hourOf(m.groupValues[2]) ?: return null
             return "${m.groupValues[1]}$hour:30" + body.substring(m.range.last + 1)
@@ -86,6 +86,7 @@ internal object ReminderHalfHour {
             val hour = hourOf(m.groupValues[2]) ?: return null
             return "${m.groupValues[1]}$hour:30 ${m.groupValues[3]}" + body.substring(m.range.last + 1)
         }
+        if (!trailing) return null
         TRAILING_TIME.find(body)?.let { m ->
             val hour = hourOf(m.groupValues[3]) ?: return null
             return "${m.groupValues[1]}${m.groupValues[2]} $hour:30${m.groupValues[4]}"

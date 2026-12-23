@@ -71,6 +71,13 @@ class HalfTimePositionTest {
     }
 
     @Test
+    fun `a leading half 5 keeps the words the own route drops (go to the gym)`() {
+        val params = timedParams("remind me at half 5 go to the gym")
+        assertEquals("17:30", params?.get("time"))
+        assertEquals("go to the gym", params?.get("item"))
+    }
+
+    @Test
     fun `set reminder for half 5 reads 17 30`() {
         assertEquals("17:30", timedParams("set reminder for half 5 to call mum")?.get("time"))
     }
