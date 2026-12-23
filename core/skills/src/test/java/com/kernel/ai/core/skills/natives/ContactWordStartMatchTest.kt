@@ -227,6 +227,8 @@ class ContactWordStartMatchTest {
                 .filter { (i, name) ->
                     // A confirmed contact is re-read by its id (#2980); the fake's contact id is row index + 1.
                     if (selection?.contains("${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?") == true) (i + 1).toString() == args?.firstOrNull()
+                    // #3016: a stored ID is confirmed by reading the contact with that _id from Contacts.
+                    else if (selection == "${ContactsContract.Contacts._ID} = ?") (i + 1).toString() == args?.firstOrNull()
                     else likeMatches(selection, args, name)
                 }
             when (projection?.size) {
@@ -1248,9 +1250,8 @@ class ContactWordStartMatchTest {
     /** #3013 M2 for email: the same question, never a draft before the yes. */
     @Test
     fun `an accent-only nickname email asks about a different person found by name (M2)`() {
-        // #3016: the nickname's own contact (Ann Ray, fixture id 1) must exist, or its stored ID is not used.
-        val f = fixture(listOf("Ann Ray", "José Ruiz"))
-        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "1", phoneNumber = "0299000009"))
+        val f = fixture(listOf("José Ruiz"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
         val match = resolveEmailMatch(f, "José")
         assertEquals("José Ruiz", match?.displayName)
         assertEquals(close, match?.strength)

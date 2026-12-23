@@ -509,10 +509,14 @@ class NativeIntentHandler @Inject constructor(
                 error = "I can't find an email address for \"$contact\" yet. Give me the address to send to.",
                 technicalDetail = "No email address resolved for: $contact",
             )
-            else -> emailMatch?.address ?: if (contactMatchExists(contact)) {
-                ""
-            } else {
-                return contactNotFound("send_email", contact, route = route)
+            else -> emailMatch?.address ?: when {
+                nicknameUnconfirmed(contact) -> return SkillResult.Failure(
+                    skillName = "send_email",
+                    error = "I can't confirm the contact saved as \"$contact\" right now, so I won't open an email. Say the name again.",
+                    technicalDetail = "Saved nickname contact ID not confirmed; no composer opened",
+                )
+                contactMatchExists(contact) -> ""
+                else -> return contactNotFound("send_email", contact, route = route)
             }
         }
 
@@ -662,8 +666,9 @@ class NativeIntentHandler @Inject constructor(
 
     /**
      * True when the contact that now holds [alias]'s stored ID still has the stored display name (#3016), compared with
-     * [ContactNameFolding] so accents and capitals don't matter. Email is the only path that reads a contact by its
-     * stored ID; a missing contact, a renamed one, or no READ_CONTACTS all give false.
+     * [ContactNameFolding] so accents and capitals don't matter. Read from Contacts by ID, so a contact whose number was
+     * removed still counts. Email is the only path that reads a contact by its stored ID. A missing contact, a renamed
+     * one, or no READ_CONTACTS all give false.
      */
     private fun aliasIdStillNamed(alias: ContactAliasEntity): Boolean {
         if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
@@ -672,11 +677,7 @@ class NativeIntentHandler @Inject constructor(
             return false
         }
         return try {
-            val wanted = ContactNameFolding.fold(alias.displayName)
-            queryContactPhoneCandidates(
-                selection = "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                selectionArgs = arrayOf(alias.contactId),
-            ).any { ContactNameFolding.fold(it.displayName) == wanted }
+            contactNameById(alias.contactId)?.let { ContactNameFolding.fold(it) == ContactNameFolding.fold(alias.displayName) } == true
         } catch (e: SecurityException) {
             Log.w(TAG, "READ_CONTACTS permission not granted — cannot check a saved nickname's contact", e)
             false
@@ -686,21 +687,78 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
+    /** The display name of the contact with [contactId] in Contacts, or null when there is no such contact (#3016). */
+    @SuppressLint("MissingPermission")
+    private fun contactNameById(contactId: String): String? =
+        context.contentResolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+            "${ContactsContract.Contacts._ID} = ?",
+            arrayOf(contactId),
+            null,
+        )?.use { cursor -> if (cursor.moveToNext()) cursor.getString(0) else null }
+
+    /** How many contacts have [name] as their name, folded, whether or not they have an email or a number (#3016). */
+    @SuppressLint("MissingPermission")
+    private fun contactsNamedCount(name: String): Int {
+        val wanted = ContactNameFolding.fold(name)
+        return context.contentResolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            var count = 0
+            while (cursor.moveToNext()) {
+                if (cursor.getString(0)?.let { ContactNameFolding.fold(it) } == wanted) count++
+            }
+            count
+        } ?: 0
+    }
+
     /**
-     * The email fallback when a saved nickname's stored ID no longer names its person (#3016). Exactly one contact whose
-     * name is the stored name (folded) is used without a question. A merely similar name is asked about (CLOSE). Several
-     * contacts with the stored name, or none, give null.
+     * The email fallback when a saved nickname's stored ID no longer names its person (#3016). Every contact with the
+     * stored name is counted first, with or without an email: two or more give null. One namesake is used without a
+     * question when its email is found. With no namesake, a similar name is asked about (CLOSE).
      */
     private fun aliasEmailNameFallback(alias: ContactAliasEntity): EmailMatch? {
-        val byName = searchContactEmailResult(alias.displayName, null) as? EmailSearch.Found ?: return null
-        val sameName = ContactNameFolding.fold(byName.match.displayName) == ContactNameFolding.fold(alias.displayName)
-        return byName.match.copy(
-            strength = if (sameName && byName.match.strength == ContactMatchStrength.EXACT) {
-                ContactMatchStrength.EXACT
-            } else {
-                ContactMatchStrength.CLOSE
-            },
-        )
+        val namesakes = try {
+            contactsNamedCount(alias.displayName)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "READ_CONTACTS not granted — cannot count contacts with a saved nickname's name", e)
+            return null
+        }
+        if (namesakes > 1) return null
+        val byName = (searchContactEmailResult(alias.displayName, null) as? EmailSearch.Found)?.match ?: return null
+        val sameName = ContactNameFolding.fold(byName.displayName) == ContactNameFolding.fold(alias.displayName)
+        return when {
+            namesakes == 1 && sameName -> byName.copy(strength = ContactMatchStrength.EXACT)
+            namesakes == 0 -> byName.copy(strength = ContactMatchStrength.CLOSE)
+            else -> null
+        }
+    }
+
+    /**
+     * A saved nickname whose stored ID is not confirmed (#3016). The spoken name is searched first, as it is for any name:
+     * one different person is asked about, several give nothing. Only when no contact has the spoken name does the
+     * stored name decide.
+     */
+    private fun staleNicknameEmail(name: String, nickname: ContactAliasEntity): EmailMatch? =
+        when (val bySpoken = searchContactEmailResult(name, null)) {
+            is EmailSearch.Found -> bySpoken.match.copy(strength = ContactMatchStrength.CLOSE)
+            EmailSearch.Several -> null
+            EmailSearch.None -> aliasEmailNameFallback(nickname)
+        }
+
+    /** True when [contact] is a saved nickname whose stored contact ID is not confirmed now (#3016). */
+    private suspend fun nicknameUnconfirmed(contact: String): Boolean {
+        val alias = when (val lookup = contactAliasRepository.lookup(contact)) {
+            is AliasLookup.Exact -> lookup.entity
+            is AliasLookup.Folded -> lookup.entity
+            else -> return false
+        }
+        return withContext(Dispatchers.IO) { !aliasIdStillNamed(alias) }
     }
 
     // ── SMS ───────────────────────────────────────────────────────────────────
@@ -2606,7 +2664,7 @@ class NativeIntentHandler @Inject constructor(
                 if (aliasIdStillNamed(lookup.entity)) {
                     aliasEmail(lookup.entity) ?: searchContactEmail(name, lookup.entity)
                 } else {
-                    aliasEmailNameFallback(lookup.entity)
+                    staleNicknameEmail(name, lookup.entity)
                 }
             is AliasLookup.Folded -> resolveAccentOnlyEmail(name, lookup.entity)
             is AliasLookup.Ambiguous ->
@@ -2620,7 +2678,7 @@ class NativeIntentHandler @Inject constructor(
         return when (exactContactCheck(name)) {
             ExactContactCheck.FOUND, ExactContactCheck.UNKNOWN -> spokenExactEmail(name)
             ExactContactCheck.NOT_FOUND -> when {
-                !stillNamed -> aliasEmailNameFallback(nickname)
+                !stillNamed -> staleNicknameEmail(name, nickname)
                 else -> when (val byName = searchContactEmailResult(name, null)) {
                     is EmailSearch.Found ->
                         if (byName.match.contactId != nickname.contactId) {
