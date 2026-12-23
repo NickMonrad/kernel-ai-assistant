@@ -220,6 +220,20 @@ class RagSameChatRetrievalTest {
     }
 
     @Test
+    fun `a forgotten reply alone does not hide the message before it (#3050)`() = runTest {
+        coEvery { embeddingDao.getByRowIds(any()) } answers {
+            val rowIds = firstArg<List<Long>>().toSet()
+            entities.filter { it.rowId in rowIds }
+        }
+        seed("a-user", "chat-a", "My daughter Mia plays netball on Saturdays.", angle = 0.1)
+        seed("a-reply", "chat-a", "Mia and your dog Biscuit will both need a big lunch then.", angle = 0.2, role = "assistant", forgetState = "forgotten")
+
+        val found = rag.searchMessages("netball").map { it.content }
+
+        assertEquals(listOf("My daughter Mia plays netball on Saturdays."), found)
+    }
+
+    @Test
     fun `a search over all chats leaves out the reply to a forgotten message (#2939)`() = runTest {
         coEvery { embeddingDao.getByRowIds(any()) } answers {
             val rowIds = firstArg<List<Long>>().toSet()

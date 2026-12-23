@@ -342,6 +342,9 @@ class ChatViewModel @Inject constructor(
 ) : ViewModel() {
     /** The repository's forget-mark version when this screen last copied the marks (#2939). */
     private var seenForgetMarkVersion: Long = conversationRepository.forgetMarkVersion()
+
+    /** How many forgets had run when the current turn began (#3050): a reply saved after another one is marked too. */
+    @Volatile private var forgetCountAtTurnStart: Long = conversationRepository.forgetCount()
     private enum class SubmitMode { Text, Voice }
 
     init {
@@ -801,6 +804,9 @@ class ChatViewModel @Inject constructor(
 
     // Safe debug model-test output stays in memory and is never flushed to the current chat.
     private var activeStreamingPersistenceDisabled = false
+
+    /** The app ran the memory search for the current turn, so its answer is not indexed (#3050). */
+    private var activeReplyIsMemorySearchAnswer = false
     // A safe probe must not distil the active personal conversation when its screen closes.
     private var suppressCloseDistillationForSafeProbe = false
     private var activeStreamingMsgId: String? = null
@@ -2700,6 +2706,16 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * #3050: a reply that was being written while a forget ran is marked as forgotten when it is saved, so it is not
+     * indexed, replayed or searched. The history is rebuilt without it before the next turn.
+     */
+    private suspend fun markReplyIfForgotDuringTurn(savedId: String, forgetCountAtStart: Long = forgetCountAtTurnStart) {
+        if (!conversationRepository.markIfForgotSince(savedId, forgetCountAtStart)) return
+        syncForgetStateInChat()
+        requestHistoryReplay("forgotten")
+    }
+
     /** #2939: copies the stored forget state onto the chat's messages. No history rebuild; see [recordForgetTurn]. */
     private suspend fun syncForgetStateInChat() {
         val convId = conversationId ?: return
@@ -3763,7 +3779,14 @@ class ChatViewModel @Inject constructor(
             forgetMemoryPending?.requestMessageId = userMsgId
             // Marks made by another chat screen reach this chat's messages before its history is built (#2939).
             // Only while a forget is in flight: an ordinary send must not read the chat's messages again.
-            if (forgetMarksChangedSinceSync()) syncForgetStateInChat()
+            if (forgetMarksChangedSinceSync()) {
+                val before = _messages.value.associate { it.id to it.forgetState }
+                syncForgetStateInChat()
+                // The native conversation still holds a message that was forgotten from another screen (#3050).
+                if (_messages.value.any { it.forgetState != null && before[it.id] == null }) requestHistoryReplay("forgotten")
+            }
+            forgetCountAtTurnStart = conversationRepository.forgetCount()
+            activeReplyIsMemorySearchAnswer = false
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,
@@ -4166,6 +4189,7 @@ class ChatViewModel @Inject constructor(
                         text,
                         runCatching { userProfileRepository.getName() }.getOrNull(),
                     )
+            activeReplyIsMemorySearchAnswer = isPersonalMemoryRecall
             if (isPersonalMemoryRecall) {
                 pendingConfirmationIntent = null
                 forgetMemoryPending?.clear()
@@ -5647,7 +5671,8 @@ class ChatViewModel @Inject constructor(
                                         }
                                     }
                                     if (!safeRunIntentTest) {
-                                        conversationRepository.addMessage(convId, "assistant", fallback, thinking, messageId = assistantMsgId)
+                                        val savedId = conversationRepository.addMessage(convId, "assistant", fallback, thinking, messageId = assistantMsgId)
+                                        markReplyIfForgotDuringTurn(savedId)
                                     }
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
@@ -5840,6 +5865,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                 }
                                 if (savedId != null) {
+                                    markReplyIfForgotDuringTurn(savedId)
                                     // E2E marker: message persisted with tool call
                                     Log.d(
                                         "KernelAI",
@@ -5853,7 +5879,10 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // Only index knowledge results (e.g. Wikipedia) — not device
                                 // actions, weather, or system info which are ephemeral (#614).
-                                if (savedId != null && !resultClaimReplaced && shouldIndexToolCallResult(toolCall.skillName)) {
+                                // An answer that used a memory search repeats what it found, whatever tool ran last (#3050).
+                                val isIndexable = shouldIndexToolCallResult(toolCall.skillName) &&
+                                    !activeReplyIsMemorySearchAnswer && !kernelAIToolSet.searchedMemoryInTurn()
+                                if (savedId != null && !resultClaimReplaced && isIndexable) {
                                     indexForRag(savedId, convId, resultContent)
                                 } else {
                                     // Device actions and safe probes are ephemeral/non-indexable.
@@ -5996,6 +6025,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     conversationRepository.addMessage(convId, "assistant", displayContent, thinking, messageId = assistantMsgId)
                                 }
+                                if (savedAssistantMsgId != null) markReplyIfForgotDuringTurn(savedAssistantMsgId)
                                 // Don't index hallucination error messages — they're noise (#614).
                                 // Don't index LLM wrappers around device actions — stale device state
                                 // ("The light's on!") poisons future RAG retrievals (#614).
@@ -6011,7 +6041,9 @@ class ChatViewModel @Inject constructor(
                                     if (savedUserMsgId.isNotBlank()) {
                                         indexForRag(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
-                                    indexForRag(savedAssistantMsgId, convId, displayContent)
+                                    // The app ran the memory search itself: the answer repeats what is stored, so indexing it
+                                    // would keep a copy that outlives a forget (#3050).
+                                    if (!activeReplyIsMemorySearchAnswer) indexForRag(savedAssistantMsgId, convId, displayContent)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6282,9 +6314,12 @@ class ChatViewModel @Inject constructor(
 
         // Persist partial content to Room if we have anything streamed.
         if (partialContent.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
+            val forgetCount = forgetCountAtTurnStart
+            val shouldIndex = !activeReplyIsMemorySearchAnswer && !kernelAIToolSet.searchedMemoryInTurn()
             viewModelScope.launch {
                 val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking, messageId = partialId)
-                indexForRag(savedId, convId, partialContent)
+                markReplyIfForgotDuringTurn(savedId, forgetCount)
+                if (shouldIndex) indexForRag(savedId, convId, partialContent)
             }
         }
 
@@ -6681,7 +6716,8 @@ class ChatViewModel @Inject constructor(
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             runBlocking {
-                conversationRepository.addMessage(convId, "assistant", content, thinking)
+                val savedId = conversationRepository.addMessage(convId, "assistant", content, thinking)
+                conversationRepository.markIfForgotSince(savedId, forgetCountAtTurnStart)
             }
         }
         // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the
