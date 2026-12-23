@@ -35,6 +35,17 @@ internal object JsSkillAllowlist {
         return "skills/$name/index.html"
     }
 
+    /**
+     * The Content-Security-Policy header for a bundled page (#3062). It covers what `shouldInterceptRequest` cannot see:
+     * redirect targets and WebSockets. The pages use only an inline script, so nothing else is allowed. Null for an
+     * unknown skill.
+     */
+    fun contentSecurityPolicy(skillName: String): String? {
+        val hosts = hostsBySkill[skillName] ?: return null
+        val connect = hosts.sorted().joinToString(" ") { "https://$it" }
+        return "default-src 'none'; script-src 'unsafe-inline'; connect-src $connect; base-uri 'none'; form-action 'none'"
+    }
+
     /** True when [skillName] may load [url] from the network. */
     fun isRequestAllowed(skillName: String, url: String): Boolean {
         val hosts = hostsBySkill[skillName] ?: return false

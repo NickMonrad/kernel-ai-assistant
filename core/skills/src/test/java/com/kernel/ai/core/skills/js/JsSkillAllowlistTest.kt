@@ -96,6 +96,38 @@ class JsSkillAllowlistTest {
         assertNull(JsSkillAllowlist.pageAssetPath(wikipedia))
     }
 
+    @Test
+    fun `the policy for each skill names exactly its own hosts and blocks everything else`() {
+        assertEquals(
+            "default-src 'none'; script-src 'unsafe-inline'; connect-src https://en.wikipedia.org; " +
+                "base-uri 'none'; form-action 'none'",
+            JsSkillAllowlist.contentSecurityPolicy("query-wikipedia"),
+        )
+        assertEquals(
+            "default-src 'none'; script-src 'unsafe-inline'; " +
+                "connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com; " +
+                "base-uri 'none'; form-action 'none'",
+            JsSkillAllowlist.contentSecurityPolicy("get-weather-city"),
+        )
+    }
+
+    @Test
+    fun `the policy has no wildcard, no eval and no other sources`() {
+        for (skill in JsSkillAllowlist.skillNames) {
+            val csp = JsSkillAllowlist.contentSecurityPolicy(skill)!!
+            assertFalse(csp.contains("*"), skill)
+            assertFalse(csp.contains("unsafe-eval"), skill)
+            assertFalse(csp.contains("http://"), skill)
+        }
+    }
+
+    @Test
+    fun `an unknown skill has no policy`() {
+        assertNull(JsSkillAllowlist.contentSecurityPolicy("no-such-skill"))
+        assertNull(JsSkillAllowlist.contentSecurityPolicy("../query-wikipedia"))
+        assertNull(JsSkillAllowlist.contentSecurityPolicy(""))
+    }
+
     private fun pageUrl(origin: String, name: String) =
         JsSkillAllowlist.pageAssetPath("$origin/assets/skills/$name/index.html")
 }

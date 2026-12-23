@@ -58,7 +58,7 @@ class RunJsSkill @Inject constructor(
             ?: return SkillResult.Failure(name, "Missing required parameter: skill_name.")
         // The name goes into the page address, so only bundled skills run (#3062). Checked before any WebView exists.
         if (!JsSkillAllowlist.isBundledSkill(skillName)) {
-            Log.w(TAG, "RunJsSkill: refused unknown skill=$skillName")
+            Log.w(TAG, "RunJsSkill: refused a skill name that is not bundled")
             return SkillResult.Failure(name, "Unknown JS skill '$skillName'. Only bundled JS skills can run.")
         }
         val args = call.arguments - "skill_name"

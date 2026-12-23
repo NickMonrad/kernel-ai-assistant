@@ -40,8 +40,9 @@ private const val BRIDGE_NAME = "Android"
  * dispatcher so the message loop can process WebView callbacks without blocking.
  *
  * Security (#3062): the page is served from `https://appassets.androidplatform.net`, so it has a real https origin
- * and the browser's CORS rules apply. Each skill may reach only its own host list ([JsSkillAllowlist]); every other
- * request gets an empty 403, and navigation away from the page is blocked. File and universal access stay off.
+ * and the browser's CORS rules apply. The page's Content-Security-Policy limits `connect-src` to the skill's own hosts,
+ * which also covers redirect targets and WebSockets. [JsSkillWebViewClient] answers the sub-requests it sees: an
+ * off-list request gets an empty 403. Navigation away from the page is blocked. File and universal access stay off.
  */
 @Singleton
 class JsSkillRunner @Inject constructor(
@@ -64,47 +65,18 @@ class JsSkillRunner @Inject constructor(
 
                 val argsJson = JSONObject(args as Map<*, *>).toString()
 
-                webView.webViewClient = object : WebViewClient() {
-                    private var callInjected = false
-
-                    override fun onPageFinished(view: WebView, url: String) {
-                        if (callInjected || call.isCompleted || url == "about:blank") return
-                        callInjected = true
-                        val js = """
-                            (async () => {
-                                try {
-                                    const result = await ai_edge_gallery_get_result($argsJson);
-                                    $BRIDGE_NAME.onResult(JSON.stringify({success:true,result:String(result)}));
-                                } catch(e) {
-                                    $BRIDGE_NAME.onResult(JSON.stringify({success:false,error:String(e)}));
-                                }
-                            })();
-                        """.trimIndent()
-                        view.evaluateJavascript(js, null)
-                    }
-
-                    // Serves the bundled page and answers off-list requests with an empty 403 (#3062). A 403 is reported
-                    // to onReceivedHttpError, not onReceivedError, so a blocked sub-request does not fail the lookup.
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                        answerRequest(context.assets, skillName, request.url.toString())
-
-                    // Navigation away from the page is never allowed (#3062).
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
-
-                    override fun onReceivedError(
-                        view: WebView,
-                        request: WebResourceRequest?,
-                        error: WebResourceError?,
-                    ) {
-                        call.fail(Exception("WebView load error: ${error?.description}"))
-                    }
-
-                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
-                        call.onRendererGone(
-                            didCrash = detail.didCrash(),
-                            rendererPriority = detail.rendererPriorityAtExit(),
-                            destroy = { view.destroy() },
-                        )
+                webView.webViewClient = JsSkillWebViewClient(context.assets, skillName, call) { view ->
+                    val js = """
+                        (async () => {
+                            try {
+                                const result = await ai_edge_gallery_get_result($argsJson);
+                                $BRIDGE_NAME.onResult(JSON.stringify({success:true,result:String(result)}));
+                            } catch(e) {
+                                $BRIDGE_NAME.onResult(JSON.stringify({success:false,error:String(e)}));
+                            }
+                        })();
+                    """.trimIndent()
+                    view.evaluateJavascript(js, null)
                 }
 
                 webView.loadUrl("https://${JsSkillAllowlist.ORIGIN_HOST}/assets/skills/$skillName/index.html")
@@ -140,12 +112,57 @@ class JsSkillRunner @Inject constructor(
  * the page loads over https from the app's own origin, so it needs none of them.
  */
 @SuppressLint("SetJavaScriptEnabled")
+@Suppress("DEPRECATION")
 internal fun applyHardenedSettings(settings: WebSettings) {
     settings.javaScriptEnabled = true
     settings.allowFileAccess = false
     settings.allowContentAccess = false
+    settings.allowFileAccessFromFileURLs = false
+    settings.allowUniversalAccessFromFileURLs = false
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.cacheMode = WebSettings.LOAD_NO_CACHE
+}
+
+/**
+ * The WebViewClient for one skill call (#3062). Answers every sub-request it sees with [answerRequest], blocks all
+ * navigation, and injects the skill call once the page has finished loading via [injectCall].
+ *
+ * A 403 from [answerRequest] is reported to onReceivedHttpError (not overridden here), so a blocked sub-request does
+ * not fail the lookup through onReceivedError.
+ */
+internal class JsSkillWebViewClient(
+    private val assets: AssetManager,
+    private val skillName: String,
+    private val call: JsSkillCall,
+    private val injectCall: (WebView) -> Unit,
+) : WebViewClient() {
+    private var callInjected = false
+
+    override fun onPageFinished(view: WebView, url: String) {
+        if (callInjected || call.isCompleted || url == "about:blank") return
+        callInjected = true
+        injectCall(view)
+    }
+
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        answerRequest(assets, skillName, request.url.toString())
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+    override fun onReceivedError(
+        view: WebView,
+        request: WebResourceRequest?,
+        error: WebResourceError?,
+    ) {
+        call.fail(Exception("WebView load error: ${error?.description}"))
+    }
+
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
+        call.onRendererGone(
+            didCrash = detail.didCrash(),
+            rendererPriority = detail.rendererPriorityAtExit(),
+            destroy = { view.destroy() },
+        )
 }
 
 /**
@@ -156,8 +173,13 @@ internal fun answerRequest(assets: AssetManager, skillName: String, url: String)
     val pagePath = JsSkillAllowlist.pageAssetPath(url)
     if (pagePath != null) {
         if (pagePath != "skills/$skillName/index.html") return blocked()
+        val csp = JsSkillAllowlist.contentSecurityPolicy(skillName) ?: return blocked()
         return try {
-            WebResourceResponse("text/html", "UTF-8", assets.open(pagePath))
+            WebResourceResponse(
+                "text/html", "UTF-8", 200, "OK",
+                mapOf("Content-Security-Policy" to csp),
+                assets.open(pagePath),
+            )
         } catch (e: IOException) {
             Log.e(TAG, "JsSkillRunner: bundled page missing: $pagePath", e)
             WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
