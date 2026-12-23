@@ -2,9 +2,12 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillResult
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -178,21 +181,68 @@ class ChatViewModelIndexExclusionTest : ChatViewModelTestFixture() {
         assertEquals(replyIds, leftOut)
     }
 
-    @Test
-    fun `a stopped turn leaves nothing out`() = runTest(dispatcher) {
+    private fun TestScope.askAndStop(text: String) {
         val stopped = CompletableDeferred<Unit>()
         every { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Token("The sea is"))
             stopped.await()
         }
         every { inferenceEngine.cancelGeneration() } answers { stopped.complete(Unit) }
-
-        val vm = ask("Tell me about the sea", fallThrough)
+        val vm = ask(text, fallThrough)
         vm.cancelGeneration()
         advanceUntilIdle()
+        assertEquals(1, userIds.size)
+    }
+
+    @Test
+    fun `a stopped turn leaves nothing out`() = runTest(dispatcher) {
+        askAndStop("Tell me about the sea")
+        assertEquals(emptyList<String>(), leftOut)
+    }
+
+    @Test
+    fun `a stopped forget request is left out`() = runTest(dispatcher) {
+        askAndStop("Please forget my test pet's name.")
+        assertEquals(userIds, leftOut)
+    }
+
+    @Test
+    fun `a save the router runs that fails keeps the user's words indexable`() = runTest(dispatcher) {
+        val failing = mockk<Skill>(relaxed = true) {
+            coEvery { execute(any()) } returns SkillResult.Failure("save_memory", "I couldn't save that.")
+        }
+        every { skillRegistry.get("save_memory") } returns failing
+        val vm = ask("Remember that my locker number is 14B")
+
+        assertTrue(vm.getConversationAsText().contains("I couldn't save that."), vm.getConversationAsText())
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        assertOnlyReplyLeftOut()
+    }
+
+    @Test
+    fun `a joined save that fails keeps the user's words indexable`() = runTest(dispatcher) {
+        val failing = mockk<Skill>(relaxed = true) {
+            coEvery { execute(any()) } returns SkillResult.Failure("save_memory", "I couldn't save that.")
+        }
+        every { skillRegistry.get("save_memory") } returns failing
+        fun clause(text: String, intent: String) = QuickIntentRouter.RouteResult.Clauses.Clause(
+            text,
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent(intent, emptyMap())),
+        )
+        val text = "remember that my locker number is 14B and what's the weather"
+        val joined = mockk<QuickIntentRouter>(relaxed = true) {
+            every { route(any()) } returns QuickIntentRouter.RouteResult.Clauses(
+                text,
+                listOf(clause("remember that my locker number is 14B", "save_memory"), clause("what's the weather", "get_weather")),
+                handOff = null,
+            )
+            every { pendingSlotFor(any(), any()) } returns null
+        }
+        ask(text, joined)
 
         assertEquals(1, userIds.size)
-        assertEquals(emptyList<String>(), leftOut)
+        assertEquals(2, replyIds.size)
+        assertEquals(replyIds.toSet(), leftOut.toSet())
     }
 
     @Test
