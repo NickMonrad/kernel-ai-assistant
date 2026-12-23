@@ -6306,6 +6306,16 @@ class NativeIntentHandlerTest {
         return cursor
     }
 
+    /** An accent-only spelling of a saved nickname, as the repository returns it: Folded, not Exact. */
+    private fun savedFoldedNickname(alias: String, displayName: String, contactId: String, phone: String) {
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.Folded(ContactAliasEntity(
+            alias = alias,
+            displayName = displayName,
+            contactId = contactId,
+            phoneNumber = phone,
+        ))
+    }
+
     /** The saved nickname the repository returns for [alias]: stored name, stored ID and cached number. */
     private fun savedNickname(alias: String, displayName: String, contactId: String, phone: String) {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.Exact(ContactAliasEntity(
@@ -6432,7 +6442,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `email for a nickname whose ID is gone asks about the one different person with the spoken name (#3016)`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
-        savedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
+        savedFoldedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
         stubDeviceContacts(
             DeviceContact("1", "Ann Ray", phone = null, email = "ann@example.com"),
             DeviceContact("2", "José Ruiz", phone = null, email = "jose@example.com"),
@@ -6448,7 +6458,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `email for a nickname whose ID is gone picks nobody when the spoken name is several people (#3016)`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
-        savedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
+        savedFoldedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
         stubDeviceContacts(
             DeviceContact("1", "Ann Ray", phone = null, email = "ann@example.com"),
             DeviceContact("2", "José Ruiz", phone = null, email = "jose1@example.com"),
@@ -6499,6 +6509,66 @@ class NativeIntentHandlerTest {
         val result = handleIntent("send_email", mapOf("contact" to "mum", "subject" to "Hi", "body" to "Hello"))
 
         assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `email for an exact nickname whose ID is gone uses the stored name, not a similar spoken name (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("31", "Mum's Plumber", phone = null, email = "plumber@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals("77", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email for an exact nickname whose ID is gone ignores several people matching the spoken word (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("21", "Mum Jane", phone = null, email = "jane@example.com"),
+            DeviceContact("22", "Mum Susan", phone = null, email = "susan@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email for a stale nickname whose stored-name lookup fails opens nothing and does not throw (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"))
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any()) } throws
+            IllegalStateException("boom")
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `send_email to a stale nickname says what helps and opens no composer (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        val result = handleIntent("send_email", mapOf("contact" to "mum", "subject" to "Hi", "body" to "Hello"))
+
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertTrue(failure.error.contains("full name"), failure.error)
+        assertFalse(failure.error.contains("Say the name again"), failure.error)
         verify(exactly = 0) { context.startActivity(any()) }
     }
 

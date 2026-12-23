@@ -512,7 +512,7 @@ class NativeIntentHandler @Inject constructor(
             else -> emailMatch?.address ?: when {
                 nicknameUnconfirmed(contact) -> return SkillResult.Failure(
                     skillName = "send_email",
-                    error = "I can't confirm the contact saved as \"$contact\" right now, so I won't open an email. Say the name again.",
+                    error = "I can't confirm who \"$contact\" is right now, so I won't open an email. Say their full name, or save \"$contact\" again.",
                     technicalDetail = "Saved nickname contact ID not confirmed; no composer opened",
                 )
                 contactMatchExists(contact) -> ""
@@ -725,8 +725,10 @@ class NativeIntentHandler @Inject constructor(
     private fun aliasEmailNameFallback(alias: ContactAliasEntity): EmailMatch? {
         val namesakes = try {
             contactsNamedCount(alias.displayName)
-        } catch (e: SecurityException) {
-            Log.w(TAG, "READ_CONTACTS not granted — cannot count contacts with a saved nickname's name", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Counting contacts with a saved nickname's name failed (${e::class.simpleName}); not drafting")
             return null
         }
         if (namesakes > 1) return null
@@ -2664,7 +2666,7 @@ class NativeIntentHandler @Inject constructor(
                 if (aliasIdStillNamed(lookup.entity)) {
                     aliasEmail(lookup.entity) ?: searchContactEmail(name, lookup.entity)
                 } else {
-                    staleNicknameEmail(name, lookup.entity)
+                    aliasEmailNameFallback(lookup.entity)
                 }
             is AliasLookup.Folded -> resolveAccentOnlyEmail(name, lookup.entity)
             is AliasLookup.Ambiguous ->
