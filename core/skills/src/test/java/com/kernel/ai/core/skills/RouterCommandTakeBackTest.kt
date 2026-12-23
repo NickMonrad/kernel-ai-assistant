@@ -445,6 +445,9 @@ class RouterCommandTakeBackTest {
         val help = listOf(
             "Call 111.", "Call 111, I've fallen.", "Send help.", "Emergency!", "111.", "111 now!", "Call an ambulance.", "I need an ambulance.",
             "Can you ring 111 please?", "Get me an ambulance.", "Make an emergency call.",
+            // #3064
+            "911.", "Call triple zero.", "Give the police a call.", "Call 111 and turn on the torch.", "Emergency and turn on the torch.",
+            "He's not breathing call 111 and turn on the torch.",
         )
         val turns = taken.flatMap { t -> help.flatMap { h -> listOf("$t. $h", "$t, ${h.replaceFirstChar(Char::lowercase)}") } } + help.flatMap {
             listOf(

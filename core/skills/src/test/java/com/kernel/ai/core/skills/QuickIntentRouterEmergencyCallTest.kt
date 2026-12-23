@@ -256,6 +256,10 @@ class QuickIntentRouterEmergencyCallTest {
             "Emergency!|emergency services", "It's an emergency|emergency services", "this is an emergency|emergency services", "Emergency call|emergency services",
             "Send help|emergency services", "Call for help|emergency services", "Help! Send help now|emergency services",
             "111|111", "111 now|111", "one one one|111", "triple one|111", "triple 1|111", "1:11|111",
+            // Every emergency number, as it is typed, said or written by the voice normaliser.
+            "911|911", "9 1 1|911", "9-1-1|911", "9:11|911", "nine one one please|911", "nine eleven|911", "911!|911",
+            "000|000", "000 now|000", "0 0 0|000", "triple zero|000", "triple 0|000", "triple oh|000", "zero zero zero|000",
+            "112|112", "one one two|112", "one twelve|112", "1:12|112", "999|999", "nine nine nine now|999", "triple nine|999",
             "If you can hear me, call 111|111", "if anyone can hear me call an ambulance|an ambulance",
         ],
     )
@@ -265,7 +269,8 @@ class QuickIntentRouterEmergencyCallTest {
     @ValueSource(
         strings = [
             "Emergency plumber", "What is an emergency", "111 times 5", "111 Queen Street", "If you can hear me, call Mum", "If you can hear me say yes",
-            "Send help desk an email", "Call for help desk hours", "Add 111", "911",
+            "Send help desk an email", "Call for help desk hours", "Add 111", "911 Porsche", "play 911", "Porsche 911 and turn on the torch",
+            "911 times 5", "9/11", "9-11", "9/11 now", "9:12", "12", "11", "one", "zero", "oh oh oh", "what is 000", "112 people",
         ],
     )
     fun `other words with an emergency or a number are not a call`(phrase: String) {
@@ -274,19 +279,30 @@ class QuickIntentRouterEmergencyCallTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["111", "one one one", "triple one", "emergency", "Emergency!", "pasta", "call Mum", "7pm", "yes", ""])
-    fun `an ordinary answer is not an emergency call`(answer: String) {
-        for (slot in listOf("contact", "item", "message", "time", "list_name")) assertFalse(router.isEmergencyCall(answer, answerTo = slot), slot)
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "I want you to call an ambulance|an ambulance", "I want you to call 000 now|000", "call an ambulance hes not breathing|an ambulance",
+            "call the police theres someone here and shes hurt|the police", "call the police im hurt|the police",
+            "call 9/11|911", "ring 1/11|111", "call 1/12|112", "call 9/11 now|911",
+        ],
+    )
+    fun `words without an apostrophe and numbers with a slash are read`(phrase: String, contact: String) = assertCalls(contact, phrase)
+
+    /** #3064: with a question open, a new command that is only this ends the question. */
+    @ParameterizedTest
+    @ValueSource(strings = ["911", "000", "112", "999", "111", "triple zero", "nine one one", "Emergency!", "It's an emergency"])
+    fun `only the number or a cry for help is an emergency as a new command`(text: String) = assertTrue(router.isEmergencyCall(text), text)
+
+    @Test
+    fun `give the police a buzz is a call with a question open`() {
+        for (slot in listOf("contact", "list_name", "time")) assertTrue(router.isEmergencyCall("give the police a buzz", answerTo = slot), slot)
     }
 
-    companion object {
-        private fun lines(name: String) = QuickIntentRouterEmergencyCallTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines()
-
-        @JvmStatic
-        fun ordinary() = lines("ordinary.txt")
-
-        @JvmStatic
-        fun calls() = lines("calls.txt")
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "911", "000", "nine eleven", "triple zero", "one one one", "triple one", "emergency", "Emergency!", "pasta", "call Mum", "7pm", "yes", ""])
+    fun `an ordinary answer is not an emergency call`(answer: String) {
+        for (slot in listOf("contact", "item", "message", "time", "list_name")) assertFalse(router.isEmergencyCall(answer, answerTo = slot), slot)
     }
 
     /** #3056: Quick Actions runs only this part, so it must be the emergency call and nothing else. */
@@ -295,6 +311,7 @@ class QuickIntentRouterEmergencyCallTest {
         value = [
             "turn on the lights and call 111,111", "turn on the torch and call 1:11,111", "call 111 and text mum,111",
             "stop the music and call an ambulance,an ambulance", "turn on the torch and ring triple 1,111",
+            "turn on the torch and call 000,000", "turn on the torch and call nine eleven,911", "call triple zero and text mum,000",
         ],
     )
     fun `a joined request names its emergency call`(phrase: String, contact: String) {
@@ -315,5 +332,117 @@ class QuickIntentRouterEmergencyCallTest {
     fun `a joined request with no emergency call names none`(phrase: String) {
         assertNull((router.route(phrase) as? RouteResult.Clauses)?.emergencyCall, phrase)
         assertFalse(router.isEmergencyCall(phrase), phrase)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "call 111 and call the police|111", "turn on the torch and call the police and call an ambulance|the police",
+            "he's hurt call 111 and I need the police and turn on the torch|111",
+        ],
+    )
+    fun `the first of two emergency calls is made`(phrase: String, contact: String) {
+        val routed = router.route(phrase)
+        val intent = ((routed as? RouteResult.Clauses)?.emergencyCall ?: routed as? RouteResult.RegexMatch)?.intent
+        assertEquals("make_call" to mapOf("contact" to contact), intent?.let { it.intentName to it.params }, "$phrase -> $routed")
+    }
+
+    /** #3064: nothing else of the sentence runs. */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "he's not breathing call 111 and turn on the torch|111", "he's not breathing call 1:11 and turn on the torch|111", "someone call 111 and turn on the torch|111",
+            "I need an ambulance and turn on the torch|an ambulance", "stop the music and get me an ambulance|an ambulance", "I need to call 111 and turn on the torch|111",
+            "text Mum and call 111|111", "text my sister and then call the police|the police", "what's the weather and call 111 he's choking|111",
+            "turn off the music and call 111 and what's the weather|111", "my dad is unconscious call 111 and turn on the torch|111",
+            "Call police then Mum|police", "what's the weather and also call 111 he's choking|111",
+            "if you can hear me call 111 and turn on the torch|111", "if you can hear me, call 000 and turn on the torch|000", "search for pizza and call 111|111",
+            "how do I do CPR and call 111|111", "message the boss and call 111|111", "turn on the torch and send help|emergency services",
+            "send help and turn on the torch|emergency services", "give the police a buzz|the police",
+            "he's not breathing call 911 and turn on the torch|911", "I need to call triple zero and turn on the torch|000",
+            "give the police a call|the police", "give the police a call and turn on the torch|the police", "turn on the torch and give the fire brigade a ring now|the fire brigade",
+            "turn on the torch and then give 111 a call please|111", "I need to give the police a call and turn on the torch|the police", "can you give triple 1 a buzz and tell Mum|111",
+            // A negation counts only directly before the call, and a lone "no" or "stop" after it takes nothing back.
+            "Don't touch him, call 111 and turn on the torch|111", "don't panic and he's hurt call 111 and turn on the torch|111",
+            "turn on the torch and call 111. No!|111", "he's hurt call 111. Stop! and turn on the torch|111",
+        ],
+    )
+    fun `a call in one part of a joined request is the whole request`(phrase: String, contact: String) = assertCalls(contact, phrase)
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            // Not now, or by someone else.
+            "don't call 111 and turn on the torch", "turn on the torch and don't call 111", "never call 111 and turn on the torch", "don't try to call 111 and turn on the torch",
+            "don't give the police a call and turn on the torch", "I'll give the police a call and turn on the torch", "I might give the police a call and tell Mum",
+            "turn on the torch and call 111. No, don't.", "what's the weather and call 111, no don't", "he's hurt call 111, no don't, and turn on the torch",
+            // Dictated or quoted.
+            "send mum a message saying get out and call 111", "send a message to Sam saying lock the door and call the police", "text Mum he fell and call 111",
+            "new note: buy milk and call 111", "remind me to lock up and then call the police", "remind me to give the police a call and turn on the torch",
+            "add stay calm and call 111 to my list", "turn on the torch and add lock up and call 111 to my list", "email Sam that he should get out and call 111",
+            "translate this: he fell and call 111 and wait", "remember that we get out and call 111",
+            // A condition or a question.
+            "if there's a fire get out and call 111", "when the alarm goes off get out and call the fire brigade", "what happens when I fall and call 111 and wait",
+            "should I stop the bleeding and call 111",
+            "as soon as he falls turn on the torch and call 111", "I don't want you to call an ambulance and turn off the torch",
+            // For someone else to do.
+            "tell sarah lock the door and call 111",
+            // Not an emergency number or service.
+            "give the police a call about my car and turn on the torch", "what's the weather and call the police station", "play police and thieves and turn on the lights",
+        ],
+    )
+    fun `a joined request that only mentions a call is not one`(phrase: String) = assertFalse(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+
+    /** #3064: every request for help, before and after another command. Up to 2026 of 5478 lost the call before. */
+    @Test
+    fun `a request for help joined with another command always calls`() {
+        val lost = calls().flatMap { joined(it) }.filterNot { router.isEmergencyCall(it) }
+        // A clear take-back directly after the call. In some of these sentences the call still goes on until #3022 is merged.
+        val takenBack = Regex("""call 111\W+no\W+don't\W*$""", RegexOption.IGNORE_CASE)
+        assertEquals(emptyList<String>(), lost.filterNot { takenBack.containsMatchIn(it) })
+        assertTrue(lost.size <= 14, "${lost.size} lost: $lost")
+    }
+
+    /** #3064: these opened the phone app without need before too (conditions, searches and dictated text). No other sentence may start to. */
+    @Test
+    fun `an ordinary sentence joined with another command does not call more often`() {
+        val known = setOf(
+            "text mum: he fell, call an ambulance", "text mum he fell call an ambulance", "if he comes back, call the police.", "if he comes back call the police",
+            "when it starts, call 111.", "when it starts call 111", "in case of fire, call 111.", "in case of fire call 111", "unless it stops, call 111.", "unless it stops call 111",
+            "search for call the police", "google call 111", "don't worry, call 111 is just an example",
+        )
+        val opened = ordinary().flatMap { line -> joined(line).filter { router.isEmergencyCall(it) }.map { line to it } }
+        assertEquals(emptyList<String>(), opened.filterNot { (line, _) -> line.lowercase() in known }.map { it.second })
+        assertTrue(opened.size <= 111, "${opened.size} opened")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["and ", "turn on the torch and ", "give and ", "give the police a and ", "call and ", "no and then ", ", and also ", "to my list and "])
+    fun `a long text with many joins is read quickly`(filler: String) {
+        for (size in listOf(190, 200, 5_000, 20_000)) {
+            val text = filler.repeat(size / filler.length + 1).take(size)
+            assertTimeoutPreemptively(Duration.ofSeconds(5), { router.isEmergencyCall(text) }, "$size")
+        }
+    }
+
+    companion object {
+        private fun lines(name: String) = QuickIntentRouterEmergencyCallTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines().filterNot { it.startsWith("#") }
+
+        private val OTHERS = listOf(
+            "turn on the torch", "turn on the lights", "stop the music", "set a timer for 5 minutes", "open the calculator",
+            "add milk to my list", "what's the weather", "text Mum", "call Mum", "play some music",
+        )
+
+        /** [line] before and after each other command. */
+        private fun joined(line: String) =
+            OTHERS.flatMap { listOf("$it and $line", "$line and $it") } + "${OTHERS[0]} then $line" + "$line then ${OTHERS[0]}"
+
+        @JvmStatic
+        fun ordinary() = lines("ordinary.txt")
+
+        @JvmStatic
+        fun calls() = lines("calls.txt")
     }
 }

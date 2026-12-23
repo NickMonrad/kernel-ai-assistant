@@ -75,22 +75,12 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             ((verb in DELETE_VERBS || verb == "stop") && laterVerb in STARTS)
     }
 
-    /**
-     * "Call 111", "call triple 1", "I need an ambulance", "Give the police a call". [EmergencyCall] (#3031) decides, on the route of
-     * the command. Any call verb with a help word or number in it is enough too: in doubt the call goes on.
-     */
-    private fun callsForHelp(command: String): Boolean {
-        if (!mayAskForHelp(command)) return false
-        val calls = actsOf(routeTurn(command.trim().replace(OH_END_RE, "")))
-        if (calls.any { (intent, slots) -> intent == "make_call" && slots["contact"]?.let(EmergencyCall::target) != null }) return true
-        val words = command.lowercase()
-        if (!CALL_WORD_RE.containsMatchIn(words)) return false
-        return HELP_RE.containsMatchIn(words) ||
-            DIGITS_RE.findAll(words).any { run -> run.value.filter(Char::isDigit) in EmergencyCall.NUMBERS }
-    }
+    /** "Call 111", "Send help", "Give the police a call": the route decides, with the rules of [EmergencyCall] (#3031, #3064). */
+    private fun callsForHelp(command: String): Boolean = helpCall(command.trim().replace(OH_END_RE, "")) != null
 
+    /** Without this no route is tried. "Emergency!" and "Emergency and turn on the torch" have no word for a call. */
     private fun mayAskForHelp(sentence: String): Boolean =
-        EmergencyCall.mayCall(sentence) || EmergencyCall.wholeRequest(sentence) != null
+        EmergencyCall.mayCall(sentence) || EmergencyCall.wholeRequest(sentence) != null || EmergencyCall.requestInPart(sentence) != null
 
     /** The emergency call [sentence] asks for, on its own route. */
     private fun helpCall(sentence: String): RouteResult.RegexMatch? {
@@ -486,10 +476,6 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         val STARTS = setOf("set", "start", "create", "make", "add", "put", "book", "schedule", "remind", "wake", "play", "open")
         val TURNS = setOf("turn", "switch", "enable", "disable")
 
-        /** A call for help, for wording that [EmergencyCall] does not read as one. */
-        val HELP_RE = Regex("\\b(?:ambulance|police|fire|emergency)\\b")
-        val CALL_WORD_RE = Regex("\\b(?:call|ring|phone|dial)\\b")
-        val DIGITS_RE = Regex("\\d(?:[\\s-]?\\d)*")
         val OH_END_RE = Regex("\\b(?:oh|god),?$", RegexOption.IGNORE_CASE)
         val LOOKUPS = setOf("check", "find", "show", "get", "read", "list")
         val OWNS_WHAT_FOLLOWS = setOf("send_sms", "send_email", "create_note", "save_memory")
