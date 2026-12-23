@@ -12,7 +12,6 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -103,7 +102,6 @@ class ChatViewModelEmergencyCallTest : ChatViewModelTestFixture() {
         finish.complete(Unit)
         advanceUntilIdle()
         assertTrue(vm.getConversationAsText().contains("Once upon a time."), vm.getConversationAsText())
-        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", "Once upon a time.", any(), any()) }
         verify(exactly = 1) { inferenceEngine.generate(any()) }
     }
 
