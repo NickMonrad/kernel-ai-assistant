@@ -324,18 +324,6 @@ class MemoryRepositoryImpl @Inject constructor(
         return results
     }
 
-    override suspend fun deleteCoreMemory(id: String) {
-        deleteMemories(coreIds = listOf(id), episodicIds = emptyList())
-    }
-
-    /** Memory screen delete: the rows in one transaction, then their vectors, even if the caller is cancelled. */
-    private suspend fun deleteMemories(coreIds: List<String>, episodicIds: List<String>) = withContext(NonCancellable) {
-        indexMigration.ensureCurrent()
-        val deleted = db.withTransaction { deleteWithReplaced(coreIds, episodicIds) }
-        deleteVectors(deleted)
-        Log.d(TAG, "Deleted ${deleted.core.size} core and ${deleted.episodic.size} episodic memories")
-    }
-
     private class DeletedRows(val core: List<Long>, val episodic: List<Long>)
 
     /**
@@ -396,14 +384,6 @@ class MemoryRepositoryImpl @Inject constructor(
         Log.d(TAG, "Updated episodic memory id=$id")
     }
 
-    override suspend fun clearEpisodicMemories() {
-        indexMigration.ensureCurrent()
-        val rowIds = episodicDao.getRowIdsOlderThan(Long.MAX_VALUE)
-        episodicDao.deleteOlderThan(Long.MAX_VALUE)
-        rowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
-        Log.d(TAG, "Cleared all episodic memories (${rowIds.size} vec entries removed)")
-    }
-
     override fun observeCoreMemories(): Flow<List<CoreMemoryEntity>> = coreDao.observeAll()
 
     override suspend fun getAllCoreMemories(): List<CoreMemoryEntity> = coreDao.getAll()
@@ -411,10 +391,6 @@ class MemoryRepositoryImpl @Inject constructor(
     override fun observeEpisodicCount(): Flow<Int> = episodicDao.observeCount()
 
     override fun observeEpisodicMemories(): Flow<List<EpisodicMemoryEntity>> = episodicDao.observeAll()
-
-    override suspend fun deleteEpisodicMemory(id: String) {
-        deleteMemories(coreIds = emptyList(), episodicIds = listOf(id))
-    }
 
     override suspend fun recordCoreMemoryAccess(ids: List<String>) {
         if (ids.isEmpty()) return
@@ -431,6 +407,27 @@ class MemoryRepositoryImpl @Inject constructor(
             messageDao.getAllModelFacing()
                 .filter { it.id != excludeMessageId }
                 .map { ForgetMessageSource(it.id, it.conversationId, it.role, it.content) }
+        }
+
+    override suspend fun memoriesToForget(coreIds: List<String>, episodicIds: List<String>): List<ForgetMemorySource> =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val core = coreDao.getAll()
+                val episodic = episodicDao.getAll()
+                // The same chain as deleteWithReplaced: ids are UUIDs, so one set serves both tables.
+                val replaced = (core.map { it.supersededBy to it.id } + episodic.map { it.supersededBy to it.id })
+                    .groupBy({ it.first }, { it.second })
+                val going = LinkedHashSet<String>()
+                var next: List<String> = (coreIds + episodicIds).distinct()
+                while (next.isNotEmpty()) next = next.filter(going::add).flatMap { replaced[it].orEmpty() }
+                core.filter { it.id in going }.map { m ->
+                    val links = db.memorySourceDao().getForCoreMemory(m.id).map { it.messageId }
+                    ForgetMemorySource(m.id, m.content, isCore = true, isUserFact = m.category == "user", messageIds = links)
+                } + episodic.filter { it.id in going }.map { m ->
+                    val links = db.memorySourceDao().getForEpisodicMemory(m.id).map { it.messageId }
+                    ForgetMemorySource(m.id, m.content, isCore = false, isUserFact = true, messageIds = links)
+                }
+            }
         }
 
     override fun forgetEpoch(): Long = forgetEpochCounter.get()

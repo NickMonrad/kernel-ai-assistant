@@ -8,13 +8,13 @@ import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
-import io.mockk.Runs
+import com.kernel.ai.core.skills.natives.DeleteMemoriesUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
-import io.mockk.just
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +43,7 @@ class MemoryViewModelTest {
     private val conversationRepository: ConversationRepository = mockk()
     private val embeddingDao: MessageEmbeddingDao = mockk()
     private val embeddingEngine: EmbeddingEngine = mockk()
+    private val deleteMemories: DeleteMemoriesUseCase = mockk(relaxed = true)
 
     private val coreMemoriesFlow = MutableStateFlow<List<CoreMemoryEntity>>(emptyList())
     private val episodicCountFlow = MutableStateFlow(0)
@@ -62,7 +63,7 @@ class MemoryViewModelTest {
         every { conversationRepository.observeConversations() } returns conversationsFlow
         every { embeddingDao.observeCount() } returns MutableStateFlow(0)
         every { embeddingDao.observeDistinctConversationCount() } returns MutableStateFlow(0)
-        viewModel = MemoryViewModel(memoryRepository, conversationRepository, embeddingDao, embeddingEngine)
+        viewModel = MemoryViewModel(memoryRepository, conversationRepository, embeddingDao, embeddingEngine, deleteMemories)
         viewModel.embeddingDispatcher = testDispatcher
     }
 
@@ -150,19 +151,15 @@ class MemoryViewModelTest {
     }
 
     @Test
-    fun `deleteCoreMemory delegates to repository`() = runTest {
-        coEvery { memoryRepository.deleteCoreMemory(any()) } just Runs
-
+    fun `deleting a core memory takes its chat messages with it`() = runTest {
         viewModel.deleteCoreMemory("test-id")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("test-id") }
+        coVerify(exactly = 1) { deleteMemories.delete(coreIds = listOf("test-id")) }
     }
 
     @Test
-    fun `clearEpisodicMemories calls repository and dismisses confirmation`() = runTest {
-        coEvery { memoryRepository.clearEpisodicMemories() } just Runs
-
+    fun `clearing the episodic memories takes their chat messages with them and dismisses the confirmation`() = runTest {
         // Subscribe to uiState so WhileSubscribed upstream starts emitting
         val states = mutableListOf<MemoryViewModel.MemoryUiState>()
         val collectJob = launch { viewModel.uiState.collect { states.add(it) } }
@@ -175,7 +172,7 @@ class MemoryViewModelTest {
         viewModel.clearEpisodicMemories()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { memoryRepository.clearEpisodicMemories() }
+        coVerify(exactly = 1) { deleteMemories.deleteAllEpisodic() }
         assertFalse(states.last().showClearConfirmation)
 
         collectJob.cancel()
@@ -250,9 +247,7 @@ class MemoryViewModelTest {
     }
 
     @Test
-    fun `deleteEpisodicMemory delegates to repository and clears pending id`() = runTest {
-        coEvery { memoryRepository.deleteEpisodicMemory(any()) } just Runs
-
+    fun `deleting an episodic memory takes its chat messages with it and clears the pending id`() = runTest {
         val states = mutableListOf<MemoryViewModel.MemoryUiState>()
         val collectJob = launch { viewModel.uiState.collect { states.add(it) } }
         testDispatcher.scheduler.advanceUntilIdle()
@@ -263,7 +258,7 @@ class MemoryViewModelTest {
         viewModel.deleteEpisodicMemory("ep-99")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 1) { memoryRepository.deleteEpisodicMemory("ep-99") }
+        coVerify(exactly = 1) { deleteMemories.delete(episodicIds = listOf("ep-99")) }
         assertNull(states.last().pendingDeleteEpisodicId)
 
         collectJob.cancel()
@@ -283,5 +278,48 @@ class MemoryViewModelTest {
         assertEquals("My Chat", states.last().conversationTitles["conv-1"])
 
         collectJob.cancel()
+    }
+
+    @Test
+    fun `a bulk delete is one delete of all the selected memories and ends the selection`() = runTest {
+        val states = mutableListOf<MemoryViewModel.MemoryUiState>()
+        val collectJob = launch { viewModel.uiState.collect { states.add(it) } }
+        viewModel.enterSelectionMode("a")
+        viewModel.toggleSelection("b")
+        viewModel.requestBulkDelete()
+        viewModel.deleteSelected()
+        viewModel.enterEpisodicSelectionMode("c")
+        viewModel.toggleEpisodicSelection("d")
+        viewModel.requestEpisodicBulkDelete()
+        viewModel.deleteSelectedEpisodic()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { deleteMemories.delete(coreIds = listOf("a", "b")) }
+        coVerify(exactly = 1) { deleteMemories.delete(episodicIds = listOf("c", "d")) }
+        assertFalse(states.last().isInSelectionMode || states.last().isInEpisodicSelectionMode)
+        assertFalse(states.last().showBulkDeleteConfirmation || states.last().showEpisodicBulkDeleteConfirmation)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `every delete question drops a chat summary that is being written`() = runTest {
+        viewModel.requestDeleteCoreMemory("a")
+        viewModel.requestDeleteEpisodicMemory("b")
+        viewModel.showClearEpisodicConfirmation()
+        viewModel.enterSelectionMode("a")
+        viewModel.requestBulkDelete()
+        viewModel.enterEpisodicSelectionMode("b")
+        viewModel.requestEpisodicBulkDelete()
+
+        verify(exactly = 5) { deleteMemories.asked() }
+    }
+
+    @Test
+    fun `the delete text says what happens to the chat messages and that it is final`() {
+        assertEquals(
+            "This memory will be permanently removed. Jandal also stops using the chat messages it finds about this, " +
+                "along with anything else they say. Those messages stay visible in the chat. This cannot be undone.",
+            deleteMemoryText("This memory"),
+        )
     }
 }

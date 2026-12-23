@@ -373,7 +373,7 @@ fun MemoryScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissDeleteConfirmation,
             title = { Text("Delete memory?") },
-            text = { Text("This memory will be permanently removed. This cannot be undone.") },
+            text = { Text(deleteMemoryText("This memory")) },
             confirmButton = {
                 TextButton(onClick = { viewModel.deleteCoreMemory(pendingId) }) { Text("Delete") }
             },
@@ -388,7 +388,7 @@ fun MemoryScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissDeleteEpisodicConfirmation,
             title = { Text("Delete memory?") },
-            text = { Text("This episodic memory will be permanently removed. This cannot be undone.") },
+            text = { Text(deleteMemoryText("This episodic memory")) },
             confirmButton = {
                 TextButton(onClick = { viewModel.deleteEpisodicMemory(pendingId) }) { Text("Delete") }
             },
@@ -433,7 +433,7 @@ fun MemoryScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissClearConfirmation,
             title = { Text("Clear episodic memories?") },
-            text = { Text("This will delete all episodic memories. This cannot be undone.") },
+            text = { Text(deleteMemoryText("All episodic memories")) },
             confirmButton = {
                 TextButton(onClick = viewModel::clearEpisodicMemories) { Text("Clear") }
             },
@@ -449,7 +449,7 @@ fun MemoryScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissBulkDeleteConfirmation,
             title = { Text("Delete $count ${if (count == 1) "memory" else "memories"}?") },
-            text = { Text("These memories will be permanently removed. This cannot be undone.") },
+            text = { Text(deleteMemoryText("These memories")) },
             confirmButton = {
                 TextButton(onClick = viewModel::deleteSelected) { Text("Delete") }
             },
@@ -465,7 +465,7 @@ fun MemoryScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissEpisodicBulkDeleteConfirmation,
             title = { Text("Delete $count episodic ${if (count == 1) "memory" else "memories"}?") },
-            text = { Text("These episodic memories will be permanently removed. This cannot be undone.") },
+            text = { Text(deleteMemoryText("These episodic memories")) },
             confirmButton = {
                 TextButton(onClick = viewModel::deleteSelectedEpisodic) { Text("Delete") }
             },
@@ -530,7 +530,7 @@ fun MemoryScreen(
                         AlertDialog(
                             onDismissRequest = { showDeleteConfirm = false },
                             title = { Text("Delete memory?") },
-                            text = { Text("This core memory will be permanently removed. This cannot be undone.") },
+                            text = { Text(deleteMemoryText("This core memory")) },
                             confirmButton = {
                                 TextButton(
                                     onClick = {
@@ -616,7 +616,7 @@ fun MemoryScreen(
                         AlertDialog(
                             onDismissRequest = { showDeleteConfirm = false },
                             title = { Text("Delete memory?") },
-                            text = { Text("This episodic memory will be permanently removed. This cannot be undone.") },
+                            text = { Text(deleteMemoryText("This episodic memory")) },
                             confirmButton = {
                                 TextButton(
                                     onClick = {
@@ -640,6 +640,11 @@ fun MemoryScreen(
         }
     }
 }
+
+/** What a delete does, true whether or not a chat message is found (#3116). [what] is "This memory" or the like. */
+internal fun deleteMemoryText(what: String): String =
+    "$what will be permanently removed. Jandal also stops using the chat messages it finds about this, along with anything " +
+        "else they say. Those messages stay visible in the chat. This cannot be undone."
 
 @Composable
 private fun SectionHeader(title: String) {

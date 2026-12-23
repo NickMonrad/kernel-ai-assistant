@@ -223,6 +223,29 @@ internal class ForgetText(val text: String) {
         return sequenceOf(all, things).distinct().any { saysAll(fact, it, byUser, userName, covered) } || statesPlainly(fact, byUser, userName)
     }
 
+    /**
+     * As [says], for a delete that shows no message before it hides it (#3116): when in doubt, no. Every word of [fact]
+     * that says something must be here, in any verb of having, doing or liking, and the fact must have two such words, or
+     * one rare word about the user ("User is diabetic"). Questions, wishes and someone else's fact never count.
+     */
+    fun saysAllOf(fact: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
+        val all = fact.on(fact.basis) - userName
+        if (all.isEmpty() || (all.size == 1 && (all.none { it in fact.rareWords } || !fact.isAboutI(userName)))) return false
+        if (!fact.toldBy(userName).all { t -> words.any { !it.isStop && (it.key == t || sameWord(t, it.stem)) } }) return false
+        // "Find me a vegetarian lasagne": one word that only describes the next one says nothing about the user.
+        if (all.size == 1 && words.indices.none { i -> isPlainlyLast(i, all.single()) }) return false
+        if (asksInGeneral(userName) || isOnlyWished(fact) || (fact.isAboutI(userName) && isAboutMyOther(fact))) return false
+        return says(fact, byUser, userName, covered = false)
+    }
+
+    /** The words a text must have to state the whole of this fact: all but the user's name and general verbs, if there are others. */
+    fun toldBy(userName: Set<String>): Set<String> =
+        (on(basis) - userName).let { all -> (all - ForgetSummaryMatcher.GENERIC).ifEmpty { all } }
+
+    private fun isPlainlyLast(i: Int, word: String): Boolean =
+        !words[i].isStop && sameWord(word, words[i].stem) &&
+            words.getOrNull(i + 1)?.takeIf { it.part == words[i].part }?.let(::isSmall) != false
+
     /** "What is asthma", "do any good builders live in Karori": a question without a word about the user. */
     private fun asksInGeneral(userName: Set<String>): Boolean =
         words.firstOrNull()?.raw in QUESTIONS && words.none { it.raw in MINE || it.stem in userName }
