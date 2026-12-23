@@ -41,7 +41,7 @@ feature/
   alarms/                   → Alarms screen, AlarmViewModel
   contacts/                 → People & Contacts screen
 docs/
-  ROADMAP.md                → Living roadmap — keep in sync with issues
+  ROADMAP.md                → Roadmap by themed build — milestones hold the full issue lists
   SPECIFICATION.md          → Authoritative technical reference
 scripts/                    → ADB test harness, device automation tools
 ```
@@ -270,7 +270,7 @@ See `docs/adb-testing.md` for full harness documentation.
 4. **Branch** — create a `feat/NNN-` or `fix/NNN-` branch
 5. **PR** — open PR, reference issue with `Closes #NNN`
 6. **Merge** — PR merge auto-closes the issue
-7. **Roadmap** — mark the issue done in `docs/ROADMAP.md` (same PR or follow-up `docs/` PR)
+7. **Roadmap** — update `docs/ROADMAP.md` only if a main item moves to another build or a build finishes
 
 Sub-issues are tracked using GitHub's native sub-issue relationship. Parent epics use the `type:epic` label.
 
@@ -333,10 +333,7 @@ Sub-issues are tracked using GitHub's native sub-issue relationship. Parent epic
 
 | Milestone | Status | Focus |
 |-----------|--------|-------|
-| Phase 3: Resident Agent + Native Skills | 🔄 Active | Skills, multi-turn dialog, memory, QIR improvements |
-| Phase 4: Dreaming Engine | ⬜ Planned | Overnight distillation, semantic cache, self-healing identity |
-| Phase 5: Wasm Runtime + Skill Store | ⬜ Planned | Community-extensible Wasm plugins |
-| Phase 6: Device Optimisation | ⬜ Planned | 8GB RAM support, dynamic model loading |
+| `Build N — <theme>` | 🔄 Active or planned | One theme per build. See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the order and [`docs/BUILD_PROCESS.md`](docs/BUILD_PROCESS.md) for the rules |
 | Tech Debt & Research | 🔄 Active | Spikes, cleanup, investigations |
 
 Assign new issues to the relevant milestone when labelling. Issues with no target yet get `release:backlog`.
@@ -350,7 +347,7 @@ Three key docs — keep them in sync:
 | File | Purpose | When to update |
 |------|---------|----------------|
 | `README.md` | Public-facing overview, feature list, roadmap summary | When shipping a significant new feature; move it from "Coming Soon" to "Delivered" |
-| `docs/ROADMAP.md` | Technical living roadmap with sub-issue tables and design decisions | When an issue is filed (add to Ideas table), implemented (mark ✅), or phased (add to sub-section) |
+| `docs/ROADMAP.md` | The build plan in plain words: themes, order, later ideas and what is done | When a build is planned, reordered or finished, or a main item moves between builds |
 | `docs/SPECIFICATION.md` | Authoritative architecture and behaviour reference | When architecture or system behaviour changes — update in the same PR as the code |
 
 ### README Delivered/Coming Soon
