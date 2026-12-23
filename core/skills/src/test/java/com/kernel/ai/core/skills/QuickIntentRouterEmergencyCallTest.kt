@@ -239,6 +239,10 @@ class QuickIntentRouterEmergencyCallTest {
             "Emergency!|emergency services", "It's an emergency|emergency services", "this is an emergency|emergency services", "Emergency call|emergency services",
             "Send help|emergency services", "Call for help|emergency services", "Help! Send help now|emergency services",
             "111|111", "111 now|111", "one one one|111", "triple one|111", "triple 1|111", "1:11|111",
+            // Every emergency number, as it is typed, said or written by the voice normaliser.
+            "911|911", "9 1 1|911", "9-1-1|911", "9:11|911", "nine one one please|911", "nine eleven|911", "911!|911",
+            "000|000", "000 now|000", "0 0 0|000", "triple zero|000", "triple 0|000", "triple oh|000", "zero zero zero|000",
+            "112|112", "one one two|112", "one twelve|112", "1:12|112", "999|999", "nine nine nine now|999", "triple nine|999",
             "If you can hear me, call 111|111", "if anyone can hear me call an ambulance|an ambulance",
         ],
     )
@@ -248,7 +252,8 @@ class QuickIntentRouterEmergencyCallTest {
     @ValueSource(
         strings = [
             "Emergency plumber", "What is an emergency", "111 times 5", "111 Queen Street", "If you can hear me, call Mum", "If you can hear me say yes",
-            "Send help desk an email", "Call for help desk hours", "Add 111", "911",
+            "Send help desk an email", "Call for help desk hours", "Add 111", "911 Porsche", "play 911", "Porsche 911 and turn on the torch",
+            "911 times 5", "9/11", "9-11", "9/11 now", "9:12", "12", "11", "one", "zero", "oh oh oh", "what is 000", "112 people",
         ],
     )
     fun `other words with an emergency or a number are not a call`(phrase: String) {
@@ -257,7 +262,28 @@ class QuickIntentRouterEmergencyCallTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["111", "one one one", "triple one", "emergency", "Emergency!", "pasta", "call Mum", "7pm", "yes", ""])
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "I want you to call an ambulance|an ambulance", "I want you to call 000 now|000", "call an ambulance hes not breathing|an ambulance",
+            "call the police theres someone here and shes hurt|the police", "call the police im hurt|the police",
+            "call 9/11|911", "ring 1/11|111", "call 1/12|112", "call 9/11 now|911",
+        ],
+    )
+    fun `words without an apostrophe and numbers with a slash are read`(phrase: String, contact: String) = assertCalls(contact, phrase)
+
+    /** #3064: with a question open, a new command that is only this ends the question. */
+    @ParameterizedTest
+    @ValueSource(strings = ["911", "000", "112", "999", "111", "triple zero", "nine one one", "Emergency!", "It's an emergency"])
+    fun `only the number or a cry for help is an emergency as a new command`(text: String) = assertTrue(router.isEmergencyCall(text), text)
+
+    @Test
+    fun `give the police a buzz is a call with a question open`() {
+        for (slot in listOf("contact", "list_name", "time")) assertTrue(router.isEmergencyCall("give the police a buzz", answerTo = slot), slot)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "911", "000", "nine eleven", "triple zero", "one one one", "triple one", "emergency", "Emergency!", "pasta", "call Mum", "7pm", "yes", ""])
     fun `an ordinary answer is not an emergency call`(answer: String) {
         for (slot in listOf("contact", "item", "message", "time", "list_name")) assertFalse(router.isEmergencyCall(answer, answerTo = slot), slot)
     }
@@ -268,6 +294,7 @@ class QuickIntentRouterEmergencyCallTest {
         value = [
             "turn on the lights and call 111,111", "turn on the torch and call 1:11,111", "call 111 and text mum,111",
             "stop the music and call an ambulance,an ambulance", "turn on the torch and ring triple 1,111",
+            "turn on the torch and call 000,000", "turn on the torch and call nine eleven,911", "call triple zero and text mum,000",
         ],
     )
     fun `a joined request names its emergency call`(phrase: String, contact: String) {
@@ -313,7 +340,11 @@ class QuickIntentRouterEmergencyCallTest {
             "I need an ambulance and turn on the torch|an ambulance", "stop the music and get me an ambulance|an ambulance", "I need to call 111 and turn on the torch|111",
             "text Mum and call 111|111", "text my sister and then call the police|the police", "what's the weather and call 111 he's choking|111",
             "turn off the music and call 111 and what's the weather|111", "my dad is unconscious call 111 and turn on the torch|111",
-            "Call police then Mum|police",
+            "Call police then Mum|police", "what's the weather and also call 111 he's choking|111",
+            "if you can hear me call 111 and turn on the torch|111", "if you can hear me, call 000 and turn on the torch|000", "search for pizza and call 111|111",
+            "how do I do CPR and call 111|111", "message the boss and call 111|111", "turn on the torch and send help|emergency services",
+            "send help and turn on the torch|emergency services", "give the police a buzz|the police",
+            "he's not breathing call 911 and turn on the torch|911", "I need to call triple zero and turn on the torch|000",
             "give the police a call|the police", "give the police a call and turn on the torch|the police", "turn on the torch and give the fire brigade a ring now|the fire brigade",
             "turn on the torch and then give 111 a call please|111", "I need to give the police a call and turn on the torch|the police", "can you give triple 1 a buzz and tell Mum|111",
             // A negation counts only directly before the call, and a lone "no" or "stop" after it takes nothing back.
@@ -338,6 +369,9 @@ class QuickIntentRouterEmergencyCallTest {
             // A condition or a question.
             "if there's a fire get out and call 111", "when the alarm goes off get out and call the fire brigade", "what happens when I fall and call 111 and wait",
             "should I stop the bleeding and call 111",
+            "as soon as he falls turn on the torch and call 111", "I don't want you to call an ambulance and turn off the torch",
+            // For someone else to do.
+            "tell sarah lock the door and call 111",
             // Not an emergency number or service.
             "give the police a call about my car and turn on the torch", "what's the weather and call the police station", "play police and thieves and turn on the lights",
         ],

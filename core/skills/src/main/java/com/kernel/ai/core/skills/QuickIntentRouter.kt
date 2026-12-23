@@ -6099,7 +6099,7 @@ class QuickIntentRouter(
      * the slot that is being asked for: words dictated into a message, a note or an item are a call only when they are nothing else.
      */
     fun isEmergencyCall(text: String, answerTo: String? = null): Boolean {
-        if (!EmergencyCall.mayCall(text)) return false
+        if (!EmergencyCall.mayCall(text)) return answerTo == null && EmergencyCall.wholeRequest(text) != null
         if (answerTo in RouterLeads.PAYLOAD_SLOTS || answerTo in DICTATED_NAME_SLOTS) return EmergencyCall.isOnlyCall(text)
         return when (val routed = route(text)) {
             is RouteResult.Clauses -> routed.emergencyCall != null

@@ -97,6 +97,31 @@ class RouterEmergencyCallDeviceTest {
     }
 
     @Test
+    fun everyEmergencyNumberAlone() {
+        val forms = mapOf(
+            "911" to listOf("911", "9 1 1", "9-1-1", "9:11", "nine one one please", "nine eleven"),
+            "000" to listOf("000", "000 now", "0 0 0", "triple zero", "triple 0", "triple oh"),
+            "112" to listOf("112", "one one two", "1:12"),
+            "999" to listOf("999", "nine nine nine", "triple nine"),
+        )
+        for ((number, texts) in forms) texts.forEach { assertEquals(it, number, contactOf(it)) }
+        listOf("911 Porsche", "play 911", "9/11", "9-11", "12", "one", "9:12", "11", "oh oh oh").forEach { assertFalse(it, router.isEmergencyCall(it)) }
+        listOf("911", "Emergency!").forEach { assertFalse(it, router.isEmergencyCall(it, answerTo = "list_name")) }
+    }
+
+    @Test
+    fun otherNumbersInASentence() {
+        mapOf(
+            "call 9/11" to "911", "ring 1/11" to "111", "call 1/12" to "112", "he's not breathing call 911 and turn on the torch" to "911",
+            "I need to call triple zero and turn on the torch" to "000", "if you can hear me call 000 and turn on the torch" to "000",
+            "search for pizza and call 111" to "111", "how do I do CPR and call 111" to "111", "message the boss and call 111" to "111",
+            "I want you to call an ambulance" to "an ambulance", "call an ambulance hes not breathing" to "an ambulance",
+            "turn on the torch and send help" to "emergency services", "give the police a buzz" to "the police",
+        ).forEach { (text, contact) -> assertEquals(text, contact, contactOf(text)) }
+        listOf("as soon as he falls turn on the torch and call 111", "tell sarah lock the door and call 111").forEach { assertFalse(it, router.isEmergencyCall(it)) }
+    }
+
+    @Test
     fun otherTextIsUnchanged() {
         assertEquals("111 2345", contactOf("call 111 2345"))
         assertEquals("the police station", contactOf("call the police station"))
