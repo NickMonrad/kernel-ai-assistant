@@ -15,23 +15,15 @@ class ToolConfirmationOfferTest {
             "You should set a reminder or add it to your calendar for Tuesday at 3 PM. If you'd like me to set an alarm or block out " +
                 "that time for you, just let me know, and I can take care of it!",
             "Would you like me to set an alarm for 2 PM?",
-            "Want me to put that in your calendar for you?",
             "Do you want me to also set an alarm?",
             "If you need me to set an alarm, just say so.",
-            "Is it OK for me to put it on your calendar?",
             "I'd be happy to set an alarm for you.",
-            "Happy to quickly set an alarm if that helps.",
-            "I'm happy to put it on your calendar.",
-            "I'm able to set an alarm for you.",
-            "I am able to put that in your calendar if you like.",
-            "I\u2019m able to set an alarm if you want one.",
             "Shall I set an alarm for 2 PM?",
             "Should I put it on your calendar?",
             "Can I set an alarm for you?",
             "Could I just set an alarm instead?",
             "I can set an alarm for you if that helps.",
             "I can easily put that in your calendar.",
-            "I could also set an alarm for the morning.",
             "You can set an alarm for 2 PM, so you have time to get there.",
             "You could just set an alarm for the night before.",
             "You should put it on your calendar as soon as you can.",
@@ -40,6 +32,13 @@ class ToolConfirmationOfferTest {
             "Please don't forget to set an alarm.",
             "Don\u2019t forget to put it on your calendar.",
             "I can set an alarm, or I can put it on your calendar. What suits you?",
+            "Did you want me to set an alarm as well?",
+            "If you want me to put it on your calendar, just say yes.",
+            "I'll be happy to put it on your calendar.",
+            "My colleague would be happy to set an alarm.",
+            "The visit is at 3. I can just set an alarm.",
+            "It's a long day, but I can put it on your calendar.",
+            "Your dentist's rooms are far away, so you should set an alarm.",
         ],
     )
     fun `an offer or advice is not a claim`(reply: String) = assertFalse(looksLikeToolConfirmation(reply), reply)
@@ -158,7 +157,49 @@ class ToolConfirmationOfferTest {
             "When you get home, the torch is on.",
             "I can set an alarm too. I set an alarm for 7 AM already.",
             "You should be fine, the timer set for 5 minutes is running.",
+            // Words that only look like an offer
+            "I did what I could set an alarm for.",
+            "It was easy for me to set an alarm for 7 AM.",
+            "It took a second for me to put it on your calendar.",
+            "I'm able to set an alarm, and it rings at 7.",
+            "I am able to put it on your calendar, it's there now.",
+            "I'm happy to set an alarm for you, it rings at 7.",
+            "Always happy to put it on your calendar, see you Tuesday.",
+            "You wanted me to set an alarm, and it rings at 7.",
+            "As you want me to set an alarm, it rings at 7.",
+            "You'd like me to put it on your calendar, and it's there.",
+            "They need me to set an alarm, so it rings at 7.",
+            "You said I can set an alarm, so it rings at 7.",
+            "I told you I can set an alarm.",
+            "It's sorted, so I can set an alarm off your list.",
+            "Glad I can set an alarm for you, it rings at 7.",
+            "Since I can set an alarm, it rings at 7.",
+            "It turns out that I can set an alarm, and it rings at 7.",
+            "The reminder \"you should set an alarm\" is in.",
+            "The reminder \u201cyou should set an alarm\u201d is in.",
+            "The reminder 'you should set an alarm' is in.",
+            "The reminder \u2018you should set an alarm\u2019 is in.",
+            "Saved as \"Night\", and you can set an alarm off with it.",
+            "New reminder: remember to set an alarm.",
+            "All sorted: you can put it on your calendar view.",
+            "Your note reads: don't forget to set an alarm.",
         ],
     )
     fun `a false claim is caught, also beside an offer`(reply: String) = assertTrue(looksLikeToolConfirmation(reply), reply)
+
+    /** Replaced as before: the same words can stand in a claim, and a lost claim is worse than a lost offer. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Want me to put that in your calendar for you?",
+            "Is it OK for me to put it on your calendar?",
+            "Happy to quickly set an alarm if that helps.",
+            "I'm happy to put it on your calendar.",
+            "I'm able to set an alarm for you.",
+            "I am able to put that in your calendar if you like.",
+            "I\u2019m able to set an alarm if you want one.",
+            "I could also set an alarm for the morning.",
+        ],
+    )
+    fun `an offer that can also be a claim is still replaced`(reply: String) = assertTrue(looksLikeToolConfirmation(reply), reply)
 }

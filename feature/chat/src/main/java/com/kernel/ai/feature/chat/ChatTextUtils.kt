@@ -886,9 +886,14 @@ internal fun nonToolTurnInstruction(): String =
 /** Claims that read the same in an offer: "I set an alarm" and "I can set an alarm". */
 private val BASE_FORM_ACTION = Regex("set an alarm|put that in your calendar|put it on your calendar")
 
-/** Words directly before a [BASE_FORM_ACTION] that make it an offer or advice (#3139), with at most one filler between them. */
+/**
+ * Words directly before a [BASE_FORM_ACTION] that make it an offer or advice (#3139), with at most one filler between them. No
+ * quote mark or colon may stand before them in the sentence: they can be a title or someone's words.
+ */
 private val OFFER_LEAD = Regex(
-    """\b(?:(?:like|want|need|for) me to|(?<!was |were |been )happy to|(?:i'm|i am) able to|(?:shall|should|can|could) i|i (?:can|could)|""" +
+    """(?:^|[.!?\n])(?:(?!\B'|'\B)[^.!?\n:"“”‘])*""" +
+        """\b(?:(?:if you(?:'d)?|(?:would|do|did) you) (?:like|want|need) me to|(?:i'd|i'll|would) be happy to|""" +
+        """(?:shall|should|can|could) i|(?<!\b(?:said|told you|so|glad|since|that) )i can|""" +
         """you (?:can|could|should|might want to)|(?<!did )remember to|don't forget to) (?:(?:also|quickly|just|easily) )?$""",
 )
 

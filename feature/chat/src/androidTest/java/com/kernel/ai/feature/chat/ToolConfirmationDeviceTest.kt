@@ -13,11 +13,11 @@ class ToolConfirmationDeviceTest {
     @Test
     fun everyPatternRuns() {
         listOf(
-            "If you'd like me to set an alarm, just let me know.", "Shall I also set an alarm?", "I\u2019m able to put it on your calendar.",
+            "If you'd like me to set an alarm, just let me know.", "Shall I also set an alarm?", "I\u2019d be happy to put it on your calendar.",
             "You might want to set an alarm.", "Don't forget to set an alarm.",
         ).forEach { assertFalse(it, looksLikeToolConfirmation(it)) }
         listOf(
-            "I\u2019ve added it to your calendar. Want me to set an alarm?", "I was able to set an alarm.", "I was happy to set an alarm.",
+            "I\u2019ve added it to your calendar. Want me to set an alarm?", "I was able to set an alarm.", "You said I can set an alarm.", "The reminder 'you should set an alarm' is in.",
             "I did remember to set an alarm.", "Set an alarm called 'if you can, stretch'.",
         ).forEach { assertTrue(it, looksLikeToolConfirmation(it)) }
     }
