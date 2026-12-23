@@ -46,7 +46,12 @@ internal class EmergencyDialler(private val context: Context) {
         val country = runCatching {
             val telephony = context.getSystemService(TelephonyManager::class.java)
             telephony.networkCountryIso.ifBlank { telephony.simCountryIso }
-        }.getOrNull().orEmpty()
+        }.getOrNull().orEmpty().ifBlank { timeZoneCountry() }
         return EmergencyCall.localNumber(country)
     }
+
+    /** With no network and no SIM: the country of the time zone. "" when the zone names none ("001" for UTC). */
+    private fun timeZoneCountry(): String = runCatching {
+        android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().id).orEmpty()
+    }.getOrDefault("").takeIf { it.length == 2 }.orEmpty()
 }

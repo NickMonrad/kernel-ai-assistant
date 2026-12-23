@@ -202,11 +202,42 @@ class EmergencyCallHandlerTest {
         assertDiallerOnly(call("an ambulance"), number)
     }
 
-    @Test
-    fun `a service is rung on 111 when the country is not known`() {
+    /** The region names are Android's own for these zones; [EmergencyDiallerDeviceTest] checks them on a device. */
+    @ParameterizedTest
+    @CsvSource("Pacific/Auckland,NZ,111", "Australia/Sydney,AU,000", "America/New_York,US,911", "Europe/London,GB,999", "UTC,001,111", "Etc/GMT,001,111")
+    fun `with no network and no SIM the time zone gives the country`(zone: String, region: String, number: String) {
         every { telephony.networkCountryIso } returns ""
         every { telephony.simCountryIso } returns ""
-        assertDiallerOnly(call("the police"), "111")
+        inZone(zone, region) { assertDiallerOnly(call("the police"), number) }
+    }
+
+    @Test
+    fun `the network and the SIM come before the time zone`() {
+        every { telephony.networkCountryIso } returns ""
+        every { telephony.simCountryIso } returns "nz"
+        inZone("Australia/Sydney", "AU") { assertDiallerOnly(call("the police"), "111") }
+    }
+
+    @Test
+    fun `the time zone is used when telephony cannot answer, and 111 when the zone cannot be read`() {
+        every { context.getSystemService(TelephonyManager::class.java) } throws IllegalStateException("no telephony")
+        inZone("Australia/Sydney", "AU") { assertDiallerOnly(call("the police"), "000") }
+        started.clear()
+        inZone("Australia/Sydney", null) { assertDiallerOnly(call("the police"), "111") }
+    }
+
+    private fun inZone(zone: String, region: String?, check: () -> Unit) {
+        val before = java.util.TimeZone.getDefault()
+        mockkStatic(android.icu.util.TimeZone::class)
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+            every { android.icu.util.TimeZone.getRegion(any()) } throws IllegalArgumentException("unknown zone")
+            if (region != null) every { android.icu.util.TimeZone.getRegion(zone) } returns region
+            check()
+        } finally {
+            java.util.TimeZone.setDefault(before)
+            unmockkStatic(android.icu.util.TimeZone::class)
+        }
     }
 
     @ParameterizedTest

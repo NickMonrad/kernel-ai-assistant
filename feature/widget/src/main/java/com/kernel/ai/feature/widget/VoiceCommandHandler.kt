@@ -30,7 +30,9 @@ class VoiceCommandHandler @Inject constructor(
 ) {
     suspend fun handle(transcript: String, context: Context) {
         Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
-        when (val result = quickIntentRouter.route(transcript)) {
+        // #3064: an emergency call in a joined request runs in place, like a single one.
+        val routed = quickIntentRouter.route(transcript)
+        when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
                 if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {

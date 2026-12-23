@@ -3364,6 +3364,8 @@ class ActionsViewModel @Inject constructor(
     private fun normalizeVoiceSlotReply(text: String, slotName: String): String {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return trimmed
+        // "Nine eleven" is 911 here, not 20.
+        if (slotName == "contact" && quickIntentRouter.isEmergencyCall("call $trimmed")) return trimmed
         val normalized = if (looksLikeNumericSlot(slotName) || VoiceCommandNormalizer.looksLikeStandaloneNumberPhrase(trimmed)) {
             VoiceCommandNormalizer.normalizeSpokenNumbers(trimmed)
         } else {
