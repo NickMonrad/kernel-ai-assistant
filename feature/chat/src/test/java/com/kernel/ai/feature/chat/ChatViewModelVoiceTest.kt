@@ -33,6 +33,8 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
+import com.kernel.ai.core.skills.natives.SavedMemoryCheck
+import com.kernel.ai.core.skills.natives.SavedMemoryVerdict
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -4967,7 +4969,7 @@ class ChatViewModelVoiceTest {
         val embeddings = mockk<EmbeddingEngine>(relaxed = true)
         coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
         every { skillRegistry.get("save_memory") } returns
-            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true))
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true), supportedMemoryCheck())
         val realToolSet = realActionToolSet()
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.saveMemory("apples")
@@ -5216,5 +5218,10 @@ private class ChatAdmissionAwareVoiceInputController(
 
     override fun cancelListening(captureSessionId: Long) {
         cancelledSessionIds += captureSessionId
+    }
+
+    /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
+    private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
+        coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
     }
 }

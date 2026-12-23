@@ -1,0 +1,23 @@
+package com.kernel.ai.core.skills.natives
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** #2452 on device: the memory check's patterns, compiled and run on the Android regex engine (ICU), see #1968. */
+@RunWith(AndroidJUnit4::class)
+class SavedMemoryGroundingDeviceTest {
+
+    private fun verdict(memory: String, vararg said: String) =
+        SavedMemoryGrounding(memory, said.toList(), "Nick").verdict(listOf("Nick's sister is called Corin."))
+
+    @Test
+    fun everyPatternRuns() {
+        assertEquals(SavedMemoryVerdict.PERSON_FROM_OLDER_MEMORY, verdict("Corin sleeps on the sofa", "my cat is odd", "she sleeps on the sofa"))
+        assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Corin loves gardening. Nick loves cooking.", "my sister loves gardening, I love cooking"))
+        assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick’s partner speaks Māori", "my partner speaks maori"))
+        assertEquals(SavedMemoryVerdict.CODE_NOT_SAID, verdict("Nick's PIN is 1234", "what's a good PIN?"))
+        assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick's trip is on 2026-12-24 and costs 1,500", "my trip is tomorrow"))
+    }
+}

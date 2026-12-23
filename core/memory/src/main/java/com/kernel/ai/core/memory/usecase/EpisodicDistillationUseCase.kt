@@ -305,7 +305,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 .filter { sentence ->
                     val grounded = isGroundedInTranscript(sentence, transcriptTokens)
                     if (!grounded) {
-                        Log.w(TAG, "Episodic distillation dropped ungrounded sentence: $sentence")
+                        Log.w(TAG, "Episodic distillation dropped an ungrounded sentence (len=${sentence.length})")
                     }
                     grounded
                 }

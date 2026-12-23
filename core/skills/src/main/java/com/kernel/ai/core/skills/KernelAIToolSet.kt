@@ -3,6 +3,8 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
+import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -120,8 +122,18 @@ class KernelAIToolSet @Inject constructor(
                 block()
             } finally {
                 framedTurnGate = null
+                turnConversationId = null
             }
         }
+
+    /** The chat whose generation is running, so a tool can read what the user said in it (#2452). Cleared with the gate. */
+    @Volatile
+    private var turnConversationId: String? = null
+
+    /** Names the chat of the running generation. Call it inside [withFramedTurnGate], which clears it. */
+    fun setTurnConversation(conversationId: String?) {
+        turnConversationId = conversationId
+    }
 
     /** Sets the gate directly. Production code arms it only through [withFramedTurnGate]; tests may set it. */
     internal fun setFramedTurnGate(gate: FramedTurnGate?) {
@@ -410,6 +422,9 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var terminalToolIsNoAction = false
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
+    // #2452 — save_memory failed or was refused in this turn, so the model's own words about it cannot be trusted.
+    @Volatile private var saveFailedThisTurn = false
+    @Volatile private var actionToolSucceededThisTurn = false
 
     // -------------------------------------------------------------------------
     // Per-attempt tracking (reset before each generation attempt)
@@ -481,6 +496,8 @@ class KernelAIToolSet @Inject constructor(
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
+        saveFailedThisTurn = false
+        actionToolSucceededThisTurn = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
         lastToolName = null
@@ -539,9 +556,10 @@ class KernelAIToolSet @Inject constructor(
     /**
      * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
      * if a later call was a no-action result (#2424, #2463). Otherwise: a tool was called and the terminal result executed something.
+     * After a save that failed, only an action tool's success counts: a search after it must not back up "I've saved that" (#2452).
      */
     fun actionRanInTurn(): Boolean =
-        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+        if (saveFailedThisTurn) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -1200,7 +1218,12 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        val savedBefore = actionSuccessTextInCurrentAttempt()
+        lastToolResult = if (savedBefore != null && result["error"] == SAVE_NOT_SUPPORTED) {
+            "$savedBefore\n$REST_NOT_SUPPORTED"
+        } else {
+            result["result"] ?: result["error"]
+        }
         captureTerminalResult("save_memory")
         return result
     }
@@ -1272,6 +1295,7 @@ class KernelAIToolSet @Inject constructor(
             arguments = args,
             maxToolResultTokens = maxToolResultTokens,
             route = IntentRoute.LLM_TOOL,
+            conversationId = turnConversationId,
         )
         return try {
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
@@ -1279,7 +1303,11 @@ class KernelAIToolSet @Inject constructor(
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
-            lastToolWasDirectReply = result is SkillResult.DirectReply
+            val isActionSuccess = succeeded && skillName in ACTION_TOOL_NAMES
+            if (isActionSuccess) actionToolSucceededThisTurn = true
+            if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
+            // #2452 — after a refused save, a later action is shown in its own words. The model could claim both.
+            lastToolWasDirectReply = result is SkillResult.DirectReply || (isActionSuccess && saveFailedThisTurn)
             lastToolDetail = (result as? SkillResult.Failure)?.technicalDetail
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }
             lastToolPresentation = when (result) {

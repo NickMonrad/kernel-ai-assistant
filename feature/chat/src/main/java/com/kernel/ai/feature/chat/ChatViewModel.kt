@@ -1827,11 +1827,16 @@ class ChatViewModel @Inject constructor(
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
         }
+        val turnConversationId = conversationId
         // #2668: the tool gate is armed for exactly this generation, under the toolset's lock, so an overlapping turn or
         // another chat ViewModel sharing the toolset cannot clear or replace it. Sends are not blocked. The lock also covers
         // each turn's post-processing after the generation ends (latency only).
         return flow {
-            kernelAIToolSet.withFramedTurnGate(turnGate) { emitAll(source) }
+            kernelAIToolSet.withFramedTurnGate(turnGate) {
+                // #2452: save_memory checks the model's text against what the user said in this chat.
+                kernelAIToolSet.setTurnConversation(turnConversationId)
+                emitAll(source)
+            }
         }
     }
 
@@ -6531,7 +6536,7 @@ class ChatViewModel @Inject constructor(
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        val result = skillExecutor.execute(extracted, framedTurnGate)
+        val result = skillExecutor.execute(extracted, framedTurnGate, conversationId)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }

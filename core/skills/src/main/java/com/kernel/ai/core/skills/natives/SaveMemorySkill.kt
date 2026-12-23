@@ -18,6 +18,18 @@ import javax.inject.Singleton
 
 private const val TAG = "KernelAI"
 
+/** Shown when the model's text is not supported by the user's own words (#2452). It must never read as a save. */
+internal const val SAVE_NOT_SUPPORTED =
+    "I haven't saved that, because it doesn't match what you've said in this chat. " +
+        "Say \"remember that\" and then the fact, and I'll save it."
+
+/** The same, when another memory was saved earlier in the turn. */
+internal const val REST_NOT_SUPPORTED =
+    "I haven't saved the rest, because it doesn't match what you've said in this chat. " +
+        "Say \"remember that\" and then the fact, and I'll save it."
+
+private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
+
 /**
  * Skill that saves an important fact or preference to the user's long-term core memory.
  * Embeds the content synchronously so the vector is immediately available for search.
@@ -28,6 +40,7 @@ class SaveMemorySkill @Inject constructor(
     private val embeddingEngine: EmbeddingEngine,
     private val userProfileRepository: UserProfileRepository,
     private val nativeIntentHandler: NativeIntentHandler,
+    private val savedMemoryCheck: SavedMemoryCheck,
 ) : Skill {
 
     /** #2516 — one router for the dictated-list guard, created on first use (the router holds no mutable state). */
@@ -108,8 +121,14 @@ bulk_add_to_list (two or more items) for that instead.
                 // Defense-in-depth: normalise first-person pronouns even if E4B didn't convert
                 // them (e.g. "my mum's name is Susan" → "Nick's mum's name is Susan").
                 val content = normaliseSaveContent(rawContent, userName)
-                if (content != rawContent) {
-                    Log.d(TAG, "SaveMemorySkill: normalised content from \"${rawContent.take(60)}\" to \"${content.take(60)}\"")
+                // #2452 — text the model chose must rest on what the user said in this chat. The user's own "remember that ..."
+                // takes the router's path and is not checked.
+                if (call.route == IntentRoute.LLM_TOOL) {
+                    val verdict = savedMemoryCheck.verdict(content, call.conversationId, userName)
+                    if (verdict != SavedMemoryVerdict.SUPPORTED) {
+                        Log.i(TAG, "SaveMemorySkill: not saved, verdict=$verdict")
+                        return@withContext SkillResult.Failure(name, SAVE_NOT_SUPPORTED, technicalDetail = SAVE_NOT_SUPPORTED_DETAIL)
+                    }
                 }
                 val vector = embeddingEngine.embedDocument(content).takeIf { it.isNotEmpty() }
                 if (vector == null) {
@@ -120,11 +139,11 @@ bulk_add_to_list (two or more items) for that instead.
                     source = "agent",
                     embeddingVector = vector ?: floatArrayOf(),
                 )
-                Log.d(TAG, "SaveMemorySkill: stored core memory — '${content.take(60)}'")
+                Log.d(TAG, "SaveMemorySkill: stored core memory (len=${content.length})")
                 // Success: action result — LLM narration appropriate
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
             } catch (e: Exception) {
-                Log.e(TAG, "SaveMemorySkill failed", e)
+                Log.e(TAG, "SaveMemorySkill failed: ${e.javaClass.simpleName}")
                 SkillResult.Failure(name, e.message ?: "Failed to save memory")
             }
         }

@@ -1,0 +1,219 @@
+package com.kernel.ai.core.skills.natives
+
+import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.skills.ContactLookupRecovery
+import com.kernel.ai.core.skills.natives.SavedMemoryText.Relation
+import kotlinx.coroutines.flow.first
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Why a memory text written by the model may or may not be saved (#2452). Safe to log: it holds no memory text. */
+enum class SavedMemoryVerdict { SUPPORTED, NOT_SAID, CODE_NOT_SAID, PERSON_FROM_OLDER_MEMORY }
+
+/** Collects what [SavedMemoryGrounding] compares: the user's messages in this chat, and older texts the model can have read. */
+@Singleton
+class SavedMemoryCheck @Inject constructor(
+    private val messageDao: MessageDao,
+    private val memoryRepository: MemoryRepository,
+    private val userProfileRepository: UserProfileRepository,
+) {
+    /** The verdict for [content]. Without a [conversationId] there is nothing to compare with, so it is not supported. */
+    suspend fun verdict(content: String, conversationId: String?, userName: String?): SavedMemoryVerdict {
+        if (conversationId == null) return SavedMemoryVerdict.NOT_SAID
+        val said = messageDao.getModelFacingByConversation(conversationId).filter { it.role == "user" }.map { it.content }
+        val grounding = SavedMemoryGrounding(content, said, userName)
+        val older = buildList {
+            memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }
+            memoryRepository.observeEpisodicMemories().first().mapTo(this) { it.content }
+            add(userProfileRepository.get())
+            // search_memory also reads other chats to the model. Only messages with an unexplained name matter here.
+            grounding.unexplainedNames.forEach { addAll(messageDao.modelFacingTextsWith(it, conversationId, MAX_MESSAGES)) }
+        }
+        return grounding.verdict(older)
+    }
+
+    private companion object {
+        const val MAX_MESSAGES = 20
+    }
+}
+
+/**
+ * Is a memory text that the MODEL wrote supported by what the user said in this chat (#2452)?
+ *
+ * 1. Each sentence shares enough words with the user's messages. This is the idea of the distillation check, but that code
+ *    does not fit: it needs two shared words, so "Nick is vegetarian" would fail, and it ignores names and numbers.
+ * 2. A code (PIN, phone number) was said by the user.
+ * 3. A person or pet the user did not mention, and that an older text names, was brought in by the model. "She" in a chat
+ *    about a cat must not become a sister from an older memory. A name is fine when the user said the name, or said the
+ *    relationship that an older text gives for it ("my sister" for "Nick's sister is called Ana").
+ *
+ * The person check needs proof from an older text, so an unknown capitalised word alone never refuses a save.
+ */
+internal class SavedMemoryGrounding(private val content: String, private val said: List<String>, userName: String?) {
+
+    private val text = SavedMemoryText
+    private val sentences = text.sentences(content)
+    private val ownName = text.words(userName.orEmpty()).map { it.norm }.toSet()
+    private val saidWords = said.flatMap { text.words(it) }
+    private val saidNorms = saidWords.map { it.norm }.toSet()
+    private val saidStems = saidNorms.map(text::stem).toSet()
+    private val saidNumbers = text.numbers(saidWords).toSet()
+    private val saidRelations = saidNorms.mapNotNull(text::relation).toSet()
+
+    /** A capitalised name in the memory text that the user did not say. */
+    private class Name(val words: List<SavedWord>, val isSubject: Boolean)
+
+    private val names: List<Name> = sentences.flatMap(::unexplainedNames)
+
+    val unexplainedNames: Set<String> = names.flatMap { name -> name.words.map { it.raw.removeSuffix("'s") } }.toSet()
+
+    fun verdict(older: List<String>): SavedMemoryVerdict {
+        val olderSentences = older.flatMap { text.sentences(it) }
+        return when {
+            sentences.isEmpty() || !sentences.all(::isSaid) -> SavedMemoryVerdict.NOT_SAID
+            !codesAreSaid() -> SavedMemoryVerdict.CODE_NOT_SAID
+            names.any { isFromOlder(it, olderSentences) } || sentences.any { hasOlderRelation(it, olderSentences) } ->
+                SavedMemoryVerdict.PERSON_FROM_OLDER_MEMORY
+            else -> SavedMemoryVerdict.SUPPORTED
+        }
+    }
+
+    // 1. Shared words
+
+    private fun isSaid(sentence: List<SavedWord>): Boolean {
+        val facts = sentence.filter { it.norm !in SavedMemoryText.SMALL && it.norm !in ownName }
+        val strong = facts.filter { it.norm !in SavedMemoryText.REWORDING }
+        // Dates and numbers are often worked out ("tomorrow" becomes a date), so they help but are not required.
+        val needed = strong.filter { it.norm !in SavedMemoryText.DATES && text.leadingNumber(it.norm) == null }.map { it.norm }.distinct()
+        val shared = strong.map { it.norm }.distinct().count(::isSaidWord)
+        return when {
+            strong.isEmpty() -> facts.isEmpty() || facts.any { isSaidWord(it.norm) }
+            needed.size < MANY_WORDS -> shared >= 1
+            else -> shared >= maxOf(2, (needed.size * 3 + 9) / 10)
+        }
+    }
+
+    private fun isSaidWord(word: String): Boolean {
+        text.leadingNumber(word)?.let { return it.trimStart('0') in saidNumbers.map { n -> n.trimStart('0') } }
+        val relation = text.relation(word)
+        if (relation != null && saidRelations.any { text.fits(it, relation) }) return true
+        val stem = text.stem(word)
+        return saidStems.any { text.sameStem(it, stem) }
+    }
+
+    // 2. Codes
+
+    private fun codesAreSaid(): Boolean {
+        val codes = text.codes(content)
+        if (codes.isEmpty() || text.saysLargeNumber(saidWords)) return true
+        val digits = said.map { text.numbers(text.words(it)).joinToString("") }
+        // The start of a phone number may be rewritten (021, +64 21), so a long one is compared by its last digits.
+        return codes.all { code -> digits.any { it.contains(if (code.length >= PHONE_DIGITS) code.takeLast(PHONE_TAIL) else code) } }
+    }
+
+    // 3. People
+
+    private fun unexplainedNames(sentence: List<SavedWord>): List<Name> {
+        fun canBeName(word: SavedWord) = word.capital && word.norm !in SavedMemoryText.SMALL && word.norm !in SavedMemoryText.DATES &&
+            word.norm !in ownName && text.relation(word.norm) == null
+        val found = mutableListOf<Name>()
+        var i = 0
+        while (i < sentence.size) {
+            if (!canBeName(sentence[i])) {
+                i++
+                continue
+            }
+            var end = i + 1
+            while (end < sentence.size && canBeName(sentence[end]) && !sentence[end].afterBreak && !sentence[end - 1].possessive) end++
+            val run = sentence.subList(i, end)
+            val next = sentence.getOrNull(end)
+            val joined = next?.norm == "and" || (i >= 2 && i <= 3 && sentence[i - 1].norm == "and")
+            val isSubject = run.last().possessive || (next != null && text.looksLikeVerb(next.norm)) || (joined && i <= 3)
+            if (!isSaidName(run)) found += Name(run, isSubject)
+            i = end
+        }
+        return found
+    }
+
+    private fun isSaidName(run: List<SavedWord>): Boolean =
+        run.any { isSaidName(it.norm) } || (run.size > 1 && run.joinToString("") { it.norm.take(1) } in saidNorms)
+
+    private fun isSaidName(name: String): Boolean = saidWords.any { word ->
+        val heard = word.norm
+        when {
+            heard == name || heard == name + "s" -> true
+            heard in SavedMemoryText.SMALL -> false
+            // "Sam" for "Samantha".
+            name.startsWith(heard) && heard.length >= (if (word.capital) 3 else 4) -> true
+            // Another spelling of the same sound, as speech recognition writes it: "Kristen" and "Kristin".
+            else -> heard.length >= 5 && name.length >= 5 && ContactLookupRecovery.phoneticKey(heard) == ContactLookupRecovery.phoneticKey(name)
+        }
+    }
+
+    private fun isFromOlder(name: Name, older: List<List<SavedWord>>): Boolean {
+        var isNamed = false
+        for (sentence in older) for (word in name.words) for (at in sentence.indices) {
+            if (sentence[at].norm != word.norm) continue
+            val link = linkAt(sentence, at)
+            if (link != null) {
+                if (link in saidNorms || text.relation(link)?.let { r -> saidRelations.any { text.fits(it, r) } } == true) return false
+                isNamed = true
+            } else if (sentence.getOrNull(at - 1)?.norm in SavedMemoryText.NAMING || (name.isSubject && isNameAt(sentence, at))) {
+                isNamed = true
+            }
+        }
+        return isNamed
+    }
+
+    /** What an older sentence says the name at [at] is: "sister" for "Nick's sister is called Ana" and "Ana is Nick's sister". */
+    private fun linkAt(sentence: List<SavedWord>, at: Int): String? {
+        var before = at - 1
+        while (before >= 0 && isBeforeName(sentence[before])) before--
+        sentence.getOrNull(before)?.let { word ->
+            val isNaming = (before + 1 until at).any { sentence[it].norm in SavedMemoryText.NAMING }
+            if (text.relation(word.norm) != null || (isNaming && word.norm !in ownName && word.norm !in SavedMemoryText.SMALL)) return word.norm
+        }
+        // "Ana is Nick's older sister", "Ana, Nick's sister". Not "Ana is allergic to cats" or "Ana is a cat person".
+        if (sentence[at].possessive) return null
+        val next = sentence.getOrNull(at + 1) ?: return null
+        val start = if (next.norm == "is" || next.norm == "was") at + 2 else if (next.afterBreak) at + 1 else return null
+        val first = sentence.getOrNull(start) ?: return null
+        if (!first.possessive && first.norm !in SavedMemoryText.DETERMINERS) return null
+        val noun = (start + 1..start + 3).firstOrNull { i -> sentence.getOrNull(i)?.let { text.relation(it.norm) } != null } ?: return null
+        val after = sentence.getOrNull(noun + 1)
+        return sentence[noun].norm.takeIf { after == null || after.afterBreak || after.norm in SavedMemoryText.AFTER_NOUN }
+    }
+
+    private fun isBeforeName(word: SavedWord): Boolean = text.relation(word.norm) == null && word.norm !in ownName &&
+        (word.norm in SavedMemoryText.BEFORE_NAME || (word.capital && !word.possessive))
+
+    /** A capitalised word used as a name: inside a sentence (but not a place, "in Hamilton"), or before a verb. */
+    private fun isNameAt(sentence: List<SavedWord>, at: Int): Boolean {
+        val word = sentence[at]
+        if (!word.capital) return false
+        if (at > 0) return sentence[at - 1].norm !in SavedMemoryText.PLACE_WORDS
+        return word.possessive || sentence.getOrNull(1)?.let { text.looksLikeVerb(it.norm) } == true
+    }
+
+    /** The text says "Nick's sister", an older text knows a sister, and the user mentioned neither her nor her name. */
+    private fun hasOlderRelation(sentence: List<SavedWord>, older: List<List<SavedWord>>): Boolean = sentence.indices.any { at ->
+        val relation = text.relation(sentence[at].norm) ?: return@any false
+        val isOwned = (maxOf(0, at - 2) until at).any { sentence[it].possessive || sentence[it].norm in SavedMemoryText.OWNERS }
+        if (!isOwned || saidRelations.any { text.fits(it, relation) }) return@any false
+        val known = older.filter { s -> s.any { w -> text.relation(w.norm)?.let { text.fits(it, relation) } == true } }
+        known.isNotEmpty() && known.none { s -> s.indices.any { i -> isSaidRelative(s, i, relation) } }
+    }
+
+    private fun isSaidRelative(sentence: List<SavedWord>, at: Int, relation: Relation): Boolean {
+        val linked = linkAt(sentence, at)?.let(text::relation) ?: return false
+        return text.fits(linked, relation) && sentence[at].norm !in ownName && text.relation(sentence[at].norm) == null && isSaidName(sentence[at].norm)
+    }
+
+    private companion object {
+        const val MANY_WORDS = 4
+        const val PHONE_DIGITS = 9
+        const val PHONE_TAIL = 7
+    }
+}

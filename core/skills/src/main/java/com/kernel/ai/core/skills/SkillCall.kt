@@ -11,4 +11,6 @@ data class SkillCall(
     val maxToolResultTokens: Int? = null,
     /** Layer that chose this call; recorded on the outcome event (#1870). */
     val route: IntentRoute = IntentRoute.OTHER,
+    /** The chat whose model turn made this call, or null outside a model turn (#2452). */
+    val conversationId: String? = null,
 )

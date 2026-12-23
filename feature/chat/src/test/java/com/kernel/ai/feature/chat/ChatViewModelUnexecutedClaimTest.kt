@@ -6,10 +6,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -90,5 +94,33 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         coVerify(exactly = 0) {
             conversationRepository.addMessage(any(), eq("assistant"), eq("Done, I've forgotten it."), any(), any(), any())
         }
+    }
+
+    @Test
+    fun `a refused model save is shown as the refusal, and the tools know which chat it is`() = runTest(dispatcher) {
+        val refusal = "I haven't saved that, because it doesn't match what you've said in this chat."
+        val claim = "Lovely, I've saved that your sister sleeps on the sofa."
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            // #2452: the chat is set before the model can call a tool.
+            verify { kernelAIToolSet.setTurnConversation("conv-existing") }
+            every { kernelAIToolSet.wasToolCalled() } returns true
+            every { kernelAIToolSet.terminalToolName() } returns "save_memory"
+            every { kernelAIToolSet.terminalToolRequest() } returns "{}"
+            every { kernelAIToolSet.terminalToolPresentation() } returns null
+            every { kernelAIToolSet.terminalToolFailed() } returns true
+            every { kernelAIToolSet.terminalToolResult() } returns refusal
+            emit(GenerationResult.Token(claim))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("My cat is odd, she sleeps on the sofa")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val shown = viewModel.getConversationAsText()
+        assertTrue(shown.contains(refusal), shown)
+        assertFalse(shown.contains("I've saved"), shown)
     }
 }
