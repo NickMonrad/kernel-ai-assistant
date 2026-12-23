@@ -11,7 +11,7 @@ User input → Tier 2: QuickIntentRouter (regex + MiniLM, <5ms)
 
 |Model|Role|Loading|
 |---|---|---|
-|Gemma-4 E-4B / E-2B|Reasoning + tool calling (~3.4GB), thinking mode|Eager, E-4B first|
+|Gemma-4 E-4B / E-2B|Reasoning + tool calling (~2.5GB E-2B, ~3.5GB E-4B), thinking mode|Eager, E-4B first|
 |Arctic Embed M v1.5|768-dim RAG embeddings, sqlite-vec cosine indexes|Lazy on first RAG query|
 |all-MiniLM-L6-v2 int8|Zero-shot intent classifier|Lazy, null fallback|
 

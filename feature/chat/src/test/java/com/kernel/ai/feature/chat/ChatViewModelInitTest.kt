@@ -2132,6 +2132,29 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `a question with a tool keyword inside another word gets the memory search (#3059)`() = runTest(dispatcher) {
+        val query = "Where is my trailer stored?"
+        val sent = mutableListOf<String>()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.generate(capture(sent)) } returns
+            flowOf(GenerationResult.Token("In the barn."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "My trailer is stored in the barn."
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+            listOf("user-msg", "assistant-msg")
+        every { quickIntentRouter.route(query) } returns QuickIntentRouter.RouteResult.FallThrough(input = query)
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged(query)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { ragRepository.getRelevantContext(query, any(), any(), any(), any()) }
+        assertTrue(sent.single().contains("My trailer is stored in the barn."), sent.joinToString("\n---\n"))
+        assertFalse(sent.single().contains("[Tool Use"), sent.joinToString("\n---\n"))
+    }
+
+    @Test
     fun `negated tool mention preserves RAG and selected history for recall`() = runTest(dispatcher) {
         val query = "Do not call any tools. What did I say earlier?"
         val historyMarker = "Prior-history-marker: KORU-42"
