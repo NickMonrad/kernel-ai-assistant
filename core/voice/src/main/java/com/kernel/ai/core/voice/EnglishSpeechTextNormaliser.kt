@@ -268,7 +268,8 @@ object EnglishSpeechTextNormaliser {
     private val money = Regex(
         """(?<![\p{L}\p{N}])(NZ|US|AU|A)?\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s?(?i:(million|billion|trillion|thousand))\b(?:\s+(?i:dollars?)\b)?|(?i:(bn|k|m|b))(?!\p{L}))?(?!\p{N})""",
     )
-    private val emergencyCue = Regex("""(?i)\b(call|ring|dial|emergency)\s+111(?!\p{N})""")
+    private val emergencyCue = Regex("""(?i)\b(call|ring|dial|emergency)\s+(111|000|911|112|999)(?!\p{N})""")
+    private val EMERGENCY_DIGITS = mapOf('0' to "zero", '1' to "one", '2' to "two", '9' to "nine")
     private val emergencyLead = Regex("""\b111(?=\s+in an emergency\b)""")
     private val countryCode = Regex("""(?<![\p{N}.,])\+64[\s-]+(?=\d)""")
     private val timeColon = Regex("""\b(\d{1,2}):(\d{2})(?:\s*([AaPp]\.?\s*[Mm]\.?))?\b""")
@@ -398,7 +399,7 @@ object EnglishSpeechTextNormaliser {
         value = money.replace(value) { match -> expandMoney(match) }
         value = symbolMoney.replace(value) { match -> expandSymbolMoney(match) }
         value = perUnit.replace(value) { match -> " a ${match.groupValues[1]}" }
-        value = emergencyCue.replace(value) { match -> "${match.groupValues[1]} one one one" }
+        value = emergencyCue.replace(value) { match -> "${match.groupValues[1]} " + match.groupValues[2].map { EMERGENCY_DIGITS.getValue(it) }.joinToString(" ") }
         value = emergencyLead.replace(value, "one one one")
         value = countryCodeNz.replace(value) { match ->
             "plus six four, ${expandDigits(match.groupValues[1])}, ${expandDigits(match.groupValues[2])}, ${expandDigits(match.groupValues[3])}"
