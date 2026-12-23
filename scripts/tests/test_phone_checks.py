@@ -29,6 +29,7 @@ create table important_dates (label text, month integer, day integer, created_at
 create table scheduled_alarms (entry_type text, label text, createdAt integer);
 create table quick_actions (userQuery text, skillName text, resultText text, timestamp integer);
 """
+EVIDENCE = {"replies.txt", "log.txt", "database.json", "kernel_db"}
 MODEL = object()  # marks a reply that the model gives
 
 
@@ -261,6 +262,10 @@ class Base(unittest.TestCase):
         return self.results[rows[0]["id"]]
 
 
+    def kept(self, folder):
+        return {p.name for p in (self.tmp / "out" / "rows" / folder).iterdir()}
+
+
 class CheckFile(Base):
     def test_shipped_files_are_valid_and_their_queries_run(self):
         self.assertTrue(SHIPPED)
@@ -312,7 +317,7 @@ class Turns(Base):
         got = self.run_rows(phone, row({"text": "Forget Bubbles.", "expect": [{"reply": "shall I"}]}, {"text": "yes", "expect": [{"reply": 'forgotten: "bubbles"'}]},
                                        "Tell me more", expect=[{"db": "select 1 from messages where conversationId = :chat1", "rows": 6}]))
         self.assertEqual((pc.PASS, ""), (got["verdict"], got["why"]))
-        self.assertFalse((self.tmp / "out" / "rows" / "R1-1" / "log.txt").exists())
+        self.assertEqual(EVIDENCE, self.kept("R1-1"))
 
     def test_a_blank_answer_ends_the_turn_and_fails(self):
         phone = FakePhone({"hi": (None, {"log": ["blank_response_guard: retry also produced 0 tokens - showing fallback"], "model": True})})
@@ -351,11 +356,44 @@ class Turns(Base):
     def test_a_failure_is_repeated_once_with_the_next_variant(self):
         phone = FakePhone({"I like tea": "no", "I like milk": "yes"})
         got = self.run_rows(phone, row({"text": "I like {x}", "expect": [{"reply": "yes"}]}, vary={"x": ["tea", "milk"]}))
-        self.assertEqual("FAIL > PASS", got["tries"])
+        self.assertEqual((pc.UNSTEADY, "FAIL > PASS"), (got["verdict"], got["tries"]))
         self.assertIn("reply lacks /yes/", got["why"])
-        kept = self.tmp / "out" / "rows" / "R1-1"
-        self.assertEqual({"replies.txt", "log.txt", "database.json", "kernel_db"}, {p.name for p in kept.iterdir()})
-        self.assertIn("I like tea", (kept / "database.json").read_text())
+        self.assertEqual(EVIDENCE, self.kept("R1-1"))
+        self.assertIn("I like tea", (self.tmp / "out" / "rows" / "R1-1" / "database.json").read_text())
+        self.assertIn("1 UNSTEADY", (self.tmp / "out" / "pr-1" / "REPORT.md").read_text())
+
+    def test_a_failure_stays_when_the_repeat_does_not_finish(self):
+        bad = {"text": "I like {x}", "expect": [{"reply": "yes"}]}
+        phone = FakePhone({"I like tea": "no, a calendar", "I like milk": "yes"})
+        got = self.run_rows(phone, row(bad, {"text": "ok", "if_reply": "calendar"}, vary={"x": ["tea", "milk"]}))
+        self.assertEqual((pc.FAIL, "FAIL > NOT RUN"), (got["verdict"], got["tries"]))
+
+    def test_a_failure_stays_when_the_run_ends_in_the_repeat_or_the_clean_up(self):
+        for extra, reason in (({}, "battery 24%"), ({"after": ["Cancel all my timers"]}, "clean-up 'Cancel all my timers' not done")):
+            with self.subTest(reason):
+                phone, results = FakePhone({"hi": "no"}), {}
+                real = phone.take
+                phone.take = lambda *a, real=real, phone=phone: (real(*a), setattr(phone, "level", 24))
+                got = self.run_rows(phone, row({"text": "hi", "expect": [{"reply": "yes"}]}, **extra), row("two", id="R2"), results=results)
+                self.assertEqual((pc.FAIL, "FAIL"), (got["verdict"], got["tries"]))
+                self.assertEqual(pc.NOT_RUN, results["R2"]["verdict"])
+                self.assertIn("battery 24%", self.stopped)
+                self.assertIn(reason, got["why"] + self.stopped)
+
+    def test_evidence_of_an_earlier_run_is_never_overwritten(self):
+        old = self.tmp / "out" / "rows" / "R1-2"
+        old.mkdir(parents=True)
+        (old / "replies.txt").write_text("FAIL old")
+        phone = FakePhone()
+        got = self.run_rows(phone, row("I like {x}", vary={"x": ["tea", "milk", "rice"]}))
+        self.assertEqual("rows/R1-3", got["folder"])
+        self.assertEqual(["I like rice"], phone.sent)
+        self.assertEqual("FAIL old", (old / "replies.txt").read_text())
+
+    def test_a_repeat_that_is_not_reached_keeps_the_earlier_verdict(self):
+        phone, results = FakePhone(), {"R1": {**dict.fromkeys(pc.FIELDS, ""), "id": "R1", "verdict": pc.FAIL, "why": "old"}}
+        phone.level = 10
+        self.assertEqual((pc.FAIL, "old"), tuple(self.run_rows(phone, row("hi"), results=results)[k] for k in ("verdict", "why")))
 
     def test_set_up_misses_are_not_failures(self):
         got = self.run_rows(FakePhone(), row({"text": "hi", "expect": [{"reply": "Gerald", "setup": True}]}))
@@ -430,6 +468,28 @@ class Safety(Base):
         (self.tmp / "out" / "state.json").write_text('{"system/font_scale": "1.0"}')
         self.run_rows(phone, row("hi"))
         self.assertEqual("1.0", phone.settings["system/font_scale"])
+
+    def test_nothing_is_put_back_on_the_wrong_phone(self):
+        phone = FakePhone()
+        phone.model = "Honor"
+        (self.tmp / "out").mkdir()
+        (self.tmp / "out" / "state.json").write_text('{"system/font_scale": "1.3"}')
+        self.run_rows(phone, row("hi"))
+        self.assertEqual("1.0", phone.settings["system/font_scale"])
+        self.assertEqual(["shell getprop ro.product.model"], phone.commands)
+        self.assertIn("1.3", (self.tmp / "out" / "state.json").read_text())
+        self.assertIn("SETTINGS NOT PUT BACK", self.stopped)
+
+    def test_nothing_is_put_back_after_the_lock_is_lost(self):
+        phone = FakePhone()
+        owner = self.tmp / "jandal-s21.lock" / "owner"
+        real = phone.take
+        phone.take = lambda *a: (real(*a), owner.write_text("someone\n1\n"))
+        self.run_rows(phone, row("hi"), needs={"settings": {"system/font_scale": "1.3"}})
+        self.assertEqual("1.3", phone.settings["system/font_scale"])
+        self.assertIn("1.0", (self.tmp / "out" / "state.json").read_text())
+        self.assertIn("SETTINGS NOT PUT BACK", self.stopped)
+        self.assertEqual("someone\n1\n", owner.read_text())
 
     def test_heat_pauses_and_goes_on(self):
         phone = FakePhone()

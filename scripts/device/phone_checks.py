@@ -46,7 +46,7 @@ QUIET_BEFORE_STOP = 75  # seconds between the last answer and a force-stop
 MODEL_LOAD = 300
 SUMMARY_LIMIT = 600
 
-PASS, FAIL, NOT_VALID, NOT_RUN = "PASS", "FAIL", "NOT VALID", "NOT RUN"
+PASS, FAIL, UNSTEADY, NOT_VALID, NOT_RUN = "PASS", "FAIL", "UNSTEADY", "NOT VALID", "NOT RUN"
 FIELDS = ["id", "prs", "phone", "build", "verdict", "tries", "why", "started", "seconds", "temp_c", "battery", "folder"]
 
 LOG_TAGS = ["KernelAI:V", "KernelOOM:V", "LiteRtInferenceEngine:I", "NativeIntentHandler:V", "RagRepository:V",
@@ -318,6 +318,8 @@ class Runner:
         self.turn_limit, self.row_limit, self._sleep, self.clock = turn_limit, row_limit, sleep, clock
         self.log, self.db, self.tmp = LogTail(phone), None, tempfile.mkdtemp(prefix="phone-checks-")
         self.build = self.model = ""
+        self.verified = False   # the phone is the right one; before that nothing is changed on it, not even back
+        self.stop = None        # why the run ends after the row that has just been written
         self.fresh = True       # the process is new: the model still has to load
         self.last_work = self.clock()
         self.row_end = None
@@ -738,6 +740,8 @@ class Runner:
     def run_try(self, row, number):
         """One try with its set-up, clean-up and evidence. Returns (verdict, why, folder)."""
         row = fill(row, row, number - 1)
+        folder = self.out / "rows" / f"{row['id']}-{number}"
+        folder.mkdir(parents=True)  # made first, so a killed try also uses up its number and its values
         self.row_end = self.clock() + self.row_limit
         self.row_log, self.turns, self.chats = "", [], []
         verdict, why = PASS, ""
@@ -753,54 +757,69 @@ class Runner:
             verdict, why = NOT_VALID, f"phone: {err}"
             self.reconnect()
         self.row_end = None
-        folder = self.keep(row, number, verdict, why)
+        self.keep(folder, row, verdict, why)
         for text in row.get("after", []):
             try:
                 self.send(text, "actions")
             except RowEnd as end:
                 why += f"; clean-up {text!r} failed: {end.why}"
+            except (StopRun, PhoneLost, KeyboardInterrupt) as err:  # the verdict of this try is already known
+                self.stop = err
+                why += f"; clean-up {text!r} not done: {err or 'stopped by hand'}"
+                break
         return verdict, why.lstrip("; "), folder
 
-    def keep(self, row, number, verdict, why):
-        """The transcript of every try. For anything but PASS also the log and the database."""
-        folder = self.out / "rows" / f"{row['id']}-{number}"
-        folder.mkdir(parents=True, exist_ok=True)
+    def keep(self, folder, row, verdict, why):
+        """The transcript, the log and the database of a try, also of a PASS: a later look can then prove it wrong."""
         lines = [f"{verdict} {why}".strip()] + [f"> {t.text}\n< {t.reply}" for t in self.turns]
         (folder / "replies.txt").write_text("\n".join(lines) + "\n", encoding="utf8")
-        if verdict != PASS:
-            (folder / "log.txt").write_text(self.row_log, encoding="utf8")
-            if self.db:
-                found = {}
-                asked = [e["db"] for part in [row] + [message(m) for c in row["chats"] for m in c["messages"]]
-                         for e in part.get("expect", []) if "db" in e]
-                for sql in dict.fromkeys(["select * from messages where timestamp >= :t0 order by timestamp",
-                                          "select * from core_memories where createdAt >= :t0"] + asked):
-                    try:
-                        found[sql] = self.query(sql)
-                    except sqlite3.Error as err:
-                        found[sql] = str(err)
-                (folder / "database.json").write_text(json.dumps(found, indent=1, ensure_ascii=False), encoding="utf8")
-                with sqlite3.connect(folder / "kernel_db") as copy:
-                    self.db.backup(copy)
-                copy.close()
-        return folder
+        (folder / "log.txt").write_text(self.row_log, encoding="utf8")
+        if self.db:
+            found = {}
+            asked = [e["db"] for part in [row] + [message(m) for c in row["chats"] for m in c["messages"]]
+                     for e in part.get("expect", []) if "db" in e]
+            for sql in dict.fromkeys(["select * from messages where timestamp >= :t0 order by timestamp",
+                                      "select * from core_memories where createdAt >= :t0"] + asked):
+                try:
+                    found[sql] = self.query(sql)
+                except sqlite3.Error as err:
+                    found[sql] = str(err)
+            (folder / "database.json").write_text(json.dumps(found, indent=1, ensure_ascii=False), encoding="utf8")
+            with sqlite3.connect(folder / "kernel_db") as copy:
+                self.db.backup(copy)
+            copy.close()
+
+    def next_number(self, row):
+        """One more than the highest try on disk. A try never overwrites the evidence of an earlier one."""
+        names = [p.name.rpartition("-") for p in (self.out / "rows").glob("*")]
+        return 1 + max([int(n) for name, _, n in names if name == row["id"] and n.isdigit()], default=0)
 
     def run_row(self, row):
-        """A row with its repeats: one after a FAIL and one after a NOT VALID. Returns a results.csv row."""
-        started, start, tries, whys = time.strftime("%F %T"), self.clock(), [], []
+        """A row with its repeats: one after a FAIL and one after a NOT VALID. Returns a results.csv row.
+        A FAIL stays: a PASS after it makes the row UNSTEADY, any other end, also of the run, leaves it at FAIL."""
+        started, start, tries, whys, folders = time.strftime("%F %T"), self.clock(), [], [], []
         while True:
-            verdict, why, folder = self.run_try(row, len(tries) + 1)
-            whys += [why] if why else []
-            tries.append(verdict)
-            if verdict not in (FAIL, NOT_VALID) or tries.count(verdict) > 1:
+            try:
+                verdict, why, folder = self.run_try(row, self.next_number(row))
+                whys += [why] if why else []
+                tries.append(verdict)
+                folders.append(str(folder.relative_to(self.out)))
+                if self.stop or verdict not in (FAIL, NOT_VALID) or tries.count(verdict) > 1:
+                    break
+                say(f"  {verdict}: {why}; once more")
+                if verdict == NOT_VALID:
+                    self.restart()
+            except (StopRun, PhoneLost, KeyboardInterrupt) as err:
+                self.stop = err
                 break
-            say(f"  {verdict}: {why}; once more")
-            if verdict == NOT_VALID:
-                self.restart()
+        if FAIL in tries:
+            verdict = UNSTEADY if tries[-1] == PASS else FAIL
+        elif self.stop and tries[-1:] != [PASS]:  # not finished: the next run does it
+            raise self.stop
         return {"id": row["id"], "prs": " ".join(str(p) for p in row["prs"]), "phone": self.name, "build": self.build,
                 "verdict": verdict, "tries": " > ".join(tries), "why": " // ".join(whys), "started": started,
                 "seconds": round(self.clock() - start), "temp_c": self.battery[0], "battery": self.battery[1],
-                "folder": str(folder.relative_to(self.out)) if len(tries) == 1 else f"rows/{row['id']}-*"}
+                "folder": " ".join(folders)}
 
     # -- settings --
 
@@ -856,6 +875,7 @@ class Runner:
         hardware = self.phone.sh("getprop", "ro.product.model").strip()
         if hardware != PHONES[self.name]["hardware"]:
             raise StopRun(f"{self.phone.serial} is a {hardware or 'phone that does not answer'}, not the {self.name}")
+        self.verified = True
         self.build = driver.read_app_version(self.phone.sh("dumpsys", "package", PACKAGE))["version_code"] or "none"
         if wanted_build and self.build != wanted_build:
             raise StopRun(f"build {self.build} is on the phone, not {wanted_build}")
@@ -914,19 +934,19 @@ def write_results(out, results, spec, name, model=""):
         done = [results[r["id"]] for r in rows if r["id"] in results]
         if not done:
             continue
-        counts = ", ".join(f"{sum(r['verdict'] == v for r in done)} {v}" for v in (PASS, FAIL, NOT_VALID, NOT_RUN))
+        counts = ", ".join(f"{sum(r['verdict'] == v for r in done)} {v}" for v in (PASS, FAIL, UNSTEADY, NOT_VALID, NOT_RUN))
         lines = [f"# Phone checks for #{pr}", "",
                  f"{name.upper()}, {PHONES[name]['model']}{f' ({model})' if model else ''}, "
                  f"build {', '.join(sorted({r['build'] for r in done}))}. {counts}.", "",
                  "| Row | Verdict | Tries | Why | Evidence |", "|---|---|---|---|---|"]
         for r in done:
             why = re.sub(r"\s+", " ", r["why"]).replace("|", "\\|")
-            lines.append(f"| {r['id']} | {r['verdict']} | {r['tries']} | {why} | {r['folder'] if why else ''} |")
+            lines.append(f"| {r['id']} | {r['verdict']} | {r['tries']} | {why} | {r['folder']} |")
         todo = [r["id"] for r in rows if r["id"] not in results and is_for(r, name)]
         other = [r["id"] for r in rows if not is_for(r, name)]
         lines += [""] + ([f"Not reached yet: {', '.join(todo)}."] if todo else []) + \
                  ([f"Not for this phone: {', '.join(other)}."] if other else [])
-        lines += ["Read every row that has a reason, also a PASS on the second try." if any(r["why"] for r in done) else ""]
+        lines += ["Read every row that has a reason. UNSTEADY is a FAIL and then a PASS." if any(r["why"] for r in done) else ""]
         folder = out / f"pr-{pr}"
         folder.mkdir(exist_ok=True)
         (folder / "REPORT.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf8")
@@ -937,7 +957,8 @@ def say(text):
 
 
 def run(runner, rows, results, wanted_build=None):
-    """Runs the rows, writes after each one and always puts the settings back. Returns the reason for an early stop, or ""."""
+    """Runs the rows, writes after each one and puts the settings back, but only on the right phone and
+    while its lock is ours. Returns the reason for an early stop, or ""."""
     stopped, left = "", list(rows)
     try:
         runner.begin(wanted_build)
@@ -948,17 +969,24 @@ def run(runner, rows, results, wanted_build=None):
             left.pop(0)
             say(f"  {result['verdict']} {result['why']}")
             write_results(runner.out, results, runner.spec, runner.name, runner.model)
+            if runner.stop:
+                raise runner.stop
     except (StopRun, PhoneLost, RowEnd) as err:
         stopped = str(err)
     except KeyboardInterrupt:
         stopped = "stopped by hand"
     finally:
         try:
-            runner.restore()
+            if runner.verified and runner.lock.holder() == runner.lock.owner:
+                runner.restore()
+            elif runner.originals:
+                raise StopRun("wrong phone, or its lock is not ours")
         except (StopRun, PhoneLost, KeyboardInterrupt) as err:
             stopped += f"; SETTINGS NOT PUT BACK ({err or 'stopped'}): run the same command again, they are in {runner.state_file}"
         runner.close()
     for row in left:
+        if results.get(row["id"], {}).get("verdict", NOT_RUN) != NOT_RUN:
+            continue  # a repeat that was not reached: the earlier verdict stays
         results[row["id"]] = {**dict.fromkeys(FIELDS, ""), "id": row["id"], "prs": " ".join(str(p) for p in row["prs"]),
                               "phone": runner.name, "build": runner.build, "verdict": NOT_RUN, "why": stopped}
     write_results(runner.out, results, runner.spec, runner.name, runner.model)
