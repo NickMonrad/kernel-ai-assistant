@@ -3,6 +3,7 @@ package com.kernel.ai.core.memory.repository
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.profile.ProfileSentence
 import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import kotlinx.coroutines.flow.Flow
@@ -139,12 +140,13 @@ interface MemoryRepository {
 
 /**
  * Takes [sentences] out of the user profile (#3009). [expectedText] is the profile they were found in. [structure] takes the
- * same facts out of the parsed profile, which is what the system prompt uses. No model runs.
+ * same facts out of the parsed profile, which is what the system prompt uses; null clears it, and every reader then uses the
+ * text. No model runs.
  */
 class ForgetProfileEdit(
     val expectedText: String,
-    val sentences: List<String>,
-    val structure: (UserProfileYaml) -> UserProfileYaml,
+    val sentences: List<ProfileSentence>,
+    val structure: (UserProfileYaml) -> UserProfileYaml?,
 ) {
     val newText: String = ProfileText.without(expectedText, sentences)
 }

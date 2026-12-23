@@ -13,12 +13,12 @@ import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 object ForgetProfileMatcher {
 
     /** The sentences of [profile] that say one of [facts] and nothing else. */
-    fun sentencesSaying(profile: String, facts: List<String>, name: ForgetUserName): List<String> {
+    fun sentencesSaying(profile: String, facts: List<String>, name: ForgetUserName): List<ProfileSentence> {
         if (profile.isBlank()) return emptyList()
         val wanted = facts.map { statement(it, name) }.filter { it.size >= MIN_WORDS }
         return ProfileText.sentences(profile).filter { s ->
             isUsersOwn(s) && statement(s.text, name).let { said -> said.any { it in SELF } && said.none { it in OTHERS } && wanted.any { isSame(it, said) } }
-        }.map { it.text }.distinct()
+        }
     }
 
     /**
@@ -35,9 +35,9 @@ object ForgetProfileMatcher {
         }
     }
 
-    /** A plain sentence: no question, quote or bracket, and not under a label such as "My flatmate:". */
+    /** A plain sentence: no question, quote or bracket, not under a label such as "My flatmate:", and not taken back by the next one. */
     private fun isUsersOwn(sentence: ProfileSentence): Boolean =
-        !sentence.isEnclosed && PLAIN.matches(sentence.text) &&
+        !sentence.isEnclosed && !sentence.isTakenBack && PLAIN.matches(sentence.text) &&
             sentence.label.orEmpty().lowercase().split(' ').all { it.isEmpty() || it in ABOUT_ME }
 
     /**
@@ -78,35 +78,53 @@ object ForgetProfileMatcher {
     /** The same word, or "live" and "lives", "teach" and "teaches". Not "lived": that is another statement. */
     private fun isSame(a: String, b: String) = a == b || a == b + "s" || b == a + "s" || a == b + "es" || b == a + "es"
 
-    fun edit(profile: String, sentences: List<String>, name: ForgetUserName): ForgetProfileEdit {
+    fun edit(profile: String, sentences: List<ProfileSentence>, name: ForgetUserName): ForgetProfileEdit {
         val newText = ProfileText.without(profile, sentences)
-        return ForgetProfileEdit(profile, sentences) { without(it, sentences, newText, name) }
+        return ForgetProfileEdit(profile, sentences) { without(it, sentences.map { s -> s.text }, newText, name) }
+    }
+
+    /**
+     * [profile] has every word that tells one of [facts], or the name it gives, in one sentence: "Location: Gore", "tea/coffee".
+     * It may be about something else, so the reply only says that the profile may still mention the fact.
+     */
+    fun mayMention(profile: String, facts: List<String>, name: ForgetUserName): Boolean {
+        val sentences = ProfileText.sentences(profile).map { ForgetText(name.shorten(it.text)) }
+        return facts.map { ForgetText(name.shorten(it)) }.any { fact ->
+            val told = (fact.bare - name.stems).let { all -> (all - ForgetSummaryMatcher.GENERIC).ifEmpty { all } }
+            sentences.any { s ->
+                fun has(word: String) = s.content.any { ForgetText.sameWord(it, word) }
+                (told.isNotEmpty() && told.all(::has)) || (fact.givenName.isNotEmpty() && fact.givenName.all(::has))
+            }
+        }
     }
 
     /**
      * [structure] without what the [removed] sentences put in it. The values may be reworded by the model that parsed the
      * profile, so they are not matched as sentences. A value goes when:
-     * - it has a word that only the removed sentences had: it can have come from nowhere else. A value that joined two facts
-     *   goes whole, and its other fact is still in the text;
+     * - it has a word that only the removed sentences had: it can have come from nowhere else;
      * - or all its words are in the removed sentences, and no sentence that stays has them all.
-     * All other values stay as they are.
+     * All other values stay as they are. When a value that goes has a word of its own, it may hold another fact ("lives in
+     * Dunedin with a dog called Biscuit"). Then the result is null: without a structure the prompt uses the text, which has it.
      */
-    internal fun without(structure: UserProfileYaml, removed: List<String>, newText: String, name: ForgetUserName): UserProfileYaml {
+    internal fun without(structure: UserProfileYaml, removed: List<String>, newText: String, name: ForgetUserName): UserProfileYaml? {
         fun wordsOf(text: String) = ForgetText(name.shorten(text)).bare - name.stems
         fun Set<String>.hasWord(word: String) = any { ForgetText.sameWord(it, word) }
         val gone = removed.flatMapTo(HashSet(), ::wordsOf)
         val left = ProfileText.sentences(newText).map { wordsOf(it.text) }
         val onlyThere = (gone - ForgetSummaryMatcher.GENERIC).filterTo(HashSet()) { w -> left.none { it.hasWord(w) } }
+        var losesMore = false
         fun goes(value: String, isStillSaid: (Set<String>) -> Boolean): Boolean {
             val words = wordsOf(value)
-            return words.any { onlyThere.hasWord(it) } || (words.isNotEmpty() && words.all { gone.hasWord(it) } && !isStillSaid(words))
+            val goes = words.any { onlyThere.hasWord(it) } || (words.isNotEmpty() && words.all { gone.hasWord(it) } && !isStillSaid(words))
+            if (goes && (words - ForgetSummaryMatcher.GENERIC).any { !gone.hasWord(it) }) losesMore = true
+            return goes
         }
         fun List<String>.kept() = filterNot { v -> goes(v) { words -> left.any { l -> words.all { l.hasWord(it) } } } }
         // One field says what the value is: "location: Dunedin" is not backed by "I work in Dunedin", so the text is read again.
         val parsed = UserProfileParser.parse(newText)
         fun String?.keptAs(field: String?) = this?.takeUnless { v -> goes(v) { field != null && wordsOf(field).let { f -> it.all { w -> f.hasWord(w) } } } }
         val gaveName = removed.map { ForgetText(name.shorten(it)) }.any { it.givesUserName(name.stems, name.stems) || it.introduces(name.stems) }
-        return structure.copy(
+        val kept = structure.copy(
             name = structure.name?.takeUnless { gaveName && parsed.name == null },
             role = structure.role.keptAs(parsed.role),
             location = structure.location.keptAs(parsed.location),
@@ -115,6 +133,7 @@ object ForgetProfileMatcher {
             rules = structure.rules.kept(),
             facts = structure.facts.kept(),
         )
+        return kept.takeUnless { losesMore }
     }
 
     private const val BE = "be"

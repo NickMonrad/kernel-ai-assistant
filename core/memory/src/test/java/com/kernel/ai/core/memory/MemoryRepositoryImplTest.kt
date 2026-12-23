@@ -18,6 +18,7 @@ import androidx.room.withTransaction
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
 import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
 import com.kernel.ai.core.memory.repository.ForgetProfileEdit
@@ -741,7 +742,9 @@ class MemoryRepositoryImplTest {
         )
     }
 
-    private fun teaEdit() = ForgetProfileEdit("I like tea. I like jazz.", listOf("I like tea.")) { it.copy(rules = it.rules - "I like tea") }
+    private val tea = "I like tea. I like jazz.".let(ProfileText::sentences).take(1)
+
+    private fun teaEdit() = ForgetProfileEdit("I like tea. I like jazz.", tea) { it.copy(rules = it.rules - "I like tea") }
 
     @Test
     fun `a forget takes the sentence out of the profile text and structure`() = runTest {
@@ -754,7 +757,7 @@ class MemoryRepositoryImplTest {
 
         assertEquals("I like jazz.", saved.captured.profileText)
         assertEquals(listOf("I like jazz"), UserProfileYaml.fromJson(saved.captured.structuredJson!!)?.rules)
-        assertEquals(listOf("I like tea."), ProfileRemovals.since(removals))
+        assertEquals(tea, ProfileRemovals.since(removals))
     }
 
     @Test

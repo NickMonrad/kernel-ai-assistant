@@ -82,7 +82,7 @@ class UserProfileRepository @Inject constructor(
             // A forget may have run during the extraction: what it removed is not written back (#3009).
             val removals = ProfileRemovals.count()
             val removed = ProfileRemovals.since(removalsAtStart)
-            val kept = if (removed.isEmpty()) trimmed else ProfileText.without(trimmed, removed)
+            val kept = if (removed.isEmpty()) trimmed else ProfileText.withoutLike(trimmed, removed)
             val structure = if (kept == trimmed) parsed else UserProfileParser.parse(kept)
             dao.upsert(
                 UserProfileEntity(

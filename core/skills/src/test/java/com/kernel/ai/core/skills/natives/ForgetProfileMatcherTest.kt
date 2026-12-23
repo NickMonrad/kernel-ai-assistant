@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -25,6 +26,8 @@ class ForgetProfileMatcherTest {
             "Tama owes me money" to "Tama owes me money",
             "my boss's wife is Ana" to "My boss's wife is Ana.",
             "I'm diabetic" to "About me:\n- I'm diabetic",
+            "I'm diabetic" to "My flatmate:\nI like tea.\n\nAbout me:\n\nI'm diabetic.",
+            "I live in Dunedin" to "I live in Dunedin\nI like jazz",
         )
         assertEquals(emptyList<Any>(), cases.filter { (fact, profile) -> removes(fact, profile).size != 1 })
     }
@@ -62,19 +65,56 @@ class ForgetProfileMatcherTest {
             // Too little to be sure.
             "my dog" to "My dog.",
             "my dog is called Biscuit" to "",
+            // The text goes on: the next line, or after a short form.
+            "I live in Dunedin" to "I live in Dunedin\nbut I'm moving to Napier",
+            "I work at Smith Co" to "I work at Smith Co. in Invercargill",
+            "I start work at 6 a.m" to "I start work at 6 a.m. on Mondays",
+            // A heading holds after an empty line, until the next one.
+            "my dog is called Biscuit" to "My flatmate wrote this:\n\nI have a dog called Biscuit.",
+            "my dog is called Biscuit" to "# My flatmate\n\nI like jazz.\n\nI have a dog called Biscuit.",
+            "my dog is called Biscuit" to "**My flatmate**\nI have a dog called Biscuit.",
+            "I like tea" to "Things my sister says\n\n- I like tea",
+            "I like tea" to "Pretend that\nI like tea.",
+            // The next sentence takes it back.
+            "I live in Dunedin" to "I live in Dunedin\n(mostly)",
+            "my dog is called Biscuit" to "I have a dog called Biscuit. Not any more.",
+            "I live in Dunedin" to "I live in Dunedin.\n\nThat was last year.",
+            "I'm a vegetarian" to "I'm a vegetarian. Well, most days.",
+            "I'm a vegetarian" to "I'm a vegetarian. I don't do that any more.",
         )
         assertEquals(emptyList<Any>(), cases.filter { (fact, profile) -> removes(fact, profile).isNotEmpty() })
     }
 
     private fun structureAfter(structure: UserProfileYaml, text: String, vararg removed: String) =
-        ForgetProfileMatcher.edit(text, removed.toList(), nick).structure(structure)
+        ForgetProfileMatcher.edit(text, ProfileText.sentences(text).filter { it.text in removed }, nick).structure(structure)
+
+    @Test
+    fun `the same sentence under another heading stays`() {
+        val profile = "I have a dog called Biscuit.\n\nMy flatmate:\nI have a dog called Biscuit."
+        val found = ForgetProfileMatcher.sentencesSaying(profile, listOf("my dog is called Biscuit"), nick)
+        assertEquals(1, found.size)
+        assertEquals("\nMy flatmate:\nI have a dog called Biscuit.", ForgetProfileMatcher.edit(profile, found, nick).newText)
+    }
+
+    @Test
+    fun `the reply says that the profile may still mention it when only the words are there`() {
+        fun may(fact: String, profile: String) = ForgetProfileMatcher.mayMention(profile, listOf(fact), nick)
+        val mentions = listOf(
+            "I live in Gore" to "Location: Gore", "I like tea" to "I like tea & biscuits", "I like tea" to "Drinks: tea/coffee",
+            "I like tea" to "I like tea I like jazz", "my dog is called Biscuit" to "Biscuit needs insulin at 6.",
+            "my dog is called Biscuit" to "Pets: dog (Biscuit)",
+        )
+        assertEquals(emptyList<Any>(), mentions.filterNot { may(it.first, it.second) })
+        val not = listOf("I live in Gore" to "I live in Napier.", "I like tea" to "I like jazz.", "my dog is called Biscuit" to "I have a dog.")
+        assertEquals(emptyList<Any>(), not.filter { may(it.first, it.second) })
+    }
 
     @Test
     fun `the structure loses the fact however it was reworded, and nothing else`() {
         val text = "I'm Nick. I have a dog called Biscuit. I live in Dunedin. I like jazz. My sister has a cat."
         val before = UserProfileYaml(
             name = "Nick", location = "Dunedin", environment = listOf("Pixel phone"),
-            context = listOf("Has a dog named Biscuit", "pet: Biscuit", "sister has a cat"), rules = listOf("I like jazz"),
+            context = listOf("Has a dog named Biscuit", "dog: Biscuit", "sister has a cat"), rules = listOf("I like jazz"),
         )
         assertEquals(
             before.copy(context = listOf("sister has a cat")),
@@ -96,10 +136,10 @@ class ForgetProfileMatcherTest {
     }
 
     @Test
-    fun `a value that joined two facts goes whole`() {
+    fun `a value that joined two facts clears the structure, so the text is used`() {
         val joined = UserProfileYaml(facts = listOf("Lives in Dunedin with a dog called Biscuit", "likes jazz"))
         assertEquals(
-            UserProfileYaml(facts = listOf("likes jazz")),
+            null,
             structureAfter(joined, "I have a dog called Biscuit. I live in Dunedin. I like jazz.", "I have a dog called Biscuit."),
         )
     }

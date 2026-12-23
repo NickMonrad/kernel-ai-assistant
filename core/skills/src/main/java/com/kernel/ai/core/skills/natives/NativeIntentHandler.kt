@@ -4005,7 +4005,7 @@ class NativeIntentHandler @Inject constructor(
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
                 // The profile can say it in a sentence that says more, which only the user can change (#3009).
-                val inProfile = if (plan.specific && plan.profileStillStates(plan.deletion(null))) ForgetMemoryReplies.IN_PROFILE else ""
+                val inProfile = if (plan.specific) ForgetMemoryReplies.inProfile(plan.profileRest(plan.deletion(null))) else ""
                 if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE + inProfile)
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
                 SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
@@ -4091,12 +4091,16 @@ class NativeIntentHandler @Inject constructor(
             val deletion = answer.deletion
             forgetMemoryPending.clear()
             if (deletion.isEmpty) {
+                // The profile sentence the question quoted says something else now, so it stays (#3009).
+                if (asked.deletion.profile.isNotEmpty() && now.profileRest(asked.deletion.copy(profile = emptyList())) != ForgetProfileRest.NONE) {
+                    return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
+                }
                 val changed = answer.changedMemories
                 return SkillResult.DirectReply(
                     if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed),
                 )
             }
-            val (profileEdit, profileStill) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileStillStates(deletion) }
+            val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
                     coreIds = deletion.memories.filter { it.isCore }.map { it.id },
@@ -4115,7 +4119,7 @@ class NativeIntentHandler @Inject constructor(
                     deletion.memories,
                     deletion.messages.size,
                     deletion.summaries.size,
-                    profileStill,
+                    profileRest,
                     unlisted = answer.unlisted,
                     changed = answer.changedMemories,
                     dates = deletion.dates,

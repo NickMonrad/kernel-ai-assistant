@@ -21,6 +21,7 @@ import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.profile.UserProfileParser
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
@@ -772,7 +773,7 @@ class ChatViewModelForgetMemoryTest {
     @Test
     fun `the open chat's next prompt no longer has a sentence that left the profile (#3009)`() = runTest(dispatcher) {
         var profile = "I'm Nick. I have a dog called Biscuit. I like jazz."
-        var structure = UserProfileParser.parse(profile)
+        var structure: UserProfileYaml? = UserProfileParser.parse(profile)
         coEvery { userProfileRepository.getName() } returns "Nick"
         coEvery { userProfileRepository.get() } answers { profile }
         coEvery { userProfileRepository.getStructured() } answers { structure }
@@ -783,7 +784,7 @@ class ChatViewModelForgetMemoryTest {
         coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } answers {
             val edit = arg<ForgetProfileEdit>(3)
             profile = edit.newText
-            structure = edit.structure(structure)
+            structure = structure?.let(edit.structure)
         }
         useRealHandler()
         val prompts = mutableListOf<String>()

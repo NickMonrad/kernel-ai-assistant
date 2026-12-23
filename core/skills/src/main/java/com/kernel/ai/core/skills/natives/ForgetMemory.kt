@@ -600,8 +600,17 @@ object ForgetMemoryReplies {
     /** Added when the profile says it in a sentence that says more, or that is not surely about the same thing (#2954, #3009). */
     const val IN_PROFILE = " Your profile still mentions it. You can change it in Settings, under User Profile."
 
-    /** The profile was edited while the yes ran, and everything was left as it was (#3009). */
-    const val PROFILE_CHANGED = "Your profile changed just now, so I haven't forgotten anything yet. Please ask me again."
+    /** Only some words of it are there, and they may be about something else (#3009). */
+    const val MAYBE_IN_PROFILE = " Your profile may still mention it. You can check and change it in Settings, under User Profile."
+
+    fun inProfile(rest: ForgetProfileRest): String = when (rest) {
+        ForgetProfileRest.STATED -> IN_PROFILE
+        ForgetProfileRest.MAYBE -> MAYBE_IN_PROFILE
+        ForgetProfileRest.NONE -> ""
+    }
+
+    /** The profile was edited after the question, and everything was left as it was (#3009). */
+    const val PROFILE_CHANGED = "Your profile changed since I asked, so I haven't removed anything. Please ask me again."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
     /** Everything the question was about went away on another screen before the yes (#2954). */
@@ -626,7 +635,7 @@ object ForgetMemoryReplies {
         val profileNote = if (d.profile.isEmpty()) "" else " It also removes ${quoted(d.profile)} from your profile."
         if (matches.isEmpty() && d.dates.isEmpty()) {
             if (d.messages.isEmpty() && d.summaries.isEmpty() && d.profile.isNotEmpty()) {
-                val them = if (d.profile.size == 1) "it" else "them"
+                val them = if (d.profile.distinctBy { it.text }.size == 1) "it" else "them"
                 return "${lead}I found no saved memory about that, but your profile says ${quoted(d.profile)}. Shall I remove $them from your profile? Say yes."
             }
             return lead + withoutMemory(d.messages, d.summaries) + profileNote
@@ -634,7 +643,8 @@ object ForgetMemoryReplies {
         if (ask.mustChoose) {
             return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.deletion(setOf(it.id)) }}$more " +
                 "Which one should I forget? Say the number, or say all of them." +
-                if (d.dates.isEmpty()) "" else " All of them also deletes ${savedDates(d.dates)}."
+                (if (d.dates.isEmpty()) "" else " All of them also deletes ${savedDates(d.dates)}.") +
+                onlyWithAll(ask, matches)
         }
         val notes = summaryNote(d.summaries) + if (d.messages.isEmpty()) "" else {
             " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages)}."
@@ -664,7 +674,15 @@ object ForgetMemoryReplies {
             )
             "${i + 1}. \"${day.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
         }
-        return "I found ${ask.offered.size} different ones: $list Which one should I forget? Say the number, or say all of them."
+        return "I found ${ask.offered.size} different ones: $list Which one should I forget? Say the number, or say all of them." +
+            onlyWithAll(ask, ask.offered)
+    }
+
+    /** The profile sentences that go with "all" but with none of the [choices], so no number has quoted them (#3009). */
+    private fun onlyWithAll(ask: ForgetAsk, choices: List<ForgetMemoryCandidate>): String {
+        val shown = choices.flatMap { ask.plan.deletion(setOf(it.id)).profile }.toSet()
+        val rest = ask.deletion.profile.filter { it !in shown }
+        return if (rest.isEmpty()) "" else " All of them also removes ${quoted(rest)} from your profile."
     }
 
     /** "the saved date Mum's birthday, 3 June" (#2958). */
@@ -672,7 +690,7 @@ object ForgetMemoryReplies {
         "the saved ${if (dates.size == 1) "date" else "dates"} " + listed(dates.map { it.text })
 
     /** "I have a dog called Biscuit", always in full (#3009). */
-    private fun quoted(profile: List<ForgetProfileSentence>): String = listed(profile.map { "\"${it.text.trimEnd('.', '!')}\"" })
+    private fun quoted(profile: List<ForgetProfileSentence>): String = listed(profile.map { it.text }.distinct().map { "\"${it.trimEnd('.', '!')}\"" })
 
     private fun inProfile(d: ForgetDeletion): String? = if (d.profile.isEmpty()) null else "your profile: ${quoted(d.profile)}"
 
@@ -761,7 +779,7 @@ object ForgetMemoryReplies {
         matches: List<ForgetMemoryCandidate>,
         markedCount: Int = 0,
         summaryCount: Int = 0,
-        profileStillMentions: Boolean = false,
+        profileRest: ForgetProfileRest = ForgetProfileRest.NONE,
         unlisted: Int = 0,
         changed: Int = 0,
         dates: List<ForgetDate> = emptyList(),
@@ -769,8 +787,8 @@ object ForgetMemoryReplies {
         profileRemoved: List<ForgetProfileSentence> = emptyList(),
     ): String {
         val profilePart = (if (profileRemoved.isEmpty()) "" else " I also removed ${quoted(profileRemoved)} from your profile.") +
-            if (profileStillMentions) IN_PROFILE else ""
-        val isAllGone = !profileStillMentions && !datesFailed
+            inProfile(profileRest)
+        val isAllGone = profileRest == ForgetProfileRest.NONE && !datesFailed
         val gone = dates.takeUnless { datesFailed }.orEmpty()
         val tail = (if (datesFailed) " I couldn't delete ${savedDates(dates)}. You can remove it under Important dates in Settings." else "") +
             profilePart +

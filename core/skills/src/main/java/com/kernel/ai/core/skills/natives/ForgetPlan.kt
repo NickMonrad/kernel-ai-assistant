@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.profile.ProfileSentence
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 
@@ -42,7 +43,8 @@ class ForgetUserName(fullName: String?) {
 data class ForgetSummary(val row: ForgetMemoryCandidate, val saysMore: Boolean)
 
 /** A sentence of the user profile that says just the fact (#3009). The id is made from the text, so an edited one is a new one. */
-data class ForgetProfileSentence(val text: String) {
+data class ForgetProfileSentence(val sentence: ProfileSentence) {
+    val text: String get() = sentence.text
     val id: String get() = "profile-" + Integer.toHexString(text.hashCode())
 }
 
@@ -151,18 +153,31 @@ data class ForgetPlan(
 
     /** Takes the profile sentences of [deletion] out, or null when there are none (#3009). */
     fun profileEdit(deletion: ForgetDeletion): ForgetProfileEdit? =
-        deletion.profile.map { it.text }.takeIf { it.isNotEmpty() }?.let { ForgetProfileMatcher.edit(profile, it, name) }
+        deletion.profile.map { it.sentence }.takeIf { it.isNotEmpty() }?.let { ForgetProfileMatcher.edit(profile, it, name) }
 
-    /** True when the user's profile still states what [deletion] forgets, after its own sentences are gone. */
-    fun profileStillStates(deletion: ForgetDeletion): Boolean {
+    /**
+     * Whether the user's profile still says what [deletion] forgets, after its own sentences are gone. For the reply only, so
+     * it is wider than the check for removing: in doubt it is [ForgetProfileRest.MAYBE], never [ForgetProfileRest.NONE] (#3009).
+     */
+    fun profileRest(deletion: ForgetDeletion): ForgetProfileRest {
         val profile = profileEdit(deletion)?.newText ?: profile
-        if (profile.isBlank()) return false
-        val facts = factsFor(deletion.memories).map(::textOf)
-        return (ForgetMemoryMatcher.clauses(profile) + ForgetProfileMatcher.sharedSubjectClauses(profile)).map(::textOf).any { clause ->
-            facts.any { clause.statesAsProfile(it, name.stems) }
+        if (profile.isBlank()) return ForgetProfileRest.NONE
+        val facts = factsFor(deletion.memories)
+        return when {
+            states(profile, facts.map(::textOf)) -> ForgetProfileRest.STATED
+            ForgetProfileMatcher.mayMention(profile, facts, name) -> ForgetProfileRest.MAYBE
+            else -> ForgetProfileRest.NONE
         }
     }
+
+    private fun states(profile: String, facts: List<ForgetText>): Boolean =
+        (ForgetMemoryMatcher.clauses(profile) + ForgetProfileMatcher.sharedSubjectClauses(profile)).map(::textOf).any { clause ->
+            facts.any { clause.statesAsProfile(it, name.stems) }
+        }
 }
+
+/** What the profile has of a fact after a forget: it states it, it may mention it, or nothing. */
+enum class ForgetProfileRest { STATED, MAYBE, NONE }
 
 /** What a yes would take now that the last question did not mention. */
 data class ForgetChanges(

@@ -3,6 +3,7 @@ package com.kernel.ai.core.memory.repository
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
 import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileExtractionUseCase
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import io.mockk.coEvery
@@ -123,7 +124,7 @@ class UserProfileRepositoryTest {
     @Test
     fun `a save that was running during a forget does not put the fact back`() = runTest {
         coEvery { extractionUseCase.extract(any()) } coAnswers {
-            ProfileRemovals.add(listOf("I like tea."))
+            ProfileRemovals.add(ProfileText.sentences("I like tea. I like jazz.").take(1))
             UserProfileYaml(rules = listOf("I like tea", "I like jazz"))
         }
 
