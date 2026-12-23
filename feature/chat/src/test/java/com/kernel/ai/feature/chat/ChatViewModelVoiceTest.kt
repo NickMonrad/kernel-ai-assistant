@@ -4961,6 +4961,11 @@ class ChatViewModelVoiceTest {
         return realToolSet
     }
 
+    /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
+    private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
+        coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
+    }
+
     @Test
     fun `voice turn after a blank reply to save_memory speaks the saved fact, never the check mark or quotes`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Remember apples") } returns
@@ -5218,10 +5223,5 @@ private class ChatAdmissionAwareVoiceInputController(
 
     override fun cancelListening(captureSessionId: Long) {
         cancelledSessionIds += captureSessionId
-    }
-
-    /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
-    private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
-        coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
     }
 }
