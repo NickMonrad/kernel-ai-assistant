@@ -1,12 +1,18 @@
 package com.kernel.ai.core.memory.usecase
 
 import android.util.Log
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -90,12 +96,27 @@ enum class CatchUpResult {
     MoreToDo,
     /** The engine was busy, not ready or refused a run. The next batch follows after the idle pause. */
     Deferred,
-    /** The run cap for this catch-up (battery rule) was reached and untried chats remain. The rest waits for the next catch-up. */
+    /** The battery run cap for this catch-up was reached and untried chats remain. The catch-up stays owed (#3069). */
     CapReached,
 }
 
 /** One batch's outcome: the runs the engine was asked to generate, the explicit result, and the chats still waiting. */
 data class CatchUpBatch(val generated: Int, val result: CatchUpResult, val waiting: Int)
+
+/**
+ * What one catch-up keeps across its batches, and across the sweeps a user action or a plug-in starts again (#3069).
+ * [tried] holds the chats this catch-up tried, settled or failed, so each is tried once. [runs] counts the runs the engine
+ * was asked to generate, for the battery cap. Both clear together, when the sweep gate closes.
+ */
+class CatchUpState {
+    val tried: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    val runs = AtomicInteger(0)
+
+    fun clear() {
+        tried.clear()
+        runs.set(0)
+    }
+}
 
 /** Log line when the battery cap ends a catch-up early (#3069). */
 fun capStoppedLine(cap: Int, waiting: Int): String =
@@ -106,32 +127,34 @@ fun capStoppedLine(cap: Int, waiting: Int): String =
  * After a [CatchUpResult.MoreToDo] or [CatchUpResult.Deferred] batch the loop waits [pauseMs] of idle.
  *
  * [running] is true only while a batch runs, so the pauses do not count as the sweep's own generation.
- * [maxRuns] is read before each batch: null means no cap, otherwise the catch-up stops at that many runs in total.
- * A cancelled batch throws, which ends the loop, as the gate or a user action cancels the sweep.
+ * [maxRuns] is read before each batch: null means no cap, otherwise the catch-up stops once [state] has counted that many
+ * runs. The count lives in [state], so a restart does not give the catch-up a new cap. A cancelled batch throws and ends the loop.
  *
- * @return the runs the engine was asked to generate across the catch-up.
+ * @return [CatchUpResult.CaughtUp] when every chat was tried, or [CatchUpResult.CapReached] when the cap stopped it.
  */
 suspend fun sweepUntilCaughtUp(
+    state: CatchUpState,
     maxRuns: suspend () -> Int?,
     pauseMs: Long = EPISODIC_SWEEP_IDLE_MS,
     running: (Boolean) -> Unit,
     batch: suspend (runBudget: Int?) -> CatchUpBatch,
-): Int {
-    var total = 0
+): CatchUpResult {
     while (true) {
         val cap = maxRuns()
+        // Never negative: a catch-up that ran more than the cap while charging is simply out of budget.
+        val budget = cap?.let { maxOf(0, it - state.runs.get()) }
         running(true)
         val result = try {
-            batch(cap?.let { it - total })
+            batch(budget)
         } finally {
             running(false)
         }
-        total += result.generated
+        state.runs.addAndGet(result.generated)
         when (result.result) {
-            CatchUpResult.CaughtUp -> return total
+            CatchUpResult.CaughtUp -> return CatchUpResult.CaughtUp
             CatchUpResult.CapReached -> {
-                CatchUpLog.sink(capStoppedLine(cap ?: total, result.waiting))
-                return total
+                CatchUpLog.sink(capStoppedLine(cap ?: 0, result.waiting))
+                return CatchUpResult.CapReached
             }
             CatchUpResult.MoreToDo, CatchUpResult.Deferred -> delay(pauseMs)
         }
@@ -142,46 +165,58 @@ suspend fun sweepUntilCaughtUp(
 fun summarySkippedForHeatLine(conversationId: String, heatLevel: String): String =
     "Summary skipped for chat $conversationId: heat $heatLevel. The catch-up run makes it once the phone cools"
 
+/** What starts or re-arms a catch-up in [launchIdleSweep] (#3069). */
+private sealed interface SweepEvent {
+    data object GateOpened : SweepEvent
+    data object GateClosed : SweepEvent
+    data object UserAction : SweepEvent
+    data object PluggedIn : SweepEvent
+}
+
 /**
- * Runs [sweep] once [gate] has stayed open for [idleMs] (#2499). Closing the gate cancels a running sweep, because
- * `collectLatest` cancels the previous block. A mic tap, voice submit or typed send (a [userActions] emission) cancels
- * the sweep at once too.
+ * Runs [sweep] once [gate] has stayed open for [idleMs] (#2499). [sweep] returns true when the catch-up is finished, and
+ * false when it stopped at the battery cap, so it is still owed (#3069).
  *
- * A catch-up is owed from the moment the gate opens until a sweep finishes. A cancelled sweep, whether by the gate or by
- * a user action, leaves it owed, so a user action with the gate still open starts it again after [idleMs] (#3069).
- * A user action with nothing owed does nothing, so a finished catch-up is not re-run by chat activity. A sweep's own
- * generation never counts as user activity. A sweep failure is logged and ends the debt. Cancellation propagates.
+ * A catch-up is owed from the moment the gate opens until a sweep finishes. A cancelled or capped sweep leaves it owed.
+ * While owed and the gate is open, a user action (a mic tap, voice submit or typed send) or a plug-in starts it again after
+ * [idleMs]. Closing the gate cancels a running sweep, because `collectLatest` cancels the previous block. A finished
+ * catch-up is not re-run by chat activity. Nothing listens to [charging] unless a catch-up is owed. A sweep failure is
+ * logged and ends the debt. Cancellation propagates. A sweep's own generation never counts as user activity.
  */
 fun launchIdleSweep(
     scope: CoroutineScope,
     gate: Flow<Boolean>,
     userActions: Flow<Unit>,
+    charging: Flow<Boolean> = emptyFlow(),
     idleMs: Long = EPISODIC_SWEEP_IDLE_MS,
-    sweep: suspend () -> Unit,
+    sweep: suspend () -> Boolean,
 ): Job = scope.launch {
     var gateOpen = false
-    var owed = false
+    val owed = MutableStateFlow(false)
+    // Subscribed only while a catch-up is owed, so the plug-in listener is idle otherwise.
+    val pluggedIn: Flow<SweepEvent> = owed.flatMapLatest { isOwed ->
+        if (isOwed) charging.distinctUntilChanged().filter { it }.map { SweepEvent.PluggedIn } else emptyFlow()
+    }
     val events = merge(
         gate.distinctUntilChanged().onEach {
             gateOpen = it
-            if (it) owed = true
+            if (it) owed.value = true
             Log.d(SWEEP_TAG, "Episodic sweep gate ${if (it) "open" else "closed"}")
-        }.map { it as Boolean? },
-        userActions.map { null },
+        }.map { if (it) SweepEvent.GateOpened else SweepEvent.GateClosed },
+        userActions.map { SweepEvent.UserAction },
+        pluggedIn,
     )
     events.collectLatest { event ->
-        // A gate open starts a catch-up. A user action restarts only one that is still owed with the gate open.
-        val run = gateOpen && (event == true || (event == null && owed))
-        if (!run) return@collectLatest
+        // Only an open gate with a catch-up owed starts a run. A closed gate just cancels the running one above.
+        if (event == SweepEvent.GateClosed || !gateOpen || !owed.value) return@collectLatest
         delay(idleMs)
         Log.d(SWEEP_TAG, "Episodic sweep starting after idle")
         try {
-            sweep()
-            owed = false
+            owed.value = !sweep()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            owed = false
+            owed.value = false
             Log.w(SWEEP_TAG, "Episodic sweep failed: ${e.message}")
         }
     }

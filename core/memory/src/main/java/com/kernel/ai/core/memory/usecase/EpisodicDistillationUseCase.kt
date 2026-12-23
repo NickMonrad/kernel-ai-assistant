@@ -214,6 +214,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
      * One batch makes at most [limit] runs (#3069). It skips [excludeConversationIds] (open chats), meal-planner chats,
      * and chats at [MAX_FAILED_ATTEMPTS] failed runs. It also skips [tried] chats, so each chat is tried at most once per
      * catch-up. A failed chat does not stop the batch, and a deferred one ends it with [CatchUpResult.Deferred].
+     * Settled and failed chats go into [tried]. Deferred ones do not, so a later batch retries them.
      * [runBudget] caps the runs left for the whole catch-up (battery rule); null means no cap.
      *
      * @param tried chats already tried in this catch-up. The caller keeps the same set across batches and clears it only
@@ -227,7 +228,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
     ): CatchUpBatch = distilLock.withLock {
         val candidates = eligibleCandidates(excludeConversationIds)
         CatchUpLog.sink(sweepStartedLine(candidates.size))
-        val batchLimit = if (runBudget == null) limit else minOf(limit, runBudget)
+        val batchLimit = if (runBudget == null) limit else minOf(limit, maxOf(0, runBudget))
         var generated = 0
         var result = CatchUpResult.CaughtUp
         for (candidate in candidates) {
@@ -274,7 +275,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         CatchUpResult.CaughtUp -> "every chat was tried"
         CatchUpResult.MoreToDo -> "batch limit of $batchLimit runs reached"
         CatchUpResult.Deferred -> "engine busy, not ready or refused"
-        CatchUpResult.CapReached -> "run cap of ${runBudget ?: 0} for this catch-up reached"
+        CatchUpResult.CapReached -> "battery run cap reached for this catch-up"
     }
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
@@ -289,8 +290,11 @@ Return only standalone memory sentences, one per line, with no bullets or number
                     messageDao.getModelFacingByConversation(conversationId)
                 }
                 ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
-            // The chat counts as distilled up to the newest moment it holds (#3069). With a clock behind a chat's own
-            // timestamps, `now` alone would leave the chat waiting, so the sweep would summarise it again and again.
+            // The chat counts as distilled up to the newest moment it holds (#3069). Clock-ahead case: if the device clock
+            // is behind a chat's own timestamps (a clock reset, a restored backup), `now` is earlier than those timestamps.
+            // Stamping with `now` alone would leave the chat's messages newer than `lastDistilledAt`, so every catch-up would
+            // summarise it again and write duplicate memories. The newest of now, the chat's updatedAt and its newest message
+            // time is always at or past everything the candidate query checks.
             val distilledAt = maxOf(System.currentTimeMillis(), updatedAt ?: 0L, messages.maxOfOrNull { it.timestamp } ?: 0L)
 
             if (messages.size < MIN_TURNS) {

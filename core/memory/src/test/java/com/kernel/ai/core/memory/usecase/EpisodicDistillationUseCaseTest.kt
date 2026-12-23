@@ -756,8 +756,9 @@ class EpisodicDistillationUseCaseTest {
         stubPendingChats(pending)
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
-        sweepUntilCaughtUp(maxRuns = { null }, running = {}) { budget ->
-            useCase.sweepBatch(tried = mutableSetOf(), runBudget = budget)
+        val catchUp = CatchUpState()
+        sweepUntilCaughtUp(state = catchUp, maxRuns = { null }, running = {}) { budget ->
+            useCase.sweepBatch(tried = catchUp.tried, runBudget = budget)
         }
 
         assertTrue(pending.isEmpty())
@@ -857,11 +858,12 @@ class EpisodicDistillationUseCaseTest {
         stubEngine(OneShotOutcome.Completed(storedSentence))
         val tried = mutableSetOf<String>()
 
-        val total = sweepUntilCaughtUp(maxRuns = { 12 }, running = {}) { budget ->
+        val state = CatchUpState()
+        sweepUntilCaughtUp(state = state, maxRuns = { 12 }, running = {}) { budget ->
             useCase.sweepBatch(tried = tried, runBudget = budget)
         }
 
-        assertEquals(12, total)
+        assertEquals(12, state.runs.get())
         assertEquals(8, pending.size)
         coVerify(exactly = 12) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
     }
@@ -887,5 +889,60 @@ class EpisodicDistillationUseCaseTest {
             "Episodic sweep ended: 3 runs, 2 chats still waiting, reason: cap of 3 runs reached",
             EpisodicDistillationUseCase.sweepEndedLine(generated = 3, waiting = 2, reason = "cap of 3 runs reached"),
         )
+    }
+
+    @Test
+    fun `a settled chat is marked tried even when a forget discards its run, so a later batch does not retry it`() = runTest {
+        val pending = mutableListOf(candidate("conv-1"))
+        stubPendingChats(pending)
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } returns false
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        val tried = mutableSetOf<String>()
+
+        assertEquals(1, useCase.sweepBatch(tried = tried).generated)
+        val second = useCase.sweepBatch(tried = tried)
+
+        assertEquals(0, second.generated)
+        assertEquals(CatchUpResult.CaughtUp, second.result)
+        coVerify(exactly = 1) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a chat with a message dated ahead of a slow clock is stamped at its newest message, so it is not summarised again`() = runTest {
+        // The clock is behind the chat: updatedAt is old and the newest message is in the future. Only the message time
+        // puts lastDistilledAt past it.
+        val future = System.currentTimeMillis() + 10L * 24 * 60 * 60 * 1000
+        val pending = mutableListOf(candidate("conv-1"))
+        stubPendingChats(pending)
+        coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript().map { it.copy(timestamp = future) }
+        val stamp = slot<Long>()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+
+        useCase.sweepBatch(tried = mutableSetOf())
+
+        coVerify { memoryRepository.storeDistillation("conv-1", any(), any(), any(), capture(stamp)) }
+        assertTrue(stamp.captured >= future)
+    }
+
+    @Test
+    fun `after charging ran past the cap, the unplugged budget is zero and never negative`() = runTest {
+        val pending = (1..6).map { candidate(id = "conv-$it") }.toMutableList()
+        stubPendingChats(pending)
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        val catchUp = CatchUpState()
+        // Charging ran 20 runs earlier in this catch-up; now unplugged with a cap of 12.
+        catchUp.runs.set(20)
+        val budgets = mutableListOf<Int?>()
+
+        val lines = captureCatchUpLog {
+            sweepUntilCaughtUp(catchUp, maxRuns = { 12 }, running = {}) { budget ->
+                budgets += budget
+                useCase.sweepBatch(tried = catchUp.tried, runBudget = budget)
+            }
+        }
+
+        assertEquals(listOf<Int?>(0), budgets)
+        assertTrue(lines.any { it == "Episodic sweep stopped at the battery cap of 12 runs: 6 chats wait for the next catch-up" })
+        assertTrue(lines.none { it.contains(" -") || it.contains("of -") })
     }
 }

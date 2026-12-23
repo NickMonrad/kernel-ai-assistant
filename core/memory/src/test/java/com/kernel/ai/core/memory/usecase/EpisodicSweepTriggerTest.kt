@@ -18,7 +18,7 @@ class EpisodicSweepTriggerTest {
     fun `sweep runs only after twenty seconds of an open gate, and closing the gate re-arms the wait`() = runTest {
         val gate = MutableStateFlow(false)
         var runs = 0
-        launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = { runs++ })
+        launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = { runs++; true })
 
         gate.value = true
         runCurrent()
@@ -46,7 +46,7 @@ class EpisodicSweepTriggerTest {
     fun `an open gate does not restart the sweep, so a sweep's own generation never re-arms it`() = runTest {
         val gate = MutableStateFlow(true)
         var runs = 0
-        launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = { runs++ })
+        launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = { runs++; true })
 
         advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
         runCurrent()
@@ -66,6 +66,7 @@ class EpisodicSweepTriggerTest {
             started++
             delay(60_000)
             finished++
+            true
         })
 
         gate.value = true
@@ -87,7 +88,7 @@ class EpisodicSweepTriggerTest {
         val gate = MutableStateFlow(false)
         val actions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var started = 0
-        launchIdleSweep(backgroundScope, gate, actions, sweep = { started++ })
+        launchIdleSweep(backgroundScope, gate, actions, sweep = { started++; true })
 
         gate.value = true
         advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
@@ -107,6 +108,7 @@ class EpisodicSweepTriggerTest {
         launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = {
             calls++
             if (calls == 1) error("database went away")
+            true
         })
 
         gate.value = true
@@ -149,13 +151,14 @@ class EpisodicSweepTriggerTest {
         val results = ArrayDeque(listOf(CatchUpBatch(3, CatchUpResult.MoreToDo, 2), CatchUpBatch(2, CatchUpResult.CaughtUp, 0)))
         var calls = 0
 
-        val total = sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
+        val state = CatchUpState()
+        sweepUntilCaughtUp(state = state, maxRuns = { null }, running = {}) {
             calls++
             results.removeFirst()
         }
 
         assertEquals(2, calls)
-        assertEquals(5, total)
+        assertEquals(5, state.runs.get())
         assertEquals(EPISODIC_SWEEP_IDLE_MS, currentTime)
     }
 
@@ -164,13 +167,14 @@ class EpisodicSweepTriggerTest {
         val results = ArrayDeque(listOf(CatchUpBatch(0, CatchUpResult.Deferred, 4), CatchUpBatch(1, CatchUpResult.CaughtUp, 0)))
         var calls = 0
 
-        val total = sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
+        val state = CatchUpState()
+        sweepUntilCaughtUp(state = state, maxRuns = { null }, running = {}) {
             calls++
             results.removeFirst()
         }
 
         assertEquals(2, calls)
-        assertEquals(1, total)
+        assertEquals(1, state.runs.get())
         assertEquals(EPISODIC_SWEEP_IDLE_MS, currentTime)
     }
 
@@ -179,7 +183,7 @@ class EpisodicSweepTriggerTest {
         val results = ArrayDeque(listOf(CatchUpBatch(3, CatchUpResult.MoreToDo, 1), CatchUpBatch(1, CatchUpResult.CaughtUp, 0)))
         val flags = mutableListOf<Boolean>()
 
-        sweepUntilCaughtUp(maxRuns = { null }, running = { flags += it }) { results.removeFirst() }
+        sweepUntilCaughtUp(state = CatchUpState(), maxRuns = { null }, running = { flags += it }) { results.removeFirst() }
 
         assertEquals(listOf(true, false, true, false), flags)
     }
@@ -191,13 +195,14 @@ class EpisodicSweepTriggerTest {
         CatchUpLog.sink = { lines += it }
         try {
             var remaining = 20
-            val total = sweepUntilCaughtUp(maxRuns = { 12 }, running = {}) { budget ->
+            val state = CatchUpState()
+        sweepUntilCaughtUp(state = state, maxRuns = { 12 }, running = {}) { budget ->
                 val generated = minOf(3, budget!!, remaining)
                 remaining -= generated
                 CatchUpBatch(generated, if (budget - generated == 0) CatchUpResult.CapReached else CatchUpResult.MoreToDo, remaining)
             }
 
-            assertEquals(12, total)
+            assertEquals(12, state.runs.get())
             assertEquals(listOf("Episodic sweep stopped at the battery cap of 12 runs: 8 chats wait for the next catch-up"), lines)
         } finally {
             CatchUpLog.sink = previous
@@ -207,21 +212,22 @@ class EpisodicSweepTriggerTest {
     @Test
     fun `a charging phone has no run cap, so the catch-up runs until every chat is tried`() = runTest {
         var remaining = 20
-        val total = sweepUntilCaughtUp(maxRuns = { null }, running = {}) { budget ->
+        val state = CatchUpState()
+        sweepUntilCaughtUp(state = state, maxRuns = { null }, running = {}) { budget ->
             assertEquals(null, budget)
             val generated = minOf(3, remaining)
             remaining -= generated
             CatchUpBatch(generated, if (remaining == 0) CatchUpResult.CaughtUp else CatchUpResult.MoreToDo, remaining)
         }
 
-        assertEquals(20, total)
+        assertEquals(20, state.runs.get())
     }
 
     @Test
     fun `a batch under its limit that ends with caught up stops the loop with no pause`() = runTest {
         var calls = 0
 
-        sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
+        sweepUntilCaughtUp(state = CatchUpState(), maxRuns = { null }, running = {}) {
             calls++
             CatchUpBatch(1, CatchUpResult.CaughtUp, 0)
         }
@@ -235,10 +241,11 @@ class EpisodicSweepTriggerTest {
         val gate = MutableStateFlow(true)
         var batches = 0
         launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = {
-            sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
+            sweepUntilCaughtUp(state = CatchUpState(), maxRuns = { null }, running = {}) {
                 batches++
                 CatchUpBatch(3, CatchUpResult.MoreToDo, 9)
             }
+            true
         })
         advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
         runCurrent()
@@ -289,5 +296,99 @@ class EpisodicSweepTriggerTest {
         assertTrue(line.contains("chat-42"))
         assertTrue(line.contains("SEVERE"))
         assertTrue(line.startsWith("Summary skipped for chat chat-42"))
+    }
+
+    /** A catch-up batch that makes one run per call: with a budget of [budget] runs left it ends at the cap. */
+    private fun oneRunPerBatch(budget: Int?) = CatchUpBatch(
+        generated = minOf(1, budget ?: 1),
+        result = if (budget != null && budget <= 1) CatchUpResult.CapReached else CatchUpResult.MoreToDo,
+        waiting = 0,
+    )
+
+    @Test
+    fun `a user action restart keeps the battery run count, so the cap is not given back`() = runTest {
+        val gate = MutableStateFlow(false)
+        val actions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val catchUp = CatchUpState()
+        launchIdleSweep(backgroundScope, gate, actions, sweep = {
+            sweepUntilCaughtUp(catchUp, maxRuns = { 12 }, running = {}) { budget -> oneRunPerBatch(budget) } == CatchUpResult.CaughtUp
+        })
+
+        gate.value = true
+        // Twelve one-run batches, each after the 20 s pause but the first.
+        advanceTimeBy(12 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(12, catchUp.runs.get())
+
+        actions.tryEmit(Unit)
+        advanceTimeBy(10 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+
+        assertEquals(12, catchUp.runs.get())
+    }
+
+    @Test
+    fun `plugging in after the cap resumes the owed catch-up, and nothing listens to the charger while none is owed`() = runTest {
+        val gate = MutableStateFlow(false)
+        val charging = MutableSharedFlow<Boolean>(replay = 1)
+        var sweeps = 0
+        var capped = true
+        val catchUp = CatchUpState()
+        launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), charging = charging, sweep = {
+            sweeps++
+            sweepUntilCaughtUp(catchUp, maxRuns = { if (capped) 0 else null }, running = {}) { budget ->
+                if (capped) CatchUpBatch(0, CatchUpResult.CapReached, 0) else CatchUpBatch(0, CatchUpResult.CaughtUp, 0)
+            } == CatchUpResult.CaughtUp
+        })
+        assertEquals(0, charging.subscriptionCount.value)
+
+        gate.value = true
+        advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(1, sweeps)
+        assertEquals(1, charging.subscriptionCount.value)
+
+        // Still capped and unplugged: the catch-up stays owed, and the charger listener stays up.
+        advanceTimeBy(10 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(1, sweeps)
+
+        capped = false
+        charging.emit(true)
+        advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(2, sweeps)
+        // Finished: nothing is owed, so the listener is gone and a later plug-in does nothing.
+        assertEquals(0, charging.subscriptionCount.value)
+        charging.emit(false)
+        charging.emit(true)
+        advanceTimeBy(10 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(2, sweeps)
+    }
+
+    @Test
+    fun `a plug-in or user action with the gate closed does not start an owed catch-up`() = runTest {
+        val gate = MutableStateFlow(true)
+        val actions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val charging = MutableSharedFlow<Boolean>(replay = 1)
+        var sweeps = 0
+        launchIdleSweep(backgroundScope, gate, actions, charging = charging, sweep = {
+            sweeps++
+            false
+        })
+        advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(1, sweeps)
+
+        // The phone heats up: the gate closes. The catch-up is still owed, but nothing may start it with the gate closed.
+        gate.value = false
+        runCurrent()
+        charging.emit(true)
+        actions.tryEmit(Unit)
+        advanceTimeBy(10 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+
+        assertEquals(1, sweeps)
     }
 }
