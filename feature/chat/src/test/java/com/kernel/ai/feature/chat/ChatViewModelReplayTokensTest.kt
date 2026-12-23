@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import android.util.Log
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import io.mockk.coEvery
 import io.mockk.every
@@ -32,6 +33,10 @@ class ChatViewModelReplayTokensTest : ChatViewModelTestFixture() {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
         every { inferenceEngine.conversationEpoch } returns epoch
+        every { kernelAIToolSet.terminalToolName() } returns null
+        // A titled chat, so no title generation rebuilds the native conversation between turns.
+        coEvery { conversationRepository.getConversation(any()) } returns
+            ConversationEntity(id = "conv-existing", title = "Seaside", createdAt = 1L, updatedAt = 1L)
         every { inferenceEngine.generate(any()) } answers {
             flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, contextTokenCount = counts.next()))
         }
