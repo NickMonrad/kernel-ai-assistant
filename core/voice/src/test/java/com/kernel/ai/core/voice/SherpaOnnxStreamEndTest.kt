@@ -29,6 +29,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
@@ -479,6 +480,77 @@ class SherpaOnnxStreamEndTest {
             val line = logLines.poll(5, TimeUnit.SECONDS) ?: error("no streamEnd line within 5 s")
             if (line.startsWith("streamEnd")) return line
         }
+    }
+
+    @Test
+    fun `refused audio focus plays no chunk and ends a streamed reply with SpeakingStopped only (#2372)`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        val controller = newController()
+        val events = Channel<VoiceOutputEvent>(Channel.UNLIMITED)
+        val collector = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { controller.events.collect { events.send(it) } }
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        session.append("The first sentence.", isFinal = false)
+        session.append("The second sentence.", isFinal = true)
+
+        assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
+        assertTrue(events.tryReceive().isFailure, "a refused reply must not report anything else")
+        verify(exactly = 0) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+        collector.cancel()
+        controller.stop()
+    }
+
+    @Test
+    fun `refused audio focus plays nothing on a non-streamed reply and speak still returns (#2372)`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        val controller = newController()
+        val events = Channel<VoiceOutputEvent>(Channel.UNLIMITED)
+        val collector = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { controller.events.collect { events.send(it) } }
+
+        val result = withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The reply.")) }
+
+        assertEquals(VoiceOutputResult.Spoken, result)
+        assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
+        verify(exactly = 0) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+        collector.cancel()
+        controller.stop()
+    }
+
+    @Test
+    fun `delayed audio focus is not treated as granted and plays nothing (#2372)`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_DELAYED
+        val controller = newController()
+
+        withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The reply.")) }
+
+        verify(exactly = 0) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+        controller.stop()
+    }
+
+    @Test
+    fun `granted audio focus plays a non-streamed reply and releases its focus (#2372)`() = runBlocking {
+        val controller = newController()
+
+        withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The reply.")) }
+
+        verify(exactly = 1) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
+        verify(atLeast = 1) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test
+    fun `the caller can speak again after a refused reply (#2372)`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
+        )
+        val controller = newController()
+
+        withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The refused reply.")) }
+        withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The granted reply.")) }
+
+        verify(exactly = 1) { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     private fun newController(

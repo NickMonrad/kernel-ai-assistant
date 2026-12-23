@@ -94,7 +94,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val sink = AudioTrackVoicePcmSink()
+    /** The output the reply writes to; a test substitutes a recording sink (#2372). */
+    internal var sink: VoicePcmSink = AudioTrackVoicePcmSink()
     private val hooks = ControllerHooks()
 
     /** Idle warm-up (chat open): loads Inflect and primes it once per fresh load (#2501). */
