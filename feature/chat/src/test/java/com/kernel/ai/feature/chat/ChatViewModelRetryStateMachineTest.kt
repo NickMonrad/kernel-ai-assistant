@@ -247,7 +247,7 @@ class ChatViewModelRetryStateMachineTest {
 
     private fun routeAsFallThrough(text: String) {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = text)
-        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
     }
 
     @Test
