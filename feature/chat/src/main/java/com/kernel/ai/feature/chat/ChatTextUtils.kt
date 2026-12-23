@@ -944,6 +944,44 @@ internal fun replyWithoutUnexecutedChange(
     return unexecutedDataChange(response, userAskedForDataChange)?.honestReply ?: response
 }
 
+/** Words for a save that [UNEXECUTED_CHANGE_CLAIMS] does not list, because it only reads turns that asked for a change. */
+private val OTHER_SAVE_CLAIM = Regex(
+    """\bi(?:'ve| have)? (?:just )?(?:saved|noted|remembered|stored|recorded)\b|\bi(?:'ll| will)(?: be sure to)? (?:remember|keep (?:that|it|this) in mind)\b|""" +
+        """\b(?:that's|it's|that is|it is|this is|all|got it,?) (?:now )?(?:saved|noted|stored)\b|^(?:saved|noted|remembered)\b|\b(?:noted|saved) that\b|\bmemory (?:saved|updated)\b""",
+)
+private val ONLY_ACKNOWLEDGES = Regex("""^(?:(?:got it|okay|ok|sure|sure thing|done|all done|great|no worries|no problem|sweet as|cool|thanks|thank you|yes|absolutely|of course|perfect)[ ,.!]*)*$""")
+
+/**
+ * [reply] after a refused save (#2452): the sentences that claim a save go and the answer stays. [report] tells the user what
+ * was and was not saved. It is shown when they asked for a save, or when the claim was all the reply said. When another memory was
+ * saved, [confirmations] stands in for the claims that went. Returns [reply] itself when nothing changes.
+ */
+internal fun replyAfterRefusedSave(reply: String, userAsked: Boolean, report: String, confirmations: String): String {
+    val sentences = reply.split(SENTENCE_BOUNDARY)
+    val kept = sentences.filterNot(::claimsSave)
+    val changed = kept.size != sentences.size
+    val left = if (changed) kept.joinToString("").trim() else reply
+    val hasAnswer = !ONLY_ACKNOWLEDGES.containsMatchIn(left.lowercase().trim())
+    // "Got it! I've saved that. Here are some ideas": the lead belongs to the claim.
+    val answer = if (changed && hasAnswer) kept.dropWhile { ONLY_ACKNOWLEDGES.containsMatchIn(it.lowercase().trim()) }.joinToString("").trim() else left
+    val lead = when {
+        userAsked || (changed && !hasAnswer) -> report
+        changed -> confirmations
+        else -> ""
+    }
+    return when {
+        lead.isBlank() -> answer
+        !hasAnswer -> lead
+        else -> "$lead\n\n$answer"
+    }
+}
+
+private fun claimsSave(sentence: String): Boolean {
+    if (unexecutedDataChange(sentence, userAskedForDataChange = true) == UnexecutedDataChange.SAVE) return true
+    val text = sentence.lowercase().replace('\u2019', '\'').trim()
+    return !text.endsWith("?") && !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(text) && OTHER_SAVE_CLAIM.containsMatchIn(text)
+}
+
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */
 private val TOOL_NAME_ALTERNATION: String =
     RawToolCallNames.all.sortedByDescending { it.length }.joinToString("|")

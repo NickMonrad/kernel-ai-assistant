@@ -18,6 +18,10 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Corin loves gardening. Nick loves cooking.", "my sister loves gardening, I love cooking"))
         assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick’s partner speaks Māori", "my partner speaks maori"))
         assertEquals(SavedMemoryVerdict.CODE_NOT_SAID, verdict("Nick's PIN is 1234", "what's a good PIN?"))
+        assertEquals(SavedMemoryVerdict.CODE_NOT_SAID, verdict("Nick's PIN is 2019", "what's a good PIN?"))
+        assertEquals(SavedMemoryVerdict.CONTRADICTS_USER, verdict("Nick likes olives", "I don't like olives"))
+        assertEquals(true, SaveRequest.isAsked("I don't eat meat, keep that in mind. What can I cook?", null))
+        assertEquals("You live in Nelson. Is that right?", SaveRequest.confirmed("yes", "Hi. You live in Nelson. Is that right?")?.text)
         assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick's trip is on 2026-12-24 and costs 1,500", "my trip is tomorrow"))
     }
 }

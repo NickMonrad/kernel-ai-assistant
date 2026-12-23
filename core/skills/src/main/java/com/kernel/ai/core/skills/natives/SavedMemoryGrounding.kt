@@ -1,16 +1,19 @@
 package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.ContactLookupRecovery
+import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.natives.SavedMemoryText.Relation
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
+import org.json.JSONObject
 import javax.inject.Singleton
 
 /** Why a memory text written by the model may or may not be saved (#2452). Safe to log: it holds no memory text. */
-enum class SavedMemoryVerdict { SUPPORTED, NOT_SAID, CODE_NOT_SAID, PERSON_FROM_OLDER_MEMORY }
+enum class SavedMemoryVerdict { SUPPORTED, NOT_SAID, CODE_NOT_SAID, CONTRADICTS_USER, PERSON_FROM_OLDER_MEMORY }
 
 /** Collects what [SavedMemoryGrounding] compares: the user's messages in this chat, and older texts the model can have read. */
 @Singleton
@@ -22,8 +25,10 @@ class SavedMemoryCheck @Inject constructor(
     /** The verdict for [content]. Without a [conversationId] there is nothing to compare with, so it is not supported. */
     suspend fun verdict(content: String, conversationId: String?, userName: String?): SavedMemoryVerdict {
         if (conversationId == null) return SavedMemoryVerdict.NOT_SAID
-        val said = messageDao.getModelFacingByConversation(conversationId).filter { it.role == "user" }.map { it.content }
-        val grounding = SavedMemoryGrounding(content, said, userName)
+        val messages = messageDao.getModelFacingByConversation(conversationId)
+        val confirmed = confirmedReply(messages)
+        val said = messages.filter { it.role == "user" }.map { it.content } + listOfNotNull(confirmed?.text)
+        val grounding = SavedMemoryGrounding(content, said, userName, confirmed?.picked.orEmpty())
         val older = buildList {
             memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }
             memoryRepository.observeEpisodicMemories().first().mapTo(this) { it.content }
@@ -34,8 +39,44 @@ class SavedMemoryCheck @Inject constructor(
         return grounding.verdict(older)
     }
 
+    /**
+     * What the user's last message confirms of Jandal's reply before it ("yes, remember that"). Nothing when an earlier reply
+     * in this chat used a tool that can bring in other people's text: a web page or an email must not get into memory this way.
+     */
+    private fun confirmedReply(messages: List<MessageEntity>): SaveRequest.Confirmed? {
+        val last = messages.indexOfLast { it.role == "user" }
+        val replies = messages.take(maxOf(last, 0)).filter { it.role == "assistant" }
+        val reply = replies.lastOrNull() ?: return null
+        val confirmed = SaveRequest.confirmed(messages[last].content, reply.content) ?: return null
+        return confirmed.takeIf { replies.all { usedOnlyLocalTools(it.toolCallJson) } }
+    }
+
+    private fun usedOnlyLocalTools(toolCallJson: String?): Boolean {
+        if (toolCallJson.isNullOrBlank()) return true
+        val call = runCatching { JSONObject(toolCallJson) }.getOrNull() ?: return false
+        val tools = call.optString("turnTools").split('>').filter { it.isNotBlank() } + call.optString("skillName")
+        // One stored request names one intent, so a second run_intent in the turn is unknown.
+        if (call.optString("turnTools").split('>').count { it == RUN_INTENT } > 1) return false
+        val intent = INTENT_NAME.find(call.optString("requestJson"))?.let { KernelAIToolSet.resolveRunIntentName(it.groupValues[1]) }
+        return tools.all { it in LOCAL_TOOLS || (it == RUN_INTENT && call.optString("skillName") == RUN_INTENT && intent in LOCAL_TOOLS) }
+    }
+
     private companion object {
         const val MAX_MESSAGES = 20
+        const val RUN_INTENT = "run_intent"
+        val INTENT_NAME = Regex("\"intent_name\"\\s*:\\s*\"([^\"]+)\"")
+
+        /** Tools whose result is only Jandal's own words, the phone's state or what the user asked for. Any other tool is outside content. */
+        val LOCAL_TOOLS = setOf(
+            "load_skill", "save_memory", "get_system_info", "get_time", "get_date", "get_battery", "get_date_diff",
+            "toggle_flashlight_on", "toggle_flashlight_off", "toggle_dnd_on", "toggle_dnd_off", "toggle_wifi", "toggle_bluetooth",
+            "toggle_airplane_mode", "toggle_hotspot", "set_volume", "set_brightness",
+            "set_alarm", "cancel_alarm", "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "get_timer_remaining",
+            "start_stopwatch", "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
+            "add_to_list", "bulk_add_to_list", "create_list", "remove_from_list", "add_reminder", "create_note",
+            "save_important_date", "remove_important_date", "create_calendar_event",
+            "calculate_arithmetic", "convert_units", "convert_cooking_measure",
+        )
     }
 }
 
@@ -45,13 +86,20 @@ class SavedMemoryCheck @Inject constructor(
  * 1. Each sentence shares enough words with the user's messages. This is the idea of the distillation check, but that code
  *    does not fit: it needs two shared words, so "Nick is vegetarian" would fail, and it ignores names and numbers.
  * 2. A code (PIN, phone number) was said by the user.
- * 3. A person or pet the user did not mention, and that an older text names, was brought in by the model. "She" in a chat
+ * 3. It does not say the opposite of the user's words ([SavedMemoryContradiction]).
+ * 4. A person or pet the user did not mention, and that an older text names, was brought in by the model. "She" in a chat
  *    about a cat must not become a sister from an older memory. A name is fine when the user said the name, or said the
  *    relationship that an older text gives for it ("my sister" for "Nick's sister is called Ana").
  *
  * The person check needs proof from an older text, so an unknown capitalised word alone never refuses a save.
  */
-internal class SavedMemoryGrounding(private val content: String, private val said: List<String>, userName: String?) {
+internal class SavedMemoryGrounding(
+    private val content: String,
+    private val said: List<String>,
+    userName: String?,
+    /** Words the memory must hold, because the user picked them in a short answer. */
+    private val picked: Set<String> = emptySet(),
+) {
 
     private val text = SavedMemoryText
     private val sentences = text.sentences(content)
@@ -62,22 +110,29 @@ internal class SavedMemoryGrounding(private val content: String, private val sai
     private val saidNumbers = text.numbers(saidWords).toSet()
     private val saidRelations = saidNorms.mapNotNull(text::relation).toSet()
 
-    /** A capitalised name in the memory text that the user did not say. */
-    private class Name(val words: List<SavedWord>, val isSubject: Boolean)
+    private val contradiction = SavedMemoryContradiction(said.flatMap { text.sentences(it) }, ownName)
 
-    private val names: List<Name> = sentences.flatMap(::unexplainedNames)
+    /** The capitalised names in the memory text that the user did not say. */
+    private val names: List<List<SavedWord>> = sentences.flatMap(::unexplainedNames)
 
-    val unexplainedNames: Set<String> = names.flatMap { name -> name.words.map { it.raw.removeSuffix("'s") } }.toSet()
+    val unexplainedNames: Set<String> = names.flatMap { name -> name.map { it.raw.removeSuffix("'s") } }.toSet()
 
     fun verdict(older: List<String>): SavedMemoryVerdict {
         val olderSentences = older.flatMap { text.sentences(it) }
         return when {
             sentences.isEmpty() || !sentences.all(::isSaid) -> SavedMemoryVerdict.NOT_SAID
             !codesAreSaid() -> SavedMemoryVerdict.CODE_NOT_SAID
+            !holdsPicked() || sentences.any(contradiction::isIn) -> SavedMemoryVerdict.CONTRADICTS_USER
             names.any { isFromOlder(it, olderSentences) } || sentences.any { hasOlderRelation(it, olderSentences) } ->
                 SavedMemoryVerdict.PERSON_FROM_OLDER_MEMORY
             else -> SavedMemoryVerdict.SUPPORTED
         }
+    }
+
+    private fun holdsPicked(): Boolean {
+        val words = sentences.flatten()
+        val numbers = text.numbers(words)
+        return picked.all { pick -> pick in numbers || words.any { text.sameStem(text.stem(it.norm), text.stem(pick)) } }
     }
 
     // 1. Shared words
@@ -107,18 +162,18 @@ internal class SavedMemoryGrounding(private val content: String, private val sai
 
     private fun codesAreSaid(): Boolean {
         val codes = text.codes(content)
-        if (codes.isEmpty() || text.saysLargeNumber(saidWords)) return true
+        if (codes.isEmpty() || (!text.namesCode(content) && text.saysLargeNumber(saidWords))) return true
         val digits = said.map { text.numbers(text.words(it)).joinToString("") }
         // The start of a phone number may be rewritten (021, +64 21), so a long one is compared by its last digits.
         return codes.all { code -> digits.any { it.contains(if (code.length >= PHONE_DIGITS) code.takeLast(PHONE_TAIL) else code) } }
     }
 
-    // 3. People
+    // 4. People
 
-    private fun unexplainedNames(sentence: List<SavedWord>): List<Name> {
+    private fun unexplainedNames(sentence: List<SavedWord>): List<List<SavedWord>> {
         fun canBeName(word: SavedWord) = word.capital && word.norm !in SavedMemoryText.SMALL && word.norm !in SavedMemoryText.DATES &&
             word.norm !in ownName && text.relation(word.norm) == null
-        val found = mutableListOf<Name>()
+        val found = mutableListOf<List<SavedWord>>()
         var i = 0
         while (i < sentence.size) {
             if (!canBeName(sentence[i])) {
@@ -128,10 +183,7 @@ internal class SavedMemoryGrounding(private val content: String, private val sai
             var end = i + 1
             while (end < sentence.size && canBeName(sentence[end]) && !sentence[end].afterBreak && !sentence[end - 1].possessive) end++
             val run = sentence.subList(i, end)
-            val next = sentence.getOrNull(end)
-            val joined = next?.norm == "and" || (i >= 2 && i <= 3 && sentence[i - 1].norm == "and")
-            val isSubject = run.last().possessive || (next != null && text.looksLikeVerb(next.norm)) || (joined && i <= 3)
-            if (!isSaidName(run)) found += Name(run, isSubject)
+            if (!isSaidName(run)) found += run
             i = end
         }
         return found
@@ -152,15 +204,15 @@ internal class SavedMemoryGrounding(private val content: String, private val sai
         }
     }
 
-    private fun isFromOlder(name: Name, older: List<List<SavedWord>>): Boolean {
+    private fun isFromOlder(name: List<SavedWord>, older: List<List<SavedWord>>): Boolean {
         var isNamed = false
-        for (sentence in older) for (word in name.words) for (at in sentence.indices) {
+        for (sentence in older) for (word in name) for (at in sentence.indices) {
             if (sentence[at].norm != word.norm) continue
             val link = linkAt(sentence, at)
             if (link != null) {
                 if (link in saidNorms || text.relation(link)?.let { r -> saidRelations.any { text.fits(it, r) } } == true) return false
                 isNamed = true
-            } else if (sentence.getOrNull(at - 1)?.norm in SavedMemoryText.NAMING || (name.isSubject && isNameAt(sentence, at))) {
+            } else if (sentence.getOrNull(at - 1)?.norm in SavedMemoryText.NAMING || isNameAt(sentence, at)) {
                 isNamed = true
             }
         }

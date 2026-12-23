@@ -21,6 +21,8 @@ internal object SavedMemoryText {
     private val DIGIT_RUN = Regex("\\d+(?:[ -]\\d+)*")
     private val YEARS = Regex("(?:19|20)\\d{2}(?:[ -](?:19|20)\\d{2})*")
     private val NON_DIGIT = Regex("\\D+")
+    private val CODE_SENTENCE = Regex("[^.!?;\\n]+")
+    private val CODE_WORD = Regex("\\b(?:pins?|codes?|passcodes?|passwords?|accounts?)\\b", RegexOption.IGNORE_CASE)
 
     fun sentences(text: String): List<List<SavedWord>> = fold(text).split(SENTENCE_END).map(::splitWords).filter { it.isNotEmpty() }
 
@@ -98,16 +100,20 @@ internal object SavedMemoryText {
     fun saysLargeNumber(words: List<SavedWord>): Boolean =
         words.any { word -> word.norm in MULTIPLIERS || leadingNumber(word.norm)?.let { word.norm == it + "k" } == true }
 
+    fun namesCode(text: String): Boolean = CODE_WORD.containsMatchIn(text)
+
     /**
      * The codes in [text]: PINs, phone numbers, account numbers. Four or more digits in a run, but not a year, a date or a
-     * round amount, because those can be a fair rewording of what the user said.
+     * round amount, because those can be a fair rewording of what the user said. A sentence that says PIN, code, password or
+     * account has no such exemption.
      */
-    fun codes(text: String): List<String> =
-        DIGIT_RUN.findAll(ISO_DATE.replace(THOUSANDS.replace(text, ""), " "))
-            .filterNot { YEARS.matches(it.value) }
+    fun codes(text: String): List<String> = CODE_SENTENCE.findAll(text).flatMap { sentence ->
+        val isCode = namesCode(sentence.value)
+        DIGIT_RUN.findAll(ISO_DATE.replace(THOUSANDS.replace(sentence.value, ""), " "))
+            .filter { isCode || !YEARS.matches(it.value) }
             .map { NON_DIGIT.replace(it.value, "") }
-            .filter { it.length >= 4 && !it.endsWith("00") }
-            .toList()
+            .filter { it.length >= 4 && (isCode || !it.endsWith("00")) }
+    }.toList()
 
     // People and pets
 

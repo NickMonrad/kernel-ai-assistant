@@ -22,11 +22,14 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -89,7 +92,7 @@ class SaveMemoryGroundingSkillTest {
         val result = assertInstanceOf(SkillResult.Failure::class.java, save("Corin sleeps on the sofa"))
 
         assertEquals(SAVE_NOT_SUPPORTED, result.error)
-        assertTrue(result.error.startsWith("I haven't saved that"))
+        assertTrue(result.error.startsWith("That isn't saved"))
         verifySaves(0)
     }
 
@@ -147,46 +150,124 @@ class SaveMemoryGroundingSkillTest {
         assertInstanceOf(SkillResult.Success::class.java, SkillExecutor(registry).execute(call, conversationId = "chat"))
     }
 
+    private fun confirms(memoryText: String, vararg turns: Pair<String, String>, tools: Map<Int, String> = emptyMap()): Boolean = runBlocking {
+        coEvery { messages.getModelFacingByConversation("chat") } returns turns.mapIndexed { i, (role, text) ->
+            MessageEntity(id = "$i", conversationId = "chat", role = role, content = text, thinkingText = null, timestamp = i.toLong(), toolCallJson = tools[i])
+        }
+        !skill.refuses(memoryText, "chat")
+    }
+
+    @Test
+    fun `a bare save request or a short yes confirms Jandal's reply`() {
+        val recipe = "Pancakes: whisk 1 cup flour, 1 egg and 300 ml milk, rest ten minutes, then fry in butter."
+        val stored = "Pancake recipe: 1 cup flour, 1 egg, 300 ml milk, rest ten minutes, fry in butter"
+        for (request in listOf("yes, remember that", "Save this", "remember that please", "Can you save that recipe for later?", "keep that in mind", "don't forget that")) {
+            assertTrue(confirms(stored, "user" to "how do I make those", "assistant" to recipe, "user" to request), request)
+        }
+        assertTrue(confirms("Nick has a peanut allergy", "user" to "can I eat satay", "assistant" to "That depends. Do you have a peanut allergy?", "user" to "Yes"))
+        assertTrue(
+            confirms("Nick lives in Nelson and works from home", "user" to "hi", "assistant" to "So you live in Nelson and work from home?", "user" to "Yep that's right"),
+        )
+        assertTrue(confirms("Nick lives in Nelson", "user" to "hi", "assistant" to "You live in Nelson. Is that right?", "user" to "yes"))
+        assertTrue(confirms("Nick has 2 kids", "user" to "hi", "assistant" to "How many kids do you have?", "user" to "two"))
+        assertTrue(
+            confirms("Nick prefers window seats on long haul flights", "user" to "hi", "assistant" to "Aisle or window seat on long haul flights?", "user" to "window"),
+        )
+        assertTrue(confirms("Nick prefers coffee", "user" to "hi", "assistant" to "Do you prefer tea or coffee?", "user" to "the second one"))
+    }
+
+    @Test
+    fun `other answers confirm nothing`() {
+        assertFalse(confirms("Nick has a peanut allergy", "user" to "can I eat satay", "assistant" to "Do you have a peanut allergy?", "user" to "no"))
+        assertFalse(confirms("Nick has 3 kids", "user" to "hi", "assistant" to "How many kids do you have?", "user" to "two"))
+        assertFalse(confirms("Nick prefers aisle seats", "user" to "hi", "assistant" to "Aisle or window seat?", "user" to "window"))
+        assertFalse(confirms("Nick prefers tea", "user" to "hi", "assistant" to "Do you prefer tea or coffee?", "user" to "the second one"))
+        assertFalse(confirms("Nick likes skiing", "user" to "hi", "assistant" to "Skiing is fun in Wanaka.", "user" to "yes"), "no question was asked")
+        assertFalse(confirms("Nick likes skiing", "user" to "hi", "assistant" to "Do you like skiing?", "user" to "what's the time"))
+        assertFalse(confirms("Nick likes skiing", "user" to "hi", "assistant" to "Do you like skiing?", "user" to "don't remember that"))
+    }
+
+    @Test
+    fun `a request with its own fact does not bring in Jandal's reply`() {
+        assertFalse(
+            confirms(
+                "Corin is allergic to penicillin",
+                "user" to "my cat went to the vet", "assistant" to "Poor thing! Does Corin like cats?", "user" to "Remember that she's allergic to penicillin",
+            ),
+        )
+    }
+
+    @Test
+    fun `a reply is not confirmed when outside content came into the chat`() {
+        val turns = arrayOf("user" to "hi", "assistant" to "A page.", "user" to "ok", "assistant" to "Your bank is Kauri Mutual.", "user" to "yes, remember that")
+        val memoryText = "Nick's bank is Kauri Mutual"
+        fun json(skill: String, request: String = "{}", tools: String? = null) =
+            JSONObject().put("skillName", skill).put("requestJson", request).apply { tools?.let { put("turnTools", it) } }.toString()
+
+        assertTrue(confirms(memoryText, *turns))
+        assertTrue(confirms(memoryText, *turns, tools = mapOf(1 to json("set_timer"))))
+        assertTrue(confirms(memoryText, *turns, tools = mapOf(1 to json("run_intent", """{"intent_name":"set_alarm","parameters":"{}"}""", "load_skill>run_intent"))))
+        listOf(
+            json("query_wikipedia"), json("search_memory"), json("run_js"), json("a_new_tool"), json("run_intent"), "not json",
+            json("run_intent", """{"intent_name":"read_calendar_events"}"""),
+            json("save_memory", tools = "query_wikipedia>save_memory"),
+            json("run_intent", """{"intent_name":"set_alarm"}""", "run_intent>run_intent"),
+        ).forEach { assertFalse(confirms(memoryText, *turns, tools = mapOf(1 to it)), it) }
+        assertFalse(confirms(memoryText, *turns, tools = mapOf(3 to json("query_wikipedia"))))
+    }
+
+    @Test
+    fun `a request to save is recognised`() {
+        listOf(
+            "remember that I don't eat meat", "I don't eat meat, keep that in mind. What can I cook tonight?", "yes, remember that", "please save this",
+            "Can you remember my shoe size is 9", "and don't forget I'm vegan", "make a note: I'm vegan",
+        ).forEach { assertTrue(SaveRequest.isAsked(it, null), it) }
+        assertTrue(SaveRequest.isAsked("yes please", "Want me to remember that?"))
+        listOf("I don't eat meat. What can I cook tonight?", "do you remember my name", "I can't remember the song", "how do I save money", "yes").forEach {
+            assertFalse(SaveRequest.isAsked(it, "Do you like soup?"), it)
+        }
+    }
+
     @Test
     fun `the tool set passes the chat of the running generation and drops it afterwards`() = runTest {
         toolSet.withFramedTurnGate(null) {
             toolSet.setTurnConversation("chat")
             assertTrue("result" in toolSet.saveMemory("Nick's cat sleeps on the sofa"))
         }
-        assertEquals(SAVE_NOT_SUPPORTED, toolSet.saveMemory("Nick's cat sleeps on the sofa")["error"])
+        assertEquals(KernelAIToolSet.SAVE_REFUSED_FOR_MODEL, toolSet.saveMemory("Nick's cat sleeps on the sofa")["result"])
     }
 
     @Test
-    fun `after a refused save the user sees the refusal, not the model's words`() = runTest {
+    fun `a refused save is told to the model only, and records no tool`() = runTest {
         toolSet.resetTurnState()
         toolSet.setTurnConversation("chat")
-        toolSet.saveMemory("Corin sleeps on the sofa")
 
-        assertTrue(toolSet.terminalToolFailed())
-        assertEquals(SAVE_NOT_SUPPORTED, toolSet.terminalToolResult())
+        assertEquals(mapOf("result" to KernelAIToolSet.SAVE_REFUSED_FOR_MODEL), toolSet.saveMemory("Corin sleeps on the sofa"))
+
+        assertNull(toolSet.terminalToolName())
+        assertFalse(toolSet.wasToolCalled())
         assertFalse(toolSet.actionRanInTurn())
+        assertTrue(toolSet.saveFailedInTurn())
+        assertEquals(SAVE_NOT_SUPPORTED, toolSet.saveReportInTurn())
+        toolSet.resetTurnState()
+        assertFalse(toolSet.saveFailedInTurn())
     }
 
     @Test
-    fun `a save after a refused one is shown in its own words`() = runTest {
+    fun `the report says what was saved beside a refusal`() = runTest {
+        val saved = "✓ Saved: \"Nick's cat sleeps on the sofa\"."
         toolSet.resetTurnState()
         toolSet.setTurnConversation("chat")
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        toolSet.saveMemory("Corin sleeps on the sofa")
+        assertEquals("$saved\n$REST_NOT_SUPPORTED", toolSet.saveReportInTurn())
+
+        // The model corrects itself: the confirmation is enough.
+        toolSet.resetTurnState()
         toolSet.saveMemory("Corin sleeps on the sofa")
         toolSet.saveMemory("Nick's cat sleeps on the sofa")
-
-        assertTrue(toolSet.terminalToolWasDirectReply())
-        assertEquals("✓ Saved: \"Nick's cat sleeps on the sofa\".", toolSet.terminalToolResult())
+        assertEquals(saved, toolSet.saveReportInTurn())
         assertTrue(toolSet.actionRanInTurn())
-    }
-
-    @Test
-    fun `a refused save after a good one says both`() = runTest {
-        toolSet.resetTurnState()
-        toolSet.setTurnConversation("chat")
-        toolSet.saveMemory("Nick's cat sleeps on the sofa")
-        toolSet.saveMemory("Corin sleeps on the sofa")
-
-        assertEquals("✓ Saved: \"Nick's cat sleeps on the sofa\".\n$REST_NOT_SUPPORTED", toolSet.terminalToolResult())
     }
 
     @Test

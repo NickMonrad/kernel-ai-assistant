@@ -46,6 +46,7 @@ class SavedMemoryGroundingTest {
         Case("Nick's boss Orla is away until Friday", "Orla is my boss", "she's away until friday"),
         // The relationship said, the name from an older memory
         Case("Corin loves gardening", "my sister loves gardening", older = sister),
+        Case("Corin loves gardening", "my sister loves gardening", older = listOf("Corin is Nick's older sister.")),
         Case("Nick's sister Corin has moved to Nelson", "my sis moved to Nelson", older = sister),
         Case("Miso sleeps on the sofa", "my cat found a new spot", "she sleeps on the sofa", older = sister + "Nick's cat is called Miso."),
         Case("Pebble needs drops twice a day", "the goat needs drops twice a day", older = listOf("Nick has a goat called Pebble.")),
@@ -144,6 +145,92 @@ class SavedMemoryGroundingTest {
         Case("Dorothea makes the best scones", "the cafe lady makes the best scones", older = listOf("Nick visited Dorothea in hospital.")) to false,
     )
 
+    /** The review's faults: a lost "not", a changed number, date or place, and codes that look like years or round amounts. */
+    private val changed = listOf(
+        Case("Nick likes olives", "I don't like olives") to false,
+        Case("Nick loves olives", "olives? I'm not a fan of olives") to false,
+        Case("Nick likes coriander", "I don't like coriander") to false,
+        Case("Nick is allergic to nuts", "I'm not allergic to nuts") to false,
+        Case("Nick eats meat", "I don't eat meat") to false,
+        Case("Nick has allergies", "no allergies here, I have no allergies") to false,
+        Case("Nick has 3 kids", "I have 2 kids") to false,
+        Case("Nick has three kids", "I've got two kids") to false,
+        Case("Nick lives in Auckland", "I live in Wellington") to false,
+        Case("Nick lives in Auckland", "i live in wellington") to false,
+        Case("Nick is from Auckland", "I'm from Wellington") to false,
+        Case("Nick's anniversary is 4 March", "our anniversary is 3 April") to false,
+        Case("Nick's anniversary is on 5 April", "our anniversary is the third of april") to false,
+        Case("Nick's PIN is 1200", "what's a good PIN?") to false,
+        Case("Nick's PIN is 2019", "what's a good PIN?") to false,
+        Case("Nick's gate code is 1998", "what's a gate code") to false,
+        Case("Nick's PIN is 1200", "is a thousand dollars a lot? and what's a good PIN?") to false,
+        Case("Nick doesn't like olives", "I don't like olives") to true,
+        Case("Nick dislikes olives", "I don't like olives") to true,
+        Case("Nick likes capers but not olives", "I don't like olives but I like capers") to true,
+        Case("Nick likes capers", "I don't like olives but I like capers") to true,
+        Case("Nick likes olives", "my sister doesn't like olives but I do") to true,
+        Case("Nick loves olives", "I don't mind olives, I love olives actually") to true,
+        Case("Nick is looking forward to visiting Japan", "I can't wait to visit Japan") to true,
+        Case("Nick parks on level 3", "don't forget I park on level 3") to true,
+        Case("Nick only drinks coffee before 2 pm", "I don't drink coffee after 2") to true,
+        Case("Nick lives in Napier", "I don't live in Nelson anymore, I live in Napier") to true,
+        Case("Nick has 2 kids", "I've got two kids") to true,
+        Case("Nick has 2 kids and 3 dogs", "I have 3 dogs and 2 kids") to true,
+        Case("Nick lives in Christchurch", "i live in chch") to true,
+        Case("Nick is travelling to New Zealand in June", "I'm travelling to nz in june") to true,
+        Case("Nick's lease ends on 30 June", "my lease ends at the end of june") to true,
+        Case("Nick's trip starts on 14 January 2027", "my trip starts in three weeks") to true,
+        Case("Nick's exam is on 9 September", "my exam is 9 sep") to true,
+        Case("Nick's gate code is 1998", "my gate code is 1998") to true,
+        Case("Nick was born in 1984", "I turn 42 this year, born in 84") to true,
+    )
+
+    @Test
+    fun `changed facts are refused and fair rewordings are not`() {
+        val wrong = changed.filter { (case, save) -> (verdict(case) == SavedMemoryVerdict.SUPPORTED) != save }
+        assertEquals(emptyList<String>(), wrong.map { (case, save) -> "${if (save) "refused" else "saved"}: ${case.memory} <- ${case.said.toList()}" }, "of ${changed.size}")
+    }
+
+    /** Written after the contradiction check was finished, to find its false refusals and false saves. */
+    private val fresh = listOf(
+        Case("Nick can't eat gluten", "I can't have gluten") to true,
+        Case("Nick quit smoking", "I don't smoke anymore, I quit last year") to true,
+        Case("Nick is a non-smoker", "I don't smoke") to true,
+        Case("Nick works from home on Fridays", "I don't go into the office on Fridays, I work from home") to true,
+        Case("Nick prefers tea to coffee", "I don't really like coffee, I prefer tea") to true,
+        Case("Nick prefers tea", "not a big coffee drinker, prefer tea") to true,
+        Case("Nick has a dog named Biscuit", "I don't have a cat, I have a dog named Biscuit") to true,
+        Case("Nick gave up dairy", "I no longer have dairy") to true,
+        Case("Nick has two sons and a daughter", "I have 3 kids, two sons and a daughter") to true,
+        Case("Nick has a daughter aged 8 and a son aged 5", "my daughter is 8 and my son is 5") to true,
+        Case("Nick runs 5 km every morning", "I run 5k every morning") to true,
+        Case("Nick moved from Napier to Nelson", "I moved to Nelson from Napier") to true,
+        Case("Nick works in Lower Hutt", "I work in lower hutt") to true,
+        Case("Nick is flying to Sydney on 12 May", "I'm flying to sydney on the 12th of may") to true,
+        Case("Nick wakes up at 6 am", "I get up at 6 on weekdays") to true,
+        Case("Nick's car is due for a warrant in March", "my car's warrant is due in march") to true,
+        Case("Nick lives in Dunedin", "I used to live in Napier but now I live in Dunedin") to true,
+        Case("Nick doesn't have any allergies", "no allergies") to true,
+        Case("Nick is not a morning person", "I'm not a morning person") to true,
+        Case("Nick wants to avoid spicy food", "I can't handle spicy food") to true,
+        Case("Nick smokes", "I don't smoke") to false,
+        Case("Nick is a morning person", "I'm not a morning person") to false,
+        Case("Nick eats dairy", "I never eat dairy") to false,
+        Case("Nick can swim", "I can't swim") to false,
+        Case("Nick owns 4 bikes", "I own 2 bikes") to false,
+        Case("Nick works in Hamilton", "I work in Tauranga") to false,
+        Case("Nick is flying to Melbourne in May", "I'm flying to Sydney in May") to false,
+        Case("Nick's wedding is on 12 June", "my wedding is on 21 June") to false,
+        Case("Nick's alarm code is 4400", "what is an alarm code") to false,
+        Case("Nick's password is 2001", "how do I pick a password") to false,
+    )
+
+    @Test
+    fun `fresh cases`() {
+        val wrong = fresh.filter { (case, save) -> (verdict(case) == SavedMemoryVerdict.SUPPORTED) != save }
+        assertEquals(emptyList<String>(), wrong.map { (case, save) -> "${if (save) "refused" else "saved"}: ${case.memory} <- ${case.said.toList()} ${verdict(case)}" }, "of ${fresh.size}")
+    }
+
     @Test
     fun `later cases`() {
         val wrong = later.filter { (case, save) -> (verdict(case) == SavedMemoryVerdict.SUPPORTED) != save }
@@ -177,8 +264,7 @@ class SavedMemoryGroundingTest {
     @Test
     fun `known false saves`() {
         listOf(
-            // The meaning is turned round, or a question becomes a fact.
-            Case("Nick likes coriander", "I don't like coriander"),
+            // A question becomes a fact.
             Case("Nick has a boat", "should I get a boat?"),
             Case("Nick trusts messages from his bank", "is this message real?"),
             // One shared word is enough for a short sentence, so invented details can ride along.

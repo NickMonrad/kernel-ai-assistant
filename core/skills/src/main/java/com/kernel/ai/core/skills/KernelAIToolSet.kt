@@ -5,6 +5,7 @@ import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -256,6 +257,10 @@ class KernelAIToolSet @Inject constructor(
     companion object {
         /** The single non-terminal internal-only tool name. */
         private const val LOAD_SKILL_NAME = "load_skill"
+        /** The tool result for a refused save (#2452). The model reads it; the user does not. */
+        const val SAVE_REFUSED_FOR_MODEL =
+            "Nothing was saved: the user did not say this in this chat. Do not say that it is saved, and do not mention it. Answer what the user asked."
+
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
         private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
         /** Read-only tools whose result is shown to the user if their pass is cut after the tool ran (#2595). */
@@ -424,6 +429,9 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var actionExecutedThisTurn = false
     // #2452 — save_memory failed or was refused in this turn, so the model's own words about it cannot be trusted.
     @Volatile private var saveFailedThisTurn = false
+    @Volatile private var lastSaveRefused = false
+    /** The confirmations of the memories the model saved in this turn. */
+    private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var actionToolSucceededThisTurn = false
 
     // -------------------------------------------------------------------------
@@ -497,6 +505,8 @@ class KernelAIToolSet @Inject constructor(
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
         saveFailedThisTurn = false
+        lastSaveRefused = false
+        savedThisTurn.clear()
         actionToolSucceededThisTurn = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
@@ -560,6 +570,23 @@ class KernelAIToolSet @Inject constructor(
      */
     fun actionRanInTurn(): Boolean =
         if (saveFailedThisTurn) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+
+    /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
+    fun saveFailedInTurn(): Boolean = saveFailedThisTurn
+
+    /**
+     * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
+     * a later save worked. The model often repeats a refused save in better words.
+     */
+    fun saveReportInTurn(): String =
+        (savedThisTurn + listOfNotNull((if (memorySavedInTurn()) REST_NOT_SUPPORTED else SAVE_NOT_SUPPORTED).takeIf { lastSaveRefused }))
+            .joinToString("\n")
+
+    /** The confirmations of the memories the model saved in this turn, or an empty text (#2452). */
+    fun saveConfirmationsInTurn(): String = savedThisTurn.joinToString("\n")
+
+    private fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || "save_memory" in framedTurnGate?.ranIntents.orEmpty()
+
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -1215,17 +1242,33 @@ class KernelAIToolSet @Inject constructor(
             return denyInSafeModelTest("save_memory", request, arguments)
         }
         framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
+        // #2452: a refusal is told to the model only. It records no terminal tool, so the model's answer to the user is kept.
+        if (refusesSave(content)) {
+            saveFailedThisTurn = true
+            lastSaveRefused = true
+            attemptLoadSkillCalled = false
+            attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
+            SkillOutcomeEvents.record(
+                SkillCall("save_memory", emptyMap(), route = IntentRoute.LLM_TOOL),
+                SkillResult.Failure("save_memory", SAVE_NOT_SUPPORTED),
+            )
+            Log.i(TAG, "event_seq: save_memory refused, not supported by the chat")
+            return mapOf("result" to SAVE_REFUSED_FOR_MODEL)
+        }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
-        val savedBefore = actionSuccessTextInCurrentAttempt()
-        lastToolResult = if (savedBefore != null && result["error"] == SAVE_NOT_SUPPORTED) {
-            "$savedBefore\n$REST_NOT_SUPPORTED"
-        } else {
-            result["result"] ?: result["error"]
-        }
+        lastToolResult = result["result"] ?: result["error"]
+        lastSaveRefused = false
+        if (result["error"] == null && !lastToolWasDirectReply) lastToolResult?.let(savedThisTurn::add)
         captureTerminalResult("save_memory")
         return result
+    }
+
+    private fun refusesSave(content: String): Boolean {
+        val skill = skillRegistry.get().get("save_memory") as? SaveMemorySkill ?: return false
+        // A failed check goes on to the skill, which fails in the usual way and saves nothing.
+        return runCatching { runBlocking { skill.refuses(content, turnConversationId) } }.getOrDefault(false)
     }
 
     @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather. To delete a memory the user can say 'forget that ...' or use the Memory screen; you have no tool that deletes memories.")
@@ -1306,8 +1349,7 @@ class KernelAIToolSet @Inject constructor(
             val isActionSuccess = succeeded && skillName in ACTION_TOOL_NAMES
             if (isActionSuccess) actionToolSucceededThisTurn = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
-            // #2452 — after a refused save, a later action is shown in its own words. The model could claim both.
-            lastToolWasDirectReply = result is SkillResult.DirectReply || (isActionSuccess && saveFailedThisTurn)
+            lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolDetail = (result as? SkillResult.Failure)?.technicalDetail
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }
             lastToolPresentation = when (result) {

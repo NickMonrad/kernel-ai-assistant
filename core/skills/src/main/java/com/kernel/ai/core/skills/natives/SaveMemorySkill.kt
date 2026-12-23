@@ -18,15 +18,18 @@ import javax.inject.Singleton
 
 private const val TAG = "KernelAI"
 
-/** Shown when the model's text is not supported by the user's own words (#2452). It must never read as a save. */
-internal const val SAVE_NOT_SUPPORTED =
-    "I haven't saved that, because it doesn't match what you've said in this chat. " +
-        "Say \"remember that\" and then the fact, and I'll save it."
+/**
+ * Shown when the model's text is not supported by the user's own words (#2452). It must never read as a save. The wording also
+ * passes the chat's checks for false claims ("saved that", "I'll save it"), which would otherwise replace the reply.
+ */
+const val SAVE_NOT_SUPPORTED =
+    "That isn't saved, because I couldn't match it to what you've said in this chat. " +
+        "Tell me the whole fact in one message so I can save it."
 
-/** The same, when another memory was saved earlier in the turn. */
-internal const val REST_NOT_SUPPORTED =
-    "I haven't saved the rest, because it doesn't match what you've said in this chat. " +
-        "Say \"remember that\" and then the fact, and I'll save it."
+/** The same, when another memory was saved in the turn. */
+const val REST_NOT_SUPPORTED =
+    "The rest isn't saved, because I couldn't match it to what you've said in this chat. " +
+        "Tell me the whole fact in one message so I can save it."
 
 private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
 
@@ -96,6 +99,17 @@ NEVER use save_memory to add items to a shopping list, grocery list, to-do list,
 any other named list — use run_intent with add_to_list (single item) or
 bulk_add_to_list (two or more items) for that instead.
     """.trimIndent()
+
+    /**
+     * True when the check refuses [content], so that the tool set can answer the model without ending the turn (#2452). A text that
+     * [execute] answers with a question or adds to a list is not refused.
+     */
+    suspend fun refuses(content: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
+        val userName = userProfileRepository.getName()
+        clarificationPromptForSaveMemory(content, userName) == null &&
+            dictatedListIntent(listRouter, content, userName) == null &&
+            savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
+    }
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val rawContent = call.arguments["content"]
