@@ -5,8 +5,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-/** Days kept on the phone, today included (#3057). */
+/** Days kept on the phone: today and the six days before it (#3057). */
 const val WAKE_DAILY_MAX_DAYS = 7
+
+/** One day ahead of today is also kept, so a trip west does not drop today's numbers. */
+internal const val WAKE_DAILY_AHEAD_DAYS = 1L
 
 /** Largest value stored for one field. A bigger value is damage, so it is not stored. */
 internal const val WAKE_DAILY_MAX_VALUE = 1_000_000_000_000L
@@ -20,6 +23,9 @@ internal const val WAKE_DAILY_MIN_RATE_MS = 30L * 60 * 1000
 /** Lines read from the summary file. A file with more is cut, so a damaged file cannot grow without limit. */
 internal const val WAKE_DAILY_MAX_LINES = 64
 
+/** Speech checks at or above this confidence (hundredths) are counted apart from weaker ones. */
+const val WAKE_CHECK_SPLIT_HUNDREDTHS = 75
+
 private val DAY_KEY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private val SENSITIVITY_FIELD = Regex("listen_s[0-9]{1,3}_ms")
 
@@ -28,13 +34,16 @@ private val SENSITIVITY_FIELD = Regex("listen_s[0-9]{1,3}_ms")
  * Nothing else is accepted, so no text can reach the file.
  */
 object WakeDailyField {
-    const val ACCEPTED_AT_ONCE = "accepted_at_once"
-    const val ACCEPTED_AFTER_CHECK = "accepted_after_check"
-    const val TURNED_DOWN = "turned_down"
-    const val NO_SPEECH = "no_speech"
+    const val LISTEN_MS = "listen_ms"
     const val REST_FRAMES = "rest_frames"
     const val ELIGIBLE_FRAMES = "eligible_frames"
-    const val LISTEN_MS = "listen_ms"
+    const val ACCEPTED_AT_ONCE = "accepted_at_once"
+    const val CHECK_PASSED_HIGH = "check_ok_hi"
+    const val CHECK_PASSED_LOW = "check_ok_lo"
+    const val CHECK_FAILED_HIGH = "turned_down_hi"
+    const val CHECK_FAILED_LOW = "turned_down_lo"
+    const val NO_SPEECH = "no_speech"
+    const val ENDED_OTHER = "ended_other"
     const val BATTERY_ON_MS = "battery_on_ms"
     const val BATTERY_ON_POINTS = "battery_on_points"
 
@@ -42,12 +51,18 @@ object WakeDailyField {
     fun listenMsFor(sensitivityHundredths: Int): String = "listen_s${sensitivityHundredths}_ms"
 
     private val FIXED = setOf(
-        ACCEPTED_AT_ONCE, ACCEPTED_AFTER_CHECK, TURNED_DOWN, NO_SPEECH,
-        REST_FRAMES, ELIGIBLE_FRAMES, LISTEN_MS, BATTERY_ON_MS, BATTERY_ON_POINTS,
+        LISTEN_MS, REST_FRAMES, ELIGIBLE_FRAMES, ACCEPTED_AT_ONCE, CHECK_PASSED_HIGH, CHECK_PASSED_LOW,
+        CHECK_FAILED_HIGH, CHECK_FAILED_LOW, NO_SPEECH, ENDED_OTHER, BATTERY_ON_MS, BATTERY_ON_POINTS,
     )
 
     internal fun isAllowed(field: String): Boolean = field in FIXED || SENSITIVITY_FIELD.matches(field)
 }
+
+/** How one wake capture ended, for the daily summary. Speech, real silence, or any other end. */
+enum class WakeCaptureOutcome { SPEECH, NO_SPEECH, OTHER }
+
+/** Detector totals handed over at a checkpoint or stop. Counts since the run started. */
+data class WakeDailyCounts(val restFrames: Long, val eligibleFrames: Long, val highAccepted: Long)
 
 /** Local calendar day (`yyyy-MM-dd`) for a wall-clock time in [zone]. */
 fun wakeDayKey(epochMs: Long, zone: ZoneId): String =
@@ -90,11 +105,16 @@ internal class WakeDailyLedger {
         fields[field] = ((fields[field] ?: 0L) + amount).coerceAtMost(WAKE_DAILY_MAX_VALUE)
     }
 
-    /** Keeps only [WAKE_DAILY_MAX_DAYS] days ending on [today]. A date after [today] is dropped too (clock moved back). */
-    fun keepWindow(today: String) {
-        if (!isWakeDayKey(today)) return
-        val oldest = LocalDate.parse(today).minusDays((WAKE_DAILY_MAX_DAYS - 1).toLong()).toString()
-        days.keys.removeAll { it < oldest || it > today }
+    /**
+     * Keeps the days from six before [today] to one after it. Anything outside that window is removed.
+     * Returns true when a day was removed, so the caller knows the file must be rewritten.
+     */
+    fun keepWindow(today: String): Boolean {
+        if (!isWakeDayKey(today)) return false
+        val date = LocalDate.parse(today)
+        val oldest = date.minusDays((WAKE_DAILY_MAX_DAYS - 1).toLong()).toString()
+        val newest = date.plusDays(WAKE_DAILY_AHEAD_DAYS).toString()
+        return days.keys.removeAll { it < oldest || it > newest }
     }
 
     /** Copy of the totals, oldest day first. */
@@ -128,31 +148,30 @@ internal class WakeDailyLedger {
 
 /**
  * Plain-text table of the daily totals, newest day first. Battery figures cover the whole phone, not Jandal
- * alone. Battery with Hey Jandal off is not measured, and the header says so.
+ * alone. Battery with Hey Jandal off is not measured, and the header says so. "Turned down" counts speech checks
+ * that failed, not wakes: a rejected check does not start a cooldown.
  */
 fun renderWakeDailyTable(days: Map<String, Map<String, Long>>): List<String> {
     val out = mutableListOf(
         "Hey Jandal numbers, last $WAKE_DAILY_MAX_DAYS days, newest first. This phone only; nothing is sent.",
         "Battery %/h is for the whole phone, not Jandal alone. Battery with Hey Jandal off is not measured.",
+        "Turned down counts speech checks that failed, not wakes (a failed check starts no cooldown).",
+        "Check columns split at confidence ${"%.2f".format(Locale.ROOT, WAKE_CHECK_SPLIT_HUNDREDTHS / 100.0)}.",
     )
     if (days.isEmpty()) {
         out += "No Hey Jandal numbers recorded yet."
         return out
     }
-    out += "Day         Listen   Rest  At once  After check  Turned down  No speech  Battery %/h  Listen by setting"
+    out += "Day         Listen   Rest  At once  Check ok 0.75+  Check ok <0.75  Turned down 0.75+  Turned down <0.75  No speech  Other ends  Battery %/h  Listen by setting"
     for (day in days.keys.sortedDescending()) {
         val f = days.getValue(day)
-        val listen = String.format(Locale.ROOT, "%.1f h", (f[WakeDailyField.LISTEN_MS] ?: 0L) / 3_600_000.0)
-        val eligible = f[WakeDailyField.ELIGIBLE_FRAMES] ?: 0L
-        val rest = if (eligible > 0L) {
-            "${(f[WakeDailyField.REST_FRAMES] ?: 0L) * 100L / eligible}%"
-        } else {
-            "n/a"
-        }
-        val batteryMs = f[WakeDailyField.BATTERY_ON_MS] ?: 0L
+        fun n(field: String): Long = f[field] ?: 0L
+        val listen = String.format(Locale.ROOT, "%.1f h", n(WakeDailyField.LISTEN_MS) / 3_600_000.0)
+        val eligible = n(WakeDailyField.ELIGIBLE_FRAMES)
+        val rest = if (eligible > 0L) "${n(WakeDailyField.REST_FRAMES) * 100L / eligible}%" else "n/a"
+        val batteryMs = n(WakeDailyField.BATTERY_ON_MS)
         val battery = if (batteryMs >= WAKE_DAILY_MIN_RATE_MS) {
-            val points = f[WakeDailyField.BATTERY_ON_POINTS] ?: 0L
-            String.format(Locale.ROOT, "%.1f", points * 3_600_000.0 / batteryMs)
+            String.format(Locale.ROOT, "%.1f", n(WakeDailyField.BATTERY_ON_POINTS) * 3_600_000.0 / batteryMs)
         } else {
             "n/a"
         }
@@ -168,10 +187,13 @@ fun renderWakeDailyTable(days: Map<String, Map<String, Long>>): List<String> {
             day.padEnd(12),
             listen.padEnd(9),
             rest.padStart(5).padEnd(7),
-            (f[WakeDailyField.ACCEPTED_AT_ONCE] ?: 0L).toString().padEnd(9),
-            (f[WakeDailyField.ACCEPTED_AFTER_CHECK] ?: 0L).toString().padEnd(14),
-            (f[WakeDailyField.TURNED_DOWN] ?: 0L).toString().padEnd(13),
-            (f[WakeDailyField.NO_SPEECH] ?: 0L).toString().padEnd(11),
+            n(WakeDailyField.ACCEPTED_AT_ONCE).toString().padEnd(9),
+            n(WakeDailyField.CHECK_PASSED_HIGH).toString().padEnd(16),
+            n(WakeDailyField.CHECK_PASSED_LOW).toString().padEnd(16),
+            n(WakeDailyField.CHECK_FAILED_HIGH).toString().padEnd(19),
+            n(WakeDailyField.CHECK_FAILED_LOW).toString().padEnd(19),
+            n(WakeDailyField.NO_SPEECH).toString().padEnd(11),
+            n(WakeDailyField.ENDED_OTHER).toString().padEnd(12),
             battery.padEnd(13),
             bySetting,
         ).joinToString(separator = "").trimEnd()

@@ -393,11 +393,11 @@ internal fun shouldRunNormalBackgroundWork(isInflectProbeBuild: Boolean): Boolea
     !isInflectProbeBuild
 
 /** Whole-phone battery level and charger state for the daily Hey Jandal summary (#3057); null when unreadable. */
-private fun Application.readWakeBatteryReading(): WakeBatteryReading? {
-    val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+private fun Application.readWakeBatteryReading(): WakeBatteryReading? = runCatching {
+    val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return@runCatching null
     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    if (level < 0 || scale <= 0) return null
+    if (level < 0 || scale <= 0) return@runCatching null
     val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-    return WakeBatteryReading(percent = level * 100 / scale, onCharger = plugged)
-}
+    WakeBatteryReading(percent = level * 100 / scale, onCharger = plugged)
+}.getOrNull()

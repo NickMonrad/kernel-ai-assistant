@@ -1,5 +1,6 @@
 package com.kernel.ai.assistant
 import com.kernel.ai.core.inference.diagnostics.WakeCategory
+import com.kernel.ai.core.inference.diagnostics.WakeCaptureOutcome
 import com.kernel.ai.core.inference.diagnostics.WakeDailyMeterHolder
 
 import android.app.KeyguardManager
@@ -461,6 +462,16 @@ internal suspend fun runWakeCaptureSession(
     }
     return WakeSessionCaptureResult(transcript, cancellationCategory)
 }
+/** Categories that mean the user said nothing (real silence). Every other end without speech is "other" (#3057). */
+private val WAKE_SILENCE_CATEGORIES = setOf("stt_no_final_result", "stt_stopped_without_result", NO_SPEECH_WINDOW_EXHAUSTED)
+
+/** How a wake capture ended, for the daily summary (#3057): speech, real silence, or any other end. */
+internal fun wakeCaptureOutcome(transcript: String?, cancellationCategory: String): WakeCaptureOutcome = when {
+    transcript != null -> WakeCaptureOutcome.SPEECH
+    cancellationCategory in WAKE_SILENCE_CATEGORIES -> WakeCaptureOutcome.NO_SPEECH
+    else -> WakeCaptureOutcome.OTHER
+}
+
 internal fun finalizeWakeSession(
     journal: WakeSessionJournal,
     completed: Boolean,
@@ -524,7 +535,7 @@ internal suspend fun runWakeCommandHandoff(
     sessionJournal.start()
     var completed = false
     var cancellationCategory = "stt_no_final_result"
-    var speechFollowed = false
+    var heard: String? = null
 
     try {
         val sessionResult = runWakeCaptureSession(onFinalError = onError) { attempt ->
@@ -551,7 +562,7 @@ internal suspend fun runWakeCommandHandoff(
 
         cancellationCategory = sessionResult.cancellationCategory
         val transcript = sessionResult.transcript
-        speechFollowed = transcript != null
+        heard = transcript
 
         if (transcript != null && isCancelled()) {
             // #1930: the user closed the overlay after capture; the command must not run.
@@ -579,8 +590,8 @@ internal suspend fun runWakeCommandHandoff(
         cancellationCategory = "session_failed"
         Log.e(TAG, "WakeWordService: wake session failed", e)
     } finally {
-        // #3057: the daily Hey Jandal summary counts this wake as followed by speech or not.
-        WakeDailyMeterHolder.captureEnded(generationId, speechFollowed)
+        // #3057: how this capture ended, for the daily Hey Jandal summary.
+        WakeDailyMeterHolder.captureEnded(generationId, wakeCaptureOutcome(heard, cancellationCategory))
         finalizeWakeSession(sessionJournal, completed, cancellationCategory)
         onSessionTerminal()
     }

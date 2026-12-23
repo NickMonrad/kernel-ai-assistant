@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference.diagnostics
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -15,13 +16,14 @@ class WakeDailySummaryTest {
     private val hour = 60L * 60 * 1000
 
     @Test
-    fun `keepWindow keeps today and the six days before, and drops older and future days`() {
+    fun `keepWindow keeps six days before today and one day after, and reports what it removed`() {
         val ledger = WakeDailyLedger()
-        for (back in -1..8) ledger.add(day(back), WakeDailyField.ACCEPTED_AT_ONCE, 1L)
+        for (back in -2..8) ledger.add(day(back), WakeDailyField.ACCEPTED_AT_ONCE, 1L)
 
-        ledger.keepWindow(day(0))
+        assertTrue(ledger.keepWindow(day(0)))
 
-        assertEquals((0..6).map { day(it) }.sorted(), ledger.snapshot().keys.toList())
+        assertEquals((-1..6).map { day(it) }.sorted(), ledger.snapshot().keys.toList())
+        assertFalse(ledger.keepWindow(day(0)), "nothing left to remove")
     }
 
     @Test
@@ -43,9 +45,10 @@ class WakeDailySummaryTest {
     fun `stored lines hold only allowlisted names and digits`() {
         val ledger = WakeDailyLedger()
         val fields = listOf(
-            WakeDailyField.ACCEPTED_AT_ONCE, WakeDailyField.ACCEPTED_AFTER_CHECK, WakeDailyField.TURNED_DOWN,
-            WakeDailyField.NO_SPEECH, WakeDailyField.REST_FRAMES, WakeDailyField.ELIGIBLE_FRAMES,
-            WakeDailyField.LISTEN_MS, WakeDailyField.BATTERY_ON_MS, WakeDailyField.BATTERY_ON_POINTS,
+            WakeDailyField.LISTEN_MS, WakeDailyField.REST_FRAMES, WakeDailyField.ELIGIBLE_FRAMES,
+            WakeDailyField.ACCEPTED_AT_ONCE, WakeDailyField.CHECK_PASSED_HIGH, WakeDailyField.CHECK_PASSED_LOW,
+            WakeDailyField.CHECK_FAILED_HIGH, WakeDailyField.CHECK_FAILED_LOW, WakeDailyField.NO_SPEECH,
+            WakeDailyField.ENDED_OTHER, WakeDailyField.BATTERY_ON_MS, WakeDailyField.BATTERY_ON_POINTS,
             WakeDailyField.listenMsFor(85),
         )
         for (f in fields) ledger.add(day(0), f, 7L)
@@ -66,7 +69,7 @@ class WakeDailySummaryTest {
                 "",
                 "garbage",
                 "2026-13-40|listen_ms=5",
-                "${day(0)}|secret=5|listen_ms=abc|listen_ms=-4|accepted_at_once=3|turned_down=99999999999999999999",
+                "${day(0)}|secret=5|listen_ms=abc|listen_ms=-4|accepted_at_once=3|turned_down_hi=99999999999999999999",
                 "${day(1)}|listen_ms=7",
             ),
         )
@@ -102,7 +105,7 @@ class WakeDailySummaryTest {
     }
 
     @Test
-    fun `table lists newest first, shows n-a without rest frames or enough battery time, and splits listening by setting`() {
+    fun `table lists newest first, splits checks by confidence, and says turned down counts checks`() {
         val lines = renderWakeDailyTable(
             mapOf(
                 day(1) to mapOf(
@@ -111,9 +114,12 @@ class WakeDailySummaryTest {
                     WakeDailyField.REST_FRAMES to 30L,
                     WakeDailyField.ELIGIBLE_FRAMES to 60L,
                     WakeDailyField.ACCEPTED_AT_ONCE to 4L,
-                    WakeDailyField.ACCEPTED_AFTER_CHECK to 2L,
-                    WakeDailyField.TURNED_DOWN to 5L,
+                    WakeDailyField.CHECK_PASSED_HIGH to 2L,
+                    WakeDailyField.CHECK_PASSED_LOW to 1L,
+                    WakeDailyField.CHECK_FAILED_HIGH to 6L,
+                    WakeDailyField.CHECK_FAILED_LOW to 5L,
                     WakeDailyField.NO_SPEECH to 3L,
+                    WakeDailyField.ENDED_OTHER to 2L,
                     WakeDailyField.BATTERY_ON_MS to hour,
                     WakeDailyField.BATTERY_ON_POINTS to 2L,
                 ),
@@ -121,14 +127,15 @@ class WakeDailySummaryTest {
             ),
         )
 
-        // Lines 0-1: notes; line 2: column header; line 3: newest day.
-        assertTrue(lines[3].startsWith(day(0)), lines[3])
-        assertTrue(lines[3].contains("n/a"), lines[3])
-        assertTrue(lines[4].startsWith(day(1)), lines[4])
-        assertTrue(lines[4].contains("50%"), lines[4])
-        assertTrue(lines[4].contains("1.0 h"), lines[4])
-        assertTrue(lines[4].contains("2.0"), lines[4])
-        assertTrue(lines[4].contains("0.85: 1.0 h"), lines[4])
+        assertTrue(lines.any { it.contains("Turned down counts speech checks") }, lines.joinToString("\n"))
+        assertTrue(lines.any { it.contains("0.75") }, lines.joinToString("\n"))
+        val newest = lines.first { it.startsWith(day(0)) }
+        val older = lines.first { it.startsWith(day(1)) }
+        assertTrue(newest.contains("n/a"), newest)
+        assertTrue(older.contains("50%"), older)
+        assertTrue(older.contains("1.0 h"), older)
+        assertTrue(older.contains("2.0"), older)
+        assertTrue(older.contains("0.85: 1.0 h"), older)
         assertTrue(lines.none { it.contains("NaN") || it.contains("Infinity") })
     }
 

@@ -9,11 +9,12 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** File under filesDir holding the daily Hey Jandal summary (#3057). */
 const val WAKE_DAILY_FILE_NAME = "wake_daily.txt"
 
-/** Hourly checkpoint interval. The file is written at most once per checkpoint, plus once when the detector stops. */
+/** Hourly checkpoint interval. Writes happen at each checkpoint, at each capture end, and when the detector stops. */
 internal const val WAKE_DAILY_CHECKPOINT_MS = 60L * 60 * 1000
 
 private const val WAKE_DAILY_EXPORT_WAIT_MS = 5_000L
@@ -25,9 +26,9 @@ private const val WAKE_DAILY_MAX_FILE_BYTES = 16L * 1024
 enum class WakePath { HIGH, LOW }
 
 /**
- * Counts Hey Jandal listening for the daily summary (#3057). Detector-side calls only pass primitives and
- * increment nothing themselves; the detector's own counters are read at checkpoints. Disk work and battery reads run
- * on [executor], never on the detection thread. Every call is safe when the meter is not installed.
+ * Counts Hey Jandal listening for the daily summary (#3057). Detector-side calls pass primitives or
+ * increment in-memory atomics. Disk work and battery reads run on [executor], never on the detection thread.
+ * Every background task is guarded: a failure there is dropped, never thrown into the app.
  */
 internal class WakeDailyMeter(
     private val file: File?,
@@ -40,74 +41,96 @@ internal class WakeDailyMeter(
 ) {
     private class Activation(val generationId: Long, val confidenceHundredths: Int, val path: WakePath, val sensitivity: Int)
 
-    /** Detector run in progress. Touched only on [executor]. */
+    /** Detector run in progress. Touched only on [executor]. [id] tells apart a run and a late stop for an older one. */
     private class RunState(
+        val id: Long,
         val sensitivity: Int,
         var elapsed: Long,
-        var rest: Long,
-        var eligible: Long,
-        var high: Long,
-        var verified: Long,
-        var rejects: Long,
+        var counts: WakeDailyCounts,
         var battery: WakeBatteryReading?,
     )
 
     private val lock = Any()
     private var pending: Activation? = null // guarded by lock
 
+    private val runIds = AtomicLong(0)
+
     @Volatile
     private var lastCheckpointElapsed = 0L
+
+    // Speech checks, counted on the detection thread and drained on the executor.
+    private val checkPassedHigh = AtomicLong(0)
+    private val checkPassedLow = AtomicLong(0)
+    private val checkFailedHigh = AtomicLong(0)
+    private val checkFailedLow = AtomicLong(0)
 
     // Touched only on the executor thread.
     private var ledger = WakeDailyLedger()
     private var run: RunState? = null
 
-    /** Reads the saved file in the background. Tasks run in order, so later tasks see the loaded ledger. */
+    /** Reads the saved file in the background, drops days outside the window, and rewrites only if that removed any. */
     fun load() {
-        executor.execute {
+        offThread {
             ledger = readLedger()
-            ledger.keepWindow(wakeDayKey(wallClockMs(), zone()))
+            val today = wakeDayKey(wallClockMs(), zone())
+            if (ledger.keepWindow(today)) write(today)
         }
     }
 
-    /** A detector run started with [sensitivity] (threshold in hundredths). */
-    fun runStarted(sensitivity: Int) {
+    /** A detector run started with [sensitivity] (threshold in hundredths). Returns the run's id. */
+    fun runStarted(sensitivity: Int): Long {
+        val id = runIds.incrementAndGet()
         val now = elapsedMs()
         lastCheckpointElapsed = now
-        executor.execute {
-            run = RunState(sensitivity, now, 0L, 0L, 0L, 0L, 0L, battery())
+        offThread { run = RunState(id, sensitivity, now, WakeDailyCounts(0L, 0L, 0L), battery()) }
+        return id
+    }
+
+    /** True once an hour of detector time has passed since the last checkpoint. Compare only; no allocation. */
+    fun checkpointDue(): Boolean {
+        val now = elapsedMs()
+        if (now - lastCheckpointElapsed < WAKE_DAILY_CHECKPOINT_MS) return false
+        lastCheckpointElapsed = now
+        return true
+    }
+
+    /** Hourly checkpoint of run [runId] with its counts so far. */
+    fun checkpoint(runId: Long, counts: WakeDailyCounts) {
+        val now = elapsedMs()
+        val wall = wallClockMs()
+        offThread { sample(runId, now, wall, counts, final = false) }
+    }
+
+    /** The detector run [runId] ended. Writes the summary now, so a service stop leaves the file current. */
+    fun runStopped(runId: Long, counts: WakeDailyCounts) {
+        val now = elapsedMs()
+        val wall = wallClockMs()
+        offThread { sample(runId, now, wall, counts, final = true) }
+    }
+
+    /** A speech check ran. [confidence] is the wake confidence it checked; [passed] is its result. Counts only. */
+    fun noteCheck(confidence: Float, passed: Boolean) {
+        val high = Math.round(confidence * 100f) >= WAKE_CHECK_SPLIT_HUNDREDTHS
+        when {
+            passed && high -> checkPassedHigh.incrementAndGet()
+            passed -> checkPassedLow.incrementAndGet()
+            high -> checkFailedHigh.incrementAndGet()
+            else -> checkFailedLow.incrementAndGet()
         }
     }
 
-    /**
-     * Called from the detection loop with its counters. Cheap compare on most frames; once an hour it hands
-     * the totals to the executor. Allocates only when a checkpoint is due.
-     */
-    fun checkpointIfDue(elapsed: Long, rest: Long, eligible: Long, high: Long, verified: Long, rejects: Long) {
-        if (elapsed - lastCheckpointElapsed < WAKE_DAILY_CHECKPOINT_MS) return
-        lastCheckpointElapsed = elapsed
-        val wall = wallClockMs()
-        executor.execute { sample(elapsed, wall, rest, eligible, high, verified, rejects, final = false) }
-    }
-
-    /** The detector run ended. Writes the summary now, so a service stop leaves the file current. */
-    fun runStopped(rest: Long, eligible: Long, high: Long, verified: Long, rejects: Long) {
-        val now = elapsedMs()
-        val wall = wallClockMs()
-        executor.execute { sample(now, wall, rest, eligible, high, verified, rejects, final = true) }
-    }
-
-    /** The detector accepted a wake and is about to call back. Kept until the capture ends. */
-    fun noteActivation(generationId: Long, confidence: Float, path: WakePath, sensitivity: Int) {
+    /** The detector accepted a wake and is about to call back. Kept until the capture ends. A null [path] is no wake. */
+    fun noteActivation(generationId: Long, confidence: Float, path: WakePath?, sensitivity: Int) {
+        if (path == null) return
         val hundredths = Math.round(confidence * 100f)
         synchronized(lock) { pending = Activation(generationId, hundredths, path, sensitivity) }
     }
 
     /**
-     * The capture that a wake started has ended. [speech] is true when a transcript came back. Records one
-     * `accepted` event for the wake, and counts a no-speech wake for the day.
+     * The capture that a wake started has ended with [outcome]. Records one `accepted` event for the wake
+     * when it was noted, counts the outcome for the day, and writes the file so a later process kill keeps it.
      */
-    fun captureEnded(generationId: Long, speech: Boolean) {
+    fun captureEnded(generationId: Long, outcome: WakeCaptureOutcome) {
         val act = synchronized(lock) {
             val p = pending
             if (p != null && p.generationId == generationId) {
@@ -123,21 +146,28 @@ internal class WakeDailyMeter(
                     "confidence" to act.confidenceHundredths / 100.0,
                     "path" to act.path,
                     "sensitivity" to act.sensitivity / 100.0,
-                    "speech" to speech,
+                    "speech" to (outcome == WakeCaptureOutcome.SPEECH),
                 ),
             )
         }
-        if (!speech) {
-            val wall = wallClockMs()
-            executor.execute { ledger.add(wakeDayKey(wall, zone()), WakeDailyField.NO_SPEECH, 1L) }
+        val wall = wallClockMs()
+        offThread {
+            val day = wakeDayKey(wall, zone())
+            when (outcome) {
+                WakeCaptureOutcome.SPEECH -> Unit
+                WakeCaptureOutcome.NO_SPEECH -> ledger.add(day, WakeDailyField.NO_SPEECH, 1L)
+                WakeCaptureOutcome.OTHER -> ledger.add(day, WakeDailyField.ENDED_OTHER, 1L)
+            }
+            flush(day)
         }
     }
 
-    /** Table lines for Export logs. Waits briefly for queued work and prunes to the 7-day window first. */
+    /** Table lines for Export logs. Prunes the window first, and rewrites the file if that removed days. */
     fun exportLines(): List<String> {
         val wall = wallClockMs()
         val future = CompletableFuture.supplyAsync({
-            ledger.keepWindow(wakeDayKey(wall, zone()))
+            val today = wakeDayKey(wall, zone())
+            if (ledger.keepWindow(today)) write(today)
             renderWakeDailyTable(ledger.snapshot())
         }, executor)
         return try {
@@ -147,9 +177,10 @@ internal class WakeDailyMeter(
         }
     }
 
-    /** Executor thread only. Adds the listening, rest and battery since the last sample of this run. */
-    private fun sample(elapsed: Long, wall: Long, rest: Long, eligible: Long, high: Long, verified: Long, rejects: Long, final: Boolean) {
+    /** Executor thread only. Adds listening, rest, accepted wakes and battery since the run's last sample. */
+    private fun sample(runId: Long, elapsed: Long, wall: Long, counts: WakeDailyCounts, final: Boolean) {
         val r = run ?: return
+        if (r.id != runId) return // a late stop for an older run must not close the newer one
         val day = wakeDayKey(wall, zone())
         val gap = elapsed - r.elapsed
         val counted = if (gap in 0L..WAKE_DAILY_MAX_GAP_MS) gap else 0L
@@ -157,25 +188,39 @@ internal class WakeDailyMeter(
 
         ledger.add(day, WakeDailyField.LISTEN_MS, counted)
         ledger.add(day, WakeDailyField.listenMsFor(r.sensitivity), counted)
-        ledger.add(day, WakeDailyField.REST_FRAMES, (rest - r.rest).coerceAtLeast(0L))
-        ledger.add(day, WakeDailyField.ELIGIBLE_FRAMES, (eligible - r.eligible).coerceAtLeast(0L))
-        ledger.add(day, WakeDailyField.ACCEPTED_AT_ONCE, (high - r.high).coerceAtLeast(0L))
-        ledger.add(day, WakeDailyField.ACCEPTED_AFTER_CHECK, (verified - r.verified).coerceAtLeast(0L))
-        ledger.add(day, WakeDailyField.TURNED_DOWN, (rejects - r.rejects).coerceAtLeast(0L))
+        ledger.add(day, WakeDailyField.REST_FRAMES, (counts.restFrames - r.counts.restFrames).coerceAtLeast(0L))
+        ledger.add(day, WakeDailyField.ELIGIBLE_FRAMES, (counts.eligibleFrames - r.counts.eligibleFrames).coerceAtLeast(0L))
+        ledger.add(day, WakeDailyField.ACCEPTED_AT_ONCE, (counts.highAccepted - r.counts.highAccepted).coerceAtLeast(0L))
         wakeBatteryStretch(r.battery, reading, counted)?.let {
             ledger.add(day, WakeDailyField.BATTERY_ON_MS, it.ms)
             ledger.add(day, WakeDailyField.BATTERY_ON_POINTS, it.points)
         }
 
         r.elapsed = elapsed
-        r.rest = rest
-        r.eligible = eligible
-        r.high = high
-        r.verified = verified
-        r.rejects = rejects
+        r.counts = counts
         r.battery = reading
         if (final) run = null
-        write(wakeDayKey(wall, zone()))
+        flush(day)
+    }
+
+    /** Executor thread only. Moves the drained speech-check counts into [day], then writes. */
+    private fun flush(day: String) {
+        ledger.add(day, WakeDailyField.CHECK_PASSED_HIGH, checkPassedHigh.getAndSet(0L))
+        ledger.add(day, WakeDailyField.CHECK_PASSED_LOW, checkPassedLow.getAndSet(0L))
+        ledger.add(day, WakeDailyField.CHECK_FAILED_HIGH, checkFailedHigh.getAndSet(0L))
+        ledger.add(day, WakeDailyField.CHECK_FAILED_LOW, checkFailedLow.getAndSet(0L))
+        write(day)
+    }
+
+    /** Runs [block] on the executor. Any exception is dropped: this is diagnostics and must never reach the app. */
+    private fun offThread(block: () -> Unit) {
+        executor.execute {
+            try {
+                block()
+            } catch (e: Exception) {
+                // Best-effort: the summary is skipped for this update.
+            }
+        }
     }
 
     private fun readLedger(): WakeDailyLedger {
@@ -188,7 +233,7 @@ internal class WakeDailyMeter(
         }
     }
 
-    /** Executor thread only. Writes via a temp file so a crash cannot leave half a file. */
+    /** Executor thread only. Drops days outside the window, then writes via a temp file so a crash leaves no half file. */
     private fun write(today: String) {
         val f = file ?: return
         ledger.keepWindow(today)
@@ -204,7 +249,7 @@ internal class WakeDailyMeter(
 
 /**
  * App-wide entry point for the daily Hey Jandal summary (#3057). Installed once at app start. Before that, and
- * in unit tests, every call does nothing.
+ * in unit tests, every call does nothing and run id 0 means "no run".
  */
 object WakeDailyMeterHolder {
     @Volatile
@@ -230,24 +275,29 @@ object WakeDailyMeterHolder {
         meter = created
     }
 
-    fun runStarted(sensitivity: Int) {
-        meter?.runStarted(sensitivity)
+    /** Starts a run; returns its id for [runStopped] and [checkpoint]. */
+    fun runStarted(sensitivity: Int): Long = meter?.runStarted(sensitivity) ?: 0L
+
+    fun checkpointDue(): Boolean = meter?.checkpointDue() ?: false
+
+    fun checkpoint(runId: Long, counts: WakeDailyCounts) {
+        meter?.checkpoint(runId, counts)
     }
 
-    fun checkpointIfDue(elapsed: Long, rest: Long, eligible: Long, high: Long, verified: Long, rejects: Long) {
-        meter?.checkpointIfDue(elapsed, rest, eligible, high, verified, rejects)
+    fun runStopped(runId: Long, counts: WakeDailyCounts) {
+        meter?.runStopped(runId, counts)
     }
 
-    fun runStopped(rest: Long, eligible: Long, high: Long, verified: Long, rejects: Long) {
-        meter?.runStopped(rest, eligible, high, verified, rejects)
+    fun noteCheck(confidence: Float, passed: Boolean) {
+        meter?.noteCheck(confidence, passed)
     }
 
-    fun noteActivation(generationId: Long, confidence: Float, path: WakePath, sensitivity: Int) {
+    fun noteActivation(generationId: Long, confidence: Float, path: WakePath?, sensitivity: Int) {
         meter?.noteActivation(generationId, confidence, path, sensitivity)
     }
 
-    fun captureEnded(generationId: Long, speech: Boolean) {
-        meter?.captureEnded(generationId, speech)
+    fun captureEnded(generationId: Long, outcome: WakeCaptureOutcome) {
+        meter?.captureEnded(generationId, outcome)
     }
 
     /** Lines for Export logs; empty when the summary is not installed. */
