@@ -30,6 +30,9 @@ import javax.inject.Singleton
 abstract class SkillsModule {
 
     @Binds
+    abstract fun bindSavedNameCheck(check: com.kernel.ai.core.skills.natives.ContactSavedNameCheck): com.kernel.ai.core.skills.natives.SavedNameCheck
+
+    @Binds
     @IntoSet
     abstract fun bindLoadSkillSkill(skill: LoadSkillSkill): Skill
 

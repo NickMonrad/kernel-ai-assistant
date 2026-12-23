@@ -253,7 +253,10 @@ abstract class ChatViewModelTestFixture {
         unmockkStatic(Log::class)
     }
 
-    protected fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(
+    protected fun createViewModel(
+        router: QuickIntentRouter = realRouter,
+        savedNames: com.kernel.ai.core.skills.natives.SavedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
+    ): ChatViewModel = ChatViewModel(
         savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         chatPreferences = chatPreferences,
@@ -272,6 +275,7 @@ abstract class ChatViewModelTestFixture {
         quickIntentRouter = router,
         intentRecoveryOrchestrator = intentRecoveryOrchestrator,
         intentContractRegistry = IntentContractRegistry(),
+        savedNameCheck = savedNames,
         slotFillerManager = slotFillerManager,
         slotValidationRegistry = slotValidationRegistry,
         kernelAIToolSet = kernelAIToolSet,

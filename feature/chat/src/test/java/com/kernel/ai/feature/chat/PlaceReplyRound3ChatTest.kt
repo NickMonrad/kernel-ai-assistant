@@ -9,7 +9,7 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.isPlaceSlot
-import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommandWithoutLookup
 import io.mockk.every
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -83,7 +83,7 @@ class PlaceReplyRound3ChatTest : ChatViewModelTestFixture() {
             advanceUntilIdle()
             val asPlace = executed.any { it.contains("dest=$phrase") || it.startsWith("run_intent intent=navigate_to") }
             val openPlace = slotFillerManager.pendingRequestFor(convId)?.let { isPlaceSlot(it.missingSlot.name) } == true
-            if (placeReplyRunsOtherCommand(phrase, route, "navigate_to", "destination")) {
+            if (placeReplyRunsOtherCommandWithoutLookup(phrase, route, "navigate_to", "destination")) {
                 if (openPlace || asPlace) failures += "'$phrase' (${kind(route)}) openPlace=$openPlace executed=$executed"
             } else if (isCommandRoute(route)) {
                 unread += "'$phrase' (${kind(route)}) kept as the place by the shape rule"

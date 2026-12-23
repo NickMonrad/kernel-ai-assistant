@@ -329,7 +329,7 @@ class ContactWordStartMatchTest {
             "Call Me Maybe Karaoke", "Ring Ring Pizza", "Phone Repairs Plus", "Call Shop", "Ring Fencing",
         )
         val reachesHandler = replies.filter {
-            com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand(it, router.route(it), "navigate_to", "destination")
+            com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommandWithoutLookup(it, router.route(it), "navigate_to", "destination")
         }
         assertTrue(reachesHandler.isEmpty(), "these call replies would reach the handler from a place question: $reachesHandler")
     }

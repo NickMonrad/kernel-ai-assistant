@@ -1,6 +1,8 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.SavedNameCheck
+import java.text.Normalizer
 
 /*
  * #2979 review: how a reply to a destination or a weather place is read. Kept apart from SlotSpec and SlotFillerManager so
@@ -104,44 +106,81 @@ fun isHerePlaceReply(text: String): Boolean = HERE_PLACE.matches(text.trim())
 fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim())
 
 /**
- * True when a reply to a place question is a command that runs instead of filling the question (#2979, round 4).
+ * True when a reply to a place question is a command that runs instead of filling the question (#2979, round 6).
  *
- * The answer is the place, unless the reply clearly has the shape of one of these commands, and the router reads it as
- * that intent:
- * - a call, text or email to "the …" or "my …", or to "home" or "work", or any emergency service. A call or text to a
- *   saved name is a place: the router cannot tell a saved name from a place here, and a wrong place only opens Maps.
- * - a timer, alarm, reminder, weather, time or list command that starts with a command verb or a question word, and
- *   does not end in a place word.
- * - a smart-home or torch command: "turn/switch/shut" with "the" or "my" or a device, or a device with "on"/"off" at the
- *   end. "Turn Off Tap Bar" is a place.
- * - a cancel of something that exists: "delete …", "cancel …", "remove …" on a cancel intent.
- * - a save or note of more than three words that starts "remember" or "note", or starts "remember that" or "note to
- *   self". Never when a preposition comes before a place word at the end ("Remember Me at Takapuna Beach").
- * - open or play or pause of a known service only ("open Spotify").
- * A joined request (clauses), a classifier match, a fall-through and a same-intent answer fill the question as before,
- * except a same-intent weather command. A slot that is not a place never takes this rule.
+ * The answer is the place, unless the reply clearly has the shape of one of these commands, and the router reads that
+ * intent. This function does no contact lookup; [placeReplyRunsOtherCommand] adds the saved-name lookup.
+ * - a call, text or email (a verb at the start) to "the …" or "my …", to "home" or "work", to a family word (mum, dad,
+ *   nan, wife …), or to an emergency service ("call an ambulance", "111").
+ * - a timer, alarm, reminder, weather, time or list command that starts with a command verb or question word, and does not
+ *   end in a place word.
+ * - a smart-home or torch command: "turn/switch/shut" with "the" or "my", or with a device; a device with "on" or "off" last.
+ * - a cancel of something that exists: "delete", "cancel" or "remove" at the start.
+ * - a save or note: "remember that" or "note to self", or "remember"/"note" with more than three words; never when a
+ *   preposition comes before a place word at the end ("Remember Me at Takapuna Beach").
+ * - open, play or pause of a known service only ("open Spotify").
+ * A joined request, a classifier match, a fall-through and a same-intent answer fill the question as before. A same-intent
+ * weather command runs. A slot that is not a place never takes this rule.
  */
-fun placeReplyRunsOtherCommand(
+fun placeReplyRunsOtherCommandWithoutLookup(
     reply: String,
     route: QuickIntentRouter.RouteResult,
     pendingIntent: String,
     slotName: String,
 ): Boolean {
     if (!isPlaceSlot(slotName)) return false
-    val matched = when (route) {
-        is QuickIntentRouter.RouteResult.RegexMatch -> route.intent
-        is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent
-        else -> return false
-    }
+    val matched = matchedIntent(route) ?: return false
     val intent = matched.intentName
     if (intent == pendingIntent && intent != "get_weather") return false
     return isCommandShape(intent, withoutClosingPolite(reply), matched.params["contact"])
 }
 
-/** The shape check for one intent. Each intent group has its own shape, so a shape only counts for its own intent. */
+/**
+ * [placeReplyRunsOtherCommandWithoutLookup], and for a call, text or email that starts with a verb, a saved name. The
+ * contact may be a longer phrase ("Sam about work"), so its first one, two or three words are each asked. The lookup runs
+ * only for a call, text or email verb, so other answers are not slowed.
+ */
+suspend fun placeReplyRunsOtherCommand(
+    reply: String,
+    route: QuickIntentRouter.RouteResult,
+    pendingIntent: String,
+    slotName: String,
+    savedNames: SavedNameCheck,
+): Boolean {
+    if (placeReplyRunsOtherCommandWithoutLookup(reply, route, pendingIntent, slotName)) return true
+    if (!isPlaceSlot(slotName)) return false
+    val matched = matchedIntent(route) ?: return false
+    if (matched.intentName == pendingIntent || matched.intentName !in CONTACT_INTENTS) return false
+    if (!startsWithCallVerb(withoutClosingPolite(reply))) return false
+    val contact = matched.params["contact"]?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val words = contact.split(Regex("\\s+"))
+    for (count in 1..minOf(3, words.size)) {
+        if (savedNames.isSavedName(words.take(count).joinToString(" "))) return true
+    }
+    return false
+}
+
+/** True for a reply that starts with a call, text or email verb. Only such replies ask the contact list. */
+fun startsWithCallVerb(text: String): Boolean = CALL_VERB.containsMatchIn(text.trim())
+
+/** True when [word] is one of the shared place words (home and work included). */
+fun isPlaceWord(word: String): Boolean = normaliseName(word) in PLACE_WORDS.map(::normaliseName)
+
+/** A word that begins a business name, not a first name ("Shop Manager" is not Shop). */
+fun isBusinessWord(word: String): Boolean = normaliseName(word) in BUSINESS_WORDS
+
+private val CONTACT_INTENTS = setOf("make_call", "send_sms", "send_email")
+
+private fun matchedIntent(route: QuickIntentRouter.RouteResult): QuickIntentRouter.MatchedIntent? = when (route) {
+    is QuickIntentRouter.RouteResult.RegexMatch -> route.intent
+    is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent
+    else -> null
+}
+
 private fun isCommandShape(intent: String, text: String, contact: String?): Boolean = when (intent) {
-    "make_call", "send_sms", "send_email" -> contact != null && (isThe(contact) || contact.lowercase() in SELF_PLACES) ||
-        EMERGENCY.containsMatchIn(text)
+    "make_call", "send_sms", "send_email" ->
+        (startsWithCallVerb(text) && contact != null && (isThe(contact) || normaliseName(contact) in SELF_PLACES || isFamilyTarget(contact))) ||
+            EMERGENCY.containsMatchIn(text)
     "smart_home_on", "smart_home_off", "toggle_flashlight_on", "toggle_flashlight_off" -> TURN_SHAPE.containsMatchIn(text)
     "set_timer", "set_alarm", "add_reminder", "get_weather", "get_time", "add_to_list", "create_list", "get_list_items",
     "get_timer_remaining" -> COMMAND_LEAD.containsMatchIn(text) && !endsInPlaceWord(text)
@@ -153,14 +192,38 @@ private fun isCommandShape(intent: String, text: String, contact: String?): Bool
     else -> false
 }
 
-/** "the" or "my" as the first word of a contact or a reply target: "the school", "my wife". */
+/** Lower case, no macrons or accents, single spaces: "Mā" and "ma" compare equal. */
+fun normaliseName(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase().trim().replace(Regex("\\s+"), " ")
+
+/** "the" or "my" as the first word of a contact: "the school", "my wife". */
 private fun isThe(contact: String): Boolean {
-    val first = contact.trim().lowercase().substringBefore(' ')
+    val first = normaliseName(contact).substringBefore(' ')
     return first == "the" || first == "my"
 }
 
-/** Self places a call or text may name: "call home", "phone work". */
+/** A family word as the first word of the contact, after "my"/"the": "mum", "my mum", "mum at work", "Mummy". */
+private fun isFamilyTarget(contact: String): Boolean {
+    val words = normaliseName(contact).removePrefix("my ").removePrefix("the ").split(' ')
+    return words.first() in FAMILY_WORDS
+}
+
+private val FAMILY_WORDS = setOf(
+    "mum", "mom", "mummy", "dad", "daddy", "nan", "nana", "nanna", "gran", "grandma", "granddad", "grandad", "grandpa",
+    "pop", "wife", "husband", "partner", "boss", "ma", "pa",
+)
+
+/** Words that begin a business name, not a first name. Only the first word of a two-word contact is ever tested. */
+private val BUSINESS_WORDS = setOf(
+    "shop", "store", "warehouse", "manager", "repairs", "repair", "plumbing", "fencing", "pizza", "travel", "world",
+    "office", "clinic", "service", "services", "supplies", "hardware", "bakery", "cafe", "school", "gym", "garage",
+    "pharmacy", "electrical", "motors", "painting", "cleaning", "transport", "group", "company", "ltd", "limited",
+)
+
+/** Places a call or text may name: "call home", "phone work". */
 private val SELF_PLACES = setOf("home", "work")
+
+private val CALL_VERB = Regex("""^(?:call|ring|phone|dial|text|message|sms|email|mail)\b""", RegexOption.IGNORE_CASE)
 
 private val EMERGENCY = Regex(
     """\b(?:ambulance|police|fire\s+brigade|fire\s+department|fire\s+service|emergency|111|999)\b""",
@@ -193,15 +256,14 @@ private val SAVE_THAT = Regex("""^(?:remember\s+that\b|note\s+to\s+self\b)""", R
 private val SAVE_LEAD = Regex("""^(?:remember|note)\b""", RegexOption.IGNORE_CASE)
 
 /** A preposition with a place word at the end: "Remember Me at Takapuna Beach" stays the place. */
-private fun preposesPlace(text: String): Boolean =
-    PREPOSITION.containsMatchIn(" $text ") && endsInPlaceWord(text)
+private fun preposesPlace(text: String): Boolean = PREPOSITION.containsMatchIn(" $text ") && endsInPlaceWord(text)
 
 private val PREPOSITION = Regex("""\s(?:at|in|to|for|from|on|near)\s""", RegexOption.IGNORE_CASE)
 
 /** "open Spotify", "play the music": the verb, then a known service. Any other object is a place. */
 private fun serviceAfterVerb(text: String): Boolean {
     val match = Regex("""^(?:open|play|pause)\s+(?:the\s+|my\s+)?(.+)$""", RegexOption.IGNORE_CASE).find(text) ?: return false
-    return match.groupValues[1].trim().lowercase() in KNOWN_SERVICES
+    return normaliseName(match.groupValues[1]) in KNOWN_SERVICES
 }
 
 private val KNOWN_SERVICES = setOf(

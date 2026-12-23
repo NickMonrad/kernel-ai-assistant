@@ -2,6 +2,8 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.natives.SavedNameCheck
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -16,8 +18,15 @@ class PlaceSlotReplyTest {
 
     private val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
 
-    private fun runsOther(reply: String, pending: String = "navigate_to", slot: String = "destination"): Boolean =
-        placeReplyRunsOtherCommand(reply, router.route(reply), pending, slot)
+    /** A fake contact list: only these spoken names are saved contacts. */
+    private fun savedNames(vararg names: String) = SavedNameCheck { name -> name in names }
+
+    private fun runsOther(
+        reply: String,
+        pending: String = "navigate_to",
+        slot: String = "destination",
+        contacts: SavedNameCheck = savedNames(),
+    ): Boolean = runBlocking { placeReplyRunsOtherCommand(reply, router.route(reply), pending, slot, contacts) }
 
     // ── Cleaning ─────────────────────────────────────────────────────────────────────────────
 
@@ -112,10 +121,31 @@ class PlaceSlotReplyTest {
     }
 
     @Test
-    fun `a call, text or email to a saved name stays the place, since the router cannot see the contact list`() {
-        for (reply in listOf("call mum", "text mum", "call mum at work", "email sam about work", "Call Me Sam", "Ring Pizza")) {
-            assertFalse(runsOther(reply), "'$reply' stays the place")
+    fun `a call, text or email to a family word is a command, with or without a contact list`() {
+        for (reply in listOf("call mum", "text mum", "call dad", "email nan", "call mum at work", "text Mum I'm late",
+            "call mummy", "ring grandma", "text my boss", "call my wife")) {
+            assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
         }
+    }
+
+    @Test
+    fun `a call, text or email to a saved name runs, and to an unsaved name stays the place`() {
+        val contacts = savedNames("Nicola", "Sam", "Mum")
+        for (reply in listOf("call Nicola", "email Sam about work", "text Sam", "call Nicola Reid")) {
+            assertTrue(runsOther(reply, contacts = contacts), "'$reply' runs")
+        }
+        for (reply in listOf("call Nicolas", "ring Pizza", "call Bella")) {
+            assertFalse(runsOther(reply, contacts = contacts), "'$reply' stays the place")
+        }
+    }
+
+    @Test
+    fun `a saved name is not looked up unless the reply starts with a call, text or email verb`() {
+        var lookups = 0
+        val counting = SavedNameCheck { lookups++; true }
+        assertFalse(runsOther("Nicola Street", contacts = counting), "a street stays the place")
+        assertFalse(runsOther("take me to Nicola", contacts = counting), "a navigation reply stays the place")
+        assertEquals(0, lookups, "no lookup for a reply that does not start with a call, text or email verb")
     }
 
     @Test

@@ -18,7 +18,7 @@ class PlaceReplyDeviceTest {
     private val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
 
     private fun runsOther(reply: String): Boolean =
-        placeReplyRunsOtherCommand(reply, router.route(reply), "navigate_to", "destination")
+        placeReplyRunsOtherCommandWithoutLookup(reply, router.route(reply), "navigate_to", "destination")
 
     @Test
     fun placeNamesStayPlaces() {

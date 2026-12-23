@@ -317,6 +317,7 @@ class ChatViewModel @Inject constructor(
     private val slotFillerManager: SlotFillerManager,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val savedNameCheck: com.kernel.ai.core.skills.natives.SavedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     /** #2581 — the memory a forget_memory question is waiting on; a yes to it routes to confirm_forget_memory. */
     private val forgetMemoryPending: ForgetMemoryPending? = null,
     private val slotValidationRegistry: SlotValidationRegistry,
@@ -3877,7 +3878,7 @@ class ChatViewModel @Inject constructor(
             if (!safeRunIntentTest && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
                 slotFillerManager.pendingRequestFor(convId)?.takeIf { isPlaceSlot(it.missingSlot.name) }?.let { open ->
                     val route = quickIntentRouter.route(text)
-                    if (placeReplyRunsOtherCommand(text, route, open.intentName, open.missingSlot.name)) {
+                    if (placeReplyRunsOtherCommand(text, route, open.intentName, open.missingSlot.name, savedNameCheck)) {
                         Log.d("KernelAI", "SlotPlace: question dropped for another command intent=${open.intentName}")
                         slotFillerManager.dropQuestion(convId)
                     }

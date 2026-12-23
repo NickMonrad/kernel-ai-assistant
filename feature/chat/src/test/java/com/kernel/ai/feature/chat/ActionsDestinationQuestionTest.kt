@@ -10,7 +10,7 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
-import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommandWithoutLookup
 import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -62,6 +62,7 @@ class ActionsDestinationQuestionTest {
     private val insertedActions = mutableListOf<QuickActionEntity>()
     private val spokenResponsesEnabled = MutableStateFlow(false)
     private val runIntent = CapturingRunIntent()
+    private val savedContacts = mutableSetOf<String>()
 
     private lateinit var viewModel: ActionsViewModel
 
@@ -101,6 +102,7 @@ class ActionsDestinationQuestionTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { it in savedContacts },
         )
     }
 
@@ -108,6 +110,7 @@ class ActionsDestinationQuestionTest {
     fun tearDown() {
         insertedActions.clear()
         runIntent.calls.clear()
+        savedContacts.clear()
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
     }
@@ -242,7 +245,7 @@ class ActionsDestinationQuestionTest {
         val unrouted = PlaceReplySweep.commandReplies - routed.toSet()
         println("SWEEP quickactions unrouted=${unrouted.size} ${unrouted.take(100)}")
         // The shape rule decides which replies are commands; the others are places and are swept as names above.
-        val commands = routed.filter { placeReplyRunsOtherCommand(it, sweepRouter.route(it), "navigate_to", "destination") }
+        val commands = routed.filter { placeReplyRunsOtherCommandWithoutLookup(it, sweepRouter.route(it), "navigate_to", "destination") }
         for (command in commands) {
             runIntent.calls.clear()
             viewModel.executeAction("navigate to $tooLong")
@@ -278,5 +281,37 @@ class ActionsDestinationQuestionTest {
             advanceUntilIdle()
         }
         assertTrue(failures.isEmpty(), "commands that must run were taken as the place: $failures")
+    }
+
+    @Test
+    fun `#2979 round 6 - in Quick Actions a call to a saved name runs, and a call to an unsaved name stays the place`() = runTest(dispatcher) {
+        savedContacts += "Nicola"
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+        viewModel.onSlotReply("call Nicola")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("make_call", runIntent.calls.last().arguments["intent_name"])
+    }
+
+    @Test
+    fun `#2979 round 6 - in Quick Actions a call to a family word runs with no contact list`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+        viewModel.onSlotReply("call mum")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("make_call", runIntent.calls.last().arguments["intent_name"])
+    }
+
+    @Test
+    fun `#2979 round 6 - in Quick Actions without the saved name, call Nicola is the place`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+        viewModel.onSlotReply("call Nicola")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("navigate_to", runIntent.calls.last().arguments["intent_name"])
+        assertEquals("call Nicola", runIntent.calls.last().arguments["destination"])
     }
 }
