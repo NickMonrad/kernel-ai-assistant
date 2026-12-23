@@ -131,11 +131,11 @@ class ContextWindowManager {
         /**
          * Share of the replay budget that the replayed history is expected to fill (#2880). The budget alone fills the window
          * up to [RESPONSE_RESERVE] below the reset trigger, so an accurate count would reset more often than the old
-         * chars * 4/7 count, whose overcount of prose left room by accident. 0.4 is the largest step of 0.05 with no more
-         * resets per 30 turns than the old count, for prose, digit-heavy and tool-heavy chats (ReplayCadenceSimulationTest).
-         * A higher share replays more turns and resets more often.
+         * chars * 4/7 count, whose overcount of prose left room by accident. 0.6 keeps about half as many prose turns again as
+         * that count did, for at most 5% more resets at the measured prompt size (ReplayCadenceSimulationTest). A higher
+         * share replays more turns and resets more often.
          */
-        const val REPLAY_CAP_FRACTION = 0.4
+        const val REPLAY_CAP_FRACTION = 0.6
 
         /** Tokens the replayed history is expected to fill, out of [budget]. A share, so it follows the fixed prompt's size. */
         fun replayCap(budget: Int): Int = (budget * REPLAY_CAP_FRACTION).toInt()

@@ -124,7 +124,7 @@ class ReplayCadenceSimulationTest {
     }
 
     @Test
-    fun `the capped native count resets no more often than main in any chat kind`() {
+    fun `the capped native count stays within the reset tolerance of main in every chat kind`() {
         val lines = mutableListOf<String>()
         val worse = mutableListOf<String>()
         for (kind in Chat.entries) {
@@ -138,13 +138,18 @@ class ReplayCadenceSimulationTest {
                 // A restored chat from before the stored counts.
                 val uncounted = report("uncounted", native(ContextWindowManager.REPLAY_CAP_FRACTION, counted = false))
                 val uncapped = report("uncapped", native(1.0))
-                if (capped.resets > old.resets || uncounted.resets > old.resets) worse += lines.takeLast(4)
-                // The cap is needed: without it, prose resets more often than main.
-                if (kind == Chat.PROSE) assertTrue(uncapped.resets > old.resets, lines.joinToString("\n"))
+                // The limit applies at today's prompt size. The other size is printed for the prompt diet (#2879).
+                if (fixed != MEASURED_PROMPT) continue
+                val limit = old.resets * (1 + RESET_TOLERANCE)
+                if (capped.resets > limit || uncounted.resets > limit) worse += lines.takeLast(4)
+                if (kind == Chat.PROSE) {
+                    assertTrue(uncapped.resets > limit, "the cap is not needed:\n" + lines.joinToString("\n"))
+                    assertTrue(capped.kept >= old.kept * 1.4, "the cap gives prose too little:\n" + lines.joinToString("\n"))
+                }
             }
         }
         println(lines.joinToString("\n"))
-        assertTrue(worse.isEmpty(), "more resets than main:\n${worse.joinToString("\n")}")
+        assertTrue(worse.isEmpty(), "over the reset tolerance:\n${worse.joinToString("\n")}")
     }
 
     private companion object {
@@ -153,8 +158,18 @@ class ReplayCadenceSimulationTest {
         const val CHATS = 200
         const val TOOL_RULES = 420
 
-        /** The measured prompt (about 2,515), and the estimate after the prompt diet (#2879). */
-        val FIXED_PROMPTS = listOf(2515, 1700)
+        /** The native prefill of the fixed prompt, from the #1594 design note. */
+        const val MEASURED_PROMPT = 2515
+
+        /** The measured prompt, and the estimate after the prompt diet (#2879). */
+        val FIXED_PROMPTS = listOf(MEASURED_PROMPT, 1700)
+
+        /**
+         * How many more resets than main the capped replay may cause. At the same prompt size, more replayed history always
+         * leaves less room before the next reset, so "no more resets" would mean "no more history". 5% is under one more reset
+         * in 60 turns of prose, for about 50% more turns kept (coordinator decision on PR #3094).
+         */
+        const val RESET_TOLERANCE = 0.05
         const val INSTRUCTIONS = "[System: Do not greet the user again.]\n\n[System: Answer directly without calling a tool.]\n\n"
     }
 }

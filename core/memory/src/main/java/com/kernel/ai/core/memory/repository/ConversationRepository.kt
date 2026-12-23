@@ -176,7 +176,6 @@ class ConversationRepository @Inject constructor(
         }
 
     suspend fun updateMessage(id: String, content: String, thinkingText: String? = null) {
-        messageDao.clearExchangeTokensInChatOf(id)
         messageDao.updateContentAndThinking(id, content, thinkingText)
     }
 

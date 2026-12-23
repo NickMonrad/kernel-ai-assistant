@@ -110,7 +110,7 @@ class ReplayTokenCostTest {
         // A stored count never keeps fewer turns than no count would.
         assertEquals(5, manager.selectHistory(counted, budget = 1000, cap = 100).size)
         // The replay the app asks for: the cap is a share of the budget.
-        assertEquals(400, ContextWindowManager.replayCap(1000))
+        assertEquals(600, ContextWindowManager.replayCap(1000))
     }
 
     @Test
