@@ -1368,6 +1368,24 @@ class ForgetMemoryHandlerTest {
         assertTrue(checked > 100, "$checked")
     }
 
+    @Test
+    fun everyMessageThatGivesTheNameIsMarkedWhateverWordComesBeforeIt() {
+        // S21 phone test: "Remember", "Saved" and "Hi" were taken as the owner of the name, so these messages stayed.
+        val giving = listOf(
+            "Remember that my name is Wren.", "✓ Saved: \"my name is Wren\".", "Hi, my name is Wren.",
+            "Got it, your name is Wren.", "Remember that I'm called Wren.",
+        )
+        val other = listOf("Thanks for the help, Wren!", "My friend's name is Wren.", "Remember my dog's name is Wren.")
+        for (name in listOf("Wren", null)) {
+            val store = Store(core = listOf("my name is Wren"), messages = giving + other, name = name)
+            store.replies += listOf("m2", "m4")
+            ask("my name is Wren")
+            answer("yes")
+            assertEquals(listOf(ids("c1", "", "m1 m2 m3 m4 m5")), store.calls, "user name: $name")
+            assertEquals(other, store.messages.values.toList())
+        }
+    }
+
     /**
      * Small random sets of memories, messages, summaries and answers, with other screens adding, editing and deleting in
      * between. Judged from the question's own words, not from the planner: a forget takes only things that were stored,
