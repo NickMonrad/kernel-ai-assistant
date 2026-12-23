@@ -1859,6 +1859,8 @@ class ActionsViewModel @Inject constructor(
             }
         }
         cancelPendingVoiceSpeech()
+        // #3031: from the wake word or the widget an emergency call can come while a question is open.
+        if (_pendingSlot.value != null && quickIntentRouter.isEmergencyCall(normalizedQuery)) dropQuestionForEmergencyCall()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
@@ -1878,7 +1880,11 @@ class ActionsViewModel @Inject constructor(
                 stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
                 _uiState.value = UiState.Executing
 
-                val routeResult = quickIntentRouter.route(normalizedQuery)
+                // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
+                // lost while no screen collects it (locked phone, screen off).
+                val routeResult = quickIntentRouter.route(normalizedQuery).let { routed ->
+                    (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
+                }
                 // A chat hand-off passes the hold to the chat turn, which releases it only after taking its own hold on
                 // acceptance (#2000, #2264). A spoken local answer passes it to its speech (#2000). Every other route
                 // releases it when it finishes (see finally).
@@ -1975,6 +1981,12 @@ class ActionsViewModel @Inject constructor(
             setSlotReplyAutoRearmArmed(false, "onSlotReplyDropListQuestion")
             clearExpectedSlotPromptSpeech()
             _pendingSlot.value = null
+            executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+            return
+        }
+        // #3031: an emergency call is never an answer. It drops the question and runs as a new command.
+        if (quickIntentRouter.isEmergencyCall(text, answerTo = pending.request.missingSlot.name)) {
+            dropQuestionForEmergencyCall()
             executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
             return
         }
@@ -2132,6 +2144,13 @@ class ActionsViewModel @Inject constructor(
             return
         }
         completeSlotFill(pending, mergedParams)
+    }
+
+    private fun dropQuestionForEmergencyCall() {
+        Log.d(TAG, "ADB_SLOT_STATE action=dropQuestion intent=${_pendingSlot.value?.request?.intentName} reason=emergencyCall")
+        setSlotReplyAutoRearmArmed(false, "emergencyCall")
+        clearExpectedSlotPromptSpeech()
+        _pendingSlot.value = null
     }
 
     /** Runs the completed reminder or intent with its merged params (#2132 tonight maps to today). */
@@ -2354,7 +2373,7 @@ class ActionsViewModel @Inject constructor(
         }
         Log.d(
             TAG,
-            "ActionsViewModel: slot prompt=\"${_pendingSlot.value?.request?.promptMessage}\" " +
+            "ActionsViewModel: slot prompt for slot=${_pendingSlot.value?.request?.missingSlot?.name} " +
                 "autoRearm=$shouldAutoStartVoiceSlotReply spokenResponsesEnabled=$spokenResponsesEnabled",
         )
         speakForVoice(
