@@ -6814,6 +6814,71 @@ class NativeIntentHandlerTest {
             }
         }
 
+        /**
+         * #3003 round 5: after "tomorrow at 12:30" (or "... in the morning") the question is midday or midnight. A full time
+         * ("6 in the evening", "7 in the morning", "tomorrow morning at 8") is read; a reply with hour 12 and a day part, or a
+         * bare day part, asks again; "midnight" and "noon" are unchanged. Through the filler into set_alarm.
+         */
+        @Test
+        fun `midday or midnight question after tomorrow at 12 30 reads full times and asks again for twelve with a day part (#3003 round 5)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            fun answer(prefix: String, reply: String): com.kernel.ai.core.skills.slot.SlotFillResult {
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r5",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val first = m.onUserReply("r5", prefix, now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "'$prefix' asks midday or midnight: $first")
+                return m.onUserReply("r5", reply, now = now)
+            }
+            val drafts = mutableListOf<AlarmDraft>()
+            // Settled answers: (prefix, reply, expected hour, minute, expected day of month)
+            val settled = listOf(
+                Triple("tomorrow at 12:30", "6 in the evening", Triple(18, 0, 28)),
+                Triple("tomorrow at 12:30 in the morning", "6 in the evening", Triple(18, 0, 28)),
+                Triple("tomorrow at 12:30", "7 in the morning", Triple(7, 0, 28)),
+                Triple("tomorrow at 12:30 in the morning", "7 in the morning", Triple(7, 0, 28)),
+                Triple("tomorrow at 12:30", "tomorrow morning at 8", Triple(8, 0, 28)),
+                Triple("tomorrow at 12:30", "midnight", Triple(0, 30, 28)),
+                Triple("tomorrow at 12:30 in the morning", "midnight", Triple(0, 30, 28)),
+                Triple("tomorrow at 12:30", "noon", Triple(12, 30, 28)),
+                Triple("tomorrow at 12:30 in the morning", "noon", Triple(12, 30, 28)),
+            )
+            for ((prefix, reply, want) in settled) {
+                val completed = answer(prefix, reply) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "'$prefix' then '$reply': $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "'$prefix' then '$reply'",
+                )
+            }
+            // Asks again, never noon (and never a time at all).
+            for (prefix in listOf("tomorrow at 12:30", "tomorrow at 12:30 in the morning")) {
+                for (reply in listOf("12 this morning", "12:30 in the morning", "twelve in the evening", "morning", "evening")) {
+                    val second = answer(prefix, reply)
+                    assertTrue(
+                        second !is com.kernel.ai.core.skills.slot.SlotFillResult.Completed,
+                        "'$prefix' then '$reply' must ask again, not set a time: $second",
+                    )
+                }
+            }
+        }
+
         /** #3003 review: the answer, through the slot filler, into set_alarm, with the clock at 23:30. */
         @Test
         fun `a tonight answer at 23 30 that has passed fails in set_alarm, from the answer through to the handler (#3003)`() {

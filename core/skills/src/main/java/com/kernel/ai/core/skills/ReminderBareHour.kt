@@ -507,9 +507,11 @@ internal fun timeOfDayParams(
 ): Map<String, String>? {
     if (bareTime.isNullOrBlank()) return null
     val (hour, minute) = bareTime.split(":").map { it.toInt() }
-    // Round 4: "12 this morning" or "12 in the evening" does not answer "Midday or midnight?": it asks again, never noon.
+    // Round 4/5: a reply with hour 12 and a morning or evening word ("12 this morning", "twelve in the evening") does not
+    // answer "Midday or midnight?": it asks again, never noon. A reply with another hour ("6 in the evening") is a full time
+    // and goes on to middayParams, as before; a bare "morning" or "evening" has no hour and is not an answer either.
     if (spoken == "12") {
-        if (MORNING_OR_EVENING_RE.containsMatchIn(reply)) return null
+        if (MORNING_OR_EVENING_RE.containsMatchIn(reply) && replyHourIsTwelve(reply)) return null
         return middayParams(reply, minute, day, now)
     }
     explicitTimeOfDay(reply, day, now)?.let { return it }
@@ -544,7 +546,11 @@ private fun explicitTimeOfDay(reply: String, day: String?, now: LocalDateTime): 
     return schedule.filterKeys { it == "time" || it == "day" || it == DAY_CUE_PARAM }
 }
 
-/** A morning or evening word in a reply to "Midday or midnight?": not an answer to that question (#3003 round 4). */
+/** The hour a reply names, read as a clock: true when it is twelve ("12", "12:30", "twelve", "half past 12"). */
+private fun replyHourIsTwelve(reply: String): Boolean =
+    QuickIntentRouter.parseClockTime(normalizeSpokenClock(reply.trim().lowercase())).params["hours"]?.toIntOrNull() == 12
+
+/** A morning or evening word in a reply to "Midday or midnight?" (#3003 round 4, narrowed in round 5 to hour 12). */
 private val MORNING_OR_EVENING_RE = Regex("""\b(?:morning|evening)\b""", RegexOption.IGNORE_CASE)
 
 /** The midday and midnight words for a bare 12 (#2234). */
