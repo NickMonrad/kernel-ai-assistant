@@ -41,5 +41,8 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals("The gate code is 4821", kept("The gate code is 4821", "the gate code is 4821 and I want it saved"))
         assertEquals("", kept("The gate code is 4821", "the gate code is 4821, can you tell Mum to save it"))
         assertEquals(true, KeepRequest.accepts("yea why not"))
+        assertEquals("The gate code is 4821", kept("The gate code is 4821", "the old code doesn't work please remember the gate code is 4821"))
+        assertEquals("", kept("The gate code is 4821", "you don't need to remember the gate code 4821"))
+        assertEquals("", kept("Nick's PIN is 0001", "my PIN is triple zero one"))
     }
 }

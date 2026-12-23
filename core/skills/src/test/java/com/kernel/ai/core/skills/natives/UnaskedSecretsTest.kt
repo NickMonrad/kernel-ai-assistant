@@ -211,7 +211,7 @@ class UnaskedSecretsTest {
 
         val codes = (1000..2999)
         val many = codes.map { "remember the gate code is $it" } + codes.joinToString(", and ") { "the gate code is $it" }
-        for (said in listOf(chat(*many.toTypedArray()), chat(many.last()), chat(codes.joinToString(" ") { "The gate code is $it. Save it." }))) {
+        for (said in listOf(chat(*many.toTypedArray()), chat(many.last()), chat(codes.joinToString(" ") { "The gate code is $it. Save it." }), chat(codes.joinToString(" ") { "i do not remember the gate code is $it" }))) {
             val from = System.nanoTime()
             UnaskedSecrets.without("The gate code is 2999", said)
             val took = (System.nanoTime() - from) / 1_000_000

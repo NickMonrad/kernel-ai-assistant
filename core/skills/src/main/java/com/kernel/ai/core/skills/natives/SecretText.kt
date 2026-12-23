@@ -287,7 +287,9 @@ internal object SecretText {
     }
 
     private fun digits(tokens: List<Token>, run: IntRange): String =
-        SavedMemoryText.numbers(SavedMemoryText.words(run.joinToString(" ") { tokens[it].raw })).joinToString("")
+        SavedMemoryText.numbers(SavedMemoryText.words(TRIPLE.replace(run.joinToString(" ") { tokens[it].raw }, "$1 $1 $1"))).joinToString("")
+
+    private val TRIPLE = Regex("\\btriple (\\w+)", RegexOption.IGNORE_CASE)
 
     /** Where [tokens] say one of [values], with or without its name. */
     fun mentions(tokens: List<Token>, values: Set<String>): List<IntRange> {

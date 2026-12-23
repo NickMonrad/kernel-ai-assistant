@@ -226,6 +226,52 @@ class UnaskedSecretsPatternsTest {
         "hi" to "Nick's password is harder than Mum's",
     )
 
+    /** Speech has no full stops: a "not", "how" or "when" of the sentence before does not cancel the request. */
+    private val unpunctuated = listOf(
+        "the old code doesn't work please remember the gate code is 4821", "the old one isn't right anymore can you remember the gate code is 4821", "i can't find my notes could you save the gate code 4821", "i never know what it is please save the gate code 4821",
+        "i don't know how the keypad works please remember the gate code is 4821", "mum won't be home remember the gate code is 4821", "i'll be away on friday please remember the gate code is 4821", "the courier did not come yesterday can you please remember the gate code is 4821",
+        "i can not get in without it please remember the gate code is 4821", "you know how forgetful i am please remember the gate code is 4821", "i don't know why they changed it just remember the gate code is 4821", "tell me when the bus goes please remember the gate code is 4821",
+        "it doesn't open with the old one don't forget the gate code is 4821", "i will be late tonight remember my gate code is 4821", "the old code never worked would you remember the gate code is 4821", "dad couldn't get in last night can you save the gate code 4821 for me",
+        "it's not the same as last year please note the gate code is 4821", "there's no need to hurry please remember the gate code is 4821", "i cannot keep numbers in my head so please remember the gate code is 4821", "did you see the rugby please remember the gate code is 4821",
+        "the gate code is 4821 i can never remember it please save it", "the gate code is 4821 i don't want to lose it can you remember it", "the gate code is 4821 not the old one please remember that", "the gate code is 4821 i won't remember it so save it for me",
+        "the gate code is 4821 that's how you get in remember that", "the gate code is 4821 i don't have a pen can you remember it for me", "that isn't the code anymore remember the gate code is 4821", "i used to use the other one please remember the gate code is 4821",
+        "text mum i'm not coming please remember the gate code is 4821", "the lock wasn't working when i tried it save my gate code 4821",
+        "text mum i'm late remember the gate code is 4821", "tell dad i can't come remember the gate code is 4821", "ask mum why she never calls remember the gate code is 4821",
+        "the old one will break remember the gate code is 4821", "the neighbour could come over save my gate code 4821", "i did not write it down please save the gate code 4821", "when i get home i never have my phone just remember the gate code is 4821",
+        "don't you forget the gate code is 4821", "don't you ever forget my gate code 4821", "the gate code is 4821 don't you forget it", "i want you to know the gate code is 4821", "i want you to learn my gate code 4821", "i'd like you to know my gate code is 4821",
+    )
+
+    /** Here the words directly before the verb do cancel it, or someone else does the remembering. */
+    private val cancelled = listOf(
+        "please don't remember the gate code 4821", "please never save the gate code 4821", "can you not save the gate code 4821", "you don't need to remember the gate code 4821", "you don't have to save the gate code 4821", "there's no need to remember the gate code 4821",
+        "i don't want you to remember the gate code 4821", "i can never remember the gate code 4821", "i can't remember the gate code is it 4821", "i'll just remember the gate code 4821 myself", "i will remember the gate code 4821", "how can i remember the gate code 4821",
+        "how do i best remember the gate code 4821", "how can you remember the gate code 4821", "when did you save the gate code 4821", "did you already save the gate code 4821", "do you still remember the gate code 4821", "why did you save the gate code 4821",
+        "please tell mum to save the gate code 4821", "can you ask dad to remember the gate code 4821", "will mum remember the gate code 4821", "can dad remember the gate code 4821", "the plumber can save the gate code 4821", "she might not remember the gate code 4821",
+        "the gate code is 4821 please don't save it", "the gate code is 4821 no need to remember it", "the gate code is 4821 i can remember it", "the gate code is 4821 he will never remember it", "the gate code is 4821 so i can easily remember it", "tell him to please remember the gate code 4821",
+        "the gate code at the record store is 4821", "the gate code for the store is 4821",
+    )
+
+    private val spokenDigits = listOf(
+        "my PIN is triple zero one" to "Nick's PIN is 0001", "my PIN is double four two one" to "Nick's PIN is 4421", "the gate code is four double eight one" to "The gate code is 4881", "the gate code is double 4 double 7" to "The gate code is 4477",
+        "my PIN is triple zero one" to "Nick's PIN is triple zero one",
+    )
+
+    @Test
+    fun `a negation in the sentence before does not cancel a request`() {
+        assertEquals(emptyList<String>(), check("5 unpunctuated", unpunctuated) { kept(it, gate) == gate })
+    }
+
+    @Test
+    fun `a negation or question directly before the verb cancels it`() {
+        assertEquals(emptyList<String>(), check("5 cancelled", cancelled) { kept(it, gate).isEmpty() })
+    }
+
+    @Test
+    fun `double and triple digits are a code`() {
+        assertEquals(emptyList<Any>(), check("5 digits", spokenDigits) { (said, memory) -> kept(said, memory).isEmpty() && !savedByRouter(said) })
+        assertEquals("Nick has a double garage", kept("i have a double garage", "Nick has a double garage"))
+    }
+
     private fun <T> check(name: String, cases: List<T>, isRight: (T) -> Boolean): List<T> =
         cases.filterNot(isRight).also { println("#2981 $name: ${it.size} wrong of ${cases.size}") }
 

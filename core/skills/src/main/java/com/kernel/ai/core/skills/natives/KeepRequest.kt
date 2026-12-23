@@ -26,22 +26,37 @@ internal object KeepRequest {
         "\\b(?:(?:i|we|i'd|we'd) )?(?:want|need|like|have|get) $OBJECT (?:saved|remembered|stored|kept|noted|recorded)\\b|\\b(?:learn|know) $OBJECT (?:off )?by heart\\b",
     )
     private val KEEP_PHRASE = Regex(
-        "\\b(?:if you (?:remembered|saved|stored|kept|noted)|for (?:your|my|future|later) (?:reference|records?|memory|info)|(?:don't|dont) lose|(?:add|commit|save|store) to ${YOUR}memory|update ${YOUR}memory|(?:keep|bear|have) in mind|(?:jot|write|take) down|note to self|" +
+        "\\b(?:(?:(?:i|we|i'd|we'd) )?(?:want|need|like) (?:you|u) to (?:know|learn)|if you (?:remembered|saved|stored|kept|noted)|for (?:your|my|future|later) (?:reference|records?|memory|info)|(?:don't|dont) lose|(?:add|commit|save|store) to ${YOUR}memory|update ${YOUR}memory|(?:keep|bear|have) in mind|(?:jot|write|take) down|note to self|" +
             "(?:don't|dont|never|do not) let me forget|help me (?:to )?remember|(?:keep|make|take|have) (?:a )?(?:quick |mental )?(?:record|track|note|hold)(?: of)?|" +
             "h(?:ang|old) on ?to|(?:make|be) sure (?:you |to )?(?:remember|(?:don't|dont|never) forget))\\b",
     )
-    private val VERB = Regex("\\b(?:remember(?:ing)?|sav(?:e|ing)|stor(?:e|ing)|not(?:e|ing)|memori[sz](?:e|ing)|record|log|stash|(?:don't|dont|do not|never|not to) forget)\\b")
+    private val VERB = Regex("\\b(?:remember(?:ing)?|sav(?:e|ing)|stor(?:e|ing)|not(?:e|ing)|memori[sz](?:e|ing)|record|log|stash|(?:don't|dont|do not|never|not to) (?:you |u )?(?:ever )?forget)\\b")
     private val OFFER_VERB = Regex("\\b(?:remember|save|store|note|record|log|keep)\\b")
 
     private val BEFORE_VERB = setOf(
         "please", "pls", "plz", "just", "u", "and", "also", "jandal", "ok", "okay", "yes", "yeah", "yep", "yup", "aye", "so", "then", "now", "hey", "hi", "quickly", "actually", "better",
         "gotta", "let's", "lets", "righto", "maybe", "kindly", "mind", "wanna", "sure", "cheers", "but", "or", "go", "mate", "eh", "thanks", "again",
     )
-    private val ASKED = setOf("you", "u", "please", "pls", "jandal")
     private val BEFORE_TO = setOf("like", "love", "want", "need", "you", "got", "have", "that", "u", "going", "things", "thing", "one")
-    private val NOT_JANDAL = Regex("\\b(?:no need|(?:do|did|have) (?:you|u)|how|why|when|i can|i'll|i will|never|not|cannot|dont|you could have|used)\\b|n't\\b")
+    // These read only the words directly before the verb: speech has no full stops, so a "not" or "how" further back is another sentence.
+    private const val LINKS = "(?: (?:want|need|have|like|got|going|able|you|u|to|even|ever|really|actually|always|please|just|be))*$"
+    private const val ADVERBS = "(?: (?:please|pls|plz|just|also|quickly|kindly|maybe|always|possibly|still|already|even|actually|really|easily|best|probably|ever|now|then|try to|be able to|have to|need to))*$"
+    private val DIRECT_NOT = Regex("(?:n't|\\b(?:dont|not|cannot|never|no need|used))$LINKS")
+    private val DIRECT_QUESTION = Regex("\\b(?:how|why|where|when|who|what)(?: (?:do|did|does|can|could|should|would|will|i|you|u|we|they|he|she|to|else))+$ADVERBS")
+    private val PAST_QUESTION = Regex("\\b(?:do|did|have|had) (?:you|u)$ADVERBS")
+    private val DIRECT_ASK = Regex("(?:(?<!\\bto )\\b(?:please|pls|plz|jandal)|\\b(?:can|could|will|would) (?:you|u))$ADVERBS")
+    private val SOMEONE = Regex(
+        "(?:\\b(?:i|we|he|she|they|who|people|everyone|everybody|someone|nobody)|(?<!\\byou )\\b(?:can|could|will|would|might|may|should|must|have|has|had)|(?:i|we|he|she|they|who)'(?:ll|d|ve)|" +
+            "^(?:can|could|will|would|might|may|should|must|did|does) (?!you\\b)(?:my |our |the )?\\S+)$ADVERBS",
+    )
+    /** The most characters read on each side of the verb, so that a long message without full stops stays cheap. */
+    private const val NEAR = 200
+    private val REQUEST_AFTER = setOf("you", "should", "must", "that", "it")
+    private val CLEAR_VERB = Regex("^(?:remember|save|memori)|forget$")
+    private val NOT_AFTER = setOf("the", "a", "an", "my", "your", "our", "his", "her", "their")
+    private val YOU_AT = Regex("\\b(?:you|u) (?:\\S+ ){0,3}(?:able|try|trying)$")
 
-    private val SOMEONE_ELSE = Regex("\\b(?:tell|ask|text|remind|let|get|message|email|make)(?!') (?!sure\\b)\\S+(?: \\S+){0,4}$")
+    private val SOMEONE_ELSE = Regex("\\b(?:tell|ask|text|remind|get|message|email)(?: \\S+){1,2} to$ADVERBS|\\b(?:let|make)(?!') (?!sure\\b)\\S+(?: \\S+)?$")
 
     private val POINTERS = setOf("that", "this", "it", "them", "these", "those", "both", "everything")
     private val SAME_THING = setOf("details", "detail", "following", "info", "information", "ones", "one", "bit", "lot", "facts", "fact", "code", "codes", "number", "numbers", "password", "passwords", "pin", "things")
@@ -72,27 +87,23 @@ internal object KeepRequest {
 
     /** What the user asks Jandal to keep in [clause]. */
     fun of(clause: String): Target = VERB.findAll(clause).filter { isRequest(clause, it) }
-        .map { target(clause.substring(it.range.last + 1), it.value) }.firstOrNull { it != Target.OTHER } ?: Target.OTHER
+        .map { target(clause.substring(it.range.last + 1).take(NEAR), it.value) }.firstOrNull { it != Target.OTHER } ?: Target.OTHER
 
     /** What Jandal offers to keep in [clause], a clause of a question. */
     fun ofOffer(clause: String): Target = OFFER_VERB.find(clause)?.let { target(clause.substring(it.range.last + 1), it.value) } ?: Target.OTHER
 
     private fun isRequest(clause: String, verb: MatchResult): Boolean {
-        val lead = clause.substring(0, verb.range.first).trim()
+        val lead = clause.substring(maxOf(0, verb.range.first - NEAR), verb.range.first).trim()
         if (lead.isEmpty()) return true
-        if (NOT_JANDAL.containsMatchIn(lead)) return false
-        val words = lead.split(' ')
+        if (DIRECT_NOT.containsMatchIn(lead) || DIRECT_QUESTION.containsMatchIn(lead) || PAST_QUESTION.containsMatchIn(lead)) return false
+        if (DIRECT_ASK.containsMatchIn(lead)) return true
         // "Can you tell Mum to save it": Mum keeps it, not Jandal.
-        if (SOMEONE_ELSE.containsMatchIn(lead)) return false
-        // "Can you please try to remember", "are you able to remember".
-        if (words.any { it in ASKED }) return true
-        val before = words.getOrNull(words.size - 2)
-        return when (val last = words.last()) {
-            "to" -> before in BEFORE_TO
-            // "The gate code is 4821 remember it": "that" is the value, so the request starts here.
-            "that", "it" -> true
-            else -> last in BEFORE_VERB
-        }
+        if (SOMEONE_ELSE.containsMatchIn(lead) || SOMEONE.containsMatchIn(lead)) return false
+        val words = lead.split(' ')
+        val last = words.last()
+        if (last == "to") return words.getOrNull(words.size - 2) in BEFORE_TO || YOU_AT.containsMatchIn(lead.removeSuffix(" to"))
+        // "Mum won't be home remember the gate code": any other word ends the sentence before. "The record store" does not.
+        return last in BEFORE_VERB || last in REQUEST_AFTER || (CLEAR_VERB.containsMatchIn(verb.value) && last !in NOT_AFTER)
     }
 
     private fun target(after: String, verb: String): Target {
