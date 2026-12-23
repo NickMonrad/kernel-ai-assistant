@@ -2,6 +2,7 @@ package com.kernel.ai.core.memory.notification
 
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -92,5 +93,38 @@ class MissedListReminderTest {
         val pruned = pruneDelivered(setOf(keep, rescheduled, deleted), rows)
 
         assertEquals(setOf(keep), pruned)
+    }
+
+    @Test
+    fun `reminder that fell due before the install mark is not missed on the first restart after an update`() {
+        val installMark = now - DAY_MS
+        val oldDue = now - 150L * DAY_MS // about five months before the update
+
+        val missed = missedListReminders(listOf(item(1L, oldDue)), now, emptySet(), notBeforeMs = installMark)
+
+        assertTrue(missed.isEmpty())
+    }
+
+    @Test
+    fun `reminder due after the install mark is missed`() {
+        val installMark = now - DAY_MS
+        val due = now - 60_000L
+
+        val missed = missedListReminders(listOf(item(1L, due)), now, emptySet(), notBeforeMs = installMark)
+
+        assertEquals(listOf(1L), missed.map { it.id })
+    }
+
+    @Test
+    fun `reminder already shown is not re-armed at boot when the clock was behind`() {
+        val due = now + 60_000L
+        val delivered = setOf(reminderKey(1L, due))
+
+        assertFalse(isBootReminderRearmable(item(1L, due), now, delivered))
+        assertTrue(isBootReminderRearmable(item(2L, due), now, delivered))
+    }
+
+    private companion object {
+        const val DAY_MS = 86_400_000L
     }
 }
