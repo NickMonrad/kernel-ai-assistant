@@ -974,6 +974,106 @@ class ChatTextUtilsTest {
         fun `returns false for non-tool queries`(query: String) {
             assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
         }
+
+        @ParameterizedTest(name = "Keyword inside another word: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "Is the lawnmower stored under the deck?",
+                "The tent got saved from the flood",
+                "They restored the old Wolseley",
+                "Is the museum display any good?",
+                "Do those torches take AA batteries?",
+                "Tell me what times the Bluebridge ferry runs",
+                "She looked up and smiled",
+                "The store on the corner is closed",
+            ],
+        )
+        fun `a keyword inside another word is not a tool query (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Own question: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "Where is my trailer stored?",
+                "Which cupboard is our tent stored in?",
+                "Who saved my seat at the wedding?",
+                "When was our piano restored?",
+                "Where does my nana display her teapots?",
+                "Where do I keep my spare batteries?",
+                "Where did I put my drill battery?",
+                "What times do my buses leave?",
+                "What time does my train leave on Fridays?",
+                "What did I say my locker number was?",
+                "Who looked up my family tree?",
+                "Which instrument did I play at school?",
+                "What do I call my boat?",
+                "What do we put in our compost?",
+                "Hey Jandal, where do we store the camping gear?",
+                "Can you tell me where I store the camping gear?",
+                "Where’s my snorkel stored?",
+                "How do I store and label my seeds?",
+                "When did I last play tennis?",
+                "Do you know when I put the battery in my smoke detector?",
+            ],
+        )
+        fun `a question about the user's own things is not a tool query because of a keyword (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Save or store command: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "Store this: the gate code is 4417",
+                "Can you save the gate code for me",
+                "please store my shoe size",
+                "Hey, save that recipe",
+                "ok great save it",
+                "Hey Jandal store this address",
+                "Could you please just save it",
+                "I want to save this recipe",
+                "Can I save this for later?",
+                "My shoe size is 42, save that",
+                "Work out the total and save it",
+                "What is my shoe size? Save it to a note",
+                "What's my shoe size and then store it in my notes",
+                "Where did I park and can you save it",
+                "What's my sister's address and navigate to it",
+                "What's my wifi code and send a text to Tama",
+                "When I get home turn off the heater",
+                "Hey, when we finish tea play some music",
+            ],
+        )
+        fun `a save or store command is a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Tool question: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "what's on my calendar",
+                "what's on my shopping list",
+                "how much battery do I have left",
+                "what's my battery at",
+                "what is my battery",
+                "how long will my battery last",
+                "what time is it",
+                "what time is it where my sister lives, in London",
+                "show my notes",
+                "what time is my alarm set for",
+                "what time is my next appointment",
+                "what timers do I have running",
+                "what's the timer at",
+                "what should I put on my shopping list",
+                "what's my meal plan for tonight",
+                "show me my meal plans",
+                "What can I listen to",
+                "What's the weather at my place tomorrow",
+            ],
+        )
+        fun `a question for a tool stays a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
     }
 
     @Nested

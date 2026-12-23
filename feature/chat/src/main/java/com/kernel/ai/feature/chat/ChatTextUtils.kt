@@ -563,52 +563,112 @@ private fun looksLikeWeatherQuery(lower: String): Boolean =
         WEATHER_FRAME_REGEX.containsMatchIn(lower) ||
         (WEATHER_AMBIGUOUS_REGEX.containsMatchIn(lower) && WEATHER_TIME_ANCHOR_REGEX.containsMatchIn(lower))
 
+/** Requests that are a tool turn in any sentence, also in a question about the user's own things. Whole words only (#3059). */
+private val TOOL_REQUEST_REGEX = Regex(
+    listOf(
+        """what's on my""", """show my""",
+        """meal plan(?:s|ner|ners|ning)?""", """plan (?:my )?meals""", """weekly meals""",
+        """plan a meal""", """plan dinners?""", """sort dinners""", """sort meals""",
+        """shopping lists?""", """ingredients lists?""",
+        """wikipedia""", """system info""", """device info""",
+        """what time (?:is it|it is)""", """what timers?""", """what's the timer?""",
+        """how much battery""", """what(?:'s| is) my (?:phone's )?battery""", """battery (?:level|life|percentage|status|last|left)""",
+        // Media-listening intent — indirect playback requests without the verb "play"
+        // Matches "I want to listen to...", "I want the entire...record by...",
+        // "I'd like to hear/listen...", "can I listen to..." but NOT
+        // informational queries like "tell me about" or "what are the lyrics".
+        """want\s+to\s+listen\s+to""", """want\s+(?:the\s+)?entire\s+.+\brecord""",
+        """can\s+(?:i|we|you)\s+listen\s+to""", """would\s+like\s+to\s+(?:hear|listen\s+to)""",
+        """want\s+to\s+hear""", """want\s+some\s+music""",
+    ).joinToString("|", prefix = """\b(?:""", postfix = """)\b|'d\s+like\s+to\s+(?:hear|listen\s+to)\b"""),
+)
+
+/** Words that name a tool action but are also everyday words: they don't count in a question about the user's own things. */
+private val TOOL_KEYWORD_REGEX = Regex(
+    listOf(
+        """note that""", """don't forget""", """add to""", """put on""", """put in""",
+        """add .+ to .+ lists?""", """create .+ lists?""", """make .+ lists?""", """read my .+ lists?""",
+        """remove from""", """delete from""",
+        """set alarms?""", """set a timer""", """set timers?""", """remind me""",
+        """send emails?""", """send sms""", """send a text""",
+        """look up""", """turn on""", """turn off""", """toggle""", """open apps?""",
+        """play(?=\s)""", """navigate to""", """directions to""", """what time""", """battery""",
+    ).joinToString("|", prefix = """\b(?:""", postfix = """)\b"""),
+)
+
+/** App data that only a tool can read. With a [TOOL_KEYWORD_REGEX] hit, a question about it stays a tool turn. */
+private val TOOL_DATA_REGEX = Regex("""\b(?:alarms?|timers?|reminders?|calendar|appointments?|meetings?|events?|schedule)\b""")
+
+/**
+ * "save" and "store" count only when they start a command (#3059): at the start of a clause, after a polite opening, or as
+ * the second part of a joined request. "Where is it stored" and "the store is closed" are not commands.
+ */
+private const val COMMAND_OPENING =
+    """(?:(?:hey|hi|ok|okay|yes|yep|yeah|no|cool|great|right|thanks|so|and|then|also|but|now|just|please|kindly|actually|jandal)\s+)*"""
+private val SAVE_COMMAND_REGEX = Regex(
+    """(?:^$COMMAND_OPENING|\b(?:and|then|also|please|kindly|(?:can|could|would|will)\s+you|let\s+me|let's|""" +
+        """(?:want|need|like)\s+(?:you\s+)?to)\s+(?:(?:please|just|also|then)\s+)*)(?:save|store)\b|""" +
+        """\b(?:can|could|may|should)\s+(?:i|we)\s+(?:save|store)\s+(?:it|this|that|these|those|them)\b""",
+)
+
+/**
+ * A who/what/where/when/which/how question, also after an opening ("hey Jandal, …") or asked indirectly ("do you know …").
+ * "when" needs a question's word order: "when I get home, turn off the heater" is a command with a condition.
+ */
+private val QUESTION_START_REGEX = Regex(
+    "^" + COMMAND_OPENING +
+        """(?:(?:(?:(?:can|could)\s+you\s+)?tell\s+me|do\s+you\s+know)\s+when\b|""" +
+        """when(?:['’]?s\b|\s+(?:is|are|was|were|do|does|did|will|would|should|can|could|must|has|have|had)\b)|""" +
+        """(?:(?:(?:can|could)\s+you\s+)?tell\s+me\s+|do\s+you\s+know\s+)?""" +
+        """(?:who|what|where|which|how|why|whose)(?:['’]?s)?\b)""",
+)
+private val OWN_REFERENCE_REGEX = Regex("""\b(?:my|mine|our|ours|i|we)\b""")
+
+/**
+ * The second part of a joined request inside a question: "what's my address and navigate to it". Everyday chains of what the
+ * user does ("how do I store and label my seeds", "where do I buy and store wine") are not: after "do I", "should we" and the
+ * like, the second verb needs "it", "this", "that" or "them", or its own opening ("and then", "and please", "and can you").
+ */
+private const val JOINED_VERBS =
+    """(?:$TOOL_ACTION_VERBS|remember|call|text|email|look\s+up|note)"""
+private val JOINED_COMMAND_REGEX = Regex("""\band\s+$JOINED_VERBS\b""")
+private val JOINED_OPENED_COMMAND_REGEX = Regex(
+    """\band\s+(?:(?:then|please|also)\s+|(?:can|could|would|will)\s+you\s+)+(?:please\s+)?$JOINED_VERBS\b|""" +
+        """\band\s+$JOINED_VERBS\s+(?:it|this|that|these|those|them)\b""",
+)
+private val USER_DOES_REGEX = Regex("""\b(?:do|did|should|can|could|would|will|must)\s+(?:i|we)\b""")
+
+private fun hasJoinedCommand(clause: String): Boolean =
+    JOINED_OPENED_COMMAND_REGEX.containsMatchIn(clause) ||
+        (!USER_DOES_REGEX.containsMatchIn(clause) && JOINED_COMMAND_REGEX.containsMatchIn(clause))
+
+/** True for a clause that asks about the user's own things and gives no command. */
+private fun isOwnThingsQuestion(clause: String): Boolean =
+    QUESTION_START_REGEX.containsMatchIn(clause) && OWN_REFERENCE_REGEX.containsMatchIn(clause) && !hasJoinedCommand(clause)
+
 /**
  * Returns true if [query] looks like it involves a device-native tool action
  * (alarm, list, toggle, memory, etc.) rather than a pure LLM question.
+ *
+ * A tool turn gets the tool rules and no memory search. A question about the user's own things ("where is my kayak
+ * stored") therefore needs more than an everyday keyword to be one (#3059). Keywords match as whole words.
  */
 internal fun looksLikeToolQuery(query: String): Boolean {
     val lower = query.lowercase().trim()
     val isRecallQuestion = RECALL_QUESTION_REGEX.containsMatchIn(lower)
-    val hasRememberAction = !isRecallQuestion && REMEMBER_ACTION_REGEX.containsMatchIn(lower)
-    val hasCallAction =
-        !NEGATED_CALL_REGEX.containsMatchIn(lower) && CALL_ACTION_REGEX.containsMatchIn(lower)
-    val hasWeatherTerm = !isRecallQuestion && looksLikeWeatherQuery(lower)
-    val toolKeywords = listOf(
-        "save", "note that", "don't forget", "store",
-        "add to", "put on", "put in", "add .+ to .+ list",
-        "create .+ list", "make .+ list", "remove from", "delete from",
-        "what's on my", "show my", "read my .+ list",
-        "meal plan", "meal planner", "plan meals", "plan my meals", "weekly meals",
-        "plan a meal", "plan dinner", "plan dinners", "sort dinners", "sort meals",
-        "shopping list", "ingredients list",
-        "set alarm", "set a timer", "set timer", "remind me",
-        "send email", "send sms", "send a text",
-        "search wikipedia", "look up", "wikipedia",
-        "turn on", "turn off", "toggle", "open app",
-        "play ", "navigate to", "directions to",
-        "what time", "what's the time", "battery", "get battery",
-        "system info", "device info",
-        "meal plan", "plan my meals", "meal planner", "plan meals",
-        // Media-listening intent — indirect playback requests without the verb "play"
-        // Matches "I want to listen to...", "I want the entire...record by...",
-        // "I'd like to hear/listen...", "put on...", "can I listen to..." but NOT
-        // informational queries like "tell me about" or "what are the lyrics".
-        "\\bwant\\s+to\\s+listen\\s+to\\b",
-        "\\bwant\\s+(?:the\\s+)?entire\\s+.+\\brecord\\b",
-        "\\bput\\s+on\\b",
-        "\\bcan\\s+(?:i|we|you)\\s+listen\\s+to\\b",
-        "\\b(?:'d|would)\\s+like\\s+to\\s+(?:hear|listen\\s+to)\\b",
-        "\\bwant\\s+to\\s+hear\\b",
-        "\\bwant\\s+some\\s+music\\b",
-    )
-    return hasRememberAction || hasCallAction || hasWeatherTerm || toolKeywords.any { keyword ->
-        if (keyword.contains(Regex("[.+*?]"))) {
-            Regex(keyword, RegexOption.IGNORE_CASE).containsMatchIn(lower)
-        } else {
-            lower.contains(keyword)
-        }
-    }
+    if (!isRecallQuestion && looksLikeWeatherQuery(lower)) return true
+    if (TOOL_REQUEST_REGEX.containsMatchIn(lower)) return true
+    if (TOOL_DATA_REGEX.containsMatchIn(lower) && TOOL_KEYWORD_REGEX.containsMatchIn(lower)) return true
+
+    val clauses = lower.split(CLAUSE_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
+    val others = clauses.filterNot(::isOwnThingsQuestion)
+    // Without such a question the whole text is read at once: a list request can run over commas.
+    val parts = if (others.size == clauses.size) listOf(lower) else others
+    return parts.any { part ->
+        (!isRecallQuestion && REMEMBER_ACTION_REGEX.containsMatchIn(part)) ||
+            (!NEGATED_CALL_REGEX.containsMatchIn(lower) && CALL_ACTION_REGEX.containsMatchIn(part)) ||
+            TOOL_KEYWORD_REGEX.containsMatchIn(part)
+    } || others.any { SAVE_COMMAND_REGEX.containsMatchIn(it) }
 }
 
 /**
