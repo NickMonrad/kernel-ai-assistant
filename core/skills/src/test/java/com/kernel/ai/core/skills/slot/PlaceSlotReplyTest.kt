@@ -150,6 +150,20 @@ class PlaceSlotReplyTest {
     }
 
     @Test
+    fun `a three-word save or note reply stays the place`() {
+        for (reply in listOf("Remember Me Florist", "Note Taker", "Take Note Ponsonby", "Remember Me Music")) {
+            assertFalse(runsOther(reply, "navigate_to"), "'$reply' must stay the place")
+        }
+    }
+
+    @Test
+    fun `a longer save or note reply runs as the command`() {
+        for (reply in listOf("remember that the gate code is 4417", "note to self buy milk")) {
+            assertTrue(runsOther(reply, "navigate_to"), "'$reply' routes ${router.route(reply)::class.simpleName}")
+        }
+    }
+
+    @Test
     fun `a same-intent destination reply is not another command, so it fills the question`() {
         assertFalse(runsOther("navigate to Taupo", "navigate_to"))
         assertFalse(runsOther("take me home", "navigate_to"))

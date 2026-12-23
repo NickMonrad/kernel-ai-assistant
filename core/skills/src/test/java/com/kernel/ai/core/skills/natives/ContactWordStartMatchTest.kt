@@ -313,4 +313,32 @@ class ContactWordStartMatchTest {
             .apply { isAccessible = true }
         assertEquals(phoneNumberOf(0), method.invoke(f.handler, "Nic"))
     }
+
+    /**
+     * #2979 round 3: a call reply to a place question runs make_call with the contact the router reads. With made-up
+     * contacts, each of these must not dial. A direct dial is printed for the coordinator, not hidden.
+     */
+    @Test
+    fun `round 3 - a call reply to a place question does not dial a made-up contact`() {
+        val contacts = listOf("Sam", "Bells", "Tone", "Maybe")
+        val router = com.kernel.ai.core.skills.QuickIntentRouter(
+            intentContractRegistry = com.kernel.ai.core.skills.intent.IntentContractRegistry(),
+        )
+        val replies = listOf(
+            "Call Me Sam", "Ring o' Bells", "Dial Tone Records", "Call Me Maybe Karaoke", "Phone Repairs Plus", "Ring Ring Pizza",
+        )
+        val dialed = mutableListOf<String>()
+        for (reply in replies) {
+            val route = router.route(reply)
+            val contact = (route as? com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch)
+                ?.intent?.params?.get("contact")
+            println("ROUND3 CALL '$reply' route=${route::class.simpleName} contact=$contact")
+            if (contact == null) continue
+            val f = fixture(contacts)
+            val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to contact)) }
+            println("ROUND3 CALL '$reply' result=${result::class.simpleName}")
+            if (result is SkillResult.Success) dialed += reply
+        }
+        assertTrue(dialed.isEmpty(), "these replies dial a made-up contact directly: $dialed")
+    }
 }

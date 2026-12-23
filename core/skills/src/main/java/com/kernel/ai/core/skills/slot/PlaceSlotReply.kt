@@ -120,6 +120,8 @@ fun placeReplyRunsOtherCommand(
 ): Boolean {
     if (!isPlaceSlot(slotName)) return false
     val text = withoutClosingPolite(reply)
+    // A short save or note ("Remember Me Florist", "Note Taker") is a name the owner said, not a note: it stays the place.
+    if (text.split(Regex("\\s+")).size <= SHORT_SAVE_WORDS && route.isSaveOrNote()) return false
     val intent = when (route) {
         is QuickIntentRouter.RouteResult.RegexMatch -> route.intent.intentName
         is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent.intentName
@@ -131,6 +133,18 @@ fun placeReplyRunsOtherCommand(
     if (intent == pendingIntent) return intent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
     if (intent.startsWith("smart_home_") && !SMART_HOME_VERB.containsMatchIn(text)) return false
     return true
+}
+
+/** A save or note reply of this many words or fewer stays the place (#2979 round 3). */
+private const val SHORT_SAVE_WORDS = 3
+
+private fun QuickIntentRouter.RouteResult.isSaveOrNote(): Boolean {
+    val name = when (this) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName
+        is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName
+        else -> return false
+    }
+    return name == "save_memory" || name == "create_note"
 }
 
 /** A preposition with a word before and after it, as in "remind me at work" or "Road to Nowhere Cafe". */
