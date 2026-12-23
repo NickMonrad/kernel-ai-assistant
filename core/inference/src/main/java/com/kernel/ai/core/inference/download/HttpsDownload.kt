@@ -11,6 +11,10 @@ class InsecureDownloadUrlException(message: String) : IOException(message)
 private const val MAX_DOWNLOAD_REDIRECTS = 10
 private val REDIRECT_STATUSES = setOf(301, 302, 303, 307, 308)
 
+/** Every hop of a download has both timeouts, so a stalled socket ends as an IOException instead of hanging. */
+const val DOWNLOAD_CONNECT_TIMEOUT_MS = 30_000
+const val DOWNLOAD_READ_TIMEOUT_MS = 60_000
+
 /**
  * Opens an HTTPS download connection, following redirects one hop at a time so that every hop can
  * be checked: a non-HTTPS start URL or any redirect to a non-HTTPS URL is refused with
@@ -37,6 +41,8 @@ fun openHttpsDownload(
     var redirects = 0
     while (true) {
         val connection = open(current)
+        connection.connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS
+        connection.readTimeout = DOWNLOAD_READ_TIMEOUT_MS
         connection.instanceFollowRedirects = false
         headers.forEach { (name, value) ->
             val isCredential = name.equals("Authorization", ignoreCase = true)

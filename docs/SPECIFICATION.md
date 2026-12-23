@@ -92,9 +92,9 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 
 | Model | Role | Size | Backend | Loading |
 |-------|------|------|---------|---------|
-| Gemma-4 E-4B | Reasoning, tool calling | ~3.7GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
-| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.6GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
-| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public rolling release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
+| Gemma-4 E-4B | Reasoning, tool calling | ~3.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
+| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
+| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
 
 > **FunctionGemma-270M deprecated (13 Apr 2026, removed 15 Apr 2026 in #358):** Its 289MB footprint causes lmkd to
 > terminate the process during Gemma-4's GPU kernel compilation peak (~4–5GB transient).
@@ -113,7 +113,7 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 | Embeddings | Arctic Embed M v1.5 (768-dim) | Arctic Embed M v1.5 (768-dim; 256-dim Matryoshka deferred to #429) |
 | GPU backend | OpenCL (Adreno 740) | OpenCL |
 | Context window | 4,000 tokens | 2,000 tokens |
-| Model file size | ~3.7GB (E4B) | ~2.6GB (E2B) |
+| Model file size | ~3.5GB (E4B) | ~2.5GB (E2B) |
 
 > **Token alignment guard:** Exact powers of 2 (4096, 8192) are avoided for `maxNumTokens`.
 > `safeTokenCount()` nudges values down by ~2.4% (e.g. 4096→4000) to prevent a LiteRT GPU

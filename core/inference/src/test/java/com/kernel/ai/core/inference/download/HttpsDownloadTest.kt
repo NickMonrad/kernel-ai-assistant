@@ -61,6 +61,14 @@ class HttpsDownloadTest {
     }
 
     @Test
+    fun `every hop has connect and read timeouts so a stalled socket cannot hang a download`() {
+        val server = Server(mapOf("https://huggingface.co/model.litertlm" to (200 to null)))
+        val connection = openHttpsDownload("https://huggingface.co/model.litertlm", open = server::open)
+        assertEquals(DOWNLOAD_CONNECT_TIMEOUT_MS, connection.connectTimeout)
+        assertEquals(DOWNLOAD_READ_TIMEOUT_MS, connection.readTimeout)
+    }
+
+    @Test
     fun `a plain http download url is refused before any connection`() {
         val server = Server(emptyMap())
 
