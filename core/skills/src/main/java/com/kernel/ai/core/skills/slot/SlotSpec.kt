@@ -397,8 +397,12 @@ private const val WEEKDAY = "(?:mon|monday|tue|tues|tuesday|wed|weds|wednesday|t
 private const val DAY_PART = "(?:in\\s+the\\s+(?:morning|afternoon|evening|arvo)|at\\s+night|morning|afternoon|evening|arvo|night)"
 private const val DAY_WORD = "(?:today|tonight|tomorrow(?:\\s+$DAY_PART)?|(?:this|next)\\s+$WEEKDAY|$WEEKDAY(?:\\s+$DAY_PART)?|" +
     "this\\s+(?:morning|afternoon|evening|arvo)|on\\s+$WEEKDAY)"
-private const val CLOCK = "(?:(?:a\\s+)?(?:half|quarter)\\s+(?:past|to)\\s+\\d{1,2}|\\d{1,2}\\s+(?:past|to)\\s+\\d{1,2}|" +
-    "\\d{1,2}(?:[:.\\s]\\d{2})?|\\d{4}|noon|midday|midnight)(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?|am|pm|o'clock|hours|hrs|ish))*"
+private const val NUM_HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+private const val NUM_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)"
+private const val NUM_MINUTE = "(?:oh\\s+$NUM_UNIT|ten|fifteen|twenty(?:\\s+$NUM_UNIT)?|thirty|forty(?:\\s+five)?|fifty|five)"
+private const val HOUR = "(?:\\d{1,2}|$NUM_HOUR)"
+private const val CLOCK = "(?:(?:a\\s+)?(?:half|quarter)\\s+(?:past|to)\\s+$HOUR|(?:$NUM_MINUTE|\\d{1,2})\\s+(?:past|to)\\s+$HOUR|" +
+    "$HOUR(?:[:.\\s]+(?:\\d{2}|$NUM_MINUTE))?|\\d{4}|noon|midday|midnight)(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?|am|pm|o'clock|hours|hrs|ish))*"
 private const val LEAD = "(?:(?:yes|yeah|ok|okay|um|uh|please|let's say|i'd like|set it for|set (?:an? )?alarm for|" +
     "set (?:an? )?alarm at|wake me up at|wake me at|at about|about|at|for|by|around|make it|sure)[ ,]+)*"
 private const val ENDING = "(?:,?\\s*(?:please|thank you|thanks|sharp))*"
