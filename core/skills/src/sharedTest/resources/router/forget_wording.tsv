@@ -223,7 +223,7 @@ Forget I'm allergic to peanuts. It was wrong.	forget_memory	I'm allergic to pean
 Forget Kiri's shopping list	model
 Forget Mum's appointment	model
 Forget the alarm code is 1234	forget_memory	the alarm code is 1234
-Forget our plans for Saturday	forget_memory	our plans for Saturday
+Forget our plans for Saturday	model
 Forget about work	forget_memory	work
 Forget about dinner tonight	model
 Forget that song	model

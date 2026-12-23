@@ -26,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -41,6 +42,7 @@ class ForgetDateHandlerTest {
 
     @BeforeEach
     fun setUp() {
+        JvmDatePatterns.install()
         handler = NativeIntentHandler(
             context = mockk<Context>(relaxed = true),
             clockRepository = mockk<ClockRepository>(relaxed = true),
@@ -68,6 +70,9 @@ class ForgetDateHandlerTest {
         saved()
     }
 
+    @AfterEach
+    fun restoreDatePatterns() = JvmDatePatterns.restore()
+
     private fun saved(vararg rows: Triple<String, Int, Int>) {
         coEvery { dates.getAll() } returns rows.mapIndexed { i, (label, day, month) ->
             ImportantDateEntity(id = i + 1L, label = label, normalizedLabel = label.lowercase(), month = month, day = day)
@@ -91,11 +96,14 @@ class ForgetDateHandlerTest {
         )
     }
 
-    private fun forget(query: String) = runBlocking { handler.handle("forget_memory", mapOf("query" to query)) as SkillResult.DirectReply }.content
+    private fun forget(query: String) = say("forget_memory", mapOf("query" to query))
 
-    private fun yes(vararg extra: Pair<String, String>) = runBlocking {
-        handler.handle("confirm_forget_memory", pending.pendingParams().orEmpty() + extra) as SkillResult.DirectReply
-    }.content
+    private fun yes(vararg extra: Pair<String, String>) = say("confirm_forget_memory", pending.pendingParams().orEmpty() + extra)
+
+    private fun say(intent: String, params: Map<String, String>): String {
+        val result = runBlocking { handler.handle(intent, params) }
+        return (result as? SkillResult.DirectReply ?: error("$result")).content
+    }
 
     private fun nothingDeleted() {
         coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }

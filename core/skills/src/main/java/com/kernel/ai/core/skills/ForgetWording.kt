@@ -183,6 +183,9 @@ object ForgetWording {
             "forget\\s+$NOT_NEVER_MIND\\S",
     )
 
+    private val TALK_LEAD = re("^(?:what|everything|anything|all)\\s+")
+    private val MEMORY_WORD = re("\\bmemor(?:y|ies)\\b")
+
     /**
      * [Asked.OUTRIGHT]: the message is a request to forget something about the user. [Asked.IN_PASSING]: it holds one, or
      * may only mean "never mind" ("forget the meeting").
@@ -195,11 +198,10 @@ object ForgetWording {
         val rest = afterForget(text) ?: return Asked.IN_PASSING
         // "I want to forget my ex": their own forgetting.
         if (message.trim().removeSuffix(lead.text).trim().endsWith(" to", ignoreCase = true)) return Asked.IN_PASSING
-        val isTalk = ABOUT_THE_TALK.containsMatchIn(rest.replaceFirst(re("^(?:what|everything|anything|all)\\s+"), ""))
-        return if (!isTalk && (read(text) != null || (OUTRIGHT.containsMatchIn(rest) && !NOT_A_MEMORY.containsMatchIn(rest.replace(re("\\bmemor(?:y|ies)\\b"), ""))))) {
-            Asked.OUTRIGHT
-        } else {
-            Asked.IN_PASSING
-        }
+        if (read(text) != null) return Asked.OUTRIGHT
+        val isTalk = ABOUT_THE_TALK.containsMatchIn(rest.replaceFirst(TALK_LEAD, ""))
+        // "forget all my memories" is about the user, "forget my notes" is not.
+        val isObject = NOT_A_MEMORY.containsMatchIn(rest.replace(MEMORY_WORD, ""))
+        return if (!isTalk && !isObject && OUTRIGHT.containsMatchIn(rest)) Asked.OUTRIGHT else Asked.IN_PASSING
     }
 }
