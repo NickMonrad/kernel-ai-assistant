@@ -403,8 +403,13 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolCapability: CapabilityKey? = null
     // The current turn's user message; lets queryWikipedia answer the original question (#1689).
     @Volatile private var turnUserMessage: String? = null
-    // #3053: Jandal's reply in the turn before, read only to tell a yes to a calendar offer from other yeses.
+    // #3053: the turn before and Jandal's reply before that: the calendar gate reads them, nothing else does.
+    @Volatile private var turnPreviousUserMessage: String? = null
     @Volatile private var turnPreviousAssistantReply: String? = null
+    // #3053: set by a router hand-off that already asked for an event; consumed by the next resetTurnState.
+    @Volatile private var pendingCalendarConfirmation = false
+    @Volatile private var turnCalendarConfirmed = false
+    @Volatile private var turnCalendarRefused = false
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
@@ -478,9 +483,18 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
-    fun resetTurnState(userMessage: String? = null, previousAssistantReply: String? = null) {
+    fun resetTurnState(
+        userMessage: String? = null,
+        previousUserMessage: String? = null,
+        previousAssistantReply: String? = null,
+    ) {
         turnUserMessage = userMessage
+        turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
+        // #3053: a router hand-off that already asked for the event (a confirmed offer or a calendar match) is consumed here.
+        turnCalendarConfirmed = pendingCalendarConfirmation
+        pendingCalendarConfirmation = false
+        turnCalendarRefused = false
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -909,11 +923,8 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
 
-        // #3053: a model-made calendar event runs only when the user asked for one. Refused before dispatch: nothing is
-        // created, and the model is told to answer normally. Same shape as the unknown-intent hint: no device action ran.
-        if (resolvedIntentName == "create_calendar_event" &&
-            !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousAssistantReply)
-        ) {
+        // #3053: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
+        if (resolvedIntentName == "create_calendar_event" && calendarCreateRefused(resolvedIntentName)) {
             Log.i(TAG, "ToolSet: create_calendar_event refused, the user did not ask for an event")
             recordRunIntentRejected(IntentOutcome.FAILURE)
             val refusal = CalendarEventRequest.REFUSAL
@@ -927,11 +938,7 @@ class KernelAIToolSet @Inject constructor(
                 directReply = false,
                 deliveredToModel = true,
             )
-            attemptTerminalToolCalled = hadTerminalCall
-            lastToolResult = refusal
-            recordToolOutcome("run_intent", succeeded = false)
-            captureTerminalResult("run_intent")
-            terminalToolIsNoAction = true
+            markCalendarCreateRefused()
             return toolResult
         }
 
@@ -1067,6 +1074,36 @@ class KernelAIToolSet @Inject constructor(
         lastToolResult = result["result"] ?: result["error"]
         captureTerminalResult("run_intent")
         return result
+    }
+
+    /**
+     * #3053: the calendar gate, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel). True when a
+     * create_calendar_event must be refused this turn: the user's turn did not ask for an event and no router hand-off did.
+     */
+    fun calendarCreateRefused(intentName: String?): Boolean {
+        if (intentName != "create_calendar_event") return false
+        if (turnCalendarConfirmed) return false
+        return !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
+    }
+
+    /** Records a refused create. The refusal is not a terminal result, so the model's own reply is what the user sees. */
+    fun markCalendarCreateRefused() {
+        turnCalendarRefused = true
+        lastToolResult = CalendarEventRequest.REFUSAL
+        // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
+        terminalToolIsNoAction = true
+        recordToolOutcome("run_intent", succeeded = false)
+    }
+
+    /** True when a create was refused this turn (#3053). ChatViewModel uses it for the fallback and the no-claim check. */
+    fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused
+
+    /**
+     * #3053: a router hand-off that already asked for an event (a calendar match without a title, or a confirmed offer)
+     * lets the next turn's create through. One-shot: consumed by the next [resetTurnState].
+     */
+    fun confirmCalendarRequestForNextTurn() {
+        pendingCalendarConfirmation = true
     }
 
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")

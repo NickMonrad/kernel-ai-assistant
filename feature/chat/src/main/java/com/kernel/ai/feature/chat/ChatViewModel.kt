@@ -61,6 +61,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
+import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
@@ -486,6 +487,10 @@ class ChatViewModel @Inject constructor(
         if (LockedActionGate.isLockedNow() && !LockedActionPolicy.isYes(text)) {
             pendingConfirmationIntent = null
             return FastPath.Continue(initialSystemContext)
+        }
+        // #3053: a yes to the router's own calendar offer is the user asking for the event.
+        if (pendingConfirmation.intentName == "create_calendar_event" && LockedActionPolicy.isYes(text)) {
+            kernelAIToolSet.confirmCalendarRequestForNextTurn()
         }
                 pendingConfirmationIntent = null
 
@@ -2018,6 +2023,24 @@ class ChatViewModel @Inject constructor(
         }
 
     /** Jandal's latest reply before the turn whose assistant message is [assistantMsgId] (#3053: read by the calendar gate). */
+    /** #3053: the honest reply for a refused calendar create when the model's reply claims the change was made. */
+    private fun calendarRefusalReply(reply: String): String? =
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && CalendarEventRequest.claimsCalendarChange(reply)) {
+            CalendarEventRequest.FALLBACK_REPLY
+        } else {
+            null
+        }
+
+    /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
+    private fun calendarRefusalFallback(): String? =
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) CalendarEventRequest.FALLBACK_REPLY else null
+
+    /** The user turn before [text] (#3053: read by the calendar gate). The current message is skipped if it is already listed. */
+    private fun previousUserMessageBefore(text: String): String? {
+        val users = _messages.value.filter { it.role == ChatMessage.Role.USER }
+        return (if (users.lastOrNull()?.content == text) users.dropLast(1).lastOrNull() else users.lastOrNull())?.content
+    }
+
     private fun previousAssistantReplyBefore(assistantMsgId: String): String? =
         _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
 
@@ -4301,6 +4324,8 @@ class ChatViewModel @Inject constructor(
                         val hasDateHint = hints["date"]?.isNotBlank() == true
                         val hasTimeHint = hints["time"]?.isNotBlank() == true
                         if (hasDateHint || hasTimeHint) {
+                            // #3053: the router matched a calendar request, so the user did ask for the event.
+                            kernelAIToolSet.confirmCalendarRequestForNextTurn()
                             systemContext = "[System: User wants to create a calendar event. " +
                                 "Their request: \"$rawQuery\". " +
                                 "Extract the event title, date, and time, then call " +
@@ -5140,7 +5165,11 @@ class ChatViewModel @Inject constructor(
                 if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
-                kernelAIToolSet.resetTurnState(userMessage = text, previousAssistantReply = previousAssistantReplyBefore(assistantMsgId))
+                kernelAIToolSet.resetTurnState(
+                    userMessage = text,
+                    previousUserMessage = previousUserMessageBefore(text),
+                    previousAssistantReply = previousAssistantReplyBefore(assistantMsgId),
+                )
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val dataChangeTurn = userAskedForDataChange(
                     text,
@@ -5508,7 +5537,8 @@ class ChatViewModel @Inject constructor(
                                     }
                                     val toolConfirmation = actionConfirmation ?: readResult?.text
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
-                                    val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
+                                    // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
+                                    val fallback = toolConfirmation ?: calendarRefusalFallback() ?: "I lost my train of thought there — could you say that again?"
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
@@ -5656,6 +5686,10 @@ class ChatViewModel @Inject constructor(
                                     nativeToolCall != null && looksLikeToolCallShape(postToolRaw) ->
                                         toolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
                                             ?: HONEST_ACTION_FAILURE
+                                    // #3053: after a refused create, a blank reply or a claimed calendar change is replaced by the honest fallback.
+                                    nativeToolCall != null && kernelAIToolSet.calendarCreateRefusedThisTurn() &&
+                                        (fullContent.isBlank() || CalendarEventRequest.claimsCalendarChange(fullContent)) ->
+                                        CalendarEventRequest.FALLBACK_REPLY
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
                                     nativeToolCall != null -> replyWithoutUnexecutedChange(
                                         fullContent,
@@ -5836,7 +5870,8 @@ class ChatViewModel @Inject constructor(
                                             "Raw tool-call guard triggered — model leaked tool syntax instead of executing it"
                                         },
                                     )
-                                    "I wasn't able to complete that action — please try again, or try phrasing it differently."
+                                    // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
+                                    calendarRefusalFallback() ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {
                                     when {
                                         currentPrompt !== prompt && rawToolCallRetryAttempted ->
@@ -5844,8 +5879,8 @@ class ChatViewModel @Inject constructor(
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
-                                    // #2864: a reply that claims a data change, with no action run this turn, is replaced by the honest reply.
-                                    replyWithoutUnexecutedChange(
+                                    // #3053: a refused calendar create whose reply claims the change is replaced by the honest reply.
+                                    calendarRefusalReply(fullContent) ?: replyWithoutUnexecutedChange(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
@@ -6403,6 +6438,22 @@ class ChatViewModel @Inject constructor(
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
+        // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
+        val calendarIntent = try {
+            org.json.JSONObject(extracted).optJSONObject("arguments")?.optString("intent_name").orEmpty()
+        } catch (e: Exception) { "" }
+        if (kernelAIToolSet.calendarCreateRefused(calendarIntent.trim().lowercase().replace('-', '_').replace(' ', '_'))) {
+            kernelAIToolSet.markCalendarCreateRefused()
+            Log.i("KernelAI", "calendar_create_refused: text tool call, the user did not ask for an event")
+            val skillName = try {
+                org.json.JSONObject(extracted).optString("name", "run_intent")
+            } catch (e: Exception) { "run_intent" }
+            val fallback = CalendarEventRequest.FALLBACK_REPLY
+            return Pair(
+                ToolCallInfo(skillName = skillName, requestJson = extracted, resultText = fallback, isSuccess = false),
+                fallback,
+            )
+        }
         val result = skillExecutor.execute(extracted, framedTurnGate)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)

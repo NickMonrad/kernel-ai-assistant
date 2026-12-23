@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.CalendarEventRequest
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
@@ -232,6 +233,95 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     /** Register [run_intent] in the mock [SkillRegistry]. */
+    // -----------------------------------------------------------------------
+    // #3053 — a model-made calendar event runs only when the user asked for one
+    // -----------------------------------------------------------------------
+
+    private fun setupCalendarCreate(): Skill {
+        val skill = mockk<Skill>()
+        every { skill.name } returns "run_intent"
+        coEvery { skill.execute(any()) } returns SkillResult.Success("Added to your calendar.")
+        every { skillRegistry.get("run_intent") } returns skill
+        return skill
+    }
+
+    private fun routeAsFallThrough(text: String) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = text)
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+    }
+
+    @Test
+    fun `issue3053 a refused calendar create shows the model's reply and creates nothing`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val statement = "I start a late shift on Mondays at the warehouse."
+        routeAsFallThrough(statement)
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Thanks for telling me about your shifts."),
+            chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(statement)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals("Thanks for telling me about your shifts.", savedContents.last())
+    }
+
+    @Test
+    fun `issue3053 a refused create whose reply claims the change shows the honest fallback`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val statement = "The Tuesday recycling bin goes out."
+        routeAsFallThrough(statement)
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Done, I've added the bin day to your calendar."),
+            chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Bin day","date":"tuesday"}""") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(statement)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
+    }
+
+    @Test
+    fun `issue3053 a refused create with no reply shows the fallback, and a yes to it runs the create`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        routeAsFallThrough("I start a late shift on Mondays at the warehouse.")
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            toolChainFlow(
+                tokens = emptyList(),
+                chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+            ),
+            toolChainFlow(
+                tokens = listOf("Done, it's in your calendar."),
+                chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+            ),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("I start a late shift on Mondays at the warehouse.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
+
+        routeAsFallThrough("yes")
+        viewModel.onInputChanged("yes")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { skill.execute(any()) }
+    }
+
     private fun setupRunIntent(result: SkillResult = SkillResult.DirectReply("Alarm set")) {
         val skill = mockk<Skill>()
         every { skill.name } returns "run_intent"
