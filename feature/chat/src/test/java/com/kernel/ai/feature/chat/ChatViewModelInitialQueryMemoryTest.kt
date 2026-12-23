@@ -251,13 +251,13 @@ class ChatViewModelInitialQueryMemoryTest {
     fun `a personal question handed over from Quick Actions searches memory (#3067)`() = runTest(dispatcher) {
         lockedNow = false
         clearMocks(ragRepository, answers = false)
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "SAVED_KAYAK_PLACE"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "SAVED_KAYAK_PLACE"
         prompts.clear()
         scriptModel("It is in the shed.")
 
         handOver("Where is my kayak?")
 
-        coVerify(atLeast = 1) { ragRepository.getRelevantContext("Where is my kayak?", any(), any()) }
+        coVerify(atLeast = 1) { ragRepository.getRelevantContext("Where is my kayak?", any(), any(), any(), any()) }
         assertTrue(prompts.any { it.contains("SAVED_KAYAK_PLACE") }, "the saved place should reach the prompt")
     }
 
@@ -266,13 +266,13 @@ class ChatViewModelInitialQueryMemoryTest {
         lockedNow = true
         optInNow = false
         clearMocks(ragRepository, answers = false)
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "SAVED_KAYAK_PLACE"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "SAVED_KAYAK_PLACE"
         prompts.clear()
         scriptModel("I cannot read that while locked.")
 
         handOver("Where is my kayak?")
 
-        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
         assertTrue(prompts.isNotEmpty(), "the model should still run for the question")
         assertFalse(prompts.any { it.contains("SAVED_KAYAK_PLACE") })
     }
@@ -283,13 +283,13 @@ class ChatViewModelInitialQueryMemoryTest {
         // so this command also gets the normal memory search.
         lockedNow = false
         clearMocks(ragRepository, answers = false)
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns ""
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns ""
         prompts.clear()
         scriptModel("Done.")
 
         handOver("make the screen dimmer")
 
-        coVerify(exactly = 1) { ragRepository.getRelevantContext("make the screen dimmer", any(), any()) }
+        coVerify(exactly = 1) { ragRepository.getRelevantContext("make the screen dimmer", any(), any(), any(), any()) }
         assertTrue(prompts.isNotEmpty(), "the command should still reach the model")
     }
 }

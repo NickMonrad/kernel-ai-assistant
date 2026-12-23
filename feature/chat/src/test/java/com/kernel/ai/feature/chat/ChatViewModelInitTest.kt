@@ -2138,7 +2138,7 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(capture(sent)) } returns
             flowOf(GenerationResult.Token("In the barn."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "My trailer is stored in the barn."
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "My trailer is stored in the barn."
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { quickIntentRouter.route(query) } returns QuickIntentRouter.RouteResult.FallThrough(input = query)
@@ -2149,7 +2149,7 @@ class ChatViewModelInitTest {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { ragRepository.getRelevantContext(query, any(), any()) }
+        coVerify(exactly = 1) { ragRepository.getRelevantContext(query, any(), any(), any(), any()) }
         assertTrue(sent.single().contains("My trailer is stored in the barn."), sent.joinToString("\n---\n"))
         assertFalse(sent.single().contains("[Tool Use"), sent.joinToString("\n---\n"))
     }
