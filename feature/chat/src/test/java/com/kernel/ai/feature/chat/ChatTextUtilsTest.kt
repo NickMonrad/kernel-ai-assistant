@@ -1,10 +1,12 @@
 package com.kernel.ai.feature.chat
 
+import java.time.Duration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import com.kernel.ai.core.inference.JandalPersona
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -1166,8 +1168,8 @@ class ChatTextUtilsTest {
                 "what times are my alarms",
                 "is my battery low",
                 "which apps use my battery",
-                "are we running low on battery",
-                "could you remind me what we have planned today",
+                "my phone's nearly out of charge",
+                "remind me what's happening with my kids this weekend",
                 "what’s on my calendar",
             ],
         )
@@ -1196,7 +1198,7 @@ class ChatTextUtilsTest {
                 "put eggs on the list",
                 "can you put lunch in my calendar",
                 "um add today's date to the note",
-                "please put togs on our packing list",
+                "please add candles to our party groceries",
                 "add tomorrow's dentist appointment",
             ],
         )
@@ -1249,6 +1251,109 @@ class ChatTextUtilsTest {
         )
         fun `a reminder with a time or a condition is a tool query (#3059)`(query: String) {
             assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "No app target: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "put your answer in rhyme",
+                "add a joke to the speech",
+                "put the leftovers in the freezer",
+                "add a pinch of salt to the dough",
+                "put that into plain English",
+            ],
+        )
+        fun `add or put without an app target is not a tool query (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Second command: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "is our gate locked send a text to Aroha",
+                "when is my haircut call my sister",
+                "where's my hostel navigate to the ferry terminal",
+                "what's my shoe size add black socks to my camping list",
+            ],
+        )
+        fun `a second command after an own question needs no and (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "No second command: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "when should I call my dentist",
+                "what does my son call my old ute",
+                "where did we navigate to on our honeymoon",
+            ],
+        )
+        fun `a noun after the user's own verb is not a second command (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Low battery: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "are we short of charge",
+                "is this thing low on charge",
+                "did I run out of battery overnight",
+            ],
+        )
+        fun `a low phone battery is a tool query in other wordings (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "No apostrophes: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "wheres my tent battery lantern",
+                "whos my plumber and who do I call",
+                "whens my ferry and what time do I board",
+            ],
+        )
+        fun `speech without apostrophes still asks a question (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Never mind: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "never mind store this",
+                "never mind that save it",
+            ],
+        )
+        fun `never mind is not a negation (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Remind me who: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "remind me who won the netball",
+                "remind me what the capital of Peru is",
+                "could you remind me how the haka starts",
+            ],
+        )
+        fun `remind me who or what is a question without my (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Remind me later: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "remind me what the plumber said tomorrow",
+                "remind me who to phone at 5",
+            ],
+        )
+        fun `remind me with a time stays a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @Test
+        fun `a long text with many commands is read quickly (#3059)`() {
+            val text = "where is my tent " + "we never really store it ".repeat(4_000)
+            assertTimeoutPreemptively(Duration.ofSeconds(5)) { looksLikeToolQuery(text) }
         }
 
         @Test

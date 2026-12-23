@@ -591,7 +591,7 @@ private val PHONE_BATTERY_REGEX = Regex(
         """(?:what(?:'?s| is| percent(?:age)? is)|how(?:'?s| is)) (?:my|the) battery(?! (?:charger|type|model|size|supplier|brand))""",
         """will (?:my|the) battery (?:last|run out|die|go flat)""", """where(?:'?s| is) my battery at""",
         """(?:is|why is) (?:my|the) battery (?:low|ok|okay|full|flat|dead|dying|charged|charging|draining|getting|running)""",
-        """charge my battery""", """running low on battery""", """apps? (?:use|using|drain|draining|eat|eating) (?:up )?my battery""",
+        """charge my battery""", """(?:low on|out of|short of) (?:battery|charge)""", """apps? (?:use|using|drain|draining|eat|eating) (?:up )?my battery""",
     ).joinToString("|", prefix = """\b(?:""", postfix = """)\b"""),
 )
 
@@ -640,7 +640,7 @@ private val SAVE_COMMAND_REGEX = Regex(
 
 /** "add … to the shopping", "put … in my notes", "add tomorrow's appointment". A bare "add milk" is a list item for the router (#2850). */
 private val ADD_TO_TARGET_REGEX = Regex(
-    """^$COMMAND_OPENING(?:$ASK_YOU\s+)?$POLITE(?:(?:add|put)\s+.*\S\s+(?:to|on|onto|in|into)\s+(?!your\b)\w|""" +
+    """^$COMMAND_OPENING(?:$ASK_YOU\s+)?$POLITE(?:(?:add|put)\s+.*\S\s+(?:to|on|onto|in|into)\s+(?:\S+\s+){0,3}(?:lists?|shopping|groceries|notes?|calendar|diary|schedule|reminders?|contacts)\b|""" +
         """add\s.*\b(?:alarm|timer|reminder|appointment|meeting|event)\b)""",
 )
 
@@ -655,7 +655,7 @@ private val PRONOUN_COMMAND_REGEX = Regex("""\b$JOINED_VERBS(?:\s+(?:to|on|off))
  * ("why did you save that"), "how to", or the verb's own subject ("where do I store it", "what does my nana call her").
  */
 private val NOT_A_COMMAND_BEFORE_REGEX = Regex(
-    """(?:\b(?:don't|do not|never|not|cannot|can't|won't|didn't|shouldn't)\s+(?:(?!you\b)\w+\s+){0,2}|""" +
+    """(?:\b(?:don't|do not|never|not|cannot|can't|won't|didn't|shouldn't)\s+(?!mind\b)(?:(?!you\b)\w+\s+){0,2}|""" +
         """\b(?:did|do|have|had)\s+(?:you|u|ya)\s+(?:\w+\s+){0,2}|\bhow\s+to\s+(?:\w+\s+){0,2}|""" +
         """(?<!can )(?<!could )(?<!may )\b(?:i|we|they|he|she|who|people)\s+|""" +
         """\b(?:do|does|did)\s+(?:my|our|the|his|her|your|their)\s+(?:\S+'s\s+)?\S+\s+)$""",
@@ -664,7 +664,7 @@ private val HOW_DO_I_REGEX = Regex("""\bhow\s+(?:do|can|could|should|would|did)\
 
 private fun hasPronounCommand(clause: String, commands: Regex = PRONOUN_COMMAND_REGEX): Boolean =
     commands.findAll(clause).any { command ->
-        val before = clause.substring(0, command.range.first)
+        val before = clause.substring(maxOf(0, command.range.first - 100), command.range.first)
         !HOW_DO_I_REGEX.containsMatchIn(before) && !NOT_A_COMMAND_BEFORE_REGEX.containsMatchIn(before)
     }
 private val SAVE_PRONOUN_REGEX = Regex("""\b(?:save|store)\s+$OBJECT_PRONOUN\b""")
@@ -685,8 +685,8 @@ private val QUESTION_START_REGEX = Regex(
     "^" + COMMAND_OPENING + "(?:" +
         INDIRECT_QUESTION + PREPOSITION + """(?:who|what|where|when|which|how|why|whose)(?:'?s)?\b|""" +
         """when(?:'?s\b|\s+(?:is|are|was|were|do|does|did|will|would|should|can|could|must|has|have|had)\b)|""" +
-        "(?!what's up|how are you|how's it going)" + PREPOSITION + """(?:who|what|where|which|how|why|whose)(?:'?s)?\b(?!\s+(?:i|we|you|my|our|it|a|an|about|""" +
-        """reminds|means|don't|not|good|nice|do\s+you\s+say)\b)|""" +
+        "(?!what's up|how are you|how's it going)" + PREPOSITION + """(?:who|what|where|which|how|why|whose)(?:'?s\b|\b(?!\s+(?:i|we|you|my|our|it|a|an|about|""" +
+        """reminds|means|don't|not|good|nice|do\s+you\s+say)\b))|""" +
         """(?:is|are|was|were|am|do|does|did|have|has|had)\s+(?:i|we|my|our)\b)""",
 )
 
@@ -708,14 +708,19 @@ private val JOINED_OPENED_COMMAND_REGEX = Regex(
 )
 private val USER_DOES_REGEX = Regex("""\b(?:do|did|should|can|could|would|will|must)\s+(?:i|we)\b""")
 
+private val NOUN_COMMAND_REGEX = Regex(
+    """\b(?:(?:add|put)\s+(?:\S+\s+){1,4}(?:to|on|in)\s+(?:my|the|our)\s+(?:\S+\s+){0,2}(?:lists?|shopping|notes?|calendar)|""" +
+        """call\s+(?:my|mum|dad)|navigate\s+to|send\s+an?\s+(?:text|email))\b""",
+)
+
 private fun hasJoinedCommand(clause: String): Boolean =
-    hasPronounCommand(clause) || JOINED_OPENED_COMMAND_REGEX.containsMatchIn(clause) ||
+    hasPronounCommand(clause) || hasPronounCommand(clause, NOUN_COMMAND_REGEX) || JOINED_OPENED_COMMAND_REGEX.containsMatchIn(clause) ||
         (!USER_DOES_REGEX.containsMatchIn(clause) && JOINED_COMMAND_REGEX.containsMatchIn(clause))
 
 /** True for a clause that asks about the user's own things and gives no command. */
 private fun isOwnThingsQuestion(clause: String): Boolean {
-    if (!OWN_REFERENCE_REGEX.containsMatchIn(clause)) return false
     if (REMIND_ME_QUESTION_REGEX.containsMatchIn(clause)) return !REMINDER_TIME_REGEX.containsMatchIn(clause)
+    if (!OWN_REFERENCE_REGEX.containsMatchIn(clause)) return false
     return QUESTION_START_REGEX.containsMatchIn(clause) && !hasJoinedCommand(clause)
 }
 
