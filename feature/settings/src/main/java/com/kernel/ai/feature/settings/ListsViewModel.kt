@@ -35,6 +35,7 @@ import com.kernel.ai.core.memory.nextcloud.NextcloudLocalWorkResolution
 import com.kernel.ai.core.memory.nextcloud.NextcloudSyncAdapter
 import com.kernel.ai.core.memory.nextcloud.NextcloudSyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -731,7 +732,7 @@ class ListsViewModel @Inject constructor(
             try {
                 val baseline = withContext(ioDispatcher) { visibleOrderBaseline(visibleRowIds) }
                 if (baseline == null && itemSort != ItemSort.MANUAL) return@launch
-                val mutation = contentMutationOrMessage {
+                val mutation = structureMutationOrMessage {
                     listMutations.makeSubItem(item.id, precedingRow.itemId, baseline)
                 } ?: return@launch
                 applyCheckedStateReminderTransitions(mutation)
@@ -755,7 +756,7 @@ class ListsViewModel @Inject constructor(
             try {
                 val baseline = withContext(ioDispatcher) { visibleOrderBaseline(visibleRowIds) }
                 if (baseline == null && itemSort != ItemSort.MANUAL) return@launch
-                val mutation = contentMutationOrMessage {
+                val mutation = structureMutationOrMessage {
                     listMutations.moveToTopLevel(item.id, baseline)
                 } ?: return@launch
                 applyCheckedStateReminderTransitions(mutation)
@@ -819,7 +820,7 @@ class ListsViewModel @Inject constructor(
                                 )
                             }
                     }
-                    val mutation = contentMutationOrMessage {
+                    val mutation = structureMutationOrMessage {
                         listMutations.applyVisibleHierarchyOrder(listId, baselineRows)
                     } ?: return@launch
                     written = true
@@ -828,7 +829,7 @@ class ListsViewModel @Inject constructor(
                     selectItemSort(ItemSort.MANUAL)
                     return@launch
                 }
-                val mutation = contentMutationOrMessage {
+                val mutation = structureMutationOrMessage {
                     listMutations.moveItem(
                         dragged.id,
                         pendingPlacement.parentItemId,
@@ -915,7 +916,7 @@ class ListsViewModel @Inject constructor(
             )
             val completedTop = groups.filter { it.parent.checked }.map { it.parent.id }
             val desired = orderedIds + completedTop.filterNot { it in orderedIds }
-            contentMutationOrMessage { listMutations.reorderItems(listId, desired) }
+            structureMutationOrMessage { listMutations.reorderItems(listId, desired) }
         }
     }
 
@@ -1015,7 +1016,7 @@ class ListsViewModel @Inject constructor(
         itemFilter = ItemFilter.ALL
         clearItemSearchQuery()
         viewModelScope.launch {
-            val result = contentMutationOrMessage {
+            val result = structureMutationOrMessage {
                 listMutations.addSubItem(
                     listId = listId,
                     parentItemId = parentItemId,
@@ -1230,6 +1231,27 @@ internal fun formatListShareText(listName: String, items: List<ListItemEntity>):
             withContext(ioDispatcher) { mutation() }
         } catch (blocked: ListMutationBlockedException) {
             nextcloudMessage = blocked.message ?: ListMutationBlockedException.READ_ONLY_MESSAGE
+            null
+        }
+
+    /**
+     * [contentMutationOrMessage] for the two commits whose target a Nextcloud sync can change between
+     * the user's gesture and the write (#1718): Add sub-item and the drag commits. The repository
+     * refuses a parent that is no longer an effective top-level item, or a row that is gone, with
+     * [IllegalArgumentException] or [IllegalStateException]; those become the list-changed message and
+     * nothing is written. [CancellationException] is an [IllegalStateException] too, so it is rethrown
+     * first. Other call sites keep the broad failure path.
+     */
+    private suspend fun <T> structureMutationOrMessage(mutation: suspend () -> T): T? =
+        try {
+            contentMutationOrMessage(mutation)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (changed: IllegalArgumentException) {
+            nextcloudMessage = LIST_CHANGED_MESSAGE
+            null
+        } catch (changed: IllegalStateException) {
+            nextcloudMessage = LIST_CHANGED_MESSAGE
             null
         }
 
@@ -1498,6 +1520,7 @@ internal fun formatListShareText(listName: String, items: List<ListItemEntity>):
 }
 
 private const val PACKAGE_MIME_TYPE = "application/octet-stream"
+private const val LIST_CHANGED_MESSAGE = "The list changed. Try again."
 private const val MAX_PACKAGE_BYTES = 8 * 1024 * 1024
 
 private fun ListPackageFailure.explanation(): String = when (this) {

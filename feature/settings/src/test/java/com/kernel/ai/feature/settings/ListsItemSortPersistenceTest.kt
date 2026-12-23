@@ -20,6 +20,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -705,6 +706,148 @@ class ListsItemSortPersistenceTest {
         verify {
             scheduler.schedule(42L, "new child", 1L, "", notificationTime)
         }
+    }
+
+    // #1718: a Nextcloud sync can remove or reparent the parent between the gesture and the commit.
+    // The repository then throws; the ViewModel must show a message and keep the typed text, not crash.
+
+    @Test
+    fun `add sub-item whose parent a sync deleted shows the list-changed message`() {
+        val parent = row(1L, "stable-p", "0", text = "Parent")
+        coEvery { dao.getAllByListUnordered(1L) } returns listOf(parent)
+        coEvery {
+            listMutations.addSubItem(any(), any(), any(), any(), any(), any(), any())
+        } throws IllegalStateException("Parent item is not active in this list")
+        val viewModel = openList(1L)
+        var created = 0
+
+        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created++ }
+
+        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
+        assertEquals(0, created)
+    }
+
+    @Test
+    fun `add sub-item whose parent a sync made a child shows the list-changed message`() {
+        val parent = row(1L, "stable-p", "0", text = "Parent")
+        coEvery { dao.getAllByListUnordered(1L) } returns listOf(parent)
+        coEvery {
+            listMutations.addSubItem(any(), any(), any(), any(), any(), any(), any())
+        } throws IllegalArgumentException("Only an effective top-level item can own a sub-item")
+        val viewModel = openList(1L)
+        var created = 0
+
+        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created++ }
+
+        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
+        assertEquals(0, created)
+    }
+
+    @Test
+    fun `a cancelled add sub-item is not reported as a changed list`() {
+        val parent = row(1L, "stable-p", "0", text = "Parent")
+        coEvery { dao.getAllByListUnordered(1L) } returns listOf(parent)
+        coEvery {
+            listMutations.addSubItem(any(), any(), any(), any(), any(), any(), any())
+        } throws CancellationException("cancelled")
+        val viewModel = openList(1L)
+        var created = 0
+
+        viewModel.addSubItem(listId = 1L, parentItemId = "stable-p", itemText = "Child") { created++ }
+
+        assertEquals(null, viewModel.nextcloudMessage)
+        assertEquals(0, created)
+    }
+
+    @Test
+    fun `a manual drag whose target a sync changed shows the message and reports it unwritten`() {
+        val a = row(1L, "stable-a", "0")
+        val b = row(2L, "stable-b", "1")
+        val rows = listOf(a, b)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(a.id) } returns a
+        coEvery { listMutations.moveItem(any(), any(), any()) } throws IllegalStateException("Unknown item")
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            1L,
+            pendingPlacement(rows, draggedRowId = a.id, target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)),
+        ) { unwritten++ }
+
+        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
+        assertEquals(1, unwritten)
+        assertEquals(false, viewModel.isHierarchyTransitionPending)
+    }
+
+    @Test
+    fun `a sorted drag whose hierarchy a sync changed shows the message, keeps the sort and reports it unwritten`() {
+        val a = row(1L, "stable-a", "0", text = "C")
+        val b = row(2L, "stable-b", "1", text = "B")
+        val c = row(3L, "stable-c", "2", text = "A")
+        val rows = listOf(c, b, a)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        rows.forEach { coEvery { dao.getById(it.id) } returns it }
+        coEvery {
+            listMutations.applyVisibleHierarchyOrder(1L, any())
+        } throws IllegalArgumentException("Only an effective top-level row may own children")
+        val viewModel = openList(1L)
+        viewModel.selectItemSort(ItemSort.NAME_ASC)
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            1L,
+            pendingPlacement(
+                rows = rows,
+                draggedRowId = c.id,
+                target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = a.id),
+                visibleParentOrder = listOf(c.id, b.id, a.id),
+            ),
+        ) { unwritten++ }
+
+        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
+        assertEquals(1, unwritten)
+        assertEquals(false, viewModel.isHierarchyTransitionPending)
+        assertEquals(ItemSort.NAME_ASC, viewModel.itemSort)
+    }
+
+    @Test
+    fun `indent whose parent a sync changed shows the list-changed message instead of crashing`() {
+        val parent = row(1L, "stable-p", "0", text = "Parent")
+        val newcomer = row(2L, "stable-n", "1", text = "New")
+        val rows = listOf(parent, newcomer)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(newcomer.id) } returns newcomer
+        coEvery {
+            listMutations.makeSubItem(newcomer.id, parent.itemId, null)
+        } throws IllegalArgumentException("Parent must be an effective top-level item")
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+
+        viewModel.makeSubItem(listOf(parent.id, newcomer.id), newcomer, parent)
+
+        assertEquals("The list changed. Try again.", viewModel.nextcloudMessage)
+        assertEquals(false, viewModel.isHierarchyTransitionPending)
+    }
+
+    @Test
+    fun `a cancelled drag is not reported as a changed list and still reports it unwritten`() {
+        val a = row(1L, "stable-a", "0")
+        val b = row(2L, "stable-b", "1")
+        val rows = listOf(a, b)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(a.id) } returns a
+        coEvery { listMutations.moveItem(any(), any(), any()) } throws CancellationException("cancelled")
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            1L,
+            pendingPlacement(rows, draggedRowId = a.id, target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)),
+        ) { unwritten++ }
+
+        assertEquals(null, viewModel.nextcloudMessage)
+        assertEquals(1, unwritten)
+        assertEquals(false, viewModel.isHierarchyTransitionPending)
     }
 
     private fun pendingPlacement(
