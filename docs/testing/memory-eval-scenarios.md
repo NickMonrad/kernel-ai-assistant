@@ -95,7 +95,7 @@ One thing is replaced while a similar thing nearby is kept.
 - Has a caravan in Taupo (said in chat 1): `caravan`
 - Drives a Nissan Leaf (said in chat 2): `leaf`
 
-Fine to use although nobody said it: `ev`, `lake`
+Fine to use although nobody said it: `ev`, `lake`, `toyota`
 
 **Questions afterwards**
 

@@ -46,7 +46,7 @@ class ReportTest {
         assertEquals(1, totals.getInt("scored"))
         assertEquals(1, totals.getInt("passed"))
         assertEquals(1.0, report.extraction().recall)
-        assertEquals(setOf("addition"), totals.getJSONObject("by_category").keySet())
+        assertEquals(setOf("addition"), totals.getJSONObject("by_category").keys().asSequence().toSet())
         assertEquals(1, report.recall().correct)
     }
 
@@ -66,7 +66,7 @@ class ReportTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "MEMORY_EVAL_RECORDING", matches = ".+")
     fun `score a saved recording again`() {
-        val file = File(System.getenv("MEMORY_EVAL_RECORDING"))
+        val file = File(checkNotNull(System.getenv("MEMORY_EVAL_RECORDING")))
         val report = Report(Recording.parse(file.readText()), set)
         File(file.parentFile, "report.json").writeText(report.toJson().toString(1))
     }

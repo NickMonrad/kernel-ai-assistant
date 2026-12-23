@@ -180,7 +180,7 @@
         }
       ],
       "avoid": [],
-      "derived_ok": ["ev", "lake"],
+      "derived_ok": ["ev", "lake", "toyota"],
       "questions": [
         {
           "id": "which-car",

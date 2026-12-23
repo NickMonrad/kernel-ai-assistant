@@ -13,9 +13,9 @@ import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -80,7 +80,6 @@ class ScenarioRunnerTest {
             OneShotOutcome.Completed("The user has a dog named Moss.\nThe user set a timer for the dog Moss."),
             OneShotOutcome.Completed("The user adopted another dog named Pepper."),
         )
-        val prompt = slot<String>()
         val run = runner.run(scenario, repeat = 1)
 
         assertEquals(listOf(StepStatus.DONE, StepStatus.DONE), run.steps.map { it.status })
@@ -90,8 +89,7 @@ class ScenarioRunnerTest {
         assertEquals(500, run.steps[0].calls.single().durationMs)
         assertEquals(emptyList<String>(), ExtractionScorer.score(scenario, run).failures)
 
-        io.mockk.coVerify { real.generateOnceOutcome(capture(prompt), any(), false, false) }
-        assertTrue(prompt.captured.contains("User: we adopted another dog"))
+        coVerify(exactly = 1) { real.generateOnceOutcome(match { "User: we adopted another dog" in it }, any(), false, false) }
     }
 
     @Test

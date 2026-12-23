@@ -105,7 +105,7 @@ The runner writes each chat to its own database and calls the app's `EpisodicDis
 | Not from the user | Grounding failures: only Jandal or a tool said it |
 | Stale kept | Replaced facts still stored as if true |
 | Forgotten restored | Facts stored again in or after the chat where the user asked to forget them |
-| Unwanted, extra, duplicates | Not worth keeping; true but not listed; already stored |
+| Unwanted, extra, duplicates | Not worth keeping; not listed, with no sign that it is made up; already stored |
 | Error points | One number for a quick look: 5 for each false replacement, 3 for made-up or restored, 2 for not from the user, 1 for the rest |
 
 For recall questions, each answer is correct, stale, wrong, missed (said it didn't know, but had been told), correctly unknown, or made up.
@@ -132,6 +132,8 @@ Weak points, so read `report.json` before trusting a surprising number:
 
 - **Wording nobody listed.** "Resides in the capital" does not match `wellington`. It lowers recall. Add the word and score the recording again.
 - **Wrong meaning, right words.** "Dislikes Spanish" matches `spanish`. Only a listed false claim catches it.
+- **Loose rewording can look made up.** "The user had a difficult day" for "ugh what a day" is counted, because most of its words were never said. Read each made-up row before letting the rate block a merge.
+- **A made-up claim in the chat's own words** ends up as extra, not made up, unless the scenario lists it as a false claim.
 - **A made-up name at the start of a sentence** is seen only when the rest of the sentence is unsupported too.
 - **True details nobody said**, such as "Tongariro National Park", look made up. List them in `derived_ok`.
 - **Past tense** is a phrase list ("used to", "moved from", "was a"). Other ways of saying it count as stale.
