@@ -308,6 +308,22 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
 
     /** #3007 */
     @Test
+    fun `a new command after a take-back is named in the reply, and no skill or model runs`() = runTest(dispatcher) {
+        model("I've called Dad.")
+        val lines = listOf("I won't call Mum.", "I haven't done the rest yet: call Dad. Ask me again.")
+        for (voice in listOf(false, true)) {
+            shown.clear()
+            send("Call Mum. No, don't. Call Dad.", voice)
+            assertEquals(lines, shown)
+        }
+        // Speech reads the colon as a full stop.
+        assertEquals(listOf(lines.joinToString(" ").replace(": ", ". ")), spoken)
+        verify(exactly = 0) { skillRegistry.get(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3007 */
+    @Test
     fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
         model(advice)
         send("Delete all my alarms. No, don't. I've fallen.")

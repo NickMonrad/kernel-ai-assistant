@@ -7913,7 +7913,7 @@ class QuickIntentRouter(
          * (owner, 18 Dec 2026, PR #2730 review.)
          */
         fun wontLine(skippedClause: String): String {
-            if (skippedClause == NOTHING_DONE_REPLY) return skippedClause
+            if (skippedClause == NOTHING_DONE_REPLY || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
             val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
             // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
             val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()
@@ -7940,6 +7940,10 @@ class QuickIntentRouter(
 
         /** The reply when every command of the turn was taken back (#3007). */
         const val NOTHING_DONE_REPLY = "OK, I haven't done anything."
+        private const val NOT_DONE_START = "I haven't done the rest yet: "
+
+        /** The line for new commands said after a take-back, which did not run (#3007). [wontLine] keeps it as it is. */
+        internal fun notDoneLine(commands: List<String>): String = "$NOT_DONE_START${commands.joinToString(", ")}. Ask me again."
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""

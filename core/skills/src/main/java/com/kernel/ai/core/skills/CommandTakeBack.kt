@@ -2,100 +2,207 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.RememberTurn.BackKind
 
 /**
  * #3007: "Delete all my alarms. No, don't." runs nothing and says so. [routeTurn] is the route without this step.
  *
- * The take-back words are [RememberTurn]'s. A take-back stops the command directly before it:
- * - "Set a timer. Delete my alarms. No, don't." is about the last command. The one before it still runs, but only where the
- *   route ran it already.
+ * A take-back stops the command it is about, and only when it can't be anything else:
+ * - "No, don't." is about the command directly before it. Other commands of the turn still run where the route ran them.
  * - "Never mind." and "Cancel that." may be about every command before them, so none of them runs.
- * - What else was said goes to the model, which may answer but not act.
+ * - "Don't delete them." or "Don't delete my alarms." is about the command it names: the same verb, the same direction and the
+ *   same thing. "Turn on the torch. Don't turn it off." and "Cancel my Monday alarm. Don't cancel my Tuesday alarm." are not.
+ * - A new command after it that the route did not run is named in the reply and not run. The model is not asked, because it
+ *   may claim it did it. Anything else said goes to the model, which may answer but not act.
  *
  * The words after a text, an email, a note or a memory may belong to it, so those keep their route.
  */
 internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
+    /** What a take-back is about. [units]: the sentences before it, [target] the one taken back. */
+    private data class Found(val units: List<String>, val target: Int, val back: RememberTurn.CommandBack)
+
     fun apply(input: String, routed: RouteResult): RouteResult {
         if (input.length > RouterClauses.PASTE_CHARS) return routed
-        val said = RememberTurn.sentences(input).map { it.text }.filterIndexed { i, it -> i == 0 || !RememberTurn.isThanks(it) }
-        if (said.size < 2) return if (endsInTakeBack(input, routed)) nothingDone(input) else routed
+        val said = RememberTurn.sentences(input).map { it.text }
+            .filterIndexed { i, text -> i == 0 || !RememberTurn.isThanks(text) }
+            .filterNot { NAME_ONLY_RE.containsMatchIn(it) }
+            .flatMap(::splitAtComma)
+        if (said.size < 2) return if (said.size == 1 && endsInTakeBack(said.single(), routed)) nothingDone(input) else routed
         for (at in 1..said.lastIndex) {
-            // A lead word ("Wait.") says nothing, so the command before it is still the one directly before.
-            val previous = (at - 1 downTo 0).firstOrNull { !RememberTurn.isLeadWord(said[it]) } ?: continue
-            val back = takeBackOf(said[previous], said[at]) ?: continue
-            return withoutCommand(input, routed, said, previous, at, back)
+            val found = find(said, at) ?: continue
+            return withoutCommand(input, routed, found, said.drop(at + 1))
         }
         return routed
     }
 
-    /** The take-back in [sentence] when it can only be about [command], or null. */
-    private fun takeBackOf(command: String, sentence: String): RememberTurn.CommandBack? {
-        val negated = RouterClauses.negatedRest(sentence)
+    private fun find(said: List<String>, at: Int): Found? {
+        val before = said.take(at)
+        val negated = RememberTurn.negatedCommand(said[at])
+        if (negated != null) {
+            // The parts of a joined request count too: "Delete my alarms and call Mum. No, don't call her."
+            val parts = before.flatMap { sentence ->
+                (routeTurn(sentence) as? RouteResult.Clauses)?.takeIf { it.clauses.size > 1 && it.handOff == null && it.skipped.isEmpty() }
+                    ?.clauses?.map { it.text } ?: listOf(sentence)
+            }
+            for (units in listOf(before, parts)) {
+                val target = units.indices.reversed().firstOrNull { takesBackNamed(units[it], negated) } ?: continue
+                return Found(units, target, RememberTurn.CommandBack(rest = "", lastOnly = true))
+            }
+        }
+        // A word such as "Wait." or "Stop!" says nothing, so the command before it is still the one directly before.
+        val target = before.indices.reversed().firstOrNull { !isFiller(before[it]) } ?: return null
+        val back = takeBackOf(before[target], said[at], isLast = said.drop(at + 1).all { isFiller(it) || isOnlyTakeBack(it) }) ?: return null
+        return Found(before, target, back)
+    }
+
+    private fun isFiller(sentence: String): Boolean =
+        RememberTurn.isLeadWord(sentence) || RememberTurn.commandTakeBack(sentence)?.kind.let { it == BackKind.BARE_NO || it == BackKind.BARE_STOP }
+
+    /** The take-back in [sentence], which names no command, when it can only be about [command]. */
+    private fun takeBackOf(command: String, sentence: String, isLast: Boolean): RememberTurn.CommandBack? {
         val words = RememberTurn.commandTakeBack(sentence)
-        val aboutSending = RememberTurn.isSendTakeBack(sentence)
-        if (negated == null && words == null && !aboutSending) return null
+        val sending = RememberTurn.sendTakeBack(sentence)
+        if (words == null && sending == null) return null
         if (RouterClauses.hasNegation(command)) return null
         val route = routeTurn(command)
         if (ownsWhatFollows(route)) {
-            return RememberTurn.CommandBack(rest = "", lastOnly = true).takeIf { aboutSending && actsOf(route).last().first in SENDS }
+            val intent = actsOf(route).last().first
+            val sameKind = (intent == "send_sms" && sending in setOf("", "text", "message")) ||
+                (intent == "send_email" && sending in setOf("", "email", "message"))
+            return RememberTurn.CommandBack(rest = "", lastOnly = true).takeIf { sameKind }
         }
-        if (!isCommand(command, route)) return null
-        if (words != null) return words
-        // "Don't delete them.", "No, don't call her.", "Don't cancel my alarm.": the same command, negated.
-        val sameCommand = RememberTurn.isNegated(sentence, verbOf(command)) ||
-            (negated != null && actsOf(route).let { it.isNotEmpty() && it == actsOf(routeTurn(negated)) })
-        return RememberTurn.CommandBack(rest = "", lastOnly = true).takeIf { sameCommand }
+        if (words == null || !isCommand(command, route)) return null
+        val verb = verbOf(command)
+        val counts = when (words.kind) {
+            // "Remind me at 5pm to tell Sam no. Don't.": a bare "don't" may belong to what is to be said.
+            BackKind.PLAIN -> !(RememberTurn.isBareDont(sentence) && TELLS_RE.containsMatchIn(command))
+            // "Check my timer. Cancel it." and "Stop the timer. Cancel it." are about the timer.
+            BackKind.CANCEL -> verb in MAKES && particleOf(command) != "off"
+            BackKind.FORGET -> verb != "forget" && actsOf(route).none { it.first == "forget_memory" }
+            BackKind.STOP -> !stopsSomething(command)
+            // One word is little, so it counts only where the harm is done. "Call 111. No. He's not breathing." still calls.
+            BackKind.BARE_NO, BackKind.BARE_STOP -> verb in DELETE_VERBS || (verb in CALL_VERBS && isLast)
+        }
+        return words.takeIf { counts }
     }
 
-    private fun withoutCommand(
-        input: String,
-        routed: RouteResult,
-        said: List<String>,
-        commandAt: Int,
-        backAt: Int,
-        back: RememberTurn.CommandBack,
-    ): RouteResult {
-        val command = said[commandAt]
-        val before = said.take(commandAt).filterNot { RememberTurn.isLeadWord(it) }
-        val beforeRoutes = before.map(routeTurn)
-        if (beforeRoutes.any(::ownsWhatFollows)) return routed
-        val after = said.drop(backAt + 1)
-        val moreBacks = after.takeWhile { isOnlyTakeBack(it) || RememberTurn.isLeadWord(it) }
-        val tail = (listOf(back.rest).filter { it.isNotBlank() } + after.drop(moreBacks.size)).joinToString(" ")
+    /** "Don't delete them.", "Don't turn it on.", "Don't delete my alarms." after [command]. */
+    private fun takesBackNamed(command: String, negated: RememberTurn.Negated): Boolean {
+        if (RouterClauses.hasNegation(command)) return false
+        val verb = verbOf(command)
+        val sameVerb = verb == negated.verb || VERB_GROUPS.any { verb in it && negated.verb in it }
+        if (!sameVerb || ownsWhatFollows(routeTurn(command))) return false
+        val pronoun = PRONOUN_RE.find(negated.rest)
+        if (pronoun != null) {
+            val (word, particle) = pronoun.destructured
+            // "Cancel my 7am alarm. Don't cancel them." is about other alarms. "Call Alex. Don't call them." is about Alex.
+            if (word in MANY && verb !in CALL_VERBS && !MANY_RE.containsMatchIn(command.lowercase())) return false
+            return particle.isEmpty() || particle == particleOf(command)
+        }
+        val words = plain(command).lowercase()
+        val hasAll = ALL_RE.containsMatchIn(words)
+        // "Cancel my alarm. Don't cancel all my alarms." only narrows it.
+        return objectOf(words) == objectOf("${negated.verb} ${negated.rest}") && (hasAll || !ALL_RE.containsMatchIn(negated.rest))
+    }
+
+    /** The words that say what a command is about, in any order: "turn the torch on" and "turn on the torch" are the same. */
+    private fun objectOf(command: String): Set<String> =
+        command.replace('\u2019', '\'').split(NOT_WORD_RE).filter { it.isNotEmpty() }.drop(1).filterNot { it in SMALL_WORDS }.toSet()
+
+    private fun withoutCommand(input: String, routed: RouteResult, found: Found, after: List<String>): RouteResult {
+        val (units, target, back) = found
+        val command = units[target]
+        val others = units.filterIndexed { i, text -> i != target && !isFiller(text) }
+        val otherRoutes = others.map(routeTurn)
+        if (otherRoutes.any(::ownsWhatFollows)) return routed
+        val moreBacks = after.takeWhile { isOnlyTakeBack(it) || isFiller(it) }
+        val tail = listOf(back.rest).filter { it.isNotBlank() } + after.drop(moreBacks.size)
+        val lastOnly = back.lastOnly && moreBacks.none(::isOnlyTakeBack)
         val ran = actsOf(routed)
         val taken = actsOf(routeTurn(command))
 
         // "Check on my dad, he has fallen." only looks like a command: what the router can't act on goes to the model.
-        if (tail.isEmpty() && beforeRoutes.none { it is RouteResult.FallThrough || (it as? RouteResult.Clauses)?.handOff != null }) {
+        if (tail.isEmpty() && otherRoutes.none { it is RouteResult.FallThrough || (it as? RouteResult.Clauses)?.handOff != null }) {
             // Only a command the route ran already is kept: this step never runs more than the route did.
-            val kept = before.indices.map { RouteResult.Clauses.Clause(before[it], beforeRoutes[it]) }
-            val keeps = kept.isNotEmpty() && back.lastOnly && moreBacks.none(::isOnlyTakeBack) &&
-                kept.all { it.result is RouteResult.RegexMatch || it.result is RouteResult.NeedsSlot } &&
+            val kept = others.indices.map { RouteResult.Clauses.Clause(others[it], otherRoutes[it]) }
+            val keeps = kept.size in 1..RouteResult.Clauses.MAX_CLAUSES && lastOnly && kept.all { canRun(it.result) } &&
                 ran.containsAll(kept.flatMap { actsOf(it.result) })
             return if (keeps) RouteResult.Clauses(input.trim(), kept, handOff = null, skipped = listOf(wont(command))) else nothingDone(input)
         }
-        // The route did not run the command: it stands. Only the kind of command counts, because the route may put the words
-        // after it in its slots ("Call Mum. No, don't. I've fallen." called "Mum. No, don't. I've fallen").
-        if (ran.none { act -> taken.any { it.first == act.first } }) return routed
-        if (before.isEmpty()) {
-            val next = apply(tail, routeTurn(tail))
+        val rest = tail.joinToString(" ")
+        if (others.isEmpty()) {
+            val next = apply(rest, routeTurn(rest))
+            // Everything after it was taken back too.
+            if ((next as? RouteResult.Clauses)?.skipped == listOf(QuickIntentRouter.NOTHING_DONE_REPLY)) return nothingDone(input)
             val acts = actsOf(next)
-            if (acts.isNotEmpty() && acts == taken) return next
-            if (acts.isNotEmpty() && ran.containsAll(acts) && next !is RouteResult.Clauses) {
-                return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(tail, next)), handOff = null, skipped = listOf(wont(command)))
+            if (acts.isNotEmpty() && canRun(next) && ran.containsAll(acts)) {
+                // "Set a timer for 5 minutes. No, don't. Set a timer for 5 minutes."
+                if (acts == taken) return next
+                return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(rest, next)), handOff = null, skipped = listOf(wont(command)))
             }
         }
-        val rest = (before + tail).filter { it.isNotBlank() }.joinToString(" ")
+        val said = others + tail
+        val commands = said.filter(::isNewCommand)
+        val words = said - commands.toSet()
+        // The route did not run the command: it stands. Only the kind of command counts, because the route may put the words
+        // after it in its slots ("Call Mum. No, don't. I've fallen." called "Mum. No, don't. I've fallen"). A read-only model
+        // turn is not given a new command: it could claim that it ran.
+        if (ran.none { act -> taken.any { it.first == act.first } } &&
+            !((routed as? RouteResult.FallThrough)?.frame != null && commands.isNotEmpty())
+        ) {
+            return routed
+        }
+        val alsoTaken = if (lastOnly) emptyList() else commands.filter { it in others }
+        val kept = (commands - alsoTaken.toSet()).map { RouteResult.Clauses.Clause(it, routeTurn(it)) }
+            .filter { canRun(it.result) && ran.containsAll(actsOf(it.result)) }.take(RouteResult.Clauses.MAX_CLAUSES)
+        val notDone = commands - alsoTaken.toSet() - kept.map { it.text }.toSet()
+        val answer = words.joinToString(" ")
         return RouteResult.Clauses(
             input = input.trim(),
-            clauses = emptyList(),
-            handOff = RouteResult.FallThrough(rest, frame = FallThroughFrame.UnsafeClauses, handOff = rest),
-            skipped = listOf(wont(command)),
+            clauses = kept,
+            handOff = answer.takeIf { it.isNotBlank() }?.let { RouteResult.FallThrough(it, frame = FallThroughFrame.UnsafeClauses, handOff = it) },
+            skipped = alsoTaken.map(::wont) + wont(command) +
+                listOfNotNull(notDone.takeIf { it.isNotEmpty() }?.let { QuickIntentRouter.notDoneLine(it.map(::said)) }),
         )
     }
 
-    private fun isOnlyTakeBack(sentence: String): Boolean = RememberTurn.commandTakeBack(sentence)?.rest == ""
+    /**
+     * True when [sentence] is plainly a command to act. "What's the time?" is not, and neither is anything with a comma: "Call
+     * Dad, I've fallen" must reach the model. In doubt it is not, and the model answers.
+     */
+    private fun isNewCommand(sentence: String): Boolean {
+        if (',' in sentence || '?' in sentence) return false
+        val acts = actsOf(routeTurn(sentence))
+        val verb = verbOf(sentence)
+        if (acts.isEmpty() || acts.any { it.first.startsWith("get_") } || verb in LOOKUPS) return false
+        // "My baby is choking." routes as a memory on its own.
+        if (acts.any { it.first == "save_memory" }) return RouterClauses.isExplicitSave(plain(sentence))
+        return verb in CALL_VERBS || RouterClauses.hasHead(plain(sentence))
+    }
+
+    private fun isOnlyTakeBack(sentence: String): Boolean =
+        RememberTurn.commandTakeBack(sentence)?.let { it.rest.isEmpty() && it.kind != BackKind.BARE_NO && it.kind != BackKind.BARE_STOP } == true
+
+    /** "Turn on the torch, no don't.": a comma or a dash in place of the full stop, at the end of [sentence]. */
+    private fun splitAtComma(sentence: String): List<String> {
+        for (cut in COMMA_RE.findAll(sentence)) {
+            val command = sentence.substring(0, cut.range.first).trim()
+            val end = sentence.substring(cut.range.last + 1).trim()
+            // "Turn off, actually, never mind." names nothing yet.
+            if (wordsOf(command).count { it !in PARTICLES && !RememberTurn.isLeadWord(it) } < 2 || !end.contains(' ') && !end.startsWith("never", ignoreCase = true)) continue
+            if (NAMES_SOMETHING_RE.containsMatchIn(command) || verbOf(command) == "remind") return listOf(sentence)
+            // "Play Nirvana, Nevermind": a title.
+            val negated = RememberTurn.negatedCommand(end)
+            val words = RememberTurn.commandTakeBack(end)
+            val named = negated != null && takesBackNamed(command, negated)
+            if (!named && (words == null || (verbOf(command) == "play" && !words.lastOnly))) continue
+            // A text, an email or a note goes on after a comma.
+            if (!named && ownsWhatFollows(routeTurn(command))) return listOf(sentence)
+            if (named || takeBackOf(command, end, isLast = true)?.rest == "") return listOf(command, end)
+        }
+        return listOf(sentence)
+    }
 
     /**
      * "delete all my alarms no don't": speech without punctuation. Only a delete, a cancel or a call, and only when the last
@@ -108,11 +215,13 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             val end = words.takeLast(count).joinToString(" ")
             // One word is too little: "call Mum don't" may be cut off. "nevermind" is the one that says it.
             if (count == 1 && !end.startsWith("never", ignoreCase = true)) continue
-            if (!isOnlyTakeBack(end)) continue
+            val negated = RememberTurn.negatedCommand(end)
             val command = words.dropLast(count).joinToString(" ").trimEnd(',', ';')
-            if (NAMES_SOMETHING_RE.containsMatchIn(command)) return false
-            val intent = (routeTurn(command) as? RouteResult.RegexMatch)?.intent?.intentName
-            if (intent in DELETES_AND_CALLS) return true
+            val named = negated != null && takesBackNamed(command, negated)
+            if (!isOnlyTakeBack(end) && !named) continue
+            if (NAMES_SOMETHING_RE.containsMatchIn(command) || TO_RE.containsMatchIn(command)) return false
+            if ((routeTurn(command) as? RouteResult.RegexMatch)?.intent?.intentName !in DELETES_AND_CALLS) continue
+            if (named || takeBackOf(command, end, isLast = true) != null) return true
         }
         return false
     }
@@ -122,6 +231,10 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         is RouteResult.FallThrough -> route.frame == null && RouterClauses.hasHead(sentence) && verbOf(sentence) !in NOT_COMMANDS
         else -> true
     }
+
+    private fun stopsSomething(command: String): Boolean = verbOf(command) in STOPS || particleOf(command) == "off"
+
+    private fun canRun(route: RouteResult): Boolean = route is RouteResult.RegexMatch || route is RouteResult.NeedsSlot
 
     private fun ownsWhatFollows(route: RouteResult): Boolean = actsOf(route).lastOrNull()?.first in OWNS_WHAT_FOLLOWS
 
@@ -136,10 +249,20 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
     private fun plain(command: String): String = RouterLeads.strip(command).text.trim().replaceFirst(POLITE_RE, "")
 
-    private fun verbOf(command: String): String = plain(command).substringBefore(' ').trimEnd('.', '!', '?', ',').lowercase()
+    private fun wordsOf(command: String): List<String> = plain(command).lowercase().split(NOT_WORD_RE).filter { it.isNotEmpty() }
+
+    private fun verbOf(command: String): String = wordsOf(command).firstOrNull().orEmpty()
+
+    /** "off" in "turn off the torch" and in "turn the torch off". */
+    private fun particleOf(command: String): String? {
+        val words = wordsOf(command)
+        return words.getOrNull(1)?.takeIf { it in PARTICLES } ?: words.lastOrNull { it in PARTICLES }
+    }
+
+    private fun said(command: String): String = plain(command).replaceFirstChar(Char::lowercase).trimEnd('.', '!', '?', ' ')
 
     /** The dropped part, in the form [QuickIntentRouter.wontLine] turns into "I won't delete all your alarms." */
-    private fun wont(command: String): String = "don't ${plain(command).replaceFirstChar(Char::lowercase)}"
+    private fun wont(command: String): String = if (verbOf(command) in NOT_VERBS) "don't that" else "don't ${said(command)}"
 
     private fun nothingDone(input: String) = RouteResult.Clauses(
         input = input.trim(),
@@ -151,9 +274,33 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
     private companion object {
         const val MAX_TAKE_BACK_WORDS = 6
         val WHITESPACE_RE = Regex("\\s+")
-        val POLITE_RE = Regex("^(?:(?:please|can\\s+you|could\\s+you|would\\s+you|will\\s+you)\\s+)+", RegexOption.IGNORE_CASE)
-        val SENDS = setOf("send_sms", "send_email")
-        val OWNS_WHAT_FOLLOWS = SENDS + setOf("create_note", "save_memory")
+        val NOT_WORD_RE = Regex("[^\\p{L}\\p{N}':]+")
+        val COMMA_RE = Regex(",|\\s[-\u2013\u2014]\\s")
+        val NAME_ONLY_RE = Regex("^(?:(?:hey|hi|ok|okay),? )?jandal[.!?,]*$", RegexOption.IGNORE_CASE)
+        val POLITE_RE = Regex(
+            "^(?:(?:please|can\\s+you|could\\s+you|would\\s+you|will\\s+you|i\\s+(?:want|need)\\s+you\\s+to|let['\u2019]?s|go\\s+ahead\\s+and)\\s+)+",
+            RegexOption.IGNORE_CASE,
+        )
+        val PARTICLES = setOf("on", "off", "up", "down")
+        val PRONOUN_RE = Regex("^(it|that|this|them|these|those|any|any of them|him|her)(?: (on|off|up|down))?$")
+        val MANY = setOf("them", "these", "those", "any", "any of them")
+
+        /** The command is about more than one thing: "all", "and", or a plural. */
+        val MANY_RE = Regex("\\b(?:all|and|every)\\b|[a-rt-z]s\\b")
+        val ALL_RE = Regex("\\b(?:all|every)\\b")
+        val SMALL_WORDS = setOf("my", "the", "a", "an", "all", "any", "every", "of", "please", "now")
+        val CALL_VERBS = setOf("call", "ring", "phone", "dial")
+        val DELETE_VERBS = setOf("delete", "cancel", "remove", "clear")
+        val VERB_GROUPS = listOf(CALL_VERBS, DELETE_VERBS)
+        val STOPS = setOf("stop", "pause", "end", "dismiss", "mute", "silence", "quit", "close", "disable", "snooze", "shut")
+
+        /** "Cancel that." after one of these is about the command. After any other verb it may be about the thing. */
+        val MAKES = CALL_VERBS + setOf(
+            "set", "start", "create", "make", "add", "put", "book", "schedule", "remind", "play", "open", "launch", "navigate",
+            "turn", "switch", "enable", "record", "take",
+        )
+        val LOOKUPS = setOf("check", "find", "show", "get", "read", "list")
+        val OWNS_WHAT_FOLLOWS = setOf("send_sms", "send_email", "create_note", "save_memory")
         val DELETES_AND_CALLS = setOf(
             "cancel_alarm", "cancel_timer", "cancel_timer_named", "remove_from_list", "remove_important_date", "make_call",
         )
@@ -165,8 +312,13 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
         /** The words after these may be a name or a text: "the alarm called never mind", "the reminder to say no don't". */
         val NAMES_SOMETHING_RE = Regex(
-            "\\b(?:to|say|says|saying|tell|ask|called|named|labelled|labeled|titled)\\b|\\b(?:the|a|an|my|and|or|for|about)$",
+            "\\b(?:say|says|saying|tell|ask|called|named|labelled|labeled|titled)\\b|\\b(?:the|a|an|my|and|or|for|about|to)$",
             RegexOption.IGNORE_CASE,
         )
+        val TELLS_RE = Regex("\\bto\\s+(?:say|tell|ask|text|message|email)\\b", RegexOption.IGNORE_CASE)
+
+        /** "Next track": "I won't do that." */
+        val NOT_VERBS = setOf("next", "previous")
+        val TO_RE = Regex("\\bto\\b", RegexOption.IGNORE_CASE)
     }
 }

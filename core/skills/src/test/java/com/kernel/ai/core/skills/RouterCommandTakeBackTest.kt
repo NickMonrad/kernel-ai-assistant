@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** #3007: a command that the next sentence takes back does not run. */
@@ -42,8 +43,10 @@ class RouterCommandTakeBackTest {
         )
         val takeBacks = listOf(
             "No, don't.", "No don't.", "No, don\u2019t.", "Actually, don't.", "Don't.", "Don't bother.", "Please don't do that.", "Don't do it.",
-            "Never mind.", "Nevermind.", "Cancel that.", "Cancel it.", "Scrap that.", "Forget it.", "Wait, no.", "Actually no.",
+            "Never mind.", "Nevermind.", "Scrap that.", "Forget it.", "Wait, no.", "Actually no.",
             "No, wait, don't.", "No, stop.", "On second thoughts, no.", "No, don't. Never mind.", "Never mind. Thanks.", "Wait. Don't.",
+            "Hmm, no, don't.", "Nope, don't.", "Oops, no, don't.", "Er, don't.", "Yeah, nah, don't.", "Stop! Don't!", "Stop, don't.",
+            "Don't you dare.", "No, don't you dare.",
         )
         val wrong = commands.flatMap { command -> takeBacks.map { "$command $it" } }.filter { outcome(it) != nothing }
         assertEquals(emptyList<String>(), wrong.map { "$it => ${outcome(it)}" })
@@ -76,7 +79,6 @@ class RouterCommandTakeBackTest {
         "Check on my dad, he has fallen. Turn on the torch. No, don't." to "read-only model",
         "Show me what to do, she is choking. Set a timer for 5 minutes. No, don't." to "read-only model",
         "Cancel my alarm. No, don't, I still need it." to "I won't cancel your alarm. / I still need it.",
-        "Delete all my alarms. No, don't. Call Mum." to "I won't delete all your alarms. / Call Mum.",
     )
 
     /** The words after the take-back may end up in the name or title of the command ("Mum. No, don't, I still need them"). */
@@ -114,9 +116,6 @@ class RouterCommandTakeBackTest {
         "Play Don't Stop." to "play_media",
         "Never mind." to "model",
         "No." to "model",
-        // Too little to be sure (open choice in the PR).
-        "Delete all my alarms. No." to "cancel_alarm",
-        "Delete all my alarms. Stop." to "cancel_alarm",
     )
 
     @Test
@@ -128,7 +127,7 @@ class RouterCommandTakeBackTest {
     @Test
     fun `speech without punctuation - a delete, a cancel or a call that ends in a take-back`() {
         val commands = listOf("delete all my alarms", "cancel the pasta timer", "remove eggs from my shopping list", "call mum", "ring dad")
-        val ends = listOf("no don't", "actually don't", "no wait don't", "never mind", "nevermind", "cancel that", "scrap that", "wait no", "actually no")
+        val ends = listOf("no don't", "actually don't", "no wait don't", "never mind", "nevermind", "scrap that", "wait no", "actually no", "hmm no don't")
         val wrong = commands.flatMap { command -> ends.map { "$command $it" } }.filter { outcome(it) != nothing }
         assertEquals(emptyList<String>(), wrong)
         // A name or a text may hold the words, other commands are not covered, and one word is too little.
@@ -138,4 +137,114 @@ class RouterCommandTakeBackTest {
             "delete the alarm labelled wait no", "call mum don't call dad", "set a timer for 5 minutes no don't", "call mum don't", "call mum now",
         ).forEach { assertEquals(false, outcome(it) == nothing, it) }
     }
+
+    /** #3022 review H1: the same verb in the other direction is another command, or only care. */
+    @Test
+    fun `the opposite direction does not take a command back`() {
+        assertOutcomes(
+            "Turn on the torch. Don't turn it off." to "toggle_flashlight_on / I won't turn it off.",
+            "Turn on the lounge light. Don't turn it off." to "smart_home_on / I won't turn it off.",
+            "Turn on the lights. Don't turn them off." to "smart_home_on / I won't turn them off.",
+            "Turn on the lounge light. Don't turn it up." to "smart_home_on / I won't turn it up.",
+            "Turn the volume up. Don't turn it down." to "set_volume / I won't turn it down.",
+            "Turn off the alarm. Don't turn it on." to "cancel_alarm / I won't turn it on.",
+            "Turn on bluetooth. Please don't turn it off." to "toggle_bluetooth / I won't turn it off.",
+            "Turn on airplane mode. Do not turn it off." to "toggle_airplane_mode / I won't turn it off.",
+            // The same direction, or none, does.
+            "Turn on the torch. Don't turn it on." to nothing,
+            "Turn the volume up. Don't turn it up." to nothing,
+            "Turn on the torch. Don't turn it." to nothing,
+        )
+    }
+
+    /** #3022 review H2. */
+    @Test
+    fun `the same command about something else does not take it back`() = assertOutcomes(
+        "Cancel my Monday alarm. Don't cancel my Tuesday alarm." to "cancel_alarm / I won't cancel your Tuesday alarm.",
+        "Cancel my alarm for tomorrow. Don't cancel my alarm for Friday." to outcome("Cancel my alarm for tomorrow. Don't cancel the timer.")
+            .replace("cancel the timer", "cancel your alarm for Friday"),
+        "Cancel my 7am alarm. Don't cancel my 8am alarm." to "cancel_alarm / I won't cancel your 8am alarm.",
+        "Cancel my 7am alarm. Don't cancel them." to "cancel_alarm / I won't cancel them.",
+        "Cancel my alarm. Don't cancel all my alarms." to "cancel_alarm / I won't cancel all your alarms.",
+        "Cancel the timer. Don't cancel the timer called eggs." to "cancel_timer / I won't cancel the timer called eggs.",
+        "Call Mum. Don't call Dad." to "make_call / I won't call Dad.",
+        "Delete all my alarms. Don't leave any." to "cancel_alarm / I won't leave any.",
+        "Delete all my alarms. Don't delete my alarms." to nothing,
+        "Delete all my alarms. Don't delete any." to nothing,
+        "Call Alex. Don't call them." to nothing,
+    )
+
+    /** #3022 review M1: "it" is the thing, unless the command makes, starts, calls or opens something. */
+    @Test
+    fun `cancel it after a question, a lookup or a stop command is about the thing`() {
+        listOf(
+            "Check my timer. Cancel it.", "Show my alarms. Cancel it.", "How long is left on my timer? Cancel it.", "Stop the timer. Cancel it.",
+            "Is there a timer running? Cancel it.", "Find my 7am alarm. Cancel it.", "There's an alarm at 7. Cancel it.",
+            "Pause the timer. Cancel it.", "Cancel the alarm. Cancel that.", "Delete the 7am alarm. Cancel it.", "Turn off the timer. Cancel it.",
+            "Forget my address. Forget it.", "Call 111. Oh no.", "Call 111. Oh no, stop.", "Stop the timer. No, stop.", "Turn off the alarm. No, stop!",
+        ).forEach { assertTrue(outcome(it) != nothing, it) }
+        assertOutcomes(
+            "Set a timer for 5 minutes. Cancel it." to nothing,
+            "Call Mum. Cancel that." to nothing,
+            "Turn on the torch. Cancel that." to nothing,
+        )
+    }
+
+    /** #3022 review M3 and the coordinator's decision on a bare "No." and "Stop.". */
+    @Test
+    fun `more ways to take a command back`() = assertOutcomes(
+        "Cancel my alarm. No, don't delete it." to nothing,
+        "Delete all my alarms. No, don't cancel them." to nothing,
+        "Call Mum. Don't ring her." to nothing,
+        "Phone Dad. No, don't ring him." to nothing,
+        "Delete all my alarms. Turn on the torch. No, don't delete them." to "toggle_flashlight_on / I won't delete all your alarms.",
+        "Delete all my alarms. Turn on the torch. Don't delete my alarms." to "toggle_flashlight_on / I won't delete all your alarms.",
+        "Delete all my alarms and turn on the torch. Don't delete my alarms." to "toggle_flashlight_on / I won't delete all your alarms.",
+        "Delete all my alarms and call Mum. No, don't call her." to "cancel_alarm / I won't call Mum.",
+        "Turn on the torch, no don't." to nothing,
+        "Set a timer for 5 minutes, no, don't." to nothing,
+        "Set a timer for 5 minutes, never mind." to nothing,
+        "Call Mum, no, don't call her." to nothing,
+        "Play some jazz, actually don't." to nothing,
+        "Hey Jandal. Delete all my alarms. No, don't." to nothing,
+        "Delete all my alarms. No." to nothing,
+        "Remove eggs from my shopping list. Nope." to nothing,
+        "Cancel my alarm. Stop." to nothing,
+        "Call Mum. No." to nothing,
+        "Call Mum. Stop!" to nothing,
+        "delete all my alarms no don't delete them" to nothing,
+        // Not after these.
+        "Turn on the torch. No." to "toggle_flashlight_on",
+        "Turn on the torch. Stop." to "toggle_flashlight_on",
+        "Delete all my alarms. Wait." to "cancel_alarm",
+        "Delete all my alarms. Actually." to "cancel_alarm",
+        "Play Nirvana, Nevermind." to "play_media",
+        "Remind me at 5pm to tell Sam no. Don't." to "add_reminder",
+        "Next track. Don't." to nothing,
+        "set a timer for 5 minutes no don't" to "set_timer",
+    )
+
+    /** #3022 review M4: the model could claim it did it, so the reply names it. */
+    @Test
+    fun `a new command after a take-back is named, not run and not given to the model`() = assertOutcomes(
+        "Call Mum. No, don't. Call Dad." to "I won't call Mum. I haven't done the rest yet: call Dad. Ask me again.",
+        "Call Mum. Never mind. Call Dad." to "I won't call Mum. I haven't done the rest yet: call Dad. Ask me again.",
+        "Set a timer for 5 minutes. No, don't. Set a timer for 10 minutes." to
+            "I won't set a timer for 5 minutes. I haven't done the rest yet: set a timer for 10 minutes. Ask me again.",
+        "Call Mum. No, don't. Call Dad. I've fallen." to
+            "I won't call Mum. I haven't done the rest yet: call Dad. Ask me again. / I've fallen.",
+        "Delete all my alarms. No, don't. Call Dad, I've fallen." to "I won't delete all your alarms. / Call Dad, I've fallen.",
+        "Delete all my alarms. No, don't. My baby is choking." to "I won't delete all your alarms. / My baby is choking.",
+        "Delete all my alarms. No, don't. Turn on the torch." to "toggle_flashlight_on / I won't delete all your alarms.",
+    )
+
+    /** #3022 review M5. */
+    @Test
+    fun `a text is taken back by its own name only`() = assertOutcomes(
+        "Text Sarah I'm late. Don't send that message." to nothing,
+        "Text Sarah we changed our minds. Please don't send that email." to "send_sms",
+        "Text Sarah I've read the letter. Ok, don't send it." to "send_sms",
+        "Email Tama saying I'm late. Actually, don't send the email." to nothing,
+        "Email Tama saying I'm late. Don't send that text." to "ask send_email",
+    )
 }
