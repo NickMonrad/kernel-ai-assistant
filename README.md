@@ -49,7 +49,7 @@ Jandal currently includes:
 - push-to-talk voice input, optional spoken chat replies, per-message speaker playback, configurable TTS voices, and wake-word/default-assistant infrastructure;
 - local model management and model availability states for required, optional, preparing, and unavailable model paths.
 
-Future roadmap work includes Dreaming Engine background consolidation, Wasm skill extensibility, broader device optimisation, and richer multimodal/vision workflows. These are intentionally separated from the launch plan unless explicitly promoted.
+What comes next is planned as themed builds in [`docs/ROADMAP.md`](docs/ROADMAP.md). That work is separate from the launch plan.
 
 ## Screenshots
 
@@ -78,7 +78,7 @@ Current S23U screenshots from a debug build, using synthetic data; these are not
 | STT | Automatic (offline asr4all streaming once downloaded; Android speech recognition when online recognition is allowed), Android native, plus Sherpa-ONNX SenseVoice / Whisper tiny.en / Paraformer |
 | TTS | Sherpa-ONNX Piper/VITS voice packs, Android TTS fallback, Kokoro research path |
 | Wake word | Sherpa-ONNX verification and ONNX Runtime wake-word pipeline |
-| Extensibility research | Chicory WebAssembly runtime |
+| Extensibility | MCP, bundled JS skills and prompt-only skills planned; Wasm deferred (ADR-0018) |
 
 ## Models and downloads
 
@@ -112,7 +112,7 @@ Jandal is designed as a local-first assistant:
 - [`models/README.md`](models/README.md) - model file setup, sizes, and ADB paths.
 - [`docs/LEGAL_AND_ATTRIBUTION.md`](docs/LEGAL_AND_ATTRIBUTION.md) - launch attribution and licence checklist.
 - [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) - broader product and architecture specification.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) - broader roadmap notes.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) - what we plan to build next, and in what order.
 - [`docs/testing/`](docs/testing/) - automated test harness, evidence schema, and QA documentation.
 
 ## Licence and attribution

@@ -1877,7 +1877,11 @@ class ActionsViewModel @Inject constructor(
                 stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
                 _uiState.value = UiState.Executing
 
-                val routeResult = quickIntentRouter.route(normalizedQuery)
+                // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
+                // lost while no screen collects it (locked phone, screen off).
+                val routeResult = quickIntentRouter.route(normalizedQuery).let { routed ->
+                    (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
+                }
                 // A chat hand-off passes the hold to the chat turn, which releases it only after taking its own hold on
                 // acceptance (#2000, #2264). A spoken local answer passes it to its speech (#2000). Every other route
                 // releases it when it finishes (see finally).
@@ -3360,6 +3364,8 @@ class ActionsViewModel @Inject constructor(
     private fun normalizeVoiceSlotReply(text: String, slotName: String): String {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return trimmed
+        // "Nine eleven" is 911 here, not 20.
+        if (slotName == "contact" && quickIntentRouter.isEmergencyCall("call $trimmed")) return trimmed
         val normalized = if (looksLikeNumericSlot(slotName) || VoiceCommandNormalizer.looksLikeStandaloneNumberPhrase(trimmed)) {
             VoiceCommandNormalizer.normalizeSpokenNumbers(trimmed)
         } else {
