@@ -49,7 +49,7 @@ Jandal currently includes:
 - push-to-talk voice input, optional spoken chat replies, per-message speaker playback, configurable TTS voices, and wake-word/default-assistant infrastructure;
 - local model management and model availability states for required, optional, preparing, and unavailable model paths.
 
-Future roadmap work includes Dreaming Engine background consolidation, Wasm skill extensibility, broader device optimisation, and richer multimodal/vision workflows. These are intentionally separated from the launch plan unless explicitly promoted.
+What comes next is planned as themed builds in [`docs/ROADMAP.md`](docs/ROADMAP.md). That work is separate from the launch plan.
 
 ## Screenshots
 
@@ -78,11 +78,11 @@ Current S23U screenshots from a debug build, using synthetic data; these are not
 | STT | Automatic (offline asr4all streaming once downloaded; Android speech recognition when online recognition is allowed), Android native, plus Sherpa-ONNX SenseVoice / Whisper tiny.en / Paraformer |
 | TTS | Sherpa-ONNX Piper/VITS voice packs, Android TTS fallback, Kokoro research path |
 | Wake word | Sherpa-ONNX verification and ONNX Runtime wake-word pipeline |
-| Extensibility research | Chicory WebAssembly runtime |
+| Extensibility | MCP, bundled JS skills and prompt-only skills planned; Wasm deferred (ADR-0018) |
 
 ## Models and downloads
 
-Model files are **not committed to this repository**. Models download without a Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public rolling GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
+Model files are **not committed to this repository**. Models download without a Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
 
 See [`models/README.md`](models/README.md) for the current model file reference, approximate sizes, ADB setup notes, and device-specific guidance.
 
@@ -90,9 +90,9 @@ Key launch-relevant examples:
 
 | Model / asset | Approx. size | Notes |
 |---------------|--------------|-------|
-| Gemma-4 E-2B LiteRT-LM | ~2.4 GB | Required launch-compatible chat model tier |
-| Gemma-4 E-4B LiteRT-LM | ~3.4 GB | Optional flagship-tier chat model |
-| Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public rolling release |
+| Gemma-4 E-2B LiteRT-LM | ~2.5 GB | Required launch-compatible chat model tier |
+| Gemma-4 E-4B LiteRT-LM | ~3.5 GB | Optional flagship-tier chat model |
+| Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public release |
 | Sherpa STT models | ~72-220 MB each | Downloaded per selected STT engine |
 | Sherpa Piper/VITS voice packs | ~64-116 MB each | Downloaded per selected voice; Semaine launch decision tracked in #1258 |
 
@@ -112,7 +112,7 @@ Jandal is designed as a local-first assistant:
 - [`models/README.md`](models/README.md) - model file setup, sizes, and ADB paths.
 - [`docs/LEGAL_AND_ATTRIBUTION.md`](docs/LEGAL_AND_ATTRIBUTION.md) - launch attribution and licence checklist.
 - [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) - broader product and architecture specification.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) - broader roadmap notes.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) - what we plan to build next, and in what order.
 - [`docs/testing/`](docs/testing/) - automated test harness, evidence schema, and QA documentation.
 
 ## Licence and attribution

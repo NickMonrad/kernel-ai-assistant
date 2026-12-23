@@ -92,6 +92,11 @@ class ListNotificationScheduler @Inject constructor(
 
     companion object {
         const val ACTION = "com.kernel.ai.LIST_ITEM_DUE"
+
+        /** Sent once after a boot: the receiver shows the list reminders that fell due while the phone was off (#2209). */
+        const val ACTION_MISSED_AT_BOOT = "com.kernel.ai.LIST_REMINDERS_MISSED_AT_BOOT"
+        /** The boot receiver's clock when it restored reminders: the cut-off between missed and still scheduled (#2209). */
+        const val EXTRA_BOOT_NOW_MS = "boot_now_ms"
         const val EXTRA_ITEM_ID = "item_id"
         const val EXTRA_ITEM_TEXT = "item_text"
         const val EXTRA_LIST_ID = "list_id"
