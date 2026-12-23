@@ -138,6 +138,18 @@ class PlaceSlotReplyTest {
     }
 
     @Test
+    fun `a command with a preposition before a place-word ending runs as the command`() {
+        assertTrue(runsOther("turn on the heater at home", "navigate_to"), "heater at home must run")
+    }
+
+    @Test
+    fun `a place with a preposition inside it stays a place when the router does not read a command`() {
+        assertFalse(runsOther("Road to Nowhere Cafe", "navigate_to"), "Road to Nowhere Cafe must stay a place")
+        assertFalse(runsOther("the Waitomo turn off", "navigate_to"), "the Waitomo turn off must stay a place")
+        assertFalse(runsOther("Open Bay Islands", "navigate_to"), "Open Bay Islands must stay a place")
+    }
+
+    @Test
     fun `a same-intent destination reply is not another command, so it fills the question`() {
         assertFalse(runsOther("navigate to Taupo", "navigate_to"))
         assertFalse(runsOther("take me home", "navigate_to"))

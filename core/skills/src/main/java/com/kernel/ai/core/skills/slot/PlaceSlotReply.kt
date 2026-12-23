@@ -106,10 +106,11 @@ fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim()
 /**
  * True when a reply to a place question is a command that runs instead of filling the question (#2979 review).
  *
- * Order: (1) a reply that ends in a place word is a place; (2) a same-intent weather command runs with its own place and day;
- * (3) a `smart_home_*` match is a place unless the reply starts with turn, switch or shut; (4) any other regex match, a
- * slot-needing match or a joined request for another intent runs. Everything else fills the question.
- * A slot that is not a place never takes this rule.
+ * Order: (1) a reply that ends in a place word is a place, unless a preposition (at, in, to, for, from, on, near) comes
+ * before its last phrase and the router reads the reply as a command ("remind me at work" runs; "Road to Nowhere Cafe"
+ * stays a place); (2) a same-intent weather command runs with its own place and day; (3) a `smart_home_*` match is a place
+ * unless the reply starts with turn, switch or shut; (4) another intent's regex match, slot-needing match or joined request
+ * runs. Everything else fills the question. A slot that is not a place never takes this rule.
  */
 fun placeReplyRunsOtherCommand(
     reply: String,
@@ -118,17 +119,22 @@ fun placeReplyRunsOtherCommand(
     slotName: String,
 ): Boolean {
     if (!isPlaceSlot(slotName)) return false
-    if (endsInPlaceWord(withoutClosingPolite(reply))) return false
+    val text = withoutClosingPolite(reply)
     val intent = when (route) {
         is QuickIntentRouter.RouteResult.RegexMatch -> route.intent.intentName
         is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent.intentName
-        is QuickIntentRouter.RouteResult.Clauses -> return true
+        is QuickIntentRouter.RouteResult.Clauses -> return !endsInPlaceWord(text) || PREPOSITION_BEFORE.containsMatchIn(" $text ")
         else -> return false
     }
-    if (intent == pendingIntent) return pendingIntent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
-    if (intent.startsWith("smart_home_") && !SMART_HOME_VERB.containsMatchIn(reply.trim())) return false
+    val isCommand = intent != pendingIntent || intent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
+    if (endsInPlaceWord(text) && !(isCommand && PREPOSITION_BEFORE.containsMatchIn(" $text "))) return false
+    if (intent == pendingIntent) return intent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
+    if (intent.startsWith("smart_home_") && !SMART_HOME_VERB.containsMatchIn(text)) return false
     return true
 }
+
+/** A preposition with a word before and after it, as in "remind me at work" or "Road to Nowhere Cafe". */
+private val PREPOSITION_BEFORE = Regex("""\s(?:at|in|to|for|from|on|near)\s""", RegexOption.IGNORE_CASE)
 
 private val SMART_HOME_VERB = Regex("""^(?:turn|switch|shut)\b""", RegexOption.IGNORE_CASE)
 
