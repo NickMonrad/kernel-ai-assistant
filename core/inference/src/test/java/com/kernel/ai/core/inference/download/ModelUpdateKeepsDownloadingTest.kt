@@ -102,7 +102,7 @@ class ModelUpdateKeepsDownloadingTest {
     fun tearDown() = unmockkAll()
 
     @Test
-    fun `the first tap on Update keeps its job while the old file is in place`() = runBlocking {
+    fun `the first tap on Update keeps its job while the old file is in place`() = runBlocking<Unit> {
         putModelFile("old")
         val manager = openApp()
 
@@ -117,7 +117,7 @@ class ModelUpdateKeepsDownloadingTest {
     }
 
     @Test
-    fun `an update goes on after the app is closed and opened`() = runBlocking {
+    fun `an update goes on after the app is closed and opened`() = runBlocking<Unit> {
         putModelFile("old")
         openApp().startDownload(model, force = true)
         awaitJobQueued()
@@ -132,7 +132,7 @@ class ModelUpdateKeepsDownloadingTest {
     }
 
     @Test
-    fun `a leftover job is cancelled when the file was copied there by hand`() = runBlocking {
+    fun `a leftover job is cancelled when the file was copied there by hand`() = runBlocking<Unit> {
         openApp().startDownload(model)
         awaitJobQueued()
         settle()
@@ -146,7 +146,7 @@ class ModelUpdateKeepsDownloadingTest {
     }
 
     @Test
-    fun `an update job whose file was already swapped in is a leftover`() = runBlocking {
+    fun `an update job whose file was already swapped in is a leftover`() = runBlocking<Unit> {
         putModelFile("old")
         openApp().startDownload(model, force = true)
         awaitJobQueued()
@@ -160,7 +160,7 @@ class ModelUpdateKeepsDownloadingTest {
     }
 
     @Test
-    fun `a change of download network gives a waiting update the new rule`() = runBlocking {
+    fun `a change of download network gives a waiting update the new rule`() = runBlocking<Unit> {
         putModelFile("old")
         choice.value = DownloadNetworkChoice.WIFI_ONLY
         val manager = openApp()
@@ -183,7 +183,7 @@ class ModelUpdateKeepsDownloadingTest {
     }
 
     @Test
-    fun `cancelling an update leaves the old model ready`() = runBlocking {
+    fun `cancelling an update leaves the old model ready`() = runBlocking<Unit> {
         putModelFile("old")
         val manager = openApp()
         manager.startDownload(model, force = true)

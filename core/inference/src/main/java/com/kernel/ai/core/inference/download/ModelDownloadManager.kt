@@ -370,8 +370,8 @@ class ModelDownloadManager @Inject constructor(
             return
         }
         workManager.cancelUniqueWork(model.workerTag)
-        _downloadSources.update { it.toMutableMap().apply { remove(model) } }
-        updateState(model, DownloadState.NotDownloaded)
+        // Reads the disk: after a cancelled update the old model is still there and ready (#3100).
+        refreshState(model)
         Log.i(TAG, "Cancelled download for ${model.displayName}")
     }
 
