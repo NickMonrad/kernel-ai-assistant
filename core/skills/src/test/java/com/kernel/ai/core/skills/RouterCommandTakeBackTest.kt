@@ -536,4 +536,53 @@ class RouterCommandTakeBackTest {
         assertEquals(emptyList<String>(), turns.filter { "set_" in outcome(it) }.map { "$it => ${outcome(it)}" })
         assertEquals(emptyList<String>(), turns.dropLast(1).filter(::modelMayAct))
     }
+
+    @Test
+    fun `a clear take-back of the call for help wins when something follows it`() = assertOutcomes(
+        "Call Mum. No, don't. Call 111. No, don't. I'm fine." to "I won't call Mum. I won't call 111. / I'm fine.",
+        "Call Mum. No, don't. Call 111. No, don't. Call Dad." to
+            "I won't call Mum. I won't call 111. I haven't done the rest yet: call Dad. Ask me again.",
+        "Call Mum. No, don't. Call 111. No, don't. Turn on the torch." to
+            "I won't call Mum. I won't call 111. I haven't done the rest yet: turn on the torch. Ask me again.",
+        "Turn on the torch. No, don't. Call 111. Cancel that. What's the time?" to
+            "I won't turn on the torch. I won't call 111. / What's the time?",
+        "Remember the milk is off. Don't save that. Call 111. No, don't. I'm fine." to "I won't save that. / Call 111. No, don't. I'm fine.",
+        "Remember the milk is off. Call Mum. No, don't. Call 111. No, don't. I'm fine." to "read-only model",
+        "Turn on the wifi. Call Mum. No, don't. Call 111. No, don't. I'm fine." to
+            "I won't call Mum. I won't call 111. I haven't done the rest yet: turn on the wifi. Ask me again. / I'm fine.",
+        "Call Mum. No, don't. Call 111, I've fallen. No, don't. I'm fine." to "I won't call Mum. I won't make that call. / I'm fine.",
+        "Call Mum. No, don't. Emergency! No, don't. I'm fine." to "I won't call Mum. I won't make that call. / I'm fine.",
+        "Call Mum. No, don't. Call 111. No, don't." to nothing,
+        // Not clear enough, or asked for again: the call goes on.
+        "Call Mum. No, don't. Call 111. Scrap that. I'm fine." to "make_call / I won't call Mum.",
+        "Call Mum. No, don't. Call 111. No, don't. Call 111." to "make_call / I won't call Mum.",
+        "Call Mum. No, don't. Call 111. No, don't. Send help." to "make_call / I won't call Mum.",
+    )
+
+    @Test
+    fun `a new time replaces only a plain alarm or timer`() {
+        listOf(
+            "Set an alarm for 7am on weekdays.", "Set an alarm for 7am every day.", "Set a recurring alarm for 7am.",
+            "Set an alarm for 7am and 7:30am.", "Set an alarm for 7am tomorrow.",
+        ).forEach { command ->
+            listOf("Make it 8am.", "8am.").forEach { assertEquals(null, setBy("$command Actually no. $it"), "$command $it") }
+        }
+        listOf("Set a pasta timer for 5 minutes.", "Set a timer for 5 minutes for the pasta.", "Set a timer for 5 minutes and 10 minutes.")
+            .forEach { assertEquals(null, setBy("$it Actually no. Make it 10 minutes."), it) }
+        listOf("Set an alarm for 7am.", "Create an alarm for 7:15 am.", "Wake me up at 7am.", "Can you set an alarm for 7am, please?")
+            .forEach { assertEquals("set_alarm", setBy("$it Actually no. Make it 8am.")?.first, it) }
+        listOf("Set a timer for 5 minutes.", "Set a 5 minute timer.", "Hey Jandal, set a timer for 1 hour and 5 minutes.")
+            .forEach { assertEquals("set_timer" to "600", setBy("$it Actually no. Make it 10 minutes.")?.let { (name, slots) -> name to slots["duration_seconds"] }, it) }
+    }
+
+    @Test
+    fun `a timer of nothing is not set`() = listOf("Make it 0 minutes.", "0 seconds.", "Make it 00 minutes.").forEach {
+        assertEquals(null, setBy("Set a timer for 5 minutes. Actually no. $it"), it)
+    }
+
+    /** The alarm or timer the turn sets, with its slots. */
+    private fun setBy(input: String): Pair<String, Map<String, String>>? = when (val result = router.route(input)) {
+        is RouteResult.Clauses -> result.clauses.map { it.result }
+        else -> listOf(result)
+    }.filterIsInstance<RouteResult.RegexMatch>().singleOrNull()?.intent?.let { it.intentName to it.params }
 }

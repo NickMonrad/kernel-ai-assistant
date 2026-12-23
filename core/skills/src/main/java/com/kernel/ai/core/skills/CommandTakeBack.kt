@@ -100,13 +100,14 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         for ((i, sentence) in said.withIndex()) {
             val call = helpCall(sentence) ?: continue
             if (i > 0 && EmergencyCall.commandIn(said.take(i).joinToString(" ") + " Call 111.", lost = true) == null) continue
-            val from = said.drop(i)
-            val takenBack = (1..from.lastIndex).any { at ->
-                find(from, at)?.let { it.units[it.target] == sentence || !it.back.lastOnly } == true
-            }
-            if (!takenBack) return RouteResult.Clauses.Clause(sentence, call)
+            if (!isTakenBack(said.drop(i))) return RouteResult.Clauses.Clause(sentence, call)
         }
         return null
+    }
+
+    /** True when a take-back later in [said] is about its first sentence. */
+    private fun isTakenBack(said: List<String>): Boolean = (1..said.lastIndex).any { at ->
+        find(said, at)?.let { it.units[it.target] == said.first() || !it.back.lastOnly } == true
     }
 
     /** [routed] with the call for help that came after a taken-back memory or in "Don't keep it, call 111." */
@@ -129,15 +130,17 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
     /**
      * The new alarm or timer after one that was taken back: "Set an alarm for 7am. Actually no. Make it 8am." Only a plain one, and
-     * only when [said] is the whole command or a full time and nothing else.
+     * only when [said] is the whole command or a full time and nothing else. A time alone needs a [command] with nothing but its
+     * time: the slots don't show the days, the second time or the name in "Set an alarm for 7am on weekdays."
      */
-    private fun corrected(taken: List<Pair<String, Map<String, String>>>, said: String): RouteResult? {
+    private fun corrected(command: String, taken: List<Pair<String, Map<String, String>>>, said: String): RouteResult? {
         val (intent, slots) = taken.singleOrNull() ?: return null
         val plainSlots = PLAIN_SLOTS[intent] ?: return null
         if (!plainSlots.containsAll(slots.keys)) return null
         val value = NEW_VALUE_RE.matchEntire(said.replace(POLITE_END_RE, "").trim())?.groupValues?.get(1)
-        val command = if (value != null) "Set ${if (intent == "set_alarm") "an alarm" else "a timer"} for $value" else said.takeIf(::isAsked) ?: return null
-        val route = routeTurn(command) as? RouteResult.RegexMatch ?: return null
+        if (value != null && !PLAIN_SET_RE.matches(plain(command).replace(POLITE_END_RE, ""))) return null
+        val again = if (value != null) "Set ${if (intent == "set_alarm") "an alarm" else "a timer"} for $value" else said.takeIf(::isAsked) ?: return null
+        val route = routeTurn(again) as? RouteResult.RegexMatch ?: return null
         return route.takeIf { it.intent.intentName == intent && plainSlots.containsAll(it.intent.params.keys) }
     }
 
@@ -218,10 +221,11 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         val taken = actsOf(routeTurn(command))
 
         // The words after a text or an email may belong to it. A memory has its own sentence.
-        if (otherRoutes.none { ownsWhatFollows(it) && actsOf(it).last().first != "save_memory" }) {
-            helpIn(tail)?.let { return withHelp(input, others, command, lastOnly, tail, ran, it) }
-        }
-        if (otherRoutes.any(::ownsWhatFollows)) return if (modelCouldAct) readOnly(input) else routed
+        val helpCounts = otherRoutes.none { ownsWhatFollows(it) && actsOf(it).last().first != "save_memory" }
+        if (helpCounts) helpIn(tail)?.let { return withHelp(input, others, command, lastOnly, tail, ran, it) }
+        // "Call Mum. No, don't. Call 111. No, don't. I'm fine.": [routed] may still hold a call for help that was taken back.
+        val refused = if (helpCounts) tail.filterIndexed { i, text -> helpCall(text) != null && isTakenBack(tail.drop(i)) } else emptyList()
+        if (otherRoutes.any(::ownsWhatFollows)) return if (modelCouldAct || refused.isNotEmpty()) readOnly(input) else routed
 
         // "Check on my dad, he has fallen." only looks like a command: what the router can't act on goes to the model.
         if (tail.isEmpty() && otherRoutes.none { it is RouteResult.FallThrough || (it as? RouteResult.Clauses)?.handOff != null }) {
@@ -232,8 +236,8 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             return if (keeps) RouteResult.Clauses(input.trim(), kept, handOff = null, skipped = listOf(wont(command))) else nothingDone(input)
         }
         val rest = tail.joinToString(" ")
-        if (others.isEmpty()) {
-            tail.singleOrNull()?.let { corrected(taken, it) }?.let {
+        if (others.isEmpty() && refused.isEmpty()) {
+            tail.singleOrNull()?.let { corrected(command, taken, it) }?.let {
                 if (actsOf(it) == taken) return it
                 return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(rest, it)), handOff = null, skipped = listOf(wont(command)))
             }
@@ -247,13 +251,14 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
                 return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(rest, next)), handOff = null, skipped = listOf(wont(command)))
             }
         }
-        val said = others + tail
+        val said = others + if (refused.isEmpty()) tail else tail.filterNot { it in refused || isOnlyTakeBack(it) }
+        if (said.isEmpty()) return nothingDone(input)
         val commands = said.filter { isNewCommand(it) || (modelCouldAct && it in tail && isAsked(it)) }
         val words = said - commands.toSet()
         // The route did not run the command: it stands. Only the kind of command counts, because the route may put the words
         // after it in its slots ("Call Mum. No, don't. I've fallen." called "Mum. No, don't. I've fallen"). A read-only model
         // turn is not given a new command: it could claim that it ran.
-        if (!modelCouldAct && ran.none { act -> taken.any { it.first == act.first } } &&
+        if (refused.isEmpty() && !modelCouldAct && ran.none { act -> taken.any { it.first == act.first } } &&
             !((routed as? RouteResult.FallThrough)?.frame != null && commands.isNotEmpty())
         ) {
             return routed
@@ -267,7 +272,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             input = input.trim(),
             clauses = kept,
             handOff = answer.takeIf { it.isNotBlank() }?.let { RouteResult.FallThrough(it, frame = FallThroughFrame.UnsafeClauses, handOff = it) },
-            skipped = alsoTaken.map(::wont) + wont(command) +
+            skipped = ((alsoTaken + command).map(::wont) + refused.map(::wontCall)).distinct() +
                 listOfNotNull(notDone.takeIf { it.isNotEmpty() }?.let { QuickIntentRouter.notDoneLine(it.map(::said)) }),
         )
     }
@@ -424,6 +429,9 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
     private fun wont(command: String): String =
         if (verbOf(command) in NOT_VERBS || QUESTION_RE.containsMatchIn(plain(command))) "don't that" else "don't ${said(command)}"
 
+    /** "I won't call 111." For "Emergency!" and "Call 111, I've fallen." there is no such short form. */
+    private fun wontCall(help: String): String = if (verbOf(help) in CALL_VERBS && ',' !in help) wont(help) else "don't make that call"
+
     private fun nothingDone(input: String) = RouteResult.Clauses(
         input = input.trim(),
         clauses = emptyList(),
@@ -435,10 +443,20 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         /** The slots of an alarm or a timer with no name and no day. */
         val PLAIN_SLOTS = mapOf("set_alarm" to setOf("hours", "minutes", "time"), "set_timer" to setOf("duration_seconds"))
 
+        const val CLOCK_TIME = "(?:1[0-2]|0?[1-9])(?:[:.][0-5]\\d)?\\s*[ap]\\.?\\s?m"
+        const val DURATION = "[1-9]\\d{0,2}\\s+(?:seconds?|minutes?(?:\\s+(?:and\\s+)?\\d{1,2}\\s+seconds?)?|hours?(?:\\s+(?:and\\s+)?\\d{1,2}\\s+(?:seconds?|minutes?))?)"
+
+        /** "Set an alarm for 7am", "Set a 5 minute timer", "Wake me up at 7am": one time and nothing else. */
+        val PLAIN_SET_RE = Regex(
+            "(?:(?:set|create)\\s+(?:(?:an?|the|my)\\s+)?(?:alarm\\s+(?:for|at|to)\\s+$CLOCK_TIME" +
+                "|timer\\s+(?:for|to)\\s+$DURATION|$DURATION\\s+timer)|wake\\s+me\\s+(?:up\\s+)?(?:at|for)\\s+$CLOCK_TIME)[.!?]*",
+            RegexOption.IGNORE_CASE,
+        )
+
         /** "Make it 8am.", "Set it for 8:30 pm.", "10 minutes." Not "Make it 10.", which may be either. */
         val NEW_VALUE_RE = Regex(
             "^(?:(?:(?:make|set|change)\\s+(?:it|that)\\s+)?(?:to\\s+|for\\s+)?)" +
-                "((?:1[0-2]|0?[1-9])(?:[:.][0-5]\\d)?\\s*[ap]\\.?\\s?m|\\d{1,3}\\s+(?:seconds?|minutes?|hours?)(?:\\s+(?:and\\s+)?\\d{1,2}\\s+(?:seconds?|minutes?))?)[.!]*$",
+                "($CLOCK_TIME|$DURATION)[.!]*$",
             RegexOption.IGNORE_CASE,
         )
         const val MAX_TAKE_BACK_WORDS = 6
