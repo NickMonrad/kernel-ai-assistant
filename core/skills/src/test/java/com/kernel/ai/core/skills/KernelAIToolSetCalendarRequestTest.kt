@@ -84,6 +84,22 @@ class KernelAIToolSetCalendarRequestTest {
     }
 
     @Test
+    @DisplayName("a router hand-off flag lives for its own turn only: the next turn in any chat is gated again")
+    fun handOffFlagIsTurnLocal() = runTest {
+        // The hand-off turn: confirmed, so the create runs even though the words alone would not ask.
+        toolSet.resetTurnState(userMessage = "I start a late shift on Mondays at the warehouse.", calendarRequestConfirmed = true)
+        toolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""")
+        coVerify(exactly = 1) { runIntentSkill.execute(any()) }
+
+        // That turn ends early (no generation reset of the flag): the next turn, from any chat, is gated.
+        toolSet.resetTurnState(userMessage = "I start a late shift on Mondays at the warehouse.")
+        val result = toolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""")
+
+        coVerify(exactly = 1) { runIntentSkill.execute(any()) }
+        assertEquals(CalendarEventRequest.REFUSAL, result["error"])
+    }
+
+    @Test
     @DisplayName("a turn with no user message refuses the create (fails closed)")
     fun noUserMessageRefuses() = runTest {
         toolSet.resetTurnState()

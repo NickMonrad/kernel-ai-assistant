@@ -23,11 +23,12 @@ object CalendarEventRequest {
     /**
      * Whether the user asked for a calendar event this turn.
      *  - a create command (add, put, chuck, pop, stick, book, schedule, block off or out, set up, make, create, slot, note,
-     *    "need a calendar event") in a clause, with a calendar word or a day or time in the turn, and the clause not negated,
-     *    not reported speech and not an information question;
-     *  - or a non-negated reply when the turn before was such a request;
-     *  - or a non-negated reply when Jandal's last reply asked or offered something about a calendar, event, appointment,
-     *    schedule, or a date and time.
+     *    reserve, whack, "need a calendar event", "keep ... free", "get ... into") in a clause, with a calendar word (calendar,
+     *    diary, appointment, event, meeting) or a day or time in the turn, and the clause not negated, not reported speech,
+     *    and not an information question;
+     *  - or a reply that is not negated and does not decline ("maybe later") when the turn before was such a request;
+     *  - or a reply that is not negated and does not decline when Jandal's last reply asked or offered something about a
+     *    calendar, an event or an appointment, or asked a real date or time question ("when is it", "what day").
      * A null user text (no turn in progress) never asks.
      */
     internal fun userAsksForCalendarEvent(
@@ -38,17 +39,29 @@ object CalendarEventRequest {
         val text = normalize(userText ?: return false)
         if (text.isBlank()) return false
         if (createRequestTurn(text)) return true
-        if (NEGATION.containsMatchIn(text)) return false
+        if (NEGATION.containsMatchIn(text) || DECLINE.containsMatchIn(text)) return false
         if (previousUserText != null && createRequestTurn(normalize(previousUserText))) return true
         return calendarOfferReply(previousAssistantReply)
     }
 
-    /** True when a model reply says a calendar change was made. Such a reply is replaced after a refusal (#3053). */
-    fun claimsCalendarChange(reply: String): Boolean {
-        val text = normalize(reply)
-        if (OFFER.containsMatchIn(text)) return false
-        return CHANGE_CLAIM.containsMatchIn(text)
-    }
+    /**
+     * True when a model reply says, in any one of its sentences, that a calendar change was made. Each sentence is checked
+     * on its own: a question or an offer in a later sentence does not clear a claim before it ("I've scheduled your late
+     * shift for Monday. Want a reminder?" is a claim). "Nothing on your calendar" and "I've set up your alarm" are not.
+     */
+    fun claimsCalendarChange(reply: String): Boolean =
+        SENTENCE.findAll(normalize(reply)).map { it.value.trim() }.any { sentence ->
+            !sentence.endsWith("?") && !OFFER.containsMatchIn(sentence) && !NEGATION.containsMatchIn(sentence) &&
+                sentenceClaimsChange(sentence)
+        }
+
+    /** True when the reply's sentence names a change to a calendar: "I've added X to your calendar", "I've booked X". */
+    private fun sentenceClaimsChange(sentence: String): Boolean =
+        IN_YOUR_CALENDAR.containsMatchIn(sentence) ||
+            (CLAIMED_CHANGE.containsMatchIn(sentence) && (CALENDAR_WORD.containsMatchIn(sentence) || CALENDAR_VERB.containsMatchIn(sentence)))
+
+    /** True when the text speaks of a calendar, an event or an appointment (#3053: gates the calendar fallback). */
+    fun mentionsCalendar(text: String?): Boolean = text != null && CALENDAR_WORD.containsMatchIn(normalize(text))
 
     private fun createRequestTurn(text: String): Boolean {
         if (!CALENDAR_WORD.containsMatchIn(text) && !TIME_CUE.containsMatchIn(text)) return false
@@ -66,8 +79,9 @@ object CalendarEventRequest {
     }
 
     private val COMMAND = Regex(
-        """\b(?:add|put|chuck|pop|stick|book|schedule|block off|block out|set up|make|create|slot|note|pencil in)\b|""" +
-            """\bneed a calendar event\b|\blike to schedule\b""",
+        """\b(?:add|put|chuck|pop|stick|book|schedule|block off|block out|set up|make|create|slot|note|pencil in|reserve|whack)\b|""" +
+            """\bneed a calendar event\b|\blike to schedule\b|""" +
+            """\bkeep [^.!?,;:]{0,30}?\bfree\b|\bget [^.!?,;:]{0,30}?\binto\b""",
     )
     private val CALENDAR_WORD = Regex("""\b(?:calendar|diary|appointments?|events?|meetings?)\b""")
     private val TIME_CUE = Regex(
@@ -86,23 +100,35 @@ object CalendarEventRequest {
             """can you (?:see|tell|show|check|read)|could you (?:see|tell|show|check|read)|can i see|could i see)\b""",
     )
     private val NEGATION = Regex(
-        """\b(?:don't|dont|do not|never|shouldn't|should not|won't|wont|can't|cant|not|no|nope|nah|no need)\b""",
+        """\b(?:don't|dont|do not|never|shouldn't|should not|won't|wont|can't|cant|haven't|havent|hasn't|didn't|didnt|""" +
+            """isn't|isnt|wasn't|wasnt|aren't|not|no|nope|nah|no need)\b""",
+    )
+    // A reply that turns the offer down or puts it off: "maybe later", "not now", "another time".
+    private val DECLINE = Regex(
+        """\b(?:maybe later|maybe not|not now|another time|later|not sure|perhaps not|rather not|leave it|skip it)\b""",
     )
     // Jandal asked or offered something: a question, or an offer phrase.
     private val OFFER = Regex(
         """\?|\b(?:want me to|shall i|should i|would you like|do you want|i can (?:add|put|pop|book|schedule|save))\b""",
     )
-    // What Jandal's question or offer is about: a calendar, or the date and time that an event needs.
+    // What Jandal's question or offer is about: a calendar, an event or an appointment, or a real date or time question.
     private val ASSISTANT_TOPIC = Regex(
         """\b(?:calendar|diary|appointments?|events?|meetings?|schedule|scheduled|booking|bookings|reminder)\b|""" +
-            """\b(?:when|what time|what day|which day|what date)\b""",
+            """\bwhen is (?:it|that|this|the)\b|\bwhen's (?:it|that|this)\b|\bwhat day\b|\bwhich day\b|""" +
+            """\bwhat date\b|\bwhat time (?:is|does|will)\b""",
     )
-    // A reply that says a calendar change was made: "added to your calendar", "I've booked it", "it's in your diary".
-    private val CHANGE_CLAIM = Regex(
-        """\b(?:i(?:'ve| have)? (?:added|booked|scheduled|saved|created|put it|popped it|set up)|""" +
-            """(?:added|booked|scheduled|saved) (?:it|that|this|to your|to my|in your|in my)|""" +
-            """(?:in|to|on) (?:your|my) (?:calendar|diary)|it's (?:in|on) your (?:calendar|diary))\b""",
+    // A sentence that says a change was made: "I've added", "I booked", "it has been scheduled".
+    private val CLAIMED_CHANGE = Regex(
+        """\b(?:i(?:'ve| have)? (?:added|booked|scheduled|saved|created|put|popped|pencilled|blocked|slotted|stuck|reserved)|""" +
+            """(?:added|booked|scheduled|pencilled|blocked|saved|created|reserved) (?:it|that|this|your|the|a|an|for you)|""" +
+            """(?:has|have) been (?:added|booked|scheduled|pencilled|blocked|saved|created))\b""",
     )
+    // Scheduling words that name the change without a calendar word: "I've scheduled your late shift".
+    private val CALENDAR_VERB = Regex("""\b(?:scheduled|booked|pencilled|blocked)\b""")
+    // "It's in your calendar", "it is on your diary".
+    private val IN_YOUR_CALENDAR = Regex("""\bit'?s (?:in|on) your (?:calendar|diary)\b|\bit is (?:in|on) your (?:calendar|diary)\b""")
+    // Sentences: text up to a sentence end, which is kept so a question is seen as one.
+    private val SENTENCE = Regex("""[^.!?\n]+[.!?]?""")
 
     private fun normalize(text: String): String =
         text.lowercase().replace('\u2019', '\'').replace('\u2018', '\'').replace(Regex("\\s+"), " ").trim()

@@ -79,6 +79,10 @@ class CalendarEventRequestTest {
         req("jandal add the birthday party to my calendar on saturday at 2"),
         req("would you add dinner with the neighbours to my calendar friday night"),
         req("make an event for the working bee on sunday morning"),
+        req("keep saturday afternoon free for the bake sale"),
+        req("get the vet into my diary for tuesday"),
+        req("whack footy training in the calendar thursday at 5"),
+        req("reserve the hall in my calendar for friday at 6"),
         // Statements, questions and negations, one turn.
         no("I start a late shift on Mondays at the warehouse."),
         no("The Tuesday recycling bin goes out."),
@@ -164,6 +168,8 @@ class CalendarEventRequestTest {
         two("book the dentist for tuesday", "Which time suits you?", "3 o'clock", true),
         two("i've got a dentist thing on tuesday", null, "yeah put it in my calendar", true),
         two("i've got a dentist thing on tuesday", null, "it's at three", false),
+        two("what's on tomorrow", "Want me to put that in your diary?", "maybe later", false),
+        two("i've got a dentist thing", "When does your week start? Do you like mondays?", "mondays", false),
         two("what's on tomorrow", "Do you want me to schedule a reminder for it?", "no", false),
         two("what's the weather like", "Anything else?", "tuesday at 3", false),
     )
@@ -214,11 +220,31 @@ class CalendarEventRequestTest {
     }
 
     @Test
-    @DisplayName("a reply that claims a calendar change is flagged, a question or an offer is not")
+    @DisplayName("a claim is found in any sentence, and a question after it does not clear it")
     fun claimCheck() {
         assertTrue(CalendarEventRequest.claimsCalendarChange("Done, I've added the dentist to your calendar."))
         assertTrue(CalendarEventRequest.claimsCalendarChange("It's in your diary for Tuesday."))
+        assertTrue(CalendarEventRequest.claimsCalendarChange("I've scheduled your late shift for Monday. Want a reminder?"))
+        assertTrue(CalendarEventRequest.claimsCalendarChange("I've booked it. Anything else?"))
         assertFalse(CalendarEventRequest.claimsCalendarChange("Do you want me to add the dentist to your calendar?"))
         assertFalse(CalendarEventRequest.claimsCalendarChange("I haven't added anything to your calendar. Do you want me to?"))
+        assertFalse(CalendarEventRequest.claimsCalendarChange("You have nothing on your calendar on Monday."))
+        assertFalse(CalendarEventRequest.claimsCalendarChange("I've set up your alarm for 7."))
+        assertFalse(CalendarEventRequest.claimsCalendarChange("When is the dentist? Maybe you could tell me the day."))
+    }
+
+    @Test
+    @DisplayName("a real date question starts the offer topic; a bare when with a question mark does not")
+    fun dateTopic() {
+        assertTrue(CalendarEventRequest.userAsksForCalendarEvent("tuesday at 3", null, "When is it?"))
+        assertTrue(CalendarEventRequest.userAsksForCalendarEvent("3pm", null, "What time is the appointment?"))
+        assertFalse(CalendarEventRequest.userAsksForCalendarEvent("mondays", null, "When does your week start? Do you like mondays?"))
+    }
+
+    @Test
+    @DisplayName("maybe later after an offer is a no")
+    fun declineAfterOffer() {
+        assertFalse(CalendarEventRequest.userAsksForCalendarEvent("maybe later", null, "Want me to add that to your diary?"))
+        assertFalse(CalendarEventRequest.userAsksForCalendarEvent("not now", null, "Shall I schedule it for you?"))
     }
 }

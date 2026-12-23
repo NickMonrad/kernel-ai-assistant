@@ -488,10 +488,6 @@ class ChatViewModel @Inject constructor(
             pendingConfirmationIntent = null
             return FastPath.Continue(initialSystemContext)
         }
-        // #3053: a yes to the router's own calendar offer is the user asking for the event.
-        if (pendingConfirmation.intentName == "create_calendar_event" && LockedActionPolicy.isYes(text)) {
-            kernelAIToolSet.confirmCalendarRequestForNextTurn()
-        }
                 pendingConfirmationIntent = null
 
                 // P1 fix: recovery-origin confirmations carry pre-extracted params — execute
@@ -2033,7 +2029,11 @@ class ChatViewModel @Inject constructor(
 
     /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
     private fun calendarRefusalFallback(): String? =
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) CalendarEventRequest.FALLBACK_REPLY else null
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn()) {
+            CalendarEventRequest.FALLBACK_REPLY
+        } else {
+            null
+        }
 
     /** The user turn before [text] (#3053: read by the calendar gate). The current message is skipped if it is already listed. */
     private fun previousUserMessageBefore(text: String): String? {
@@ -3569,6 +3569,8 @@ class ChatViewModel @Inject constructor(
         var turnInFlightUserMsgId = ""
         // This turn's framed gate (ADR 0023 PR 2a). Captured by the launch, so the field it mirrors can be reset by a later send.
         var turnGate: FramedTurnGate? = null
+        // #3053: a router hand-off that already asked for a calendar event. Local to this send, so it ends with the turn.
+        var turnCalendarConfirmed = false
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -3919,6 +3921,8 @@ class ChatViewModel @Inject constructor(
             }
             if (pendingConfirmation != null && confirmsPendingIntent(pendingConfirmation, text)) {
                 isDeviceActionExchange = true
+                // #3053: an accepted yes to the router's own calendar offer is the user asking for the event, this turn only.
+                if (pendingConfirmation.intentName == "create_calendar_event") turnCalendarConfirmed = true
                 when (val outcome = runConfirmationFastPath(convId, text, pendingConfirmation, systemContext)) {
                     FastPath.Handled -> return@launch
                     is FastPath.Continue -> systemContext = outcome.systemContext
@@ -4325,7 +4329,7 @@ class ChatViewModel @Inject constructor(
                         val hasTimeHint = hints["time"]?.isNotBlank() == true
                         if (hasDateHint || hasTimeHint) {
                             // #3053: the router matched a calendar request, so the user did ask for the event.
-                            kernelAIToolSet.confirmCalendarRequestForNextTurn()
+                            turnCalendarConfirmed = true
                             systemContext = "[System: User wants to create a calendar event. " +
                                 "Their request: \"$rawQuery\". " +
                                 "Extract the event title, date, and time, then call " +
@@ -5169,6 +5173,7 @@ class ChatViewModel @Inject constructor(
                     userMessage = text,
                     previousUserMessage = previousUserMessageBefore(text),
                     previousAssistantReply = previousAssistantReplyBefore(assistantMsgId),
+                    calendarRequestConfirmed = turnCalendarConfirmed,
                 )
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val dataChangeTurn = userAskedForDataChange(
@@ -5498,6 +5503,7 @@ class ChatViewModel @Inject constructor(
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
+                                    if (kernelAIToolSet.calendarCreateRefusedThisTurn()) append("$CALENDAR_REFUSAL_RETRY_CORRECTION\n\n")
                                     if (turnGate?.readOnly == true) append("[System: ${nonToolTurnInstruction()}]\n\n")
                                     append((turnGate?.handOffText ?: text))
                                 }
@@ -5505,7 +5511,9 @@ class ChatViewModel @Inject constructor(
                                 // Its prompt is the system context plus the text, and the rebuild gate checks it against the
                                 // rebuilt size before the retry is sent.
                                 // A tool already ran in this turn: a retry could run it again, so show the fallback (#2419).
-                                if (!blankResponseRetryAttempted && !kernelAIToolSet.wasToolCalled()) {
+                                if (!blankResponseRetryAttempted &&
+                                    (!kernelAIToolSet.wasToolCalled() || kernelAIToolSet.calendarCreateRefusedThisTurn())
+                                ) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
                                     // and may produce no thinking tokens, which would overwrite a valid
@@ -5803,6 +5811,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     // #2609: a non-tool turn is not asked to call a tool; it is asked for plain text.
                                     val retryCorrection = when {
+                                        isHallucination && kernelAIToolSet.calendarCreateRefusedThisTurn() -> CALENDAR_REFUSAL_RETRY_CORRECTION
                                         isHallucination -> HALLUCINATION_RETRY_CORRECTION
                                         isToolQueryForTurn -> RAW_TOOL_CALL_RETRY_CORRECTION
                                         else -> RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION
@@ -7709,6 +7718,11 @@ private val RARE_REPLAY_REASONS = setOf(
     "restoredChat", "externalRebuild", "systemPromptInstall", "fullPromptInstall", "userStop",
     "blankResponseRetry", "loadSkillAbort", "mealPlanner", "titleGeneration",
 )
+
+/** #3053: the retry after a refused calendar create asks for a plain answer, never a tool call. */
+private const val CALENDAR_REFUSAL_RETRY_CORRECTION =
+    "[System: The user did not ask for a calendar event, so nothing was added. Answer the user's message in plain words. " +
+        "Do not call a tool, and do not say that anything was added or changed.]"
 
 /** C2 correction prepended to the prompt when a hallucination retry is attempted (#487). */
 private const val HALLUCINATION_RETRY_CORRECTION =

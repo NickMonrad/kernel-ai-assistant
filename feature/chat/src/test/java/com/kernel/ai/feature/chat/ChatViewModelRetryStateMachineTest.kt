@@ -287,7 +287,9 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
+        // The claim is never shown. This turn does not speak of a calendar, so the generic honest failure stands.
+        assertFalse(savedContents.last().contains("Done, I've added"))
+        assertFalse(savedContents.last().contains("added the bin day"))
     }
 
     @Test
@@ -320,6 +322,28 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { skill.execute(any()) }
+    }
+
+    @Test
+    fun `issue3053 a refused create with a blank reply retries once for a plain answer and shows it`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        routeAsFallThrough("I start a late shift on Mondays at the warehouse.")
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            toolChainFlow(
+                tokens = emptyList(),
+                chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+            ),
+            toolChainFlow(tokens = listOf("Sorry, could you tell me more about your shifts?")),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("I start a late shift on Mondays at the warehouse.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals("Sorry, could you tell me more about your shifts?", savedContents.last())
     }
 
     private fun setupRunIntent(result: SkillResult = SkillResult.DirectReply("Alarm set")) {

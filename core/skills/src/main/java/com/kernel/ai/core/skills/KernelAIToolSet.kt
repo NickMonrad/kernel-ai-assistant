@@ -406,8 +406,7 @@ class KernelAIToolSet @Inject constructor(
     // #3053: the turn before and Jandal's reply before that: the calendar gate reads them, nothing else does.
     @Volatile private var turnPreviousUserMessage: String? = null
     @Volatile private var turnPreviousAssistantReply: String? = null
-    // #3053: set by a router hand-off that already asked for an event; consumed by the next resetTurnState.
-    @Volatile private var pendingCalendarConfirmation = false
+    // #3053: a router hand-off that already asked for an event, for this turn only (set by resetTurnState).
     @Volatile private var turnCalendarConfirmed = false
     @Volatile private var turnCalendarRefused = false
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
@@ -487,13 +486,13 @@ class KernelAIToolSet @Inject constructor(
         userMessage: String? = null,
         previousUserMessage: String? = null,
         previousAssistantReply: String? = null,
+        calendarRequestConfirmed: Boolean = false,
     ) {
         turnUserMessage = userMessage
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
-        // #3053: a router hand-off that already asked for the event (a confirmed offer or a calendar match) is consumed here.
-        turnCalendarConfirmed = pendingCalendarConfirmation
-        pendingCalendarConfirmation = false
+        // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
+        turnCalendarConfirmed = calendarRequestConfirmed
         turnCalendarRefused = false
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
@@ -1099,12 +1098,11 @@ class KernelAIToolSet @Inject constructor(
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused
 
     /**
-     * #3053: a router hand-off that already asked for an event (a calendar match without a title, or a confirmed offer)
-     * lets the next turn's create through. One-shot: consumed by the next [resetTurnState].
+     * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
+     * The calendar fallback is shown only then.
      */
-    fun confirmCalendarRequestForNextTurn() {
-        pendingCalendarConfirmation = true
-    }
+    fun calendarTopicThisTurn(): Boolean =
+        CalendarEventRequest.mentionsCalendar(turnUserMessage) || CalendarEventRequest.mentionsCalendar(turnPreviousAssistantReply)
 
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")
     fun runJs(
