@@ -232,8 +232,6 @@ internal class ForgetText(val text: String) {
         val all = fact.on(fact.basis) - userName
         if (all.isEmpty() || (all.size == 1 && (all.none { it in fact.rareWords } || !fact.isAboutI(userName)))) return false
         if (!fact.toldBy(userName).all { t -> words.any { !it.isStop && (it.key == t || sameWord(t, it.stem)) } }) return false
-        // "Find me a vegetarian lasagne": one word that only describes the next one says nothing about the user.
-        if (all.size == 1 && words.indices.none { i -> isPlainlyLast(i, all.single()) }) return false
         if (asksInGeneral(userName) || isOnlyWished(fact) || (fact.isAboutI(userName) && isAboutMyOther(fact))) return false
         return isPlainlySaid(fact, byUser, userName) && says(fact, byUser, userName, covered = false)
     }
@@ -309,9 +307,57 @@ internal class ForgetText(val text: String) {
             val isGoingOn = isNeeded(next) || saysRelation(next)
             if (isGoingOn && next.part == w.part) continue
             // "Karori Road", "asthma nurse", "soup spoons": the fact's last word only describes the next one.
-            return next.part != w.part || next.raw in AFTER_FACT || (isPossessive && (verbs.isEmpty() || isReaction) && next.raw in STATE_VERBS)
+            if (endsFact(i)) return false
+            return next.part != w.part || next.raw in AFTER_FACT || (isPossessive && (verbs.isEmpty() || isReaction) && next.raw in STATE_VERBS) ||
+                isEverydayEnding(i, fact)
         }
         return false
+    }
+
+    /** What follows the word at [last] takes the fact back or limits it: "until March", "but not any more", "or so I thought". */
+    private fun endsFact(last: Int): Boolean {
+        val after = words.drop(last + 1)
+        val first = after.firstOrNull()?.raw
+        // "So no bread, please" follows from the fact; "but not now" takes it back.
+        val isReason = first == "so" || first == "because"
+        return after.any { it.raw in ENDING } || after.zipWithNext().any { (a, b) -> (a.raw == "any" && b.raw == "more") || (a.raw == "used" && b.raw == "to") } ||
+            (!isReason && after.drop(if (first in PART_WORDS) 1 else 0).firstOrNull()?.let { it.raw in NEGATION } == true)
+    }
+
+    /**
+     * The words after the complete [fact] only say when, where, why or how much: "since March", "on Tuesdays", "for my
+     * knees", "more than coffee". Any other word may make the fact's last word part of something else, so it is not listed.
+     */
+    private fun isEverydayEnding(last: Int, fact: ForgetText): Boolean {
+        val part = words[last].part
+        val after = words.drop(last + 1).takeWhile { it.part == part }.map { it.raw }
+        val near = after.drop(1).take(3)
+        val next = near.firstOrNull()
+        val isPlace = fact.relation === LIVES || fact.relation === WORKS
+        val factHas = fact.words.any { it.raw in HAVING }
+        val isForOthers = words.drop(last + 2).take(8).takeWhile { it.part == part }.any { isOther(it) || it.raw in OTHER_PEOPLE || it.raw == "you" }
+        return when (after.first()) {
+            in HOW_OFTEN -> true
+            "a" -> next in MUCH && after.size == 2
+            "very", "quite", "the" -> next in MUCH || next in setOf("most", "best")
+            "more", "better" -> next == "than"
+            "most", "all", "every", "each", "my" -> near.any { it in TIMES } || (after.first() == "most" && next == "of")
+            "right" -> next == "now"
+            "full", "part" -> next == "time"
+            "once" -> next in setOf("a", "every")
+            "two", "three", "four", "five", "six", "2", "3", "4", "5", "6" -> next in setOf("times", "days", "nights")
+            "on" -> near.any { it in REGULAR_DAYS } || (!isPlace && !factHas && "weekend" in near) ||
+                (next in setOf("a", "an", "my", "the") && fact.words.any { it.stem in ACTIVITY })
+            "near", "beside", "opposite", "by", "close" -> isPlace || next == "myself"
+            "in", "at" -> after == listOf("at", "the", "moment") || (!("for" in after && isForOthers) && next != "for" && fact.relation !== LIVES && fact.words.none { it.raw == after.first() } && near.none { it in NOT_A_PLACE || it.any(Char::isDigit) })
+            "for" -> near.any { it in LONG } || (!isForOthers && near.none { it in NOT_A_PURPOSE })
+            "to" -> !factHas && fact.relation.let { it.isEmpty() || isPlace } && next in AIMS
+            "when", "whenever", "while", "during", "after", "before" -> !isPlace && !factHas
+            "from" -> next == "home" || next?.matches(YEAR) == true || (near.getOrNull(1) == "to" && REGULAR_DAYS.contains(next + "s"))
+            "that", "which", "who" -> after.none { it in NOT_MINE || it in NEGATION }
+            "called", "named" -> factHas
+            else -> false
+        }
     }
 
     /** The user's own name in [fact] is not a word that must be found. */
@@ -320,10 +366,6 @@ internal class ForgetText(val text: String) {
     /** The words a text must have to state the whole of this fact: all but the user's name and general verbs, if there are others. */
     fun toldBy(userName: Set<String>): Set<String> =
         (on(basis) - userName).let { all -> (all - ForgetSummaryMatcher.GENERIC).ifEmpty { all } }
-
-    private fun isPlainlyLast(i: Int, word: String): Boolean =
-        !words[i].isStop && sameWord(word, words[i].stem) &&
-            words.getOrNull(i + 1)?.takeIf { it.part == words[i].part }?.let(::isSmall) != false
 
     /** "What is asthma", "do any good builders live in Karori": a question without a word about the user. */
     private fun asksInGeneral(userName: Set<String>): Boolean =
@@ -795,7 +837,32 @@ internal class ForgetText(val text: String) {
         private val SEVERITY = setOf("severe", "severely", "bad", "badly", "serious", "seriously", "mild", "mildly", "deathly", "highly")
 
         /** May follow a fact that is complete: "I live in Karori with my sister". */
-        private val AFTER_FACT = setOf("with", "now", "too", "as", "since", "these", "who", "which", "here", "again")
+        private val AFTER_FACT = setOf("with", "now", "too", "as", "since", "these", "here", "again")
+        private val HOW_OFTEN = setOf(
+            "often", "sometimes", "usually", "regularly", "lately", "nowadays", "daily", "weekly", "always", "still", "already", "currently", "twice",
+            "heaps", "loads", "lots", "best", "really", "badly", "well", "personally", "myself", "alone", "anyway", "actually", "yearly",
+        )
+        private val YEAR = Regex("(?:19|20)\\d\\d")
+        private val MUCH = setOf("lot", "bit", "ton", "heap", "much", "bunch")
+        private val TIMES = setOf(
+            "time", "day", "days", "weekday", "night", "nights", "morning", "mornings", "afternoon", "evening", "evenings", "week", "weeks", "weekend",
+            "weekends", "month", "year", "summer", "winter", "life", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        )
+        /** Days that come round again. "On Tuesday" is one day, so "I work in Karori on Tuesday" may be an exception. */
+        private val REGULAR_DAYS = setOf(
+            "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays", "weekends", "weekdays", "mornings", "afternoons",
+            "evenings", "nights", "days",
+        )
+        private val LONG = setOf("years", "months", "decades", "ages", "life", "ever")
+        private val NOT_A_PLACE = setOf("mind", "theory", "case", "family", "dreams", "story", "stories", "game", "book", "film", "movie", "past")
+        private val NOT_A_PURPOSE = setOf(
+            "sale", "rent", "hire", "free", "weekend", "week", "month", "day", "night", "today", "tonight", "tomorrow", "now", "moment", "while",
+            "days", "weeks", "nights", "hours", "minutes", "summer", "winter", "january", "february", "march", "april", "may", "june", "july",
+            "august", "september", "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        )
+        private val AIMS = setOf("be", "relax", "sleep", "unwind", "stay", "keep", "help", "save")
+        private val NOT_MINE = setOf("belongs", "borrowed", "borrowing", "minding", "rented", "hired", "renting", "hiring", "was", "were", "died")
+        private val ENDING = setOf("until", "till", "anymore", "longer", "only", "formerly", "stopped", "quit", "joking", "kidding", "supposedly", "mistake", "mistaken", "wrong", "or")
         private val UNSURE = setOf("if", "unless", "whether")
         private val MIGHT = setOf("could", "might", "may", "should", "would")
         private val WHENEVER = setOf("when", "whenever", "once", "before")

@@ -167,6 +167,51 @@ class DeleteMemoriesUseCaseTest {
     }
 
     @Test
+    fun `an everyday ending does not hide a plain statement`() {
+        listOf(
+            "User lives in Whanganui" to "I live in Whanganui since March",
+            "User lives in Whanganui" to "I live in Whanganui these days",
+            "User lives in Whanganui" to "I live in Whanganui and my rent is due",
+            "User lives in Whanganui" to "I live in Whanganui because my mum is there",
+            "User works in Karori" to "I work in Karori on Tuesdays",
+            "User works in Karori" to "I work in Karori full time",
+            "User works at a bakery" to "I work at a bakery in Timaru",
+            "User likes soup" to "I like soup more than salad",
+            "User likes soup" to "I like soup a lot",
+            "User likes soup" to "I like soup when it's cold out",
+            "User has a kayak" to "I have a kayak in the garage",
+            "User has a kayak" to "I have a kayak called Bluey",
+            "User has asthma" to "I have asthma so I carry an inhaler",
+            "User takes magnesium" to "I take magnesium for my knees",
+            "User takes magnesium" to "I take magnesium every night",
+            "User works in Karori" to "I work in Karori near the school",
+            "User is learning Spanish" to "I'm learning Spanish on an app",
+            "User has a labrador" to "I have a labrador who sheds everywhere",
+            "User is coeliac" to "I'm coeliac so no bread please",
+            "Nick is allergic to penicillin" to "I'm allergic to penicillin but fine with other tablets",
+        ).filter { (memory, said) -> takenByOld(memory, said).isEmpty() }.let { assertEquals(emptyList<Any>(), it, "missed") }
+
+        listOf(
+            "User lives in Whanganui" to "I live in Whanganui until March",
+            "User lives in Whanganui" to "I live in Whanganui but not any more",
+            "User lives in Whanganui" to "I used to live in Whanganui and loved it",
+            "User works in Karori" to "I work in Karori on Tuesday",
+            "User likes soup" to "I like soup to be hot",
+            "User likes soup" to "I like soup in theory",
+            "User has a kayak" to "I have a kayak for sale",
+            "User has a kayak" to "I have a kayak for my brother",
+            "User has a kayak" to "I have a kayak that I borrowed",
+            "User has a kayak" to "I have a kayak at 3",
+            "User has a kayak" to "I have a kayak in for a repair",
+            "User has a labrador" to "I have a labrador at the vet for a neighbour",
+            "User has asthma" to "I have asthma in my notes but that was a mistake",
+            "User has diabetes" to "I have diabetes in the family",
+            "User takes magnesium" to "I take magnesium to mum on Fridays",
+            "User is vegan" to "I'm vegan for January",
+        ).filter { (memory, said) -> takenByOld(memory, said).isNotEmpty() }.let { assertEquals(emptyList<Any>(), it, "wrong") }
+    }
+
+    @Test
     fun `a summary takes no message that only shares a word with it`() {
         val stored = listOf(
             user("m1", "My garden gate code is 5520"),
