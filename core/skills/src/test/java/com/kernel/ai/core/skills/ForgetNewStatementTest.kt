@@ -66,7 +66,8 @@ class ForgetNewStatementTest {
             "Forget that my dog is called Biscuit. What's the weather?", "Please forget my shoe size. Cheers.", "Forget my wifi password. It's changed.",
             "Forget that Kiri, my cousin, works at the mill", "Forget that my cousin, the tall one, works at the mill",
             "Forget that on Tuesdays, I go to yoga", "Forget that in summer, we live in Napier", "Forget that before work, I go for a run",
-            "Forget that my flatmate is Tane, she's moved on", "Forget that my car is a Mazda, it got sold", "Forget that I'm vegan. I hope that's alright.",
+            "Forget that my flatmate is Tane, she's moved on", "Forget that my car is a Mazda, it got sold", "Forget that my car is a Mazda. I sold it.", "Forget that my car is a Mazda, I got muddled",
+            "Forget that I play netball. It's not a thing anymore.", "Forget that I'm vegan. I hope that's alright.",
             "Forget that I like cats, dogs and birds", "Forget that my mum and dad live in Taupo", "Forget that my neighbour thinks she's called Kate",
         ],
     )
@@ -95,7 +96,8 @@ class ForgetNewStatementTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["Forget that I work hard and save every week", "Forget that I meet people and remember names", "Forget that I travel and remember when it was cheap"])
+    @ValueSource(strings = ["Forget that I work hard and save every week", "Forget that I meet people and remember names", "Forget that I travel and remember when it was cheap",
+        "Forget that I read a lot and remember the good times we had there", "Forget that I study and remember names and work hard", "Forget that I cook and remember every recipe"])
     fun `a verb that is part of the fact is no command to save`(message: String) = assertEquals(false, ForgetWording.isJoined(message, true, router::isDeviceCommand))
 
     /** "Remember" is a command of its own, so neither runs and the fixed line asks for one at a time. */
@@ -104,7 +106,9 @@ class ForgetNewStatementTest {
         strings = [
             "forget that my dog is called Biscuit and remember he's called Max", "Forget that my dog is called Biscuit, and remember that he's called Max",
             "Forget that my dog is called Biscuit. Remember he's called Max.", "Forget that my car is a Mazda and note that it's a Toyota",
-            "Forget my old address and save that I live in Napier", "remember he's called Max and forget that he's called Biscuit",
+            "Forget my old address and save that I live in Napier",
+            "Forget that Ana likes blue and remember Ana likes green", "Forget that my sister lives in Gore and remember my sister lives in Napier",
+            "Forget that my mug is the blue one and remember the green one", "Forget my old address and remember my new one is red", "remember he's called Max and forget that he's called Biscuit",
         ],
     )
     fun `a forget joined to a remember runs neither`(message: String) {

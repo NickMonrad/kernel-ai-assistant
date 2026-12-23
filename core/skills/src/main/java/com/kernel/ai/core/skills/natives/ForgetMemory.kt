@@ -224,7 +224,7 @@ object ForgetMemoryMatcher {
     private const val LEAD_WORDS = "(?:actually|now|instead|no|turns out|these days)"
     private const val PRONOUN = "(?:i|he|she|they|we|it)"
     private const val OWNER = "(?:my|our|his|her|their|its|the)"
-    private const val STATEMENT_VERB =
+    internal const val STATEMENT_VERB =
         "(?:is|isn['’]t|are|aren['’]t|was|were|has|had|have|lives?|works?|likes?|loves?|hates?|prefers?|goes|got|went|came|left|became|will|\\p{L}{2,}ed)"
 
     private val CORRECTION_BREAK = Regex(", (?=$LEAD_WORDS,? (?:$PRONOUN|my)\\b)", RegexOption.IGNORE_CASE)
@@ -262,13 +262,13 @@ object ForgetMemoryMatcher {
     /** About the request ("I don't need it", "I told you") or about what is forgotten ("it's wrong", "she was my fish"). */
     private val REMARK = Regex(
         "\\byou(?:['’]\\p{L}+|r)?\\b|^(?:he|she|it|they) (?:was|were|wasn['’]t|weren['’]t|used to)\\b" +
-            "|^i(?:['’]m| am| was)? (?:(?:just|only|so|really) )?(?:sorry|joking|kidding|wrong|made (?:a mistake|(?:it|that) up)|changed my mind|" +
+            "|^i(?:['’]m| am| was)? (?:(?:just|only|so|really) )?(?:sorry|joking|kidding|wrong|sold it$|got (?:muddled|confused|mixed up)|made (?:a mistake|(?:it|that) up)|changed my mind|" +
             "got (?:it|that) wrong|mean|meant|said|hope|appreciate|(?:don['’]t|do not|no longer) (?:need|want|care|like) (?:it|that|this))\\b" +
             "|^i['’]d (?:appreciate|like|love|rather|prefer)\\b" +
             "|^it (?:doesn['’]t|does not|never|got) " +
             "|^(?:i|we|he|she|they)(?:['’](?:s|ve)| has| have)? moved on$" +
             "|(?:['’]s|\\b(?:is|are|isn['’]t|aren['’]t)) (?:(?:not|no|longer|just|all|a|an|so|really|very|too|been) ){0,3}" +
-            "(?:true|right|correct|wrong|incorrect|old|outdated|out of date|changed|private|personal|important|relevant|embarrassing|nonsense|mistake|joke|typo|lie)" +
+            "(?:true|right|correct|wrong|incorrect|old|outdated|out of date|changed|private|personal|important|relevant|embarrassing|nonsense|mistake|joke|typo|lie|thing)" +
             "(?: (?:now|any ?more|information|info))?$",
         RegexOption.IGNORE_CASE,
     )
