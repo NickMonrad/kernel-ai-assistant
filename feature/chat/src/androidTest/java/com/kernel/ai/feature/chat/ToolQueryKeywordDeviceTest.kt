@@ -31,7 +31,7 @@ class ToolQueryKeywordDeviceTest {
             "Where is my kayak stored?", "Where’s my snorkel stored?", "kia ora where is my drill battery", "in which cupboard do I store my tent",
             "can you please tell me what time my bus leaves", "remind me where my passport is", "is my drill battery in the garage",
             "what battery does my smoke alarm take", "How do I store and label my seeds?", "where is my whānau’s photo stored",
-            "don't save that", "why did you save that", "add toothpaste", "Is the museum display any good?",
+            "which day do we have to call my landlord", "don't save that", "why did you save that", "add toothpaste", "Is the museum display any good?",
         ).forEach { assertFalse(it, looksLikeToolQuery(it)) }
     }
 

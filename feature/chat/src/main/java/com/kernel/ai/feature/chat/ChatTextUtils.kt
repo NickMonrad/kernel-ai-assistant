@@ -708,8 +708,9 @@ private val JOINED_OPENED_COMMAND_REGEX = Regex(
 )
 private val USER_DOES_REGEX = Regex("""\b(?:do|did|should|can|could|would|will|must)\s+(?:i|we)\b""")
 
+/** A command with a noun for its object. After "to" the verb is part of the question: "when do I need to call my dentist". */
 private val NOUN_COMMAND_REGEX = Regex(
-    """\b(?:(?:add|put)\s+(?:\S+\s+){1,4}(?:to|on|in)\s+(?:my|the|our)\s+(?:\S+\s+){0,2}(?:lists?|shopping|notes?|calendar)|""" +
+    """(?<!\bto\s)\b(?:(?:add|put)\s+(?:\S+\s+){1,4}(?:to|on|in)\s+(?:my|the|our)\s+(?:\S+\s+){0,2}(?:lists?|shopping|notes?|calendar)|""" +
         """call\s+(?:my|mum|dad)|navigate\s+to|send\s+an?\s+(?:text|email))\b""",
 )
 

@@ -1292,6 +1292,31 @@ class ChatTextUtilsTest {
             assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
         }
 
+        @ParameterizedTest(name = "Verb after to: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "which day do we have to call my landlord",
+                "is our plumber the one to call my insurer",
+                "what's the quickest road to navigate to our bach",
+                "who do I ask to send a text for my raffle",
+            ],
+        )
+        fun `a verb after to is part of the question (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Second command after an own question: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "is my lift here call my flatmate",
+                "when does our ferry go navigate to the wharf",
+                "did we miss our booking send a text to the lodge",
+            ],
+        )
+        fun `a second command after a place or a time still counts (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
         @ParameterizedTest(name = "Low battery: \"{0}\"")
         @ValueSource(
             strings = [
