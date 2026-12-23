@@ -2903,6 +2903,8 @@ class ChatViewModelRetryStateMachineTest {
     @Test
     fun `blank pass after a tool ran shows the tool's access reply without a retry (#3120)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.ContactLookup, "set_alarm"))
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             // Turn 2: a tool runs, then the pass ends blank.
@@ -2918,8 +2920,7 @@ class ChatViewModelRetryStateMachineTest {
         // A retry could run the tool a second time (#2419).
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        // The unmocked set_alarm needs microphone access here, so its access reply replaces the general line (#3120).
-        assertEquals(CapabilityKey.VoiceInput.requiredReply(), savedContents.last())
+        assertEquals(CapabilityKey.ContactLookup.requiredReply(), savedContents.last())
     }
 
     @Test
@@ -3010,7 +3011,7 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `blank pass after a successful then failed action still shows the earlier success`() = runTest(dispatcher) {
+    fun `blank pass after a successful then failed action shows the earlier success, then the failure (#3120)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         setupLoadSkill()
         setupRunIntent(SkillResult.Failure("run_intent", "Could not set the alarm."))
@@ -3028,7 +3029,7 @@ class ChatViewModelRetryStateMachineTest {
         sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        assertEquals("\u2713 Saved: \"apples\".", savedContents.last())
+        assertEquals("\u2713 Saved: \"apples\".\nCould not set the alarm.", savedContents.last())
     }
 
     @Test
@@ -3364,5 +3365,110 @@ class ChatViewModelRetryStateMachineTest {
                 },
             )
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // #3120 review — load_skill never replaces the terminal tool's reply; a blank calendar need opens the prompt once
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `blank pass after a failed alarm then a failed load_skill shows the alarm's message (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill(SkillResult.Failure("load_skill", "Could not load the instructions."))
+        setupRunIntent(SkillResult.Failure("run_intent", "Could not set the alarm."))
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.loadSkill("run_intent")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        assertEquals("Could not set the alarm.", savedContents.last())
+    }
+
+    @Test
+    fun `blank pass after a Wikipedia lookup then a failed load_skill shows the article (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill(SkillResult.Failure("load_skill", "Could not load the instructions."))
+        setupSkill(
+            "query_wikipedia",
+            SkillResult.Success(
+                "Wikipedia evidence for the user's question:\nArticle: Wellington\n" +
+                    "Summary: Capital city of New Zealand.\nSource: https://en.wikipedia.org/wiki/Wellington",
+            ),
+        )
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.queryWikipedia("Wellington")
+                realToolSet.loadSkill("run_intent")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        assertTrue(savedContents.last().contains("Capital city of New Zealand"), savedContents.last())
+        assertFalse(savedContents.last().contains("Could not load"), savedContents.last())
+    }
+
+    @Test
+    fun `blank pass after an access need then a successful load_skill shows the access reply (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.ContactLookup, "set_alarm"))
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.loadSkill("run_intent")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        assertEquals(CapabilityKey.ContactLookup.requiredReply(), savedContents.last())
+    }
+
+    @Test
+    fun `blank pass after a calendar need opens the calendar prompt once and adds no second message (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "set_alarm"))
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+        val viewModel = createViewModel()
+        val events = mutableListOf<ChatViewModel.UiEvent>()
+        viewModel.events.onEach { events += it }.launchIn(backgroundScope)
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Remember this list: apple, banana, kiwi.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("keep Friday afternoon free for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val requests = events.filterIsInstance<ChatViewModel.UiEvent.RequestCalendarPermission>()
+        assertEquals(1, requests.size, events.toString())
+        assertEquals(
+            listOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR),
+            requests.single().permissions,
+        )
+        assertEquals(1, savedContents.count { it.startsWith("I need Calendar read and write access") }, savedContents.toString())
     }
 }

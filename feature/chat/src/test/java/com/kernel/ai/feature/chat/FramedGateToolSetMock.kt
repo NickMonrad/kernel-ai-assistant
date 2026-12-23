@@ -15,6 +15,6 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
             secondArg<suspend () -> Any?>().invoke()
         }
         // No tool ran: the real toolset returns null here (#3120). A relaxed mock would invent an access need.
-        every { it.lastToolCapabilityRequired() } returns null
-        every { it.lastToolUserFailureMessage() } returns null
+        every { it.terminalToolCapabilityRequiredInCurrentAttempt() } returns null
+        every { it.terminalToolUserFailureInCurrentAttempt() } returns null
     }

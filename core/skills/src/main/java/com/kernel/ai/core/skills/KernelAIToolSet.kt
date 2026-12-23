@@ -403,6 +403,9 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolCapability: CapabilityKey? = null
     /** The last tool's failure message for the user, or null. An internal miss (fallThroughToModel) is never set (#3120). */
     @Volatile private var lastToolUserFailure: String? = null
+    // The terminal tool's access need and failure message (#3120). load_skill never overwrites them.
+    @Volatile private var terminalToolCapability: CapabilityKey? = null
+    @Volatile private var terminalToolUserFailure: String? = null
     // The current turn's user message; lets queryWikipedia answer the original question (#1689).
     @Volatile private var turnUserMessage: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
@@ -505,6 +508,8 @@ class KernelAIToolSet @Inject constructor(
         terminalToolSpokenSummary = null
         terminalToolWasDirectReply = false
         terminalToolOutcome = ToolExecutionOutcome.NOT_CALLED
+        terminalToolCapability = null
+        terminalToolUserFailure = null
         resetAttemptState()
     }
 
@@ -750,6 +755,8 @@ class KernelAIToolSet @Inject constructor(
             terminalToolSpokenSummary = lastToolSpokenSummary
             terminalToolSettingsFailure = lastToolSettingsFailure
             terminalToolWasDirectReply = lastToolWasDirectReply
+            terminalToolCapability = lastToolCapability
+            terminalToolUserFailure = lastToolUserFailure
             terminalToolOutcome = attemptTerminalToolOutcome
             val succeededAction = name in ACTION_TOOL_NAMES &&
                 attemptTerminalToolOutcome.isSuccess() &&
@@ -799,8 +806,13 @@ class KernelAIToolSet @Inject constructor(
     /** Capability the current tool call needed but did not have, if any (drives the in-app permission prompt). */
     fun lastToolCapabilityRequired(): CapabilityKey? = lastToolCapability
 
-    /** The last tool's failure message for the user, or null when it has none (#3120). */
-    fun lastToolUserFailureMessage(): String? = lastToolUserFailure
+    /** The terminal tool's access need, when that tool ran in the current attempt (#3120). */
+    fun terminalToolCapabilityRequiredInCurrentAttempt(): CapabilityKey? =
+        terminalToolCapability.takeIf { attemptTerminalToolCalled }
+
+    /** The terminal tool's failure message for the user, when that tool ran in the current attempt (#3120). */
+    fun terminalToolUserFailureInCurrentAttempt(): String? =
+        terminalToolUserFailure.takeIf { attemptTerminalToolCalled }
 
     // -------------------------------------------------------------------------
     // Gateway tools — each delegates to the matching Skill.execute()
