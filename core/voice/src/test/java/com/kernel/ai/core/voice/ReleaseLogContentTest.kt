@@ -5,8 +5,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * #3096: a log line in these files may show what the user said, Jandal's reply or a conversation title only behind
- * `DebugVerboseLog.active()` (debug builds, harness token). Elsewhere it gives a length. Source scan: unit tests run
+ * #3096: a log line in these files may show what the user said, Jandal's reply or a conversation title only in a debug
+ * build (`BuildConfig.DEBUG`, or `DebugVerboseLog.active()` in core:inference). Elsewhere it gives a length. Source scan: unit tests run
  * as debug builds, so the release side is checked by reading, not by running. The paths are relative to this module.
  */
 class ReleaseLogContentTest {
@@ -24,7 +24,8 @@ class ReleaseLogContentTest {
         "../../feature/widget/src/main/java/com/kernel/ai/feature/widget/WidgetTextInputActivity.kt",
     )
 
-    private val logCall = Regex("""\bLog\.[dviwe]\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)""")
+    // Four levels of brackets: the STT and callback lines nest a gate inside the call.
+    private val logCall = Regex("""\bLog\.[dviwe]\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)""")
 
     // A content variable interpolated as text. `.length` and `?.length` are allowed.
     private val contentWords = Regex(
@@ -33,12 +34,18 @@ class ReleaseLogContentTest {
 
     @Test
     fun `log lines show content only behind the debug gate`() {
-        val offenders = files.flatMap { path ->
-            logCall.findAll(File(path).readText()).map { it.value }
-                .filter { contentWords.containsMatchIn(it) && !it.contains("DebugVerboseLog.active()") }
-                .map { "$path: ${it.lines().first().trim()}" }
-                .toList()
+        val calls = files.associateWith { path -> logCall.findAll(File(path).readText()).map { it.value }.toList() }
+        val offenders = calls.flatMap { (path, list) ->
+            list.filter { contentWords.containsMatchIn(it) && !isGated(it) }.map { "$path: ${it.lines().first().trim()}" }
         }
         assertTrue(offenders.isEmpty(), "release-visible log lines with content:\n" + offenders.joinToString("\n"))
+
+        // The scan must see the lines it guards, or it passes for the wrong reason.
+        val all = calls.values.flatten()
+        assertTrue(all.any { "Android native STT result" in it }, "scan does not see the STT result line")
+        assertTrue(all.any { "type=callback" in it }, "scan does not see the callback line")
+        assertTrue(all.any { "STT glossary" in it }, "scan does not see the glossary line")
     }
+
+    private fun isGated(call: String) = call.contains("BuildConfig.DEBUG") || call.contains("DebugVerboseLog.active()")
 }

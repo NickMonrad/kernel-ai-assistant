@@ -2,7 +2,7 @@ package com.kernel.ai.core.voice
 
 import android.os.SystemClock
 import android.util.Log
-import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
+import com.kernel.ai.core.inference.BuildConfig
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.NativeFallbackReason
 import java.util.concurrent.atomic.AtomicLong
@@ -1108,7 +1108,7 @@ class SelectableVoiceInputController @Inject constructor(
             val corrected = correctSttText(event.text, matchGreetings)
             Log.i(
                 TAG,
-                if (DebugVerboseLog.active()) "STT glossary raw=\"${event.text}\" corrected=\"$corrected\""
+                if (BuildConfig.DEBUG) "STT glossary raw=\"${event.text}\" corrected=\"$corrected\""
                 else "STT glossary rawLen=${event.text.length} correctedLen=${corrected.length}",
             )
             event.copy(text = corrected)
