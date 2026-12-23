@@ -592,6 +592,8 @@ Answered, 13 Dec 2026:
     becomes a framed fall-through (`Statement` for D7, `Question` for "can I"). The model answers and offers, for example
     "Want me to call Sarah now?", and nothing runs. A test checks that every HIGH contract is blocked in both frames,
     and that the sample set matches the HIGH contracts, so a new HIGH intent needs a sample.
+  - **Exception for emergency calls (#3031, 23 Dec 2026).** "I need to call 111" and "I need an ambulance" do run. They only open
+    the dialler with the number filled in, and the person still has to press call.
 - **D8. "Don't forget <noun phrase>"** (no "to" or "that"): a grocery-shaped item goes to the shopping list, a date
   becomes `save_important_date`, and anything else is a memory. A command never runs (frame 6b).
   - **Derived from D2 and D8, not separately ruled:** a timed noun phrase ("don't forget the dentist at 3

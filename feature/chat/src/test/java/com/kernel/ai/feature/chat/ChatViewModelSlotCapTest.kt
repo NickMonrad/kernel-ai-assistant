@@ -333,4 +333,80 @@ class ChatViewModelSlotCapTest {
         assertEquals(1, captured.size)
         assertEquals("[4]", captured.single()[WHICH_REMINDER_SELECTION])
     }
+
+    // ── #3031: an emergency call is never an answer. The skill is a recorder, so nothing dials. ──
+
+    private fun recordCalls(): List<Map<String, String>> {
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        return calls
+    }
+
+    private fun ask(intentName: String, slotName: String, params: Map<String, String> = emptyMap()) = slotFillerManager.startSlotFill(
+        convId,
+        PendingSlotRequest(intentName = intentName, existingParams = params, missingSlot = SlotSpec(name = slotName, promptTemplate = "And?")),
+    )
+
+    @Test
+    fun `an emergency call drops an open question and runs`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "Call 111, he's not breathing")
+        advanceUntilIdle()
+
+        assertFalse(slotFillerManager.hasPendingFor(convId))
+        assertEquals(listOf("111"), calls.map { it["contact"] })
+        assertTrue(vm.getConversationAsText().contains("Press call to ring 111."))
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `an emergency call goes past an active meal plan`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation(any()) } returns true
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "I need an ambulance")
+        advanceUntilIdle()
+
+        assertEquals(listOf("an ambulance"), calls.map { it["contact"] })
+        io.mockk.coVerify(exactly = 0) { mealPlannerCoordinator.ingestUserMessage(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a dictated message keeps the words, and only a bare emergency call runs`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        val sent = mutableListOf<Map<String, String>>()
+        val sms = mockk<Skill>()
+        every { sms.name } returns "send_sms"
+        coEvery { sms.execute(any()) } coAnswers {
+            sent += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Draft ready.")
+        }
+        every { skillRegistry.get("send_sms") } returns sms
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        ask("send_sms", "message", mapOf("contact" to "Sam"))
+        send(vm, "Dad fell, I need an ambulance")
+        advanceUntilIdle()
+        assertEquals(listOf("Dad fell, I need an ambulance"), sent.map { it["message"] })
+        assertEquals(emptyList<Any?>(), calls)
+
+        ask("send_sms", "message", mapOf("contact" to "Sam"))
+        send(vm, "Call 111!")
+        advanceUntilIdle()
+        assertEquals(1, sent.size)
+        assertEquals(listOf("111"), calls.map { it["contact"] })
+    }
 }
