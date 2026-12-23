@@ -777,15 +777,21 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     return actionPhrases.any { lower.contains(it) }
 }
 
-/** A forget verb. Group 1 holds a lead that makes it no request: "don't forget", "I always forget". */
+/** A forget request at the start of a clause, after an optional polite lead. */
 private val FORGET_REQUEST = Regex(
-    """(?:\b((?:don't|dont|do not)(?: (?:ever|you|let me))?|never|not|not to|won't|can't|i|i'll|i always|i often|i sometimes|i usually|i keep) )?""" +
-        """\b(?:forget|stop remembering|(?:delete|remove|erase|wipe|get rid of) (?:my|that|this|it|what|everything|anything|all|any|the (?:memory|fact|note)))\b""",
+    """(?:^|[.,;!?\n])\s*(?:(?:please|jandal|can you|i want you to)[, ]+)*""" +
+        """(?:forget(?![\w-])|(?:delete|remove|erase|wipe) (?:what i told you|what i said|the memory)\b)""",
 )
+private val SAVE_WORD = Regex("""\b(?:remember|save|note)\b""")
 
-/** True when [userText] asks Jandal to forget or delete something it was told (#2988). "Don't forget ..." is not such a request. */
-internal fun asksToForget(userText: String): Boolean =
-    FORGET_REQUEST.findAll(userText.lowercase().replace('’', '\'')).any { it.groupValues[1].isEmpty() }
+/**
+ * True when [userText] asks Jandal to forget something it was told (#2988). Narrow on purpose: a wrong match leaves the
+ * message out of the index for good, while a missed request is indexed only by a full rebuild and a later forget finds it.
+ */
+internal fun asksToForget(userText: String): Boolean {
+    val text = userText.lowercase()
+    return !SAVE_WORD.containsMatchIn(text) && FORGET_REQUEST.containsMatchIn(text)
+}
 
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {

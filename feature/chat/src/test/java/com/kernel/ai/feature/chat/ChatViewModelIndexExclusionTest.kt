@@ -162,12 +162,15 @@ class ChatViewModelIndexExclusionTest : ChatViewModelTestFixture() {
     @Test
     fun `only a request to forget counts as one`() {
         listOf(
-            "Please forget my locker number", "Can you forget that?", "My sister moved, so forget her old address",
-            "I want you to forget it", "Delete what I told you about my locker", "Don't forget the milk, but forget my locker number",
+            "Please forget my locker number", "Can you forget that?", "I want you to forget it", "Jandal, forget my locker number",
+            "My sister moved. Forget her old address", "Delete what I told you about my locker", "Please erase the memory of my locker",
         ).forEach { assertTrue(asksToForget(it), it) }
         listOf(
             "My locker number is 14B, don't forget it", "Don’t forget my locker number is 14B", "Never forget my locker number",
             "I always forget my locker number, it's 14B", "Remember I need to remove the tiles", "My locker number is 14B",
+            "I'd like to forget this week, my locker is 14B", "I'll probably forget, so save that my locker is 14B",
+            "Remember I need to remove my wisdom teeth on 5 May", "Mum tends to forget her pills at 8, remember that",
+            "Don't let me ever forget my locker is 14B", "Remove my old tiles on 5 May", "Forget-me-nots grow by my locker",
         ).forEach { assertFalse(asksToForget(it), it) }
     }
 
