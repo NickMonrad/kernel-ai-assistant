@@ -5758,7 +5758,9 @@ class QuickIntentRouter(
             if (slotName == "intent_name" || slotName == "raw_query") continue
             if (slotValidationRegistry.validate(intentName, slotName, value).isValid) continue
             val spec = slotContract(intentName)[slotName] ?: return null
-            return com.kernel.ai.core.skills.slot.PendingSlotRequest(intentName, params - slotName, spec)
+            // #2965: a rejected list name takes its creation name with it, so a list with that name is not made.
+            val kept = if (slotName == "list_name") params - slotName - "list_name_for_creation" else params - slotName
+            return com.kernel.ai.core.skills.slot.PendingSlotRequest(intentName, kept, spec)
         }
         return null
     }

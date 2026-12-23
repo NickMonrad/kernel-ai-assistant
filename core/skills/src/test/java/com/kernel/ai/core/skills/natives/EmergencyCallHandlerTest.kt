@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.telephony.TelephonyManager
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -90,6 +91,7 @@ class EmergencyCallHandlerTest {
         every { telephony.networkCountryIso } returns "nz"
         every { telephony.simCountryIso } returns "nz"
         coEvery { aliases.getByAlias(any()) } returns null
+        coEvery { aliases.lookup(any()) } returns AliasLookup.None
         every { resolver.query(any(), any(), any(), any(), any()) } answers { cursorFor(secondArg(), thirdArg(), arg(3)) }
         LockedActionGate.install(locked = { locked }, optIn = { false })
     }
@@ -102,11 +104,15 @@ class EmergencyCallHandlerTest {
         unmockkStatic(Uri::class)
     }
 
-    /** SQLite's `=` (NOCASE) and `LIKE '%term%'` joined with AND or OR, as the lookups build them. */
+    /** SQLite's `=` (NOCASE), `LIKE '%term%'` and `GLOB` joined with AND or OR, as the lookups build them. */
     private fun cursorFor(projection: Array<String>, selection: String?, args: Array<String>?): Cursor {
         val rows = contacts.filter { (name, _) ->
             val hits = args.orEmpty().map { arg ->
-                if (selection.orEmpty().contains("LIKE")) name.contains(arg.trim('%'), ignoreCase = true) else name.equals(arg, ignoreCase = true)
+                when {
+                    selection.orEmpty().contains("GLOB") -> globRegex(arg).matches(name)
+                    selection.orEmpty().contains("LIKE") -> name.contains(arg.trim('%'), ignoreCase = true)
+                    else -> name.equals(arg, ignoreCase = true)
+                }
             }
             if (selection.orEmpty().contains(" OR ")) hits.any { it } else hits.all { it }
         }
@@ -125,6 +131,27 @@ class EmergencyCallHandlerTest {
             every { getInt(any()) } returns 0
             every { close() } returns Unit
         }
+    }
+
+    /** Regex for the GLOB subset ContactNameGlob writes: `*`, `?` and `[...]` classes (a `[` inside a class is literal). */
+    private fun globRegex(glob: String): Regex {
+        val out = StringBuilder()
+        var i = 0
+        while (i < glob.length) {
+            val c = glob[i]
+            when (c) {
+                '*' -> out.append(".*")
+                '?' -> out.append(".")
+                '[' -> {
+                    val end = glob.indexOf(']', i + 1)
+                    out.append('[').append(glob.substring(i + 1, end).replace("\\", "\\\\").replace("[", "\\[")).append(']')
+                    i = end
+                }
+                else -> out.append(Regex.escape(c.toString()))
+            }
+            i++
+        }
+        return Regex(out.toString())
     }
 
     private val handler by lazy {

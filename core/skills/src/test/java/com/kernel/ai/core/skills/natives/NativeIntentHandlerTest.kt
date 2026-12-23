@@ -17,6 +17,7 @@ import android.provider.MediaStore
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.ClockAlarm
@@ -601,7 +602,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `make_call resolves direct contact names with punctuation-insensitive matching`() {
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -629,7 +630,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `make_call resolves a single contact even when they have multiple numbers`() {
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -668,7 +669,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `make_call resolves conservative fuzzy surname matches`() {
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -740,7 +741,7 @@ class NativeIntentHandlerTest {
     fun `make_call named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val result = handleIntent("make_call", mapOf("contact" to "Susan Monrad"))
 
@@ -750,10 +751,28 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `make_call My wife with no saved nickname gives the relationship help and never dials`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+
+        val result = handleIntent("make_call", mapOf("contact" to "My wife"))
+
+        val failure = result as SkillResult.Failure
+        assertEquals("I don't know who your wife is yet. Add them in Tools, People and Contacts.", failure.error)
+        assertEquals("Unresolved contact: make_call", failure.technicalDetail)
+        assertEquals(ContactLookupRecovery.PEOPLE_DESTINATION, failure.actions.first().deepLink.destination)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
     fun `make_call unresolved contact returns recovery actions and never dials`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         val result = handleIntent("make_call", mapOf("contact" to "Zephyrine Test"))
@@ -774,7 +793,7 @@ class NativeIntentHandlerTest {
     fun `unresolved contact suggestion query runs off the caller thread`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         val suggestionThreads = mutableListOf<Thread>()
         // CONTACTS URI is null in JVM tests, so identify the suggestion query by its projection.
         every { contentResolver.query(any(), any(), any(), any(), any()) } answers {
@@ -809,7 +828,7 @@ class NativeIntentHandlerTest {
     fun `send_sms named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val result = handleIntent(
             "send_sms",
@@ -827,14 +846,14 @@ class NativeIntentHandlerTest {
             PackageManager.PERMISSION_DENIED
         every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("wife") } returns AliasLookup.Exact(ContactAliasEntity(
             alias = "wife",
             displayName = "Alice Smith",
             contactId = "42",
             phoneNumber = "021111222",
-        )
+        ))
 
-        for (name in listOf("my wife", "wife")) {
+        for (name in listOf("my wife", "My wife", "wife")) {
             val sms = handleIntent("send_sms", mapOf("contact" to name, "message" to "hi"))
             assertInstanceOf(SkillResult.Success::class.java, sms, "send_sms $name")
 
@@ -842,7 +861,7 @@ class NativeIntentHandlerTest {
             assertInstanceOf(SkillResult.Success::class.java, call, "make_call $name")
         }
 
-        verify(exactly = 4) { context.startActivity(any()) }
+        verify(exactly = 6) { context.startActivity(any()) }
         verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
     }
 
@@ -852,7 +871,7 @@ class NativeIntentHandlerTest {
             PackageManager.PERMISSION_DENIED
         every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val sms = handleIntent("send_sms", mapOf("contact" to "my wife", "message" to "hi"))
         assertCapabilityRequired(sms, CapabilityKey.ContactLookup, "send_sms")
@@ -881,7 +900,7 @@ class NativeIntentHandlerTest {
     fun `send_email unresolved contact returns recovery actions and opens no composer`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         val failure = handleIntent(
@@ -902,7 +921,7 @@ class NativeIntentHandlerTest {
     fun `send_email found contact opens the composer to their address`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
             EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
         )
@@ -920,7 +939,7 @@ class NativeIntentHandlerTest {
     fun `send_sms unresolved named contact returns recovery actions and opens no composer`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         val failure = handleIntent(
@@ -941,7 +960,7 @@ class NativeIntentHandlerTest {
     fun `send_sms found contact opens the composer to their number`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -966,7 +985,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `make_call found contact dials through the call intent`() {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -1006,7 +1025,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `send_email found contact opens the composer with a mailto URI`() {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
             EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
         )
@@ -1051,7 +1070,7 @@ class NativeIntentHandlerTest {
     fun `send_email ambiguous contact opens composer without a recipient instead of recovery`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
         } returns contactNameCursor("Alex One")
@@ -1072,7 +1091,7 @@ class NativeIntentHandlerTest {
     fun `send_email contact without any email opens composer without a recipient`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
         } returns contactNameCursor("Alex One")
@@ -1090,7 +1109,7 @@ class NativeIntentHandlerTest {
     fun `send_sms ambiguous contact opens composer without a number instead of recovery`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
         } returns contactNameCursor("Sam Lee")
@@ -1111,7 +1130,7 @@ class NativeIntentHandlerTest {
     fun `send_email contact with several addresses and no default opens composer without a recipient`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
         } returns contactNameCursor("Alex One")
@@ -1132,7 +1151,7 @@ class NativeIntentHandlerTest {
     fun `send_sms contact with no phone number opens composer without a number`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
         } returns contactNameCursor("Sam Lee")
@@ -1156,7 +1175,7 @@ class NativeIntentHandlerTest {
     /** Stubs READ_CONTACTS as granted and one phone row for [name], so a named lookup resolves to [number]. */
     private fun stubFoundPhone(name: String, number: String) {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -1181,7 +1200,7 @@ class NativeIntentHandlerTest {
     fun `send_email me never matches an unrelated contact containing me`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), any(), any(), any(), any())
         } returns emailCursor(EmailRow("james@example.com", "James Mee", contactId = "9"))
@@ -1197,7 +1216,7 @@ class NativeIntentHandlerTest {
     fun `text me still opens the SMS composer`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val result = handleIntent("send_sms", mapOf("contact" to "me", "message" to "On my way"))
 
@@ -1211,7 +1230,7 @@ class NativeIntentHandlerTest {
             PackageManager.PERMISSION_GRANTED
         every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         for (self in listOf("me", "myself")) {
@@ -1277,13 +1296,13 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveContactEmail uses alias contact id when available`() {
-        coEvery { contactAliasRepository.getByAlias("My wife") } returns
-            ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("My wife") } returns
+            AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
                 displayName = "Alice Smith",
                 contactId = "42",
                 phoneNumber = "021111222",
-            )
+            ))
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -1310,13 +1329,13 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveContactEmail falls back to alias display name when contact id has no email`() {
-        coEvery { contactAliasRepository.getByAlias("My wife") } returns
-            ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("My wife") } returns
+            AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
                 displayName = "Alice Smith",
                 contactId = "42",
                 phoneNumber = "021111222",
-            )
+            ))
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -1331,7 +1350,7 @@ class NativeIntentHandlerTest {
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
                 any(),
                 any(),
-                match<Array<String>> { it.contentEquals(arrayOf("%alice%", "%smith%")) },
+                match<Array<String>> { it.contentEquals(arrayOf(ContactNameGlob.pattern("alice"), ContactNameGlob.pattern("smith"))) },
                 null,
             )
         } returns emailCursor(
@@ -1352,13 +1371,13 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveContactEmail prefers primary email for mapped alias contact`() {
-        coEvery { contactAliasRepository.getByAlias("My wife") } returns
-            ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("My wife") } returns
+            AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
                 displayName = "Alice Smith",
                 contactId = "42",
                 phoneNumber = "021111222",
-            )
+            ))
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -4845,12 +4864,12 @@ class NativeIntentHandlerTest {
         coEvery { importantDateRepository.findByLabel("wife") } returns null
         coEvery { importantDateRepository.getAll() } returns emptyList()
         every { calendarBirthdayLookup.findBirthday("my wife's birthday") } returns null
-        coEvery { contactAliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("wife") } returns AliasLookup.Exact(ContactAliasEntity(
             alias = "wife",
             displayName = "Alice Smith",
             contactId = "42",
             phoneNumber = "021111222",
-        )
+        ))
         every { calendarBirthdayLookup.findBirthday("Alice Smith") } returns CalendarBirthdayLookup.BirthdayEntry(
             label = "Alice Smith",
             normalizedLabel = "alice smith",
@@ -4866,7 +4885,7 @@ class NativeIntentHandlerTest {
         val resolved = method.invoke(handler, "my wife's birthday") as LocalDate?
 
         assertEquals(expected, resolved)
-        coVerify(exactly = 1) { contactAliasRepository.getByAlias("wife") }
+        coVerify(exactly = 1) { contactAliasRepository.lookup("wife") }
         verify(exactly = 1) { calendarBirthdayLookup.findBirthday("Alice Smith") }
     }
 
@@ -6229,7 +6248,7 @@ class NativeIntentHandlerTest {
     private fun stubNoStoredOrCalendarDates(hasCalendarPermission: Boolean) {
         coEvery { importantDateRepository.findByLabel(any()) } returns null
         coEvery { importantDateRepository.getAll() } returns emptyList()
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { calendarBirthdayLookup.findBirthday(any()) } returns null
         every { calendarBirthdayLookup.hasPermission() } returns hasCalendarPermission
     }

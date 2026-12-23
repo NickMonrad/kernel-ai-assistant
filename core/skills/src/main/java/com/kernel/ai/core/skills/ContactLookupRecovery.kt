@@ -116,10 +116,6 @@ object ContactLookupRecovery {
      * Relationship words are not matched here; callers handle them first.
      */
     fun nearMatches(query: String, candidateNames: Collection<String>, limit: Int = MAX_SUGGESTIONS): List<String> {
-        // #3048: a relationship word suggests only contacts with that whole word, never a longer name.
-        relationshipWordOf(query)?.let { word ->
-            return candidateNames.distinct().filter { hasWholeWord(word, it) }.sorted().take(limit)
-        }
         val queryTokens = tokenise(normaliseQuery(query))
         if (queryTokens.isEmpty()) return emptyList()
         return candidateNames
