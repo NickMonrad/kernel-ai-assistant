@@ -14,6 +14,7 @@ import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
@@ -26,8 +27,12 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.LockedActionGate
@@ -66,6 +71,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -113,6 +119,7 @@ class ChatViewModelInitialQueryMemoryTest {
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
 
     private var lockedNow = false
+    private val CALL_QUERY = "call the vet"
     private var optInNow = false
     private val prompts = mutableListOf<String>()
 
@@ -191,9 +198,13 @@ class ChatViewModelInitialQueryMemoryTest {
     }
 
     /** Quick Actions, the widget, voice and the meal-plan FAB set minimalContext; ChatScreen submits the initial query. */
-    private fun TestScope.handOver(query: String, router: QuickIntentRouter = fallThroughRouter()): ChatViewModel {
+    private fun TestScope.handOver(
+        query: String,
+        router: QuickIntentRouter = fallThroughRouter(),
+        savedState: SavedStateHandle = SavedStateHandle(mapOf("initialQuery" to query, "minimalContext" to true)),
+    ): ChatViewModel {
         val vm = ChatViewModel(
-            savedStateHandle = SavedStateHandle(mapOf("initialQuery" to query, "minimalContext" to true)),
+            savedStateHandle = savedState,
             speechStopCoordinator = SpeechStopCoordinator(mockk(relaxed = true)),
             chatPreferences = chatPreferences,
             voiceInputPreferences = voiceInputPreferences,
@@ -291,5 +302,71 @@ class ChatViewModelInitialQueryMemoryTest {
 
         coVerify(exactly = 1) { ragRepository.getRelevantContext("make the screen dimmer", any(), any()) }
         assertTrue(prompts.isNotEmpty(), "the command should still reach the model")
+    }
+    /** #1467: a fake `make_call` skill that records each dispatch. Stands in for the real dialer; nothing is called. */
+    private fun stubCallSkill(): MutableList<SkillCall> {
+        val calls = mutableListOf<SkillCall>()
+        val callSkill = object : Skill {
+            override val name = "make_call"
+            override val description = "Test stand-in for the dialer"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult {
+                calls += call
+                return SkillResult.DirectReply("Calling the vet.")
+            }
+        }
+        every { skillRegistry.get(any()) } returns null
+        every { skillRegistry.get("make_call") } returns callSkill
+        return calls
+    }
+
+    /** Routes [CALL_QUERY] to the `make_call` intent the way a regex match does. */
+    private fun callRouter(): QuickIntentRouter {
+        val router = mockk<QuickIntentRouter>(relaxed = true)
+        val matched = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the vet"))
+        every { router.route(any()) } returns QuickIntentRouter.RouteResult.RegexMatch(matched)
+        every { router.routePayload(any(), any()) } returns QuickIntentRouter.RouteResult.RegexMatch(matched)
+        return router
+    }
+
+    @Test
+    fun `a call handed over as the initial query runs once when the same handle is restored (#1467)`() = runTest(dispatcher) {
+        lockedNow = false
+        val calls = stubCallSkill()
+        val handle = SavedStateHandle(mapOf("initialQuery" to CALL_QUERY, "minimalContext" to true))
+
+        handOver(CALL_QUERY, callRouter(), handle)
+        assertEquals(1, calls.size, "the first submit dispatches the call once")
+
+        // Recreated ViewModel with the same saved state: ChatScreen's LaunchedEffect submits the same query again.
+        handOver(CALL_QUERY, callRouter(), handle)
+        assertEquals(1, calls.size, "the restored submit must not dispatch the call again")
+    }
+
+    @Test
+    fun `a call is not repeated when the restored snapshot predates the submit but its turn is already in Room (#1467)`() = runTest(dispatcher) {
+        lockedNow = false
+        val calls = stubCallSkill()
+        val handle = SavedStateHandle(mapOf("initialQuery" to CALL_QUERY, "minimalContext" to true))
+        // What a save taken before the submit would hold: the nav argument, but not the submitted flag.
+        val snapshotBeforeSubmit = handle.keys().associateWith { handle.get<Any?>(it) }
+
+        handOver(CALL_QUERY, callRouter(), handle)
+        assertEquals(1, calls.size)
+
+        // The turn's user message was written to Room before dispatch, so the restored chat already holds it.
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            MessageEntity(
+                id = "user-1",
+                conversationId = "conversation-1",
+                role = "user",
+                content = CALL_QUERY,
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+        )
+        handOver(CALL_QUERY, callRouter(), SavedStateHandle(snapshotBeforeSubmit))
+        assertEquals(1, calls.size, "the duplicate-text guard stops the restored submit")
     }
 }
