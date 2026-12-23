@@ -23,8 +23,8 @@ internal const val WAKE_DAILY_MIN_RATE_MS = 30L * 60 * 1000
 /** Lines read from the summary file. A file with more is cut, so a damaged file cannot grow without limit. */
 internal const val WAKE_DAILY_MAX_LINES = 64
 
-/** Speech checks at or above this confidence (hundredths) are counted apart from weaker ones. */
-const val WAKE_CHECK_SPLIT_HUNDREDTHS = 75
+/** Speech checks at or above this raw confidence are counted apart from weaker ones (#3057). */
+const val WAKE_CHECK_SPLIT = 0.75f
 
 private val DAY_KEY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private val SENSITIVITY_FIELD = Regex("listen_s[0-9]{1,3}_ms")
@@ -153,10 +153,13 @@ internal class WakeDailyLedger {
  */
 fun renderWakeDailyTable(days: Map<String, Map<String, Long>>): List<String> {
     val out = mutableListOf(
-        "Hey Jandal numbers, last $WAKE_DAILY_MAX_DAYS days, newest first. This phone only; nothing is sent.",
+        "Hey Jandal numbers, last $WAKE_DAILY_MAX_DAYS days, newest first. Kept on this phone; shared only when you export or email it.",
         "Battery %/h is for the whole phone, not Jandal alone. Battery with Hey Jandal off is not measured.",
-        "Turned down counts speech checks that failed, not wakes (a failed check starts no cooldown).",
-        "Check columns split at confidence ${"%.2f".format(Locale.ROOT, WAKE_CHECK_SPLIT_HUNDREDTHS / 100.0)}.",
+        "At once: the score reached your setting.",
+        "Check ok and Turned down: the score was below it, so Jandal checked the words. Check ok means the wake phrase was heard; Turned down means it was not.",
+        "No speech: woke, but heard nothing; probably a false wake. Other ends: cancelled or failed.",
+        "Rest: share of the time the detector could skip work. Turned down counts checks, not wakes (a failed check starts no cooldown).",
+        "The 0.75+ and below 0.75 columns split the checks at ${"%.2f".format(Locale.ROOT, WAKE_CHECK_SPLIT)}.",
     )
     if (days.isEmpty()) {
         out += "No Hey Jandal numbers recorded yet."

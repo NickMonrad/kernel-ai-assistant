@@ -169,6 +169,7 @@ class WakeDailyMeterTest {
     fun `speech checks are split at the 75 mark and drained into the day`() {
         val id = meter.runStarted(85)
         meter.noteCheck(0.75f, true)
+        meter.noteCheck(0.746f, true) // just under the split: counts as below 0.75
         meter.noteCheck(0.70f, true)
         meter.noteCheck(0.90f, false)
         meter.noteCheck(0.60f, false)
@@ -176,21 +177,25 @@ class WakeDailyMeterTest {
 
         val fields = savedDay(today)
         assertEquals(1L, fields[WakeDailyField.CHECK_PASSED_HIGH])
-        assertEquals(1L, fields[WakeDailyField.CHECK_PASSED_LOW])
+        assertEquals(2L, fields[WakeDailyField.CHECK_PASSED_LOW])
         assertEquals(1L, fields[WakeDailyField.CHECK_FAILED_HIGH])
         assertEquals(1L, fields[WakeDailyField.CHECK_FAILED_LOW])
     }
 
     @Test
-    fun `a battery that cannot be read is dropped without an exception reaching the caller`() {
+    fun `a battery that cannot be read keeps listening and the no-speech count`() {
         batteryThrows = true
         val id = meter.runStarted(85)
         elapsed += hour
         meter.checkpoint(id, counts(0, 0, 0))
+        elapsed += hour
         meter.runStopped(id, counts(0, 0, 0))
         meter.captureEnded(generationId = 1L, outcome = WakeCaptureOutcome.NO_SPEECH)
-        // Reaching this line is the assertion: no exception escaped the background work.
-        assertTrue(true)
+
+        val fields = savedDay(today)
+        assertEquals(2 * hour, fields[WakeDailyField.LISTEN_MS], "listening is kept without a battery reading")
+        assertNull(fields[WakeDailyField.BATTERY_ON_MS])
+        assertEquals(1L, fields[WakeDailyField.NO_SPEECH])
     }
 
     @Test

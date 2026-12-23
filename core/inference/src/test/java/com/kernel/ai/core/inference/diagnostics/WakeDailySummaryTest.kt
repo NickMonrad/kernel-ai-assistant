@@ -127,7 +127,9 @@ class WakeDailySummaryTest {
             ),
         )
 
-        assertTrue(lines.any { it.contains("Turned down counts speech checks") }, lines.joinToString("\n"))
+        assertTrue(lines.any { it.contains("Turned down counts checks, not wakes") }, lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("No speech: woke, but heard nothing") }, lines.joinToString("\n"))
+        assertTrue(lines.any { it.startsWith("Kept on this phone; shared only when you export or email it.") || it.contains("Kept on this phone") }, lines.joinToString("\n"))
         assertTrue(lines.any { it.contains("0.75") }, lines.joinToString("\n"))
         val newest = lines.first { it.startsWith(day(0)) }
         val older = lines.first { it.startsWith(day(1)) }

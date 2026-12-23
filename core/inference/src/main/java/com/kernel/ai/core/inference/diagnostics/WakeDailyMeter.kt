@@ -82,7 +82,7 @@ internal class WakeDailyMeter(
         val id = runIds.incrementAndGet()
         val now = elapsedMs()
         lastCheckpointElapsed = now
-        offThread { run = RunState(id, sensitivity, now, WakeDailyCounts(0L, 0L, 0L), battery()) }
+        offThread { run = RunState(id, sensitivity, now, WakeDailyCounts(0L, 0L, 0L), readBattery()) }
         return id
     }
 
@@ -110,7 +110,7 @@ internal class WakeDailyMeter(
 
     /** A speech check ran. [confidence] is the wake confidence it checked; [passed] is its result. Counts only. */
     fun noteCheck(confidence: Float, passed: Boolean) {
-        val high = Math.round(confidence * 100f) >= WAKE_CHECK_SPLIT_HUNDREDTHS
+        val high = confidence >= WAKE_CHECK_SPLIT
         when {
             passed && high -> checkPassedHigh.incrementAndGet()
             passed -> checkPassedLow.incrementAndGet()
@@ -184,7 +184,7 @@ internal class WakeDailyMeter(
         val day = wakeDayKey(wall, zone())
         val gap = elapsed - r.elapsed
         val counted = if (gap in 0L..WAKE_DAILY_MAX_GAP_MS) gap else 0L
-        val reading = battery()
+        val reading = readBattery()
 
         ledger.add(day, WakeDailyField.LISTEN_MS, counted)
         ledger.add(day, WakeDailyField.listenMsFor(r.sensitivity), counted)
@@ -210,6 +210,13 @@ internal class WakeDailyMeter(
         ledger.add(day, WakeDailyField.CHECK_FAILED_HIGH, checkFailedHigh.getAndSet(0L))
         ledger.add(day, WakeDailyField.CHECK_FAILED_LOW, checkFailedLow.getAndSet(0L))
         write(day)
+    }
+
+    /** A battery failure drops only the battery figures for this update; listening and counts are still kept. */
+    private fun readBattery(): WakeBatteryReading? = try {
+        battery()
+    } catch (e: Exception) {
+        null
     }
 
     /** Runs [block] on the executor. Any exception is dropped: this is diagnostics and must never reach the app. */
