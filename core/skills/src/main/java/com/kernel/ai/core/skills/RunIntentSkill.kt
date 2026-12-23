@@ -252,7 +252,7 @@ class RunIntentSkill @Inject constructor(
             val message = invalid.errorMessage ?: "Invalid value for $intentName. Please try again."
             return rejected(call, IntentOutcome.FAILURE, SkillResult.Failure("$name/$intentName", message))
         }
-        return handler.handle(intentName, extraParams, call.route)
+        return handler.handle(intentName, extraParams, call.route, call.sourceMessageIds)
     }
 
     /** Records a run_intent rejected before the handler so the export shows the attempt. Never logs the intent name (#1870). */

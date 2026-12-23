@@ -14,6 +14,7 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.MemorySearchResult
+import com.kernel.ai.core.memory.repository.MemoryStatus
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
@@ -534,7 +535,7 @@ class RagRepository @Inject constructor(
         runCatching {
             memoryRepository.getAllCoreMemories()
                 .asSequence()
-                .filter { it.category == "user" && (it.source == "user" || it.source == "agent") }
+                .filter { it.status == MemoryStatus.ACTIVE && it.category == "user" && (it.source == "user" || it.source == "agent") }
                 .sortedByDescending { it.lastAccessedAt }
                 .take(limit.coerceAtLeast(1))
                 .map { entity ->

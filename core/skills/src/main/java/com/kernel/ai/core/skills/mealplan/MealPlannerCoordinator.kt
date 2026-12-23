@@ -14,6 +14,7 @@ import com.kernel.ai.core.memory.mealplan.PendingGenerationKind
 import com.kernel.ai.core.memory.mealplan.RecentMealHistoryEntry
 import com.kernel.ai.core.memory.mealplan.RecipeDraft
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
+import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
@@ -1305,7 +1306,7 @@ class MealPlannerCoordinator @Inject constructor(
             return
         }
         val embedding = embeddingEngine.embedDocument(summary)
-        memoryRepository.addEpisodicMemory(snapshot.conversationId, summary, embedding)
+        memoryRepository.addEpisodicMemory(snapshot.conversationId, summary, embedding, MemoryOrigin.APP_GENERATED)
         sessionRepository.markFinalSummaryWritten(snapshot.sessionId)
         runCatching {
             Log.d(TAG, "Stored meal-plan summary memory for ${snapshot.sessionId}")

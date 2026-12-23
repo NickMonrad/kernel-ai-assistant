@@ -41,4 +41,10 @@ data class MessageEntity(
      * it is indexed, when no decision was reached, and for messages saved before this column.
      */
     @ColumnInfo(name = "index_excluded", defaultValue = "0") val indexExcluded: Boolean = false,
+    /**
+     * #1828: when a finished distillation run read this message, or null while it has not. With [forgetState] this is the
+     * message's tidying state: forgotten or command means excluded, otherwise a time means done and null means pending.
+     * It is per message because the chat's `lastDistilledAt` also covers a message that arrived while the run worked.
+     */
+    @ColumnInfo(name = "distilled_at") val distilledAt: Long? = null,
 )

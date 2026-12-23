@@ -123,7 +123,10 @@ class ConversationRepository @Inject constructor(
     private suspend fun mark(messageIds: List<String>, state: String) = withContext(NonCancellable) {
         val ids = messageIds.distinct()
         if (ids.isEmpty()) return@withContext
-        val rowIds = markAndDropRows(ids) { messageDao.markForgetState(ids, state) }
+        val rowIds = markAndDropRows(ids) {
+            messageDao.markForgetState(ids, state)
+            db.memorySourceDao().deleteForMessages(ids)
+        }
         ForgetState.changed()
         dropVectors(rowIds)
     }
