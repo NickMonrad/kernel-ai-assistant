@@ -75,8 +75,9 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
                 ran.containsAll(kept.flatMap { actsOf(it.result) })
             return if (keeps) RouteResult.Clauses(input.trim(), kept, handOff = null, skipped = listOf(wont(command))) else nothingDone(input)
         }
-        // The route did not run the command: the model has the whole turn, as before.
-        if (ran.none { it in taken }) return routed
+        // The route did not run the command: it stands. Only the kind of command counts, because the route may put the words
+        // after it in its slots ("Call Mum. No, don't. I've fallen." called "Mum. No, don't. I've fallen").
+        if (ran.none { act -> taken.any { it.first == act.first } }) return routed
         if (before.isEmpty()) {
             val next = apply(tail, routeTurn(tail))
             val acts = actsOf(next)

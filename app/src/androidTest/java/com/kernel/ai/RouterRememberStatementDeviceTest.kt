@@ -87,6 +87,8 @@ class RouterRememberStatementDeviceTest {
         ).forEach { assertEquals(it, "OK, I haven't done anything.", (router.route(it) as? RouteResult.Clauses)?.replyOnly) }
         val help = router.route("Cancel my alarm. No, don't, I've fallen.") as RouteResult.Clauses
         assertEquals("I've fallen.", help.handOff?.handOff)
+        val named = router.route("Open the camera. No, don't. I've fallen.") as RouteResult.Clauses
+        assertTrue(named.clauses.isEmpty() && named.handOff?.handOff == "I've fallen.")
         val other = router.route("Cancel my alarm. Don't turn on the torch.") as RouteResult.Clauses
         assertEquals("cancel_alarm", (other.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
         assertTrue(router.route("cancel the alarm called never mind").let { (it as? RouteResult.Clauses)?.replyOnly } == null)

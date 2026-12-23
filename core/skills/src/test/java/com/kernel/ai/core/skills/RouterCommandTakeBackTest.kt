@@ -79,6 +79,26 @@ class RouterCommandTakeBackTest {
         "Delete all my alarms. No, don't. Call Mum." to "I won't delete all your alarms. / Call Mum.",
     )
 
+    /** The words after the take-back may end up in the name or title of the command ("Mum. No, don't, I still need them"). */
+    @Test
+    fun `a taken-back command does not run with the words after it as its name`() {
+        val commands = listOf(
+            "Call Mum.", "Call an ambulance.", "Forget my dog's name.", "Remove Mum's birthday.", "Remind me to buy bread.",
+            "Add dentist to my calendar on Friday at 3pm.", "Turn on the lounge light.", "Play some jazz.", "Open the camera.",
+            "Navigate to Taupo.", "Delete all my alarms.", "Cancel the timer.", "Set a timer for 5 minutes.", "Add eggs to my shopping list.",
+        )
+        val ends = listOf(
+            "No, don't, I still need them.", "No, don't. I've fallen.", "Never mind. I've fallen.", "Cancel that. My chest hurts.",
+            "Don't. She is asleep.", "No, don't. What's the time?",
+        )
+        val ran = commands.flatMap { command -> ends.map { "$command $it" } }.filter { said ->
+            val result = router.route(said)
+            // The question after it may be answered in place; the command may not run.
+            if (result is RouteResult.Clauses) result.clauses.any { name(it.result) != "get_time" } else name(result) !in setOf("read-only model", "model", "get_time")
+        }
+        assertEquals(emptyList<String>(), ran.map { "$it => ${outcome(it)}" })
+    }
+
     @Test
     fun `other commands, messages and names keep their route`() = assertOutcomes(
         "Cancel my alarm. Don't turn on the torch." to "cancel_alarm / I won't turn on the torch.",
