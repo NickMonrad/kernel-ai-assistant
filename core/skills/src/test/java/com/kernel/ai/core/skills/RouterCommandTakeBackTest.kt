@@ -295,8 +295,8 @@ class RouterCommandTakeBackTest {
         val stopped = emergencyCalls.flatMap { call -> ends.map { call + it } }.filter(::takenBack)
         assertEquals(emptyList<String>(), stopped.map { "$it => ${outcome(it)}" })
         assertOutcomes(
-            "Call 111. Don't do it!" to "make_call / I won't do it.",
-            "Call the police. Don't you dare!" to "make_call / I won't do that.",
+            "Call 111. Don't do it!" to "make_call",
+            "Call the police. Don't you dare!" to "make_call",
             "Turn on the torch and call 111. Don't do it!" to "toggle_flashlight_on+make_call / I won't do it.",
             "Call 111 and turn on the torch. Don't do it!" to "make_call+toggle_flashlight_on / I won't do it.",
         )
@@ -360,5 +360,18 @@ class RouterCommandTakeBackTest {
             "Cancel the timer. No, stop!", "Cancel my alarm. Ok, stop.", "Cancel my 7am alarm. Stop, please.", "Cancel the timer, no, stop!",
             "cancel the timer no stop",
         ).forEach { assertTrue(!takenBack(it), "$it => ${outcome(it)}") }
+    }
+
+    /** #3031: the voice forms of an emergency number go on after unclear words, and stop after clear ones. */
+    @Test
+    fun `a spoken emergency number is a call for help`() {
+        val calls = listOf("call 1:11", "call triple 1", "call 1 double 1", "I need an ambulance")
+        val stopped = calls.flatMap { call -> listOf(" don't do it", " oh no no", ". Don't do it!", ". Please don't!").map { call + it } }.filter(::takenBack)
+        assertEquals(emptyList<String>(), stopped.map { "$it => ${outcome(it)}" })
+        assertOutcomes(
+            "call triple 1. No, don't." to nothing,
+            "Call 1:11. Never mind." to nothing,
+            "Call Mum. No, don't. Call 111." to "make_call / I won't call Mum.",
+        )
     }
 }

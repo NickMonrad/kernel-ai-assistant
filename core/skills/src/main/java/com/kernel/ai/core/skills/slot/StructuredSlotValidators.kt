@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.natives.CALENDAR_DATE_PASSED
 import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
 import com.kernel.ai.core.skills.natives.isPastCalendarDateReply
@@ -46,6 +47,8 @@ class NameSlotValidator(
         // Speech recognition often adds a question mark: "Mum?" is "Mum".
         val reply = raw.removeSuffix("?").trim()
         val corrected = reply.takeIf { it != raw }
+        // #3031: "111, he's choking on something" is an answer, however long it is.
+        if (intentName == "make_call" && EmergencyCall.target(reply) != null) return SlotValidationResult.valid(corrected)
         val digits = reply.replace(PHONE_SEPARATORS, "")
         if (acceptsPhoneNumber && digits.isNotEmpty() && digits.all { it.isDigit() }) {
             return SlotValidationResult.valid(corrected)
