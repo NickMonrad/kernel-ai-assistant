@@ -113,16 +113,9 @@ class KernelModelTest {
 
     private companion object {
         /**
-         * Downloads that stay on `resolve/main` with no checksum, because the Hub gives none (the file is a
-         * plain git blob, not LFS) or the file needs a login. Each one must name its reason.
+         * Downloads that may stay on `resolve/main` without a checksum, each with its reason. Empty: every download
+         * is pinned to a revision with a sha256.
          */
-        val UNPINNED_DOWNLOADS: Map<KernelModel, String> = mapOf(
-            KernelModel.SHERPA_SENSEVOICE_TOKENS to
-                "tokens.txt is a plain git file: the Hub gives no sha256 for it (checked 23 Dec 2026)",
-            KernelModel.SHERPA_WHISPER_TINY_EN_TOKENS to
-                "tokens.txt is a plain git file: the Hub gives no sha256 for it (checked 23 Dec 2026)",
-            KernelModel.SHERPA_PARAFORMER_TOKENS to
-                "tokens.txt is a plain git file: the Hub gives no sha256 for it (checked 23 Dec 2026)",
-        )
+        val UNPINNED_DOWNLOADS: Map<KernelModel, String> = emptyMap()
     }
 }

@@ -83,6 +83,8 @@ enum class KernelModel(
         sha256 = "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
     ),
 
+    // Installed apps check this hash. The asset at model-arctic-embed-m-v1.5-current must never be replaced: a new
+    // model file gets a new tag and an app change (see models/README.md). This replaces the rolling-URL approach of #1559.
     ARCTIC_EMBED_M_V1_5(
         displayName = "Arctic Embed M v1.5",
         fileName = "arctic-embed-m-v1.5-int8.tflite",
@@ -139,8 +141,9 @@ enum class KernelModel(
     SHERPA_SENSEVOICE_TOKENS(
         displayName = "Sherpa SenseVoice Tokens",
         fileName = "sherpa-sensevoice-tokens.txt",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt",
         approxSizeBytes = 315_894L,
+        sha256 = "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -182,8 +185,9 @@ enum class KernelModel(
     SHERPA_WHISPER_TINY_EN_TOKENS(
         displayName = "Sherpa Whisper tiny.en Tokens",
         fileName = "sherpa-whisper-tiny.en-tokens.txt",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/main/tiny.en-tokens.txt",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-tokens.txt",
         approxSizeBytes = 835_554L,
+        sha256 = "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930",
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -224,8 +228,9 @@ enum class KernelModel(
     SHERPA_PARAFORMER_TOKENS(
         displayName = "Sherpa Paraformer Tokens",
         fileName = "sherpa-paraformer-tokens.txt",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/main/tokens.txt",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/8e40c43232a1c5c66c82111efc5820d3accca11b/tokens.txt",
         approxSizeBytes = 75_756L,
+        sha256 = "59aba8873a2ed1e122c25fee421e25f283b63290efbde85c1f01a853d83cb6e6",
         isRequired = false,
         preferredForTier = null,
         isGated = false,

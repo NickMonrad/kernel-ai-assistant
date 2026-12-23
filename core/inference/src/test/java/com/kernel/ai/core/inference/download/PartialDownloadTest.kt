@@ -83,4 +83,14 @@ class PartialDownloadTest {
             digest.digest().toHex(),
         )
     }
+
+    @Test
+    fun `the address record is written only when the address changes`() {
+        PartialDownload.begin(tmp(), newUrl)
+        tmp().writeBytes(ByteArray(10))
+        val source = PartialDownload.sourceFile(tmp())
+        source.setLastModified(1_000_000L)
+        PartialDownload.begin(tmp(), newUrl)
+        assertEquals(1_000_000L, source.lastModified())
+    }
 }

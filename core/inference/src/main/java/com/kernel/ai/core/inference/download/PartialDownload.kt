@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * therefore has a `.source` record holding its URL. A partial resumes only when the record matches the URL being
  * fetched. Otherwise it is discarded and the download starts again.
  */
-internal object PartialDownload {
+object PartialDownload {
     private const val SOURCE_SUFFIX = ".source"
 
     fun sourceFile(tmp: File): File = File(tmp.path + SOURCE_SUFFIX)
@@ -23,9 +23,11 @@ internal object PartialDownload {
     fun begin(tmp: File, url: String): Long {
         val source = sourceFile(tmp)
         val sameAddress = tmp.isFile && source.isFile && runCatching { source.readText() }.getOrNull() == url
-        if (!sameAddress) tmp.delete()
+        if (sameAddress) return tmp.length()
+        // A new address: drop the partial and record the address it now belongs to.
+        tmp.delete()
         source.writeText(url)
-        return if (sameAddress) tmp.length() else 0L
+        return 0L
     }
 
     /** Removes the address record once the partial has become the final file. */
