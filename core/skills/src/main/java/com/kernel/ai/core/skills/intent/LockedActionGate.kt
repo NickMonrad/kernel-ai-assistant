@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills.intent
 import androidx.annotation.VisibleForTesting
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -377,6 +378,8 @@ object LockedActionGate {
     /** The risk the gate judges. An unknown intent is HIGH; a `run_js` skill is LOW only when it is bundled. */
     private fun riskOf(call: SkillCall, intent: String?): IntentRiskLevel = when {
         intent == null -> IntentRiskLevel.HIGH
+        // #3031: an emergency number only opens the dialler, so the lock never holds or refuses it.
+        intent == "make_call" && call.arguments["contact"]?.let { EmergencyCall.target(it) } != null -> IntentRiskLevel.LOW
         intent == "run_js" && call.arguments["skill_name"] !in LockedActionPolicy.BUNDLED_JS_SKILLS -> IntentRiskLevel.HIGH
         else -> registry.riskLevel(intent)
     }
