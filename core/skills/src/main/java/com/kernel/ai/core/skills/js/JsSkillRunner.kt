@@ -2,11 +2,13 @@ package com.kernel.ai.core.skills.js
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.AssetManager
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -16,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,29 +39,27 @@ private const val BRIDGE_NAME = "Android"
  * WebView must be created on the main thread; the coroutine suspends on the main
  * dispatcher so the message loop can process WebView callbacks without blocking.
  *
- * Security note: `allowUniversalAccessFromFileURLs` is enabled so that skills
- * loaded from `file://android_asset` can make HTTPS network calls (e.g., Wikipedia).
- * This is acceptable because the skill assets are bundled with the app and are trusted.
+ * Security (#3062): the page is served from `https://appassets.androidplatform.net`, so it has a real https origin
+ * and the browser's CORS rules apply. Each skill may reach only its own host list ([JsSkillAllowlist]); every other
+ * request gets an empty 403, and navigation away from the page is blocked. File and universal access stay off.
  */
 @Singleton
 class JsSkillRunner @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
 
-    @SuppressLint("SetJavaScriptEnabled")
-    suspend fun execute(skillName: String, args: Map<String, String>): String =
+    suspend fun execute(skillName: String, args: Map<String, String>): String {
+        // Refused before any WebView exists (#3062). RunJsSkill turns this into the usual failure reply.
+        require(JsSkillAllowlist.isBundledSkill(skillName)) { "Unknown JS skill name." }
+        return runInWebView(skillName, args)
+    }
+
+    private suspend fun runInWebView(skillName: String, args: Map<String, String>): String =
         withContext(Dispatchers.Main) {
             val call = JsSkillCall(skillName)
             val webView = WebView(context)
             try {
-                webView.settings.apply {
-                    javaScriptEnabled = true
-                    allowFileAccessFromFileURLs = true
-                    @Suppress("DEPRECATION")
-                    allowUniversalAccessFromFileURLs = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                    cacheMode = WebSettings.LOAD_NO_CACHE
-                }
+                applyHardenedSettings(webView.settings)
                 webView.addJavascriptInterface(ResultBridge(call), BRIDGE_NAME)
 
                 val argsJson = JSONObject(args as Map<*, *>).toString()
@@ -81,6 +83,14 @@ class JsSkillRunner @Inject constructor(
                         view.evaluateJavascript(js, null)
                     }
 
+                    // Serves the bundled page and answers off-list requests with an empty 403 (#3062). A 403 is reported
+                    // to onReceivedHttpError, not onReceivedError, so a blocked sub-request does not fail the lookup.
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                        answerRequest(context.assets, skillName, request.url.toString())
+
+                    // Navigation away from the page is never allowed (#3062).
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
                     override fun onReceivedError(
                         view: WebView,
                         request: WebResourceRequest?,
@@ -97,7 +107,7 @@ class JsSkillRunner @Inject constructor(
                         )
                 }
 
-                webView.loadUrl("file:///android_asset/skills/$skillName/index.html")
+                webView.loadUrl("https://${JsSkillAllowlist.ORIGIN_HOST}/assets/skills/$skillName/index.html")
                 Log.d(TAG, "JsSkillRunner: loading skill=$skillName args=$args")
 
                 withTimeoutOrNull(TIMEOUT_MS) { call.await() }
@@ -124,6 +134,42 @@ class JsSkillRunner @Inject constructor(
         }
     }
 }
+
+/**
+ * The WebView settings for a bundled skill page (#3062). File and universal access and mixed content stay off:
+ * the page loads over https from the app's own origin, so it needs none of them.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+internal fun applyHardenedSettings(settings: WebSettings) {
+    settings.javaScriptEnabled = true
+    settings.allowFileAccess = false
+    settings.allowContentAccess = false
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    settings.cacheMode = WebSettings.LOAD_NO_CACHE
+}
+
+/**
+ * Answers one sub-request of a skill WebView (#3062). Returns the bundled page for this skill, null to let the
+ * request go to the network (an allowed host for this skill), or an empty 403 for anything else.
+ */
+internal fun answerRequest(assets: AssetManager, skillName: String, url: String): WebResourceResponse? {
+    val pagePath = JsSkillAllowlist.pageAssetPath(url)
+    if (pagePath != null) {
+        if (pagePath != "skills/$skillName/index.html") return blocked()
+        return try {
+            WebResourceResponse("text/html", "UTF-8", assets.open(pagePath))
+        } catch (e: IOException) {
+            Log.e(TAG, "JsSkillRunner: bundled page missing: $pagePath", e)
+            WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+    }
+    if (JsSkillAllowlist.isRequestAllowed(skillName, url)) return null
+    Log.w(TAG, "JsSkillRunner: blocked request skill=$skillName")
+    return blocked()
+}
+
+private fun blocked(): WebResourceResponse =
+    WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
 /**
  * One `JsSkillRunner.execute` call. Owns the pending result and guarantees it completes once:
