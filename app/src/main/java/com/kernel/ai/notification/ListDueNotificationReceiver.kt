@@ -8,7 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
+import android.content.pm.PackageManager
 import com.kernel.ai.MainActivity
+import com.kernel.ai.core.datetime.DateTimeSettingsRepository
+import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.memory.dao.ListItemDao
 import com.kernel.ai.core.memory.dao.ListNameDao
 import com.kernel.ai.core.memory.entity.ListItemEntity
@@ -16,12 +19,11 @@ import com.kernel.ai.core.memory.entity.ListNameEntity
 import com.kernel.ai.core.memory.lists.ListLifecycle
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.notification.ListReminderDeliveryStore
-import com.kernel.ai.core.memory.notification.missedListReminders
-import com.kernel.ai.core.memory.notification.reminderKey
 import com.kernel.ai.core.memory.notification.toNotificationId
+import com.kernel.ai.navigation.ROUTE_LISTS
 import dagger.hilt.android.AndroidEntryPoint
+import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,13 +41,15 @@ class ListDueNotificationReceiver : BroadcastReceiver() {
     @Inject lateinit var listItemDao: ListItemDao
     @Inject lateinit var listNameDao: ListNameDao
     @Inject lateinit var deliveries: ListReminderDeliveryStore
+    @Inject lateinit var dateTimeSettings: DateTimeSettingsRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ListNotificationScheduler.ACTION_MISSED_AT_BOOT) {
+            val bootNowMs = intent.getLongExtra(ListNotificationScheduler.EXTRA_BOOT_NOW_MS, System.currentTimeMillis())
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    showMissedReminders(context)
+                    showMissedReminders(context, bootNowMs)
                 } finally {
                     pendingResult.finish()
                 }
@@ -63,10 +67,9 @@ class ListDueNotificationReceiver : BroadcastReceiver() {
                 // The alarm can fire after the item was deleted or ticked off, or after its list was deleted or archived.
                 val item = listItemDao.getById(itemId)
                 val list = item?.let { listNameDao.getById(it.listId) }
-                val reminder = dueReminderFor(item, list) ?: return@launch
+                // Recorded as shown for this due time, so a restart does not show it again as missed (#2209).
+                val reminder = MissedListReminderPlanner(deliveries).onAlarm(item, list) ?: return@launch
                 showNotification(context, reminder)
-                // Recorded for this due time, so a restart does not show it again as a missed reminder (#2209).
-                item?.notificationTime?.let { deliveries.markDelivered(listOf(reminderKey(reminder.itemId, it))) }
             } finally {
                 pendingResult.finish()
             }
@@ -75,30 +78,43 @@ class ListDueNotificationReceiver : BroadcastReceiver() {
 
     /**
      * After a boot, shows the list reminders that fell due while the phone was off and were never shown (#2209). Up to
-     * [MISSED_INDIVIDUAL_LIMIT] are each shown; more become one summary. Each is recorded as shown, so a later restart,
-     * app update or clock change does not repeat it.
+     * [MISSED_INDIVIDUAL_LIMIT] are each shown; more become one summary. [bootNowMs] is the boot receiver's clock: the
+     * cut-off between missed and still-scheduled reminders.
      */
-    private suspend fun showMissedReminders(context: Context) {
-        val now = System.currentTimeMillis()
-        deliveries.prune(listItemDao.getAllWithNotificationTime())
-        val missed = missedListReminders(listItemDao.getAllActiveWithNotification(), now, deliveries.delivered())
-            .mapNotNull { item ->
-                val dueAtMs = item.notificationTime ?: return@mapNotNull null
-                val reminder = dueReminderFor(item, listNameDao.getById(item.listId)) ?: return@mapNotNull null
-                MissedReminder(reminder, dueAtMs)
-            }
+    private suspend fun showMissedReminders(context: Context, bootNowMs: Long) {
+        val planner = MissedListReminderPlanner(deliveries)
+        val rows = listItemDao.getAllWithNotificationTime()
+        val lists = rows.map { it.listId }.distinct().associateWith { listNameDao.getById(it) }
+        val missed = planner.missedAtBoot(
+            rows = rows,
+            listFor = { lists[it] },
+            bootNowMs = bootNowMs,
+            installDefaultMs = installDefaultMs(context, bootNowMs),
+        )
+        val style = dateTimeSettings.currentStyle()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
         when (missedPresentation(missed.size)) {
             MissedPresentation.None -> return
-            MissedPresentation.Individual -> missed.forEach { notifyMissed(context, it) }
-            is MissedPresentation.Summary -> notifyMissedSummary(context, missed)
+            MissedPresentation.Individual -> missed.forEach { notifyMissed(context, it, style, zone, today) }
+            is MissedPresentation.Summary -> notifyMissedSummary(context, missed, style, zone, today)
         }
-        deliveries.markDelivered(missed.map { reminderKey(it.reminder.itemId, it.dueAtMs) })
+        planner.markPresented(missed)
     }
 
-    private fun notifyMissed(context: Context, missed: MissedReminder) {
+    /** The package's install or last update time: reminders due before it are never missed (#2209). */
+    private fun installDefaultMs(context: Context, fallbackMs: Long): Long = try {
+        context.packageManager
+            .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+            .lastUpdateTime
+    } catch (e: PackageManager.NameNotFoundException) {
+        fallbackMs
+    }
+
+    private fun notifyMissed(context: Context, missed: MissedReminder, style: DateTimeStyle, zone: ZoneId, today: LocalDate) {
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         ensureChannel(notificationManager)
-        val due = formatDueText(missed.dueAtMs, ZoneId.systemDefault(), Locale.getDefault())
+        val due = formatDueText(missed.dueAtMs, zone, style, today)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -114,20 +130,25 @@ class ListDueNotificationReceiver : BroadcastReceiver() {
         notificationManager.notify(MISSED_TAG_PREFIX + missed.reminder.itemId, MISSED_NOTIFICATION_ID, notification)
     }
 
-    private fun notifyMissedSummary(context: Context, missed: List<MissedReminder>) {
+    private fun notifyMissedSummary(
+        context: Context,
+        missed: List<MissedReminder>,
+        style: DateTimeStyle,
+        zone: ZoneId,
+        today: LocalDate,
+    ) {
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         ensureChannel(notificationManager)
-        val zone = ZoneId.systemDefault()
-        val locale = Locale.getDefault()
-        val style = NotificationCompat.InboxStyle()
+        val inbox = NotificationCompat.InboxStyle()
         missed.take(MISSED_SUMMARY_LINES).forEach {
-            style.addLine("${it.reminder.itemText} · ${formatDueText(it.dueAtMs, zone, locale)}")
+            inbox.addLine("${it.reminder.itemText} · ${formatDueText(it.dueAtMs, zone, style, today)}")
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("${missed.size} list reminders were due while your phone was off")
-            .setStyle(style)
+            .setContentTitle(missedSummaryTitle(missed.size))
+            .setContentText("Open Lists to see them")
+            .setStyle(inbox)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
@@ -137,6 +158,7 @@ class ListDueNotificationReceiver : BroadcastReceiver() {
         notificationManager.notify(MISSED_SUMMARY_TAG, MISSED_NOTIFICATION_ID, notification)
     }
 
+    /** Opens Lists: the summary covers several reminders, so it has no single list to open. */
     private fun buildOpenAppPendingIntent(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -144,6 +166,7 @@ class ListDueNotificationReceiver : BroadcastReceiver() {
             Intent(context, MainActivity::class.java).apply {
                 data = Uri.parse("jandal://list-reminders-missed")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(NAVIGATION_ROUTE_EXTRA, ROUTE_LISTS)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

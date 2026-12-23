@@ -41,15 +41,16 @@ class ListReminderPlannerTest {
         override fun installMark(defaultMs: Long): Long = installedAt ?: defaultMs.also { installedAt = it }
     }
 
+    /** A boot scan. [installDefaultMs] is what the receiver passes: the package's lastUpdateTime. */
     private fun scan(
         planner: MissedListReminderPlanner,
         rows: List<ListItemEntity>,
         bootNow: Long = now,
     ) = planner.missedAtBoot(
         rows = rows,
-        candidates = rows.filter { it.checked.not() }.map { it to list },
+        listFor = { list },
         bootNowMs = bootNow,
-        installMarkMs = installMark,
+        installDefaultMs = installMark,
     )
 
     @Test

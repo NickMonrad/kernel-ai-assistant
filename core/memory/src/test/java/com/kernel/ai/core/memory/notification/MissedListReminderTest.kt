@@ -1,5 +1,6 @@
 package com.kernel.ai.core.memory.notification
 
+import com.kernel.ai.alarm.isBootReminderRearmable
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
