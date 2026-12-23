@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.provider.ContactsContract
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.memory.entity.ContactAliasEntity
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.dao.ListItemDao
@@ -125,6 +126,26 @@ class ContactWordStartMatchTest {
         NameCase("Brian", listOf("Bryan Cole"), null),
         NameCase("Smyth", listOf("Smith Rowe"), null),
         NameCase("Nicolla", listOf("Nicola Smith"), null),
+        // #3048: a relationship word matches only a whole word of the name, ignoring case and macrons.
+        NameCase("gran", listOf("Grant Jones"), null),
+        NameCase("gran", listOf("Granger Hill"), null),
+        NameCase("gran", listOf("Gran Smith"), "Gran Smith"),
+        NameCase("gran", listOf("gran smith"), "gran smith"),
+        NameCase("gran", listOf("Grān Smith"), "Grān Smith"),
+        NameCase("gran", listOf("Grant Jones", "Gran Smith"), "Gran Smith"),
+        NameCase("my gran", listOf("Gran Smith"), "Gran Smith"),
+        NameCase("the gran", listOf("Grant Jones"), null),
+        NameCase("pop", listOf("Poppy Smith"), null),
+        NameCase("pop", listOf("Pop Hill"), "Pop Hill"),
+        NameCase("nan", listOf("Nancy Hill"), null),
+        NameCase("nan", listOf("Nan Hill"), "Nan Hill"),
+        NameCase("dad", listOf("Dadson Lee"), null),
+        NameCase("dad", listOf("Dad Lee"), "Dad Lee"),
+        NameCase("mum", listOf("Mummy Dear"), null),
+        NameCase("mum", listOf("Mum Jane", "Mum Susan"), null),
+        NameCase("my mum", listOf("Mum"), "Mum"),
+        NameCase("mum", listOf("Mum"), "Mum"),
+        NameCase("nic", listOf("Nicola Smith"), "Nicola Smith"),
     )
 
     private class Fixture(
@@ -137,11 +158,11 @@ class ContactWordStartMatchTest {
      * Builds a handler whose ContentResolver returns [names] for every query. Each contact gets one
      * phone number ("0211" + index) and one email ("person<index>@example.com").
      */
-    private fun fixture(names: List<String>): Fixture {
+    private fun fixture(names: List<String>, aliases: Map<String, ContactAliasEntity> = emptyMap()): Fixture {
         val context = mockk<Context>(relaxed = true)
         val contentResolver = mockk<ContentResolver>(relaxed = true)
         val aliasRepository = mockk<ContactAliasRepository>(relaxed = true)
-        coEvery { aliasRepository.getByAlias(any()) } returns null
+        coEvery { aliasRepository.getByAlias(any()) } answers { aliases[firstArg<String>()] }
         every { context.contentResolver } returns contentResolver
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
         every {
@@ -278,6 +299,79 @@ class ContactWordStartMatchTest {
             val f = fixture(case.contacts)
             assertEquals(case.expected, resolveEmail(f, case.said, case.contacts), "said='${case.said}'")
         }
+    }
+
+    @TestFactory
+    fun `email lookup uses the relationship whole-word rule`(): List<DynamicTest> = listOf(
+        NameCase("gran", listOf("Grant Jones"), null),
+        NameCase("gran", listOf("Gran Smith"), "Gran Smith"),
+        NameCase("nan", listOf("Nancy Hill"), null),
+        NameCase("dad", listOf("Dadson Lee"), null),
+        NameCase("my gran", listOf("Gran Smith"), "Gran Smith"),
+    ).map { case ->
+        DynamicTest.dynamicTest("email \"${case.said}\" in ${case.contacts} -> ${case.expected}") {
+            val f = fixture(case.contacts)
+            assertEquals(case.expected, resolveEmail(f, case.said, case.contacts), "said='${case.said}'")
+        }
+    }
+
+    /** Calls, texts and emails: a relationship word that picks the wrong person must not dial, text or draft. */
+    @TestFactory
+    fun `call text and email to a relationship word never reach a longer name`(): List<DynamicTest> = listOf(
+        Triple("ring pop", listOf("Poppy Smith"), "pop"),
+        Triple("call gran", listOf("Grant Jones"), "gran"),
+        Triple("call nan", listOf("Nancy Hill"), "nan"),
+        Triple("call dad", listOf("Dadson Lee"), "dad"),
+    ).flatMap { (label, contacts, word) ->
+        listOf("make_call", "send_sms", "send_email").map { skill ->
+            DynamicTest.dynamicTest("$skill \"$word\" for \"$label\" in $contacts") {
+                val f = fixture(contacts)
+                val params = if (skill == "make_call") mapOf("contact" to word) else mapOf("contact" to word, "message" to "hi", "subject" to "hi", "body" to "hi")
+                val result = runBlocking { f.handler.handle(skill, params) }
+                assertInstanceOf(SkillResult.Failure::class.java, result, "$skill $word")
+                verify(exactly = 0) { f.context.startActivity(any()) }
+            }
+        }
+    }
+
+    @Test
+    fun `make_call relationship word not in the contacts says who is that and never dials`() {
+        val f = fixture(listOf("Poppy Smith", "Grant Jones"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "pop")) }
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertEquals("I don't know who your pop is yet. Add them in Tools, People and Contacts.", failure.error)
+        verify(exactly = 0) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `make_call saved alias gran still wins over a contact who is not named Gran`() {
+        val alias = ContactAliasEntity(alias = "gran", displayName = "Heather Hale", contactId = "7", phoneNumber = "0299000111")
+        val f = fixture(listOf("Grant Jones"), aliases = mapOf("gran" to alias))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "gran")) }
+        assertEquals("Calling Heather Hale", assertInstanceOf(SkillResult.Success::class.java, result).content)
+        verify(exactly = 1) { f.context.startActivity(any()) }
+    }
+
+    @Test
+    fun `make_call my mum with the one Mum saved dials that contact`() {
+        val f = fixture(listOf("Mum"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "my mum")) }
+        assertEquals("Calling Mum", assertInstanceOf(SkillResult.Success::class.java, result).content)
+    }
+
+    @Test
+    fun `make_call my gran with Gran Smith saved dials Gran Smith`() {
+        val f = fixture(listOf("Grant Jones", "Gran Smith"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "my gran")) }
+        assertEquals("Calling Gran Smith", assertInstanceOf(SkillResult.Success::class.java, result).content)
+    }
+
+    @Test
+    fun `make_call mum with two Mum contacts does not dial either`() {
+        val f = fixture(listOf("Mum Jane", "Mum Susan"))
+        val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "mum")) }
+        assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { f.context.startActivity(any()) }
     }
 
     @Test

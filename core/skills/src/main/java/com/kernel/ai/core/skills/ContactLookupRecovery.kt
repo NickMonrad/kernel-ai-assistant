@@ -50,7 +50,7 @@ object ContactLookupRecovery {
         "dad", "father", "pop", "papa", "daddy",
         "son", "daughter", "brother", "sister", "bro", "sis",
         "boss", "manager", "colleague",
-        "nan", "nana", "nanny", "grandma", "grandmother", "granny", "grandad", "grandpa", "grandfather",
+        "nan", "nana", "nanny", "gran", "grandma", "grandmother", "granny", "grandad", "grandpa", "grandfather",
         "aunt", "auntie", "uncle", "cousin", "nephew", "niece",
         "flatmate", "roommate",
     )
@@ -60,10 +60,18 @@ object ContactLookupRecovery {
 
     /**
      * Returns the relationship word for [query] ("my wife" -> "wife"), or null if [query] is not a
-     * relationship word.
+     * relationship word. Case and macrons are ignored ("Grān" -> "gran").
      */
     fun relationshipWordOf(query: String): String? =
-        normaliseQuery(query).takeIf { it in RELATIONSHIP_WORDS }
+        stripMarks(normaliseQuery(query)).takeIf { it in RELATIONSHIP_WORDS }
+
+    /**
+     * The whole-word rule for relationship words (#3048). True when one whole word of [displayName]
+     * equals [word], ignoring case and macrons: "gran" matches "Gran Smith", never "Grant Jones" or "Granger".
+     * Every contact lookup (calls, texts, emails, did-you-mean) uses this one rule.
+     */
+    fun hasWholeWord(word: String, displayName: String): Boolean =
+        tokenise(displayName).contains(stripMarks(word.trim().lowercase()))
 
     /**
      * Sound-alike key for one word. Approximates Double Metaphone for English-ish names:
@@ -108,6 +116,10 @@ object ContactLookupRecovery {
      * Relationship words are not matched here; callers handle them first.
      */
     fun nearMatches(query: String, candidateNames: Collection<String>, limit: Int = MAX_SUGGESTIONS): List<String> {
+        // #3048: a relationship word suggests only contacts with that whole word, never a longer name.
+        relationshipWordOf(query)?.let { word ->
+            return candidateNames.distinct().filter { hasWholeWord(word, it) }.sorted().take(limit)
+        }
         val queryTokens = tokenise(normaliseQuery(query))
         if (queryTokens.isEmpty()) return emptyList()
         return candidateNames
