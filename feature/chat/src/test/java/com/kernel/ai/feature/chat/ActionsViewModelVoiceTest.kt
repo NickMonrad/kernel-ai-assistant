@@ -6676,4 +6676,32 @@ private class ActionsAdmissionAwareVoiceInputController(
     override fun cancelListening(captureSessionId: Long) {
         cancelledSessionIds += captureSessionId
     }
+
+    @Test
+    fun `a refused slot prompt does not auto start the slot reply mic (#2372)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a text message to my wife") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(
+                    intentName = "send_sms",
+                    params = mapOf("contact" to "my wife"),
+                ),
+                missingSlot = SlotSpec(
+                    name = "message",
+                    promptTemplate = "What would you like to say to {contact}?",
+                ),
+            )
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("send a text message to my wife", InputMode.Voice)
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+    }
 }

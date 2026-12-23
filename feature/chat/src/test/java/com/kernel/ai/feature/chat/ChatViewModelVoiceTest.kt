@@ -5217,4 +5217,56 @@ private class ChatAdmissionAwareVoiceInputController(
     override fun cancelListening(captureSessionId: Long) {
         cancelledSessionIds += captureSessionId
     }
+
+    @Test
+    fun `a refused back-and-forth reply keeps the mic closed instead of re-arming (#2372)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Hello refused") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Hello refused")
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Hello refused", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.voiceCaptureState.value !is ChatViewModel.VoiceCaptureState.Listening)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    @Test
+    fun `a refused one-shot slot question does not reopen the mic (#2372)`() = runTest(dispatcher) {
+        val timerSlot = SlotSpec(name = "duration", promptTemplate = "How long would you like the timer for?")
+        var slotOpen = false
+        every { slotFillerManager.startSlotFill(any(), any()) } answers { slotOpen = true }
+        every { slotFillerManager.pendingRequestFor(any()) } answers {
+            if (slotOpen) {
+                PendingSlotRequest(intentName = "set_timer", existingParams = emptyMap(), missingSlot = timerSlot)
+            } else {
+                null
+            }
+        }
+        every { quickIntentRouter.route("Set a timer") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = emptyMap()),
+            missingSlot = timerSlot,
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Set a timer", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertTrue(viewModel.voiceMode.value == null, "voice mode must end after a refused question")
+    }
 }

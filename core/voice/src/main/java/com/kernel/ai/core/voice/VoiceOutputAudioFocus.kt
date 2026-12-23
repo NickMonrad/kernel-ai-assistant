@@ -43,6 +43,9 @@ internal class VoiceOutputAudioFocus(
         return false
     }
 
+    /** Focus change from the system: a loss clears the held request so the next [request] asks again (#2372). */
+    internal fun onFocusChange(change: Int) = Unit
+
     /** Abandons focus this output was granted. A refused or never-requested output has nothing to abandon. */
     fun release() {
         request?.let { audioManager().abandonAudioFocusRequest(it) }

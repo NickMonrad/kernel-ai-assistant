@@ -72,6 +72,12 @@ sealed interface VoiceOutputEvent {
     object SpeakingStopped : VoiceOutputEvent
 
     /**
+     * The reply was refused audio focus, so it played nothing. Emitted just before its [SpeakingStopped], with no
+     * [SpeakingStarted] before it: a listener must not reopen the mic for a question the user never heard (#2372).
+     */
+    object SpeakingRefused : VoiceOutputEvent
+
+    /**
      * Kokoro's reply load was refused for lack of free memory, so this reply falls back to another voice (#2522). Emitted
      * on each refused reply (not sample playback). It carries no speech state, so no start or stop follows it; the chat
      * decides how often to show it.
