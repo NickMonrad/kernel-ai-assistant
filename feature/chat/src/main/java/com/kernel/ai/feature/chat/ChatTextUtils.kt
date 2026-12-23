@@ -1045,7 +1045,8 @@ private val SAVE_DENIALS = listOf(
     Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)(?: now)?(?: been)? (?:gone|deleted|removed|erased|forgotten|wiped|cleared) $IN_MEMORY$DENIAL_END"),
     Regex("${DENIAL_LEAD}i(?:'ve| have| will|'ll)? (?:deleted?|removed?|erased?|forgotten|forget|wiped|cleared) $THE_MEMORY $IN_MEMORY$DENIAL_END"),
 )
-private val LEAD_ONLY = Regex("^(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it|[^a-z0-9]+)*$")
+// Possessive: a repeat inside this repeat backtracks without end on Android's ICU for a run of symbols before a letter.
+private val LEAD_ONLY = Regex("^(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it|[^a-z0-9]++)*$")
 private const val DENIAL_PART_CHARS = 120
 
 /** "If it's not saved, tell me.": every part of such a sentence belongs to the condition. */

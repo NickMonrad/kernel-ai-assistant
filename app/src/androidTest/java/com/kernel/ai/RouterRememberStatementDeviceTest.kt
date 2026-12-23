@@ -145,6 +145,17 @@ class RouterRememberStatementDeviceTest {
         }
     }
 
+    /** ICU backtracks without end on a repeat inside a repeat; the JVM hides it. */
+    @Test(timeout = 20_000)
+    fun aLongRunOfSymbolsOrLeadWordsIsFast() {
+        listOf("-", "=", "\u2014", "- ", ", ", "no, ", "oh no ", "never mind, ", "please, ", "hmm, ").forEach { unit ->
+            val run = unit.repeat(1_900 / unit.length)
+            listOf("${run}x", "Don't save that$run x", "Don't keep it$run x").forEach { said ->
+                router.route("Remember the milk is off. $said".take(2_000))
+            }
+        }
+    }
+
     @Test
     fun bareStatementsAreStillRefused() {
         val result = router.route("It is raining. My washing is outside.")
