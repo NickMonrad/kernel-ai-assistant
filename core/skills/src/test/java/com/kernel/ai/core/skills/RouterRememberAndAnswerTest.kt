@@ -227,7 +227,7 @@ class RouterRememberAndAnswerTest {
     @Test
     fun `a long run of take-backs and remembers stays fast`() {
         val started = System.nanoTime()
-        val result = router.route("$gate " + "Scrap that. Remember my gate code is 7719. ".repeat(500)) as RouteResult.Clauses
+        val result = router.route("$gate " + "Scrap that. Remember my gate code is 7719. ".repeat(44)) as RouteResult.Clauses
         assertTrue(result.clauses.isEmpty())
         val ms = (System.nanoTime() - started) / 1_000_000
         assertTrue(ms < 2_000, "$ms ms")
@@ -351,11 +351,26 @@ class RouterRememberAndAnswerTest {
     fun `a real take-back still saves nothing and says so`() {
         listOf(
             "Don't save that.", "Please don't save it.", "Don't remember that.", "Actually, don't save that.", "Scrap that.", "Don't save it to your memory.",
-            "Don't save it in memory.", "Please don't keep it in your memory.", "Don't store that in memory.", "Don't put it in your memory.",
+            "Don't save it in memory.", "Please don't keep it in your memory.", "Don't store that in memory.", "Don't put it in your memory.", "Don't put it in your notes.", "Don't keep that in your memories.",
             "Don't save that note.", "Don't save this one.", "Don't remember it for me.", "I don't want that saved.", "I don't want it remembered.",
         ).forEach {
             assertEquals(emptyList<String>(), saves(router.route("Remember the milk is off. $it")), it)
             assertEquals(listOf("I won't save that.") to null, beside("Remember the milk is off. $it"), it)
+        }
+    }
+
+    @Test
+    fun `notes that are not Jandal's are about the thing`() {
+        listOf("Don't put it in my notes.", "Don't put it in the notes.", "Don't store it in my memories box.").forEach {
+            assertEquals(1, saves(router.route("Remember the milk is off. $it")).size, it)
+        }
+    }
+
+    @Test
+    fun `a very long text routes as it did before`() {
+        for (unit in listOf("oh no ", "no, ", "please, don't keep it, please ", "never mind, ", "Don't keep it. ")) for (length in listOf(2_001, 4_000, 15_000)) {
+            val input = "Remember the milk is off. " + unit.repeat(length / unit.length + 1)
+            assertEquals(router.routeTurn(input), router.route(input), "$unit $length")
         }
     }
 }

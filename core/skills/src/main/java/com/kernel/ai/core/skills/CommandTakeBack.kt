@@ -27,7 +27,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
     fun apply(input: String, routed: RouteResult): RouteResult {
         val long = input.length > RouterClauses.PASTE_CHARS
-        if (long && (input.length > MAX_CHARS || !canAct(routed))) return routed
+        if (long && (input.length > RememberTurn.MAX_CHARS || !canAct(routed))) return routed
         val said = RememberTurn.sentences(input).map { it.text }
             .filterIndexed { i, text -> i == 0 || !RememberTurn.isThanks(text) }
             .filterNot { NAME_ONLY_RE.containsMatchIn(it) }
@@ -343,7 +343,6 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
     )
 
     private companion object {
-        const val MAX_CHARS = 2000
         const val MAX_TAKE_BACK_WORDS = 6
         val WHITESPACE_RE = Regex("\\s+")
         val NOT_WORD_RE = Regex("[^\\p{L}\\p{N}':]+")

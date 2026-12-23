@@ -60,6 +60,9 @@ internal object RememberTurn {
     private fun plainText(sentence: String): String =
         sentence.lowercase().replace('\u2019', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?', '\u2026', ';', ',', ' ')
 
+    /** Longer text is not read: the patterns here repeat, and each repeat of "oh no" uses the stack. */
+    const val MAX_CHARS = 2000
+
     // ── Take-backs: matched as a whole sentence ──────────────────────────────────────────────────────────────────────
 
     /** Not "keep", "store" or "record": "The milk is off. Don't keep it." is part of the fact. */
@@ -68,7 +71,7 @@ internal object RememberTurn {
 
     /** With "in your memory" the other verbs name the save too. */
     private const val DONT_SAVE =
-        "$DONT (?:$SAVE_VERB (?:that|it|this)(?: (?:one|note|fact|memory))?|remember (?:that|it|this) for me|(?:$SAVE_VERB|keep|store|record|put|add) (?:that|it|this) (?:to|in|into) (?:(?:your|the|my) )?memory)"
+        "$DONT (?:$SAVE_VERB (?:that|it|this)(?: (?:one|note|fact|memory))?|remember (?:that|it|this) for me|(?:$SAVE_VERB|keep|store|record|put|add) (?:that|it|this) (?:to|in|into) (?:(?:(?:your|the|my) )?memory|your (?:notes|memories)))"
     private const val DONT_WANT_SAVED =
         "(?:i don't want you to $SAVE_VERB (?:that|it|this)|i don't want (?:that|it|this) (?:saved|remembered))"
     private const val TAKE_BACK_CORE =
