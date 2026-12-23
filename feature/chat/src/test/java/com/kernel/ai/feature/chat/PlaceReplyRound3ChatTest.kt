@@ -72,7 +72,7 @@ class PlaceReplyRound3ChatTest : ChatViewModelTestFixture() {
         val unread = mutableListOf<String>()
         for (phrase in ROUND3_NATURAL_COMMANDS) {
             val route = contractRouter.route(phrase)
-            slotFillerManager.dropQuestion(convId)
+            slotFillerManager.dropPending(convId)
             advanceUntilIdle()
             vm.onInputChanged("take me to $tooLong")
             vm.sendMessage()
@@ -105,7 +105,7 @@ class PlaceReplyRound3ChatTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
         val failures = mutableListOf<String>()
         for (command in ROUND4_MUST_RUN) {
-            slotFillerManager.dropQuestion(convId)
+            slotFillerManager.dropPending(convId)
             advanceUntilIdle()
             vm.onInputChanged("take me to $tooLong")
             vm.sendMessage()
@@ -130,7 +130,7 @@ class PlaceReplyRound3ChatTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
         for (name in ROUND3_PLACELESS_NAMES) {
             val route = contractRouter.route(name)
-            slotFillerManager.dropQuestion(convId)
+            slotFillerManager.dropPending(convId)
             advanceUntilIdle()
             vm.onInputChanged("take me to $tooLong")
             vm.sendMessage()

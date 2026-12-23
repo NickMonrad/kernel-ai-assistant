@@ -292,4 +292,23 @@ class PlaceSlotReplyTest {
             assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
         }
     }
+
+    // ── #3031 / A1: an emergency call is a command, before any other check ───────────────────
+
+    @Test
+    fun `an emergency call as the answer to a place question is a command, also in a joined request`() {
+        val calls = listOf("call 111", "call one one one", "call triple one", "call 112", "call 911", "call 000",
+            "help! call 111", "call 111 and unlock the door", "turn on the lights and call 111", "he's not breathing call 1:11",
+            "I need an ambulance", "call the police")
+        for (reply in calls) {
+            assertTrue(runsOther(reply), "'$reply' is an emergency call (${router.route(reply)::class.simpleName})")
+        }
+    }
+
+    @Test
+    fun `a number or service that is a place stays the place`() {
+        for (reply in listOf("111 Queen Street", "Police Museum", "Fire Station Cafe", "Emergency Services Memorial")) {
+            assertFalse(runsOther(reply), "'$reply' stays the place (${router.route(reply)::class.simpleName})")
+        }
+    }
 }

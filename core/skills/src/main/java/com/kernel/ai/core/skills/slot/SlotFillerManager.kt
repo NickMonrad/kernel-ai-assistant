@@ -64,14 +64,6 @@ class SlotFillerManager @Inject constructor(
         return true
     }
 
-    /**
-     * Drops the open question for [conversationId] without an answer, so the reply routes as a new command (#2979: a
-     * destination or place question is dropped for a reply that is another command).
-     */
-    fun dropQuestion(conversationId: String) {
-        dropPending(conversationId)
-    }
-
     /** Set when the retry cap ended a question on this turn's reply (see [countMiss]); read once by [takeCapEnded]. */
     private var capEndedFor: String? = null
 
@@ -315,7 +307,8 @@ class SlotFillerManager @Inject constructor(
         return next
     }
 
-    private fun dropPending(conversationId: String) {
+    /** Ends the open question for [conversationId] with nothing acted on. */
+    fun dropPending(conversationId: String) {
         pendingRequests.remove(conversationId)
         recoveryConversations.remove(conversationId)
     }

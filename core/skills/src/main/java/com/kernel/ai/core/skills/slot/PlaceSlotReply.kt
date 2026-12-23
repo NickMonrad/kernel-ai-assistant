@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.ContactLookupRecovery
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.intent.LockedActionGate
@@ -114,7 +115,7 @@ fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim()
  * The answer is the place, unless the reply clearly has the shape of one of these commands, and the router reads that
  * intent. This function does no contact lookup; [placeReplyRunsOtherCommand] adds the saved-name lookup.
  * - a call, text or email (a verb at the start) to "the …" or "my …", to "home" or "work", to a family word (mum, dad,
- *   nan, wife …), or to an emergency service ("call an ambulance", "111").
+ *   nan, wife …). An emergency call (`EmergencyCall`, #3031) is a command before every other check, also in a joined request.
  * - a timer, alarm, reminder, weather, time or list command that starts with a command verb or question word, and does not
  *   end in a place word.
  * - a smart-home or torch command: "turn/switch/shut" with "the" or "my", or with a device; a device with "on" or "off" last.
@@ -132,10 +133,22 @@ fun placeReplyRunsOtherCommandWithoutLookup(
     slotName: String,
 ): Boolean {
     if (!isPlaceSlot(slotName)) return false
+    // #3031: an emergency call is a command before any other check, also as one part of a joined request. Callers pass
+    // only place questions, so this never drops a question for another slot.
+    if (makesEmergencyCall(route)) return true
     val matched = matchedIntent(route) ?: return false
     val intent = matched.intentName
     if (intent == pendingIntent && intent != "get_weather") return false
     return isCommandShape(intent, commandText(reply), matched.params["contact"])
+}
+
+/** True when [route] makes an emergency call: a `make_call` whose contact is an emergency number or service, in any clause. */
+private fun makesEmergencyCall(route: QuickIntentRouter.RouteResult): Boolean {
+    val results = (route as? QuickIntentRouter.RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(route)
+    return results.any { result ->
+        val intent = matchedIntent(result)
+        intent?.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
+    }
 }
 
 /**
@@ -210,8 +223,7 @@ private fun isCommandShape(intent: String, text: String, contact: String?): Bool
     "make_call", "send_sms", "send_email" ->
         (startsWithContactVerb(text) && contact != null &&
             (isThe(contact) || normaliseName(contact) in SELF_PLACES || isNumberContact(contact) ||
-                (isFamilyTarget(contact) && !placeEndsWithoutPreposition(text)))) ||
-            EMERGENCY.containsMatchIn(text)
+                (isFamilyTarget(contact) && !placeEndsWithoutPreposition(text))))
     "smart_home_on", "smart_home_off", "toggle_flashlight_on", "toggle_flashlight_off" -> TURN_SHAPE.containsMatchIn(text)
     // An alarm or reminder may end in a place word: "wake me up at 7 for work", "remind me to call mum when I get home".
     "set_alarm", "add_reminder" -> COMMAND_LEAD.containsMatchIn(text)
@@ -257,10 +269,6 @@ private val SELF_PLACES = setOf("home", "work")
 
 private val CALL_VERB = Regex("""^(?:call|ring|phone|dial|text|message|sms|email|mail)\b""", RegexOption.IGNORE_CASE)
 
-private val EMERGENCY = Regex(
-    """\b(?:ambulance|police|fire\s+brigade|fire\s+department|fire\s+service|emergency|111|999)\b""",
-    RegexOption.IGNORE_CASE,
-)
 
 /** A command verb or a question word at the start of a timer, alarm, reminder, weather, time or list reply. */
 private val COMMAND_LEAD = Regex(

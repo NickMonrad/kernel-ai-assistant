@@ -79,7 +79,7 @@ class PlaceReplySavedNameChatTest : ChatViewModelTestFixture() {
         assertFalse(open, "the saved-name call drops the destination question")
         assertTrue(ran.any { it.contains("make_call") }, "call Nicola runs as a call: $ran")
 
-        slotFillerManager.dropQuestion(convId)
+        slotFillerManager.dropPending(convId)
         val (asPlace, stillOpen) = replyWith("ring Pizza", saved)
         assertTrue(stillOpen || asPlace.any { it.contains("dest=ring Pizza") }, "ring Pizza stays the place: $asPlace")
         assertFalse(asPlace.any { it.contains("make_call") }, "ring Pizza does not run as a call: $asPlace")
@@ -97,7 +97,7 @@ class PlaceReplySavedNameChatTest : ChatViewModelTestFixture() {
         assertTrue(asPlace.any { it.contains("dest=call Nicola") } || slotFillerManager.pendingRequestFor(convId) != null,
             "call Nicola stays the place: $asPlace")
 
-        slotFillerManager.dropQuestion(convId)
+        slotFillerManager.dropPending(convId)
         val (mum, _) = replyWith("call mum", denied)
         assertTrue(mum.any { it.contains("make_call") }, "call mum runs as a command: $mum")
         assertNull(slotFillerManager.pendingRequestFor(convId))
@@ -113,7 +113,7 @@ class PlaceReplySavedNameChatTest : ChatViewModelTestFixture() {
         try {
             advanceUntilIdle()
             val saved = replyWith("call Nicola", counting)
-            slotFillerManager.dropQuestion(convId)
+            slotFillerManager.dropPending(convId)
             val unsaved = replyWith("call Zelda", counting)
             assertEquals(saved.second, unsaved.second, "open question: saved and unsaved match")
             assertEquals(saved.first.map { it.substringBefore(" dest=") }, unsaved.first.map { it.substringBefore(" dest=") },

@@ -36,7 +36,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -353,4 +355,42 @@ class ActionsDestinationQuestionTest {
             com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
         }
     }
+
+    private fun quickActionsEmergency(locked: Boolean) = runTest(dispatcher) {
+        LockedActionGate.install(locked = { locked }, optIn = { false })
+        try {
+            for (phrase in listOf("call 111", "call one one one", "call triple one", "call 112", "call 911", "call 000",
+                "help! call 111", "call 111 and unlock the door", "turn on the lights and call 111",
+                "he's not breathing call 1:11", "I need an ambulance", "call the police")) {
+                runIntent.calls.clear()
+                val insertedBefore = insertedActions.size
+                viewModel.executeAction("navigate to $tooLong")
+                advanceUntilIdle()
+                viewModel.onSlotReply(phrase)
+                advanceUntilIdle()
+                val intents = runIntent.calls.map { it.arguments["intent_name"] }
+                // A joined request (Clauses) is handed to chat, where the emergency rule runs it; a single call runs here.
+                val handedToChat = insertedActions.drop(insertedBefore).any { it.userQuery == phrase }
+                assertTrue(intents.contains("make_call") || handedToChat, "'$phrase' (locked=$locked) makes the emergency call: $intents")
+                assertFalse(intents.contains("navigate_to"), "'$phrase' (locked=$locked) does not navigate: $intents")
+                assertNull(viewModel.pendingSlot.value, "'$phrase' (locked=$locked) drops the question")
+            }
+            for (phrase in listOf("111 Queen Street", "Police Museum", "Fire Station Cafe", "Emergency Services Memorial")) {
+                runIntent.calls.clear()
+                viewModel.executeAction("navigate to $tooLong")
+                advanceUntilIdle()
+                viewModel.onSlotReply(phrase)
+                advanceUntilIdle()
+                assertFalse(runIntent.calls.any { it.arguments["intent_name"] == "make_call" }, "'$phrase' is a place, not a call")
+            }
+        } finally {
+            LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
+
+    @Test
+    fun `#3031 Quick Actions, unlocked, emergency phrases are the emergency call and places stay places`() = quickActionsEmergency(false)
+
+    @Test
+    fun `#3031 Quick Actions, locked, emergency phrases are the emergency call and places stay places`() = quickActionsEmergency(true)
 }
