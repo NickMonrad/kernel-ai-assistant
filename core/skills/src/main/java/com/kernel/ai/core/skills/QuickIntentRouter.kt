@@ -6098,7 +6098,7 @@ class QuickIntentRouter(
         val route = routeTurn(input)
         if (input.length > RememberTurn.MAX_CHARS) return route
         val routed = withoutUntrueLines(answerBesideRemember(input, route))
-        return if (frameBypass()) routed else commandTakeBack.apply(input, routed)
+        return if (frameBypass()) routed else commandTakeBack.apply(input, commandTakeBack.withHelp(input, routed))
     }
 
     /**

@@ -898,6 +898,14 @@ internal fun userAskedForDataChange(userText: String, previousAssistantReply: St
         isAffirmativeToHonestOffer(userText, previousAssistantReply) ||
         bareObjectDeleteRequested(userText, previousAssistantReply)
 
+/**
+ * True when [route] took back every command of [userText] and the model only answers the rest (#3007). The hand-off has lost "Set an
+ * alarm", so the whole text says whether a claim of a change must be checked.
+ */
+internal fun takenBackDataChange(route: QuickIntentRouter.RouteResult.Clauses, userText: String): Boolean =
+    route.handOff?.frame != null && route.clauses.isEmpty() && route.takenBack == null && route.skipped.isNotEmpty() &&
+        userText.split(SENTENCE_BOUNDARY).any { dataChangeRequested(it.trim()) }
+
 /** Words in an earlier assistant reply that show a saved memory, list item, reminder or alarm was in play. */
 private val MEMORY_MENTION = Regex(
     """\b(?:memory|memories|saved|remembered|noted|list|reminders?|alarms?|timers?)\b|""" +

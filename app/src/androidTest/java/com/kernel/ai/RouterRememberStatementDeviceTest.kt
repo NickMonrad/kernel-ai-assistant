@@ -106,6 +106,20 @@ class RouterRememberStatementDeviceTest {
         assertTrue(router.route("cancel the alarm called never mind").let { (it as? RouteResult.Clauses)?.replyOnly } == null)
     }
 
+    /** #3007: routes only; nothing dials or is set here. */
+    @Test
+    fun aCallForHelpOrANewTimeAfterATakeBackCounts() {
+        listOf("Call Mum. No, don't, call 111.", "Delete all my alarms. No, don't. Send help.", "Remember the gate is locked. Don't save that. Call 111.")
+            .forEach { assertTrue(it, (router.route(it) as RouteResult.Clauses).emergencyCall != null) }
+        listOf(
+            "Set an alarm for 7am. Actually no. Make it 8am." to "set_alarm", "Set an alarm for 7am. No, don\u2019t. 8:30 p.m." to "set_alarm",
+            "Set a timer for 5 minutes. Actually no. 1 hour and 30 minutes." to "set_timer",
+        ).forEach { (said, intent) ->
+            val result = router.route(said) as RouteResult.Clauses
+            assertEquals(said, intent, (result.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        }
+    }
+
     @Test
     fun aSentenceAboutTheThingInTheFactKeepsTheSave() {
         assertEquals("the milk is off", saveContent(router.route("Remember the milk is off. Please don't keep it.")))

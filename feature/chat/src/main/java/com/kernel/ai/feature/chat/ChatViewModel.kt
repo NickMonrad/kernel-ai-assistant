@@ -3553,6 +3553,7 @@ class ChatViewModel @Inject constructor(
         var turnGate: FramedTurnGate? = null
         // What the model is asked: the hand-off of a joined turn, not the parts that already ran (#2956).
         var modelText = text
+        var changeTakenBack = false
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -3941,6 +3942,7 @@ class ChatViewModel @Inject constructor(
                 failedIntents = continuation.failedIntents
                 savedMemories = continuation.savedMemories
                 if (joinedRoute.handOff != null) modelText = continuation.handOff.handOff ?: text
+                changeTakenBack = takenBackDataChange(joinedRoute, text)
             }
             // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
             // and the engine history keeps the hand-off text and note, not the full message.
@@ -5155,7 +5157,7 @@ class ChatViewModel @Inject constructor(
                 val dataChangeTurn = userAskedForDataChange(
                     modelText,
                     _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
-                )
+                ) || changeTakenBack
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false

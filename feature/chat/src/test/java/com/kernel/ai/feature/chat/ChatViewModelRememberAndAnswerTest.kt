@@ -565,4 +565,24 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             assertTrue(spoken.none { "anymore" in it }, "$spoken")
         }
     }
+
+    /** #3007: the hand-off has lost the taken-back command, so the claim check reads the whole turn. */
+    @Test
+    fun `a claim that the alarm was set is not shown when the alarm was taken back`() = runTest(dispatcher) {
+        for (reply in listOf("Your alarm is set for 8am.", "Reminder set for 6pm.")) {
+            model(reply)
+            for (said in listOf("Set an alarm for 7am. Actually no. Make it 8am on weekdays.", "Set an alarm for 7am. Actually no. Is 8am better?")) {
+                for (voice in listOf(false, true)) {
+                    shown.clear()
+                    spoken.clear()
+                    send(said, voice)
+                    assertTrue(shown.isNotEmpty() && (shown + spoken).none { reply in it }, "$said $shown $spoken")
+                }
+            }
+        }
+        model("8am is a good time.")
+        send("Set an alarm for 7am. Actually no. Is 8am better?")
+        assertEquals("8am is a good time.", shown.last())
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
 }

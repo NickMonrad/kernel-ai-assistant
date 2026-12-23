@@ -232,7 +232,7 @@ class RouterCommandTakeBackTest {
         "Call Mum. No, don't. Call Dad." to "I won't call Mum. I haven't done the rest yet: call Dad. Ask me again.",
         "Call Mum. Never mind. Call Dad." to "I won't call Mum. I haven't done the rest yet: call Dad. Ask me again.",
         "Set a timer for 5 minutes. No, don't. Set a timer for 10 minutes." to
-            "I won't set a timer for 5 minutes. I haven't done the rest yet: set a timer for 10 minutes. Ask me again.",
+            "set_timer / I won't set a timer for 5 minutes.",
         "Call Mum. No, don't. Call Dad. I've fallen." to
             "I won't call Mum. I haven't done the rest yet: call Dad. Ask me again. / I've fallen.",
         "Delete all my alarms. No, don't. Call Dad, I've fallen." to "I won't delete all your alarms. / Call Dad, I've fallen.",
@@ -430,4 +430,107 @@ class RouterCommandTakeBackTest {
         "Cancel my 7am alarm. No, don't. Remember my dog is called Rex." to "save_memory / I won't cancel your 7am alarm.",
         "Delete all my alarms. No, don't. Text Sarah I'm late. I'm feeling a bit flat today." to "send_sms / I won't delete all your alarms.",
     )
+
+    /** The number or service the turn opens the dialler for, or null. */
+    private fun dials(input: String): String? = when (val result = router.route(input)) {
+        is RouteResult.RegexMatch -> result.takeIf { it.intent.intentName == "make_call" }
+        is RouteResult.Clauses -> result.emergencyCall
+        else -> null
+    }?.intent?.params?.get("contact")?.let(EmergencyCall::target)
+
+    /** #3007: a call for help is never lost to the command that was taken back before it. */
+    @Test
+    fun `a call for help after a take-back opens the dialler`() {
+        val taken = listOf("Call Mum. No, don't", "Delete all my alarms. No, don't", "Turn on the torch. Actually, don't", "Set an alarm for 7am. No, don't")
+        val help = listOf(
+            "Call 111.", "Call 111, I've fallen.", "Send help.", "Emergency!", "111.", "111 now!", "Call an ambulance.", "I need an ambulance.",
+            "Can you ring 111 please?", "Get me an ambulance.", "Make an emergency call.",
+        )
+        val turns = taken.flatMap { t -> help.flatMap { h -> listOf("$t. $h", "$t, ${h.replaceFirstChar(Char::lowercase)}") } } + help.flatMap {
+            listOf(
+                "Turn on the torch. Call Mum. No, don't. $it", "Call Mum. Never mind. $it", "Call Mum. No, don't. I've fallen. $it",
+                "Text Sarah I'm late. No, don't send it. $it", "Call Mum. No, don't. $it Don't do it!", "Call Mum. No, don't. $it Stop!",
+                "Remember the gate is locked. Call Mum. No, don't. $it", "Call Mum. No, don't. Turn on the torch. $it",
+                "Call Mum. No, don't. $it Turn on the torch. No, don't.",
+                "Remember the gate is locked. Don't save that. $it", "Remember the gate is locked. Never mind. $it",
+                "Remember the gate is locked. Don't save that, ${it.replaceFirstChar(Char::lowercase)}",
+                "Remember the ladder is broken. Don't keep it, ${it.replaceFirstChar(Char::lowercase)}",
+            )
+        } + listOf("Call 111. No, don't. Call an ambulance.", "Call an ambulance. No, don't. Call 111.", "Call 111. No, don't. Call 111.")
+        assertEquals(emptyList<String>(), turns.filter { dials(it) == null }.map { "$it => ${outcome(it)}" })
+        assertOutcomes(
+            "Call Mum. No, don't, call 111." to "make_call / I won't call Mum.",
+            "Delete all my alarms. No, don't. Send help." to "make_call / I won't delete all your alarms.",
+            "Turn on the torch. Call Mum. No, don't. Send help." to "make_call / I won't call Mum. I haven't done the rest yet: turn on the torch. Ask me again.",
+            "Turn on the torch. Call Mum. Never mind. Send help." to "make_call / I won't turn on the torch. I won't call Mum.",
+            // "I won't call 111." would be untrue beside the call.
+            "Call 111. No, don't. Call an ambulance." to "make_call",
+        )
+    }
+
+    @Test
+    fun `a clear take-back after the call for help still stops it`() {
+        val help = listOf("Call 111.", "Send help.", "Emergency!", "111.", "I need an ambulance.")
+        val turns = help.flatMap {
+            listOf(
+                "Turn on the torch. No, don't. $it No, don't.", "Call Mum. No, don't. $it Never mind.", "Call Mum. No, don't. $it Don't bother.",
+                "Remember the gate is locked. Don't save that. $it Never mind.", "Call Mum. No, don't. $it Turn on the torch. Never mind.",
+            )
+        }
+        assertEquals(emptyList<String>(), turns.filter { dials(it) != null }.map { "$it => ${outcome(it)}" })
+    }
+
+    @Test
+    fun `words about a call for help after a take-back are not a call`() {
+        val words = listOf(
+            "What happens if I call 111?", "Should I call an ambulance?", "My mum said call 111", "Never call 111.", "Don't call 111.",
+            "If there is a fire, call 111.", "The sign said, call 111.", "Translate this: Help! Call an ambulance!", "I've fallen.", "Who can I call?",
+        )
+        val turns = words.flatMap {
+            listOf("Call Mum. No, don't. $it", "Delete all my alarms. No, don't. $it", "Remember the gate is locked. Don't save that. $it", "Remember the gate is locked. Don't keep it. $it")
+        }
+        assertEquals(emptyList<String>(), turns.filter { dials(it) != null }.map { "$it => ${outcome(it)}" })
+        // Words to be remembered are not a request.
+        assertEquals(null, dials("Remember what to do in a fire. Get out. Call 111."))
+    }
+
+    private fun slots(input: String) = ((router.route(input) as? RouteResult.Clauses)?.clauses?.single()?.result as? RouteResult.RegexMatch)?.intent?.params
+
+    /** "Set an alarm for 7am. Actually no. Make it 8am." */
+    @Test
+    fun `a new time after a taken-back alarm or timer is set`() {
+        val eight = (router.route("Set an alarm for 8am.") as RouteResult.RegexMatch).intent.params
+        for (said in listOf("Make it 8am.", "Set it for 8am.", "Set it to 8 am", "Change it to 8am.", "Make that 8:00am.", "8am.", "8 a.m.", "For 8am.", "Make it 8am please.", "Set an alarm for 8am.")) {
+            for (back in listOf("Actually no.", "No, don't.", "Never mind.")) {
+                val input = "Set an alarm for 7am. $back $said"
+                assertEquals("set_alarm / I won't set an alarm for 7am.", outcome(input), input)
+                assertEquals(eight, slots(input), input)
+            }
+        }
+        for (said in listOf("Make it 10 minutes.", "10 minutes.", "Set it for 10 minutes.", "Set a timer for 10 minutes.")) {
+            val input = "Set a timer for 5 minutes. Actually no. $said"
+            assertEquals("set_timer / I won't set a timer for 5 minutes.", outcome(input), input)
+            assertEquals("600", slots(input)?.get("duration_seconds"), input)
+        }
+        assertEquals("set_alarm / I won't set an alarm for 7am.", outcome("Set an alarm for 7am. No, don\u2019t. 8:30 p.m."))
+        assertEquals("set_timer / I won't set a timer for 5 minutes.", outcome("Set a timer for 5 minutes. Actually no. 1 hour and 30 minutes."))
+        assertEquals("5400", slots("Set a timer for 5 minutes. Actually no. Make it 1 hour and 30 minutes.")?.get("duration_seconds"))
+        assertEquals("set_alarm / I won't set an alarm for 7am.", outcome("Set an alarm for 7am. No, don't, make it 8am."))
+    }
+
+    @Test
+    fun `other words after a taken-back alarm or timer set nothing`() {
+        val turns = listOf(
+            "I get up at 8am.", "Make it tomorrow.", "8am on weekdays.", "Make it 10.", "Make it 8am tomorrow.", "Make it 25am.", "8am is too early.",
+            "Make it 8am. I'm tired.", "10 minutes.", "Is 8am ok?", "Don't make it 8am.",
+        ).map { "Set an alarm for 7am. Actually no. $it" } + listOf(
+            "5 minutes is too long.", "Make it 10.", "Make it 8am.", "It takes 10 minutes.",
+        ).map { "Set a timer for 5 minutes. Actually no. $it" } + listOf(
+            "Set an alarm for 7am tomorrow. Actually no. Make it 8am.", "Set an alarm called gym for 7am. Actually no. Make it 8am.",
+            "Set a timer for 5 minutes called eggs. Actually no. 10 minutes.", "Cancel my 7am alarm. No, don't. Make it 8am.",
+            "Remind me at 5pm to feed the cat. Actually no. Make it 6pm.", "Set an alarm for 7am. Make it 8am.",
+        )
+        assertEquals(emptyList<String>(), turns.filter { "set_" in outcome(it) }.map { "$it => ${outcome(it)}" })
+        assertEquals(emptyList<String>(), turns.dropLast(1).filter(::modelMayAct))
+    }
 }
