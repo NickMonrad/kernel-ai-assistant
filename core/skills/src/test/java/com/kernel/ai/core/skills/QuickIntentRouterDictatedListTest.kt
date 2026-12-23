@@ -224,28 +224,31 @@ class QuickIntentRouterDictatedListTest {
         assertEquals("Which list should I add them to?", needs.missingSlot.promptTemplate)
     }
 
-    @Test
-    fun `a long run of spaces after the colon is linear and falls through`() {
-        val input = "here is my list:" + " ".repeat(20_000)
-
-        val started = System.nanoTime()
-        val result = router.route(input)
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000
-
-        assertFalse(intentOf(result) == "add_to_list", "no items, no add: $result")
-        assertTrue(elapsedMs < 200, "route took $elapsedMs ms on 20,000 spaces")
+    /**
+     * Best of three after one warm-up call, so a busy CI machine does not fail the test. The limit only has to catch a
+     * regex that backtracks out of control; it is not a speed target.
+     */
+    private fun assertRoutesInBoundedTime(input: String) {
+        val label = "'${input.take(20)}...' (${input.length} characters)"
+        assertFalse(intentOf(router.route(input)) == "add_to_list", "$label must not add")
+        val bestMs = (1..3).minOf {
+            val started = System.nanoTime()
+            router.route(input)
+            (System.nanoTime() - started) / 1_000_000
+        }
+        assertTrue(bestMs < 1_000, "route took $bestMs ms at best for $label")
     }
 
     @Test
-    fun `hostile whitespace shapes route in under 200 ms without adding`() {
+    fun `a long run of spaces after the colon routes in bounded time and falls through`() {
+        assertRoutesInBoundedTime("here is my list:" + " ".repeat(20_000))
+    }
+
+    @Test
+    fun `hostile whitespace shapes route in bounded time without adding`() {
         val spaces = " ".repeat(20_000)
         for (input in listOf("my$spaces" + "list is x?", "here is my$spaces" + "list x", "here is my list:$spaces" + "x?")) {
-            val started = System.nanoTime()
-            val result = router.route(input)
-            val elapsedMs = (System.nanoTime() - started) / 1_000_000
-
-            assertFalse(intentOf(result) == "add_to_list", "'${input.take(20)}...' must not add: $result")
-            assertTrue(elapsedMs < 200, "route took $elapsedMs ms for '${input.take(20)}...'")
+            assertRoutesInBoundedTime(input)
         }
     }
 
