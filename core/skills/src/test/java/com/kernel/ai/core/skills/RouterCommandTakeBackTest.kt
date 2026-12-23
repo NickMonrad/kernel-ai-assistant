@@ -48,7 +48,10 @@ class RouterCommandTakeBackTest {
             "Hmm, no, don't.", "Nope, don't.", "Oops, no, don't.", "Er, don't.", "Yeah, nah, don't.", "Stop! Don't!", "Stop, don't.",
             "Don't you dare.", "No, don't you dare.",
         )
-        val wrong = commands.flatMap { command -> takeBacks.map { "$command $it" } }.filter { outcome(it) != nothing }
+        val wrong = commands.flatMap { command -> takeBacks.map { "$command $it" } }
+            // "Stop" after ending one timer or alarm: see the test about a ringing timer.
+            .filterNot { said -> said.endsWith(" No, stop.") && listOf("my alarm.", "7am alarm.", "the timer.").any { it in said } }
+            .filter { outcome(it) != nothing }
         assertEquals(emptyList<String>(), wrong.map { "$it => ${outcome(it)}" })
     }
 
@@ -209,7 +212,6 @@ class RouterCommandTakeBackTest {
         "Hey Jandal. Delete all my alarms. No, don't." to nothing,
         "Delete all my alarms. No." to nothing,
         "Remove eggs from my shopping list. Nope." to nothing,
-        "Cancel my alarm. Stop." to nothing,
         "Call Mum. No." to nothing,
         "Call Mum. Stop!" to nothing,
         "delete all my alarms no don't delete them" to nothing,
@@ -333,4 +335,30 @@ class RouterCommandTakeBackTest {
         "Turn the torch on. Don't turn on the torch." to nothing,
         "Turn on the torch. Don't turn off the torch." to "toggle_flashlight_on / I won't turn off the torch.",
     )
+
+    /** The timer or alarm may be ringing, so "Stop!" means "make it stop". */
+    @Test
+    fun `stop after ending one timer or alarm is not a take-back`() {
+        assertOutcomes(
+            "Cancel the timer. Stop!" to "cancel_timer",
+            "Clear the timer. Stop." to "cancel_timer",
+            "Cancel the alarm! Stop!" to "cancel_alarm",
+            "Cancel my alarm. Stop." to "cancel_alarm",
+            "Cancel the timer. Stop. It's loud." to "cancel_timer",
+            // More than one, or something else.
+            "Delete all my alarms. Stop!" to nothing,
+            "Delete all my alarms. No, stop." to nothing,
+            "Remove eggs from my shopping list. Stop." to nothing,
+            // The other take-backs count.
+            "Cancel the timer. No, don't." to nothing,
+            "Cancel the timer. Stop, don't." to nothing,
+            "Cancel the timer. Never mind." to nothing,
+            "Cancel my alarm. No." to nothing,
+            "Cancel the timer. No. It's done." to "I won't cancel the timer. / It's done.",
+        )
+        listOf(
+            "Cancel the timer. No, stop!", "Cancel my alarm. Ok, stop.", "Cancel my 7am alarm. Stop, please.", "Cancel the timer, no, stop!",
+            "cancel the timer no stop",
+        ).forEach { assertTrue(!takenBack(it), "$it => ${outcome(it)}") }
+    }
 }

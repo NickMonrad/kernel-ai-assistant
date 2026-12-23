@@ -101,9 +101,10 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             // "Check my timer. Cancel it." and "Stop the timer. Cancel it." are about the timer.
             BackKind.CANCEL -> verb in MAKES && particleOf(command) != "off"
             BackKind.FORGET -> verb != "forget" && actsOf(route).none { it.first == "forget_memory" }
-            BackKind.STOP -> !stopsSomething(command)
+            BackKind.STOP -> !stopsSomething(command) && !endsOneTimer(command)
             // One word is little, so it counts only where the harm is done. "Call 111. No. He's not breathing." still calls.
-            BackKind.BARE_NO, BackKind.BARE_STOP -> verb in DELETE_VERBS || (verb in CALL_VERBS && isLast)
+            BackKind.BARE_NO, BackKind.BARE_STOP -> (verb in DELETE_VERBS || (verb in CALL_VERBS && isLast)) &&
+                !(words.kind == BackKind.BARE_STOP && endsOneTimer(command))
         }
         return words.takeIf { counts }
     }
@@ -268,6 +269,10 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
     private fun stopsSomething(command: String): Boolean = verbOf(command) in STOPS || particleOf(command) == "off"
 
+    /** "Cancel the timer. Stop!": it may be ringing, so "Stop!" means "make it stop". */
+    private fun endsOneTimer(command: String): Boolean = verbOf(command) in DELETE_VERBS &&
+        plain(command).lowercase().let { ONE_TIMER_RE.containsMatchIn(it) && !ALL_RE.containsMatchIn(it) }
+
     private fun canRun(route: RouteResult): Boolean = route is RouteResult.RegexMatch || route is RouteResult.NeedsSlot
 
     private fun ownsWhatFollows(route: RouteResult): Boolean = actsOf(route).lastOrNull()?.first in OWNS_WHAT_FOLLOWS
@@ -323,6 +328,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         /** The command is about more than one thing: "all", "and", or a plural. */
         val MANY_RE = Regex("\\b(?:all|and|every)\\b|[a-rt-z]s\\b")
         val ALL_RE = Regex("\\b(?:all|every)\\b")
+        val ONE_TIMER_RE = Regex("\\b(?:timer|alarm)\\b")
         val SMALL_WORDS = setOf("my", "the", "a", "an", "all", "any", "every", "of", "please", "now")
         val CALL_VERBS = setOf("call", "ring", "phone", "dial")
         val DELETE_VERBS = setOf("delete", "cancel", "remove", "clear")
