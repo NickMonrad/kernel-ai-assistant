@@ -6082,13 +6082,30 @@ class QuickIntentRouter(
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
         // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
-            return RouteResult.FallThrough(input = input)
+            return emergencyCallFirst(input, RouteResult.FallThrough(input = input))
         }
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
-        if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
+        if (playJoinedToCommand(input)) return emergencyCallFirst(input, RouteResult.FallThrough(input = input.trim()))
         return emergencyCallFirst(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))
     }
+
+    /**
+     * #3031: true when [text] asks for an emergency call. An open question or an active meal plan lets such a turn go. [answerTo] is
+     * the slot that is being asked for: words dictated into a message, a note or an item are a call only when they are nothing else.
+     */
+    fun isEmergencyCall(text: String, answerTo: String? = null): Boolean {
+        if (!EmergencyCall.mayCall(text)) return false
+        if (answerTo in RouterLeads.PAYLOAD_SLOTS || answerTo in DICTATED_NAME_SLOTS) return EmergencyCall.isOnlyCall(text)
+        val routed = route(text)
+        val results = (routed as? RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(routed)
+        return results.any { result ->
+            val intent = (result as? RouteResult.RegexMatch)?.intent
+            intent?.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
+        }
+    }
+
+    private val DICTATED_NAME_SLOTS = setOf("item", "title", "label")
 
     /**
      * #3031: a request to call an emergency number is never lost to the words around it. [routed] stands when it makes that call
@@ -6103,18 +6120,37 @@ class QuickIntentRouter(
                 val stopped = at > 0 && routed.clauses.take(at).any { clause ->
                     (clause.result as? RouteResult.RegexMatch)?.intent?.intentName.let { it == null || it in AppLaunchIntents.LEAVES_APP }
                 }
-                if (stopped) EmergencyCall.commandAtStart(routed.clauses[at].text) else null
+                when {
+                    stopped -> EmergencyCall.commandAtStart(routed.clauses[at].text)
+                    at >= 0 -> return routed
+                    else -> null
+                }
             }
             routed is RouteResult.FallThrough && routed.frame == FallThroughFrame.Conditional -> null
             // Words kept in a slot are dictated ("remind me tomorrow, call 111"), except in the contact of another call.
-            intent != null && intent.intentName != "make_call" && intent.params.values.any { value ->
-                CALL_WORD_RE.containsMatchIn(value)
-            } -> EmergencyCall.commandAtStart(input)
+            intent != null && holdsCallWords(intent, input) -> EmergencyCall.commandAtStart(input)
             else -> EmergencyCall.commandIn(input, lost = intent != null)
-        } ?: return routed
+        } ?: EmergencyCall.requestAtEnd(input).takeIf { !holdsWords(routed, input) } ?: return routed
         return RouteResult.RegexMatch(MatchedIntent(intentName = "make_call", params = mapOf("contact" to target), source = "regex"))
     }
 
+    private fun holdsCallWords(intent: MatchedIntent, input: String): Boolean = intent.intentName != "make_call" &&
+        // "My dad is unconscious call 111" reads as a fact to save, but nobody asked to save it.
+        !(intent.intentName == "save_memory" && OWN_FACT_RE.containsMatchIn(input)) && intent.params.values.any { CALL_WORD_RE.containsMatchIn(it) }
+
+    /** True when [routed] negates, asks about, conditions or dictates the words, so a call at their end is not a request. */
+    private fun holdsWords(routed: RouteResult, input: String): Boolean = when (routed) {
+        is RouteResult.FallThrough -> routed.frame in FRAMES_WITHOUT_CALL
+        is RouteResult.Clauses -> routed.clauses.any { holdsWords(it.result, it.text) }
+        is RouteResult.RegexMatch -> holdsCallWords(routed.intent, input)
+        is RouteResult.NeedsSlot -> holdsCallWords(routed.intent, input)
+        is RouteResult.ClassifierMatch -> false
+    }
+
+    private val FRAMES_WITHOUT_CALL =
+        setOf(FallThroughFrame.Negation, FallThroughFrame.Question, FallThroughFrame.Conditional, FallThroughFrame.Message)
+
+    private val OWN_FACT_RE = Regex("""^\s*(?:my|our)\b""", RegexOption.IGNORE_CASE)
     private val CALL_WORD_RE = Regex("""\b(?:call|ring|dial|phone)\b""", RegexOption.IGNORE_CASE)
 
     /**

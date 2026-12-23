@@ -3,9 +3,12 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
 /** #3031: a request to call an emergency number reaches make_call with only that number, whatever is said around it. */
@@ -30,6 +33,8 @@ class QuickIntentRouterEmergencyCallTest {
             "Don't panic. Call 111.", "Jandal, call 111", "Hey Jandal, call 111 please", "give 111 a call", "call the number 111",
             "call 111 he's choking on a piece of steak and going blue", "call 111 two people are hurt", "call 111, 111!",
             "call the police on 111", "call 111, turn on the torch", "turn on the torch, call 111", "Call Mum. Call 111.", "Call Mum. No, don't. Call 111.", "Never mind. Call 111.",
+            "ring triple 1", "call 1 double 1", "call 1:11", "make a call to 111", "make a phone call to 111", "start a call to 111", "contact 111", "try calling 111",
+            "start calling 111", "call +64 111", "call 0064 111", "play some music and call 111", "Dad told me his chest hurts. Call 111!", "There's no sign of life. Call 111.",
             "oh my god call 111 now", "My nana has collapsed, call 111 please",
         ],
     )
@@ -65,7 +70,21 @@ class QuickIntentRouterEmergencyCallTest {
             "remind me to call 111 about the bill", "remind me tomorrow, call 111 about the bill", "add call 111 to my list", "add call the police to my list",
             "remember to call 111", "don't call 111", "Don't call an ambulance.", "should I call 111?", "if I fall call 111",
             "If there's a fire, call 111.", "In an emergency, call 111.", "what is 111", "what is 111 plus 5", "text Mum, call 111",
-            "note that the police called", "remember that in a fire you call 111", "when did the police call", "make a note: call 111", "My mum said, call the police.", "tell Mum to call 111", "Text Hemi I'm hurt. Call 111.",
+            "note that the police called", "remember that in a fire you call 111", "when did the police call", "make a note: call 111",
+            // Told, quoted or written, not asked for.
+            "Translate this: Help! Call an ambulance!", "Write a story. It starts, call 111!", "The sign read, call 111.", "She was like, call the police.",
+            "He yelled, call the police!", "They kept telling me, call an ambulance.", "My teacher taught us, call 111 in a fire.",
+            "We learned at school, call 111.", "The rule is, call 111 first.", "There's a movie where they say, call 111.", "There's a sign that reads, call 111.",
+            "she was like call the police", "he yelled call the police", "she yelled: call 111", "set a reminder call the police", "tell mum call 111",
+            // A plan, a condition or a negation.
+            "I would call 111", "she'd call 111", "I'll call 111", "don't ever call 111", "you should never call 111", "I don't think we need to call 111",
+            "if it gets worse call 111", "in an emergency call 111", "next time it happens I might call 111", "does he need to call 111",
+            // The words of the need, without the need.
+            "I don't need an ambulance", "I need the police report", "do we need an ambulance", "I need an ambulance costume", "I need a fire engine",
+            "how do I get an ambulance", "I need 111", "send the police a letter", "I needed an ambulance", "who said I need the police",
+            "She said, I need an ambulance.", "Write a story. I need an ambulance.", "If he falls again, we need an ambulance", "my favourite song is call the police",
+            "tell me a joke it starts with call the police", "how do kids call 111", "what happens when someone calls 111", "dont call 111", "we learned in school call 111",
+            "Remember my dad's plan is to call 111", "Text Sam, I need an ambulance", "My mum said, call the police.", "tell Mum to call 111", "Text Hemi I'm hurt. Call 111.",
             "play Call the Police by LCD Soundsystem", "how do I call 111", "Aroha rang 111", "delete my reminder to call 111", "set a timer for 111 seconds",
         ],
     )
@@ -90,4 +109,74 @@ class QuickIntentRouterEmergencyCallTest {
     @ParameterizedTest
     @ValueSource(strings = ["set an alarm and call 111", "call Mum and call 111", "call Mum then call 111 now"])
     fun `the emergency call comes before a part that would stop the turn`(phrase: String) = assertCalls("111", phrase)
+
+    /** The sentences that an independent review collected: none of these made an emergency call, and none may start to. */
+    @ParameterizedTest
+    @MethodSource("ordinary")
+    fun `an ordinary sentence does not start an emergency call`(phrase: String) {
+        assertFalse(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+    }
+
+    /** Requests for help from the same review, with and without punctuation. */
+    @ParameterizedTest
+    @MethodSource("calls")
+    fun `a request for help is an emergency call`(phrase: String) {
+        assertTrue(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "he's not breathing call 111|111", "Dad's having a heart attack, call 111|111", "someone call 111|111", "yes, call 111|111", "I need to call 111|111",
+            "we really need to call 111|111", "my nana fell and I need to ring triple 1 please|111", "stop the music call 111|111", "I need an ambulance|an ambulance",
+            "Help! I need an ambulance!|an ambulance", "I think we need an ambulance|an ambulance", "get me an ambulance|an ambulance",
+            "can you get me an ambulance please|an ambulance", "send the police now|the police", "we need the fire brigade|the fire brigade",
+            "I need an ambulance for my nana|an ambulance", "get the police on the phone|the police", "get 111 on the phone|111",
+            "make an emergency call|emergency services", "he told me he can't breathe call 111|111", "what do I do call 111|111",
+            "my dad is unconscious call 111|111", "My dad is unconscious, call 111|111", "my kids are inside the house is on fire call 111 now please|111",
+            "He isn't breathing. I need an ambulance.|an ambulance", "Dad's collapsed, we need an ambulance|an ambulance", "stop the music. I need the police|the police",
+            "my son can't write or talk call 111|111", "he fell from the second story. Call 111!|111",
+            // Words that look like a story, a negation or a question.
+            "there's been an accident call 111|111", "this is not a joke call 111|111", "I heard a scream call the police|the police",
+            "I don't know where he is call 111|111", "do something call 111|111", "who is that call the police|the police",
+            "why is he shaking call 111|111", "nobody answered call 111|111", "there he goes call the police|the police",
+            "has he stopped breathing call 111|111", "I never learned to swim and he's drowning call 111|111", "the patient fainted. Call 111.|111",
+            "I need the police or an ambulance|the police", "we should call an ambulance|an ambulance",
+        ],
+    )
+    fun `the call or the need at the end is enough`(phrase: String, contact: String) = assertCalls(contact, phrase)
+
+    @Test
+    fun `a long text is not read for a call at its end`() {
+        assertFalse(router.isEmergencyCall("we walked along the beach and talked about the weather ".repeat(4) + "call 111"))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Call 111|true", "please call an ambulance now|true", "Help! Call 111!|true", "Call 111. He's not breathing.|false", "I need an ambulance|false",
+            "call the police about the car|false", "he fell so call 111|false", "call 111 if it gets worse|false", "Running late|false",
+        ],
+    )
+    fun `dictated words are a call only when they are nothing else`(phrase: String, call: Boolean) {
+        for (slot in listOf("message", "content", "body", "subject", "item", "title", "label")) {
+            assertEquals(call, router.isEmergencyCall(phrase, answerTo = slot), "$slot: $phrase")
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "pasta", "call Mum", "7pm", "yes", ""])
+    fun `an ordinary answer is not an emergency call`(answer: String) = assertFalse(router.isEmergencyCall(answer, answerTo = "contact"))
+
+    companion object {
+        private fun lines(name: String) = QuickIntentRouterEmergencyCallTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines()
+
+        @JvmStatic
+        fun ordinary() = lines("ordinary.txt")
+
+        @JvmStatic
+        fun calls() = lines("calls.txt")
+    }
 }

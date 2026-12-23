@@ -166,7 +166,7 @@ class EmergencyCallHandlerTest {
         value = [
             "111|111", "111. Now|111", "111. Help|111", "111, he's choking|111", "111. I've fallen|111", "111 now|111",
             "one one one|111", "1 1 1|111", "1-1-1|111", "triple one|111", "triple zero|000", "nine one one|911", "112|112",
-            "999|999", "111 he's choking on a piece of steak and going blue|111", "the police on 111|111",
+            "999|999", "111 he's choking on a piece of steak and going blue|111", "the police on 111|111", "triple 1|111", "+64 111|111", "0064 111|111", "the police or an ambulance|111", "Fire and Emergency|111",
         ],
     )
     fun `an emergency number opens the dialler with that number, with every permission granted`(contact: String, number: String) {
@@ -230,7 +230,7 @@ class EmergencyCallHandlerTest {
     @Test
     fun `a contact saved with an emergency number opens the dialler too`() {
         allPermissions()
-        contacts = listOf("Rescue" to "111", "Police" to "111")
+        contacts = listOf("Rescue" to "+64 111", "Police" to "111")
         assertDiallerOnly(call("Rescue"), "111")
         started.clear()
         assertDiallerOnly(call("the police"), "111")

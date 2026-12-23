@@ -1633,14 +1633,16 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Phone Call ────────────────────────────────────────────────────────────
 
+    private val emergencyDialler = EmergencyDialler(context)
+
     private suspend fun makeCall(params: Map<String, String>): SkillResult {
         val said = params["contact"] ?: return SkillResult.Failure("make_call", "No contact specified")
         // #3031: before any permission or contact lookup. Only a contact with the exact name of a service comes first.
         val service = EmergencyCall.serviceIn(said)
         val savedService = service?.let { contactNamedLikeService(it) }
         if (savedService == null) {
-            val number = EmergencyCall.numberIn(said, ::isEmergencyNumber) ?: service?.let { localEmergencyNumber() }
-            if (number != null) return openEmergencyDialler(number)
+            val number = EmergencyCall.numberIn(said, emergencyDialler::isEmergencyNumber) ?: service?.let { emergencyDialler.localNumber() }
+            if (number != null) return emergencyDialler.open(number)
         }
         val contact = savedService ?: said
         if (isVoicemailTarget(contact)) {
@@ -1674,7 +1676,7 @@ class NativeIntentHandler @Inject constructor(
                 )
             }
         // #3031: a contact can be saved with an emergency number.
-        EmergencyCall.numberIn(phoneNumber, ::isEmergencyNumber)?.let { return openEmergencyDialler(it) }
+        EmergencyCall.numberIn(phoneNumber, emergencyDialler::isEmergencyNumber)?.let { return emergencyDialler.open(it) }
         return try {
             // Use ACTION_CALL to auto-dial (hands-free use case — e.g. driving).
             val canCall = context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
@@ -1695,44 +1697,6 @@ class NativeIntentHandler @Inject constructor(
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure("make_call", "No phone app available")
         }
-    }
-
-    /**
-     * #3031: opens the dialler with [number] filled in. Android does not let an app call an emergency number, so the reply says
-     * what the user has to do and never that a call is on its way. [SkillResult.DirectReply] keeps the model from rewording it.
-     */
-    private fun openEmergencyDialler(number: String): SkillResult = try {
-        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        context.startActivity(intent)
-        SkillResult.DirectReply(
-            if (LockedActionGate.isLockedNow()) {
-                "Unlock your phone and press call to ring $number, or tap Emergency on the lock screen."
-            } else {
-                "Press call to ring $number."
-            },
-        )
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "Emergency dialler did not open: ${e.javaClass.simpleName}")
-        SkillResult.Failure(
-            skillName = "make_call",
-            error = "I couldn't open the phone app. Ring $number yourself.",
-            technicalDetail = "No dialler: ${e.javaClass.simpleName}",
-        )
-    }
-
-    /** True for the fixed numbers, and for any other that Android knows for this SIM, network or country. Needs no permission. */
-    private fun isEmergencyNumber(number: String): Boolean = number in EmergencyCall.NUMBERS ||
-        runCatching { context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number) }.getOrDefault(false)
-
-    /** The emergency number of the country the phone is in now, else of its SIM, else 111. */
-    private fun localEmergencyNumber(): String {
-        val country = runCatching {
-            val telephony = context.getSystemService(TelephonyManager::class.java)
-            telephony.networkCountryIso.ifBlank { telephony.simCountryIso }
-        }.getOrNull().orEmpty()
-        return EmergencyCall.localNumber(country)
     }
 
     /**
