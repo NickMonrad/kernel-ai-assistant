@@ -62,7 +62,10 @@ internal data class BareHour(
 private val EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\b(?!')""", RegexOption.IGNORE_CASE)
 private val TRAILING_EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
 private val DAY_PART = Regex("""\b(?:morning|afternoon|evening|night)\b""", RegexOption.IGNORE_CASE)
-private val TONIGHT_AT_TWELVE_RE = Regex("""\btonight\s+(?:at\s+)?(?:12|twelve)\b""", RegexOption.IGNORE_CASE)
+private val TONIGHT_AT_TWELVE_RE = Regex(
+    """\btonight\s+(?:at\s+)?(?:12|twelve)(?::(\d{2}))?\b|\b(?:12|twelve)(?::(\d{2}))?\s+tonight\b""",
+    RegexOption.IGNORE_CASE,
+)
 private val AM_PM = Regex("""(?<![a-z])(?:am|pm|a\.m\.?|p\.m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
 
 /** "N to H" or "quarter to H" with the spoken hour H, after [normalizeSpokenClock]. */
@@ -373,8 +376,10 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
     }
     if (hours != null && hours > 12) return alarmClockParams(raw, now)
     // #3003 review: "tonight at 12" is midnight at the end of tonight, 00:00 tomorrow, never noon.
-    if (hours == 12 && TONIGHT_AT_TWELVE_RE.containsMatchIn(cleaned)) {
-        return mapOf("hours" to "0", "minutes" to "0", "time" to "00:00", "day" to "tomorrow")
+    TONIGHT_AT_TWELVE_RE.find(cleaned)?.takeIf { hours == 12 }?.let { m ->
+        // "tonight at 12:30" is 00:30 tomorrow: the minutes are kept.
+        val minutes = (m.groupValues[1].ifEmpty { m.groupValues[2] }).ifEmpty { "00" }
+        return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes", "day" to "tomorrow")
     }
     if (dayPart == "morning") return alarmClockParams(raw, now)
     val evening = hasEveningCue(cleaned) || dayPart != null

@@ -121,6 +121,57 @@ class RelativeTimeVoiceAnswerTest {
     }
 
     /**
+     * #3003 review: the whole-clock rule reads every reply that is a clock phrase, typed and by voice, and refuses the rest.
+     * Records each answer at 14:00 and 23:30 to build/reports/whole-clock-table.tsv (the outcome, typed and voice).
+     */
+    @Test
+    fun `whole-clock answers are read or refused, typed and by voice, at 14 00 and 23 30`() {
+        val answers = listOf(
+            "7 a.m.", "at 7 p.m.", "7.30am", "18.30", "set an alarm for 7am", "set alarm for 6:30 am", "set an alarm for 7",
+            "wake me up at 7", "ten past seven", "five to eight", "twenty past six", "twenty to seven", "10 to 8",
+            "a quarter to 8", "7 30", "6 45", "7.30", "7ish", "seven thirty", "six forty five", "seven oh five",
+            "7 in the morning", "seven thirty in the morning", "half past 7 in the morning", "7 in the evening",
+            "8 at night", "5:30 in the arvo", "5 past 7 am", "20 past 6 pm", "6 45 am", "18 30", "tomorrow, 7am",
+            "7am, please", "um, 8pm", "yes 7am", "ok 7am", "let's say 7am", "I'd like 7am", "set it for 7am",
+            "at about 7am", "7am thank you", "this friday at 8pm", "7am on mon", "sunday morning at 8",
+            "tomorrow arvo at 4", "7am for work", "7am for gym",
+            "tonight at 12:30", "12 tonight", "set an alarm for 12 tonight", "9pm tonight", "tonight 9pm",
+            "7 p.m. tonight", "20 tonight", "1am tonight", "12:30am tonight", "noon tomorrow", "tomorrow at noon",
+            "midnight tonight", "midnight tomorrow",
+            "cancel the 8pm one", "cancel 20", "stop, 8pm", "never mind, 8pm", "8pm on the 3rd", "not 8", "8 or 9",
+            "20 percent", "quarter past", "8pm every friday", "text mum at 5pm", "20 march at 5pm",
+        )
+        val asks = setOf(
+            "set an alarm for 7", "wake me up at 7", "ten past seven", "five to eight", "twenty past six", "twenty to seven",
+            "10 to 8", "a quarter to 8", "7 30", "6 45", "7.30", "7ish", "seven thirty", "six forty five", "seven oh five",
+        )
+        val refused = setOf(
+            "8pm on the 3rd", "not 8", "8 or 9", "20 percent", "quarter past", "8pm every friday", "text mum at 5pm",
+            "20 march at 5pm",
+        )
+        val cancelled = setOf("cancel the 8pm one", "cancel 20", "stop, 8pm", "never mind, 8pm")
+        val report = mutableListOf("answer\tclock\ttyped\tvoice")
+        val failures = mutableListOf<String>()
+        for (clock in listOf("14:00", "23:30")) for (answer in answers) {
+            val typed = alarmOutcome(answer, clock)
+            val voice = alarmOutcome(VoiceCommandNormalizer.normalize(answer), clock)
+            report += listOf(answer, clock, typed, voice).joinToString("\t")
+            if (typed != voice) failures += "'$answer' at $clock: typed $typed, voice $voice"
+            val want = when (answer) {
+                in asks -> "ASK(time_of_day)"
+                in refused -> "INVALID"
+                in cancelled -> "Cancelled"
+                else -> "T="
+            }
+            val ok = if (want == "T=") typed.startsWith("T=") else typed == want
+            if (!ok) failures += "'$answer' at $clock: got $typed, want $want"
+        }
+        java.io.File("build/reports").mkdirs()
+        java.io.File("build/reports/whole-clock-table.tsv").writeText(report.joinToString("\n") + "\n")
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    /**
      * #2998 table, through the voice normaliser and typed, at 14:00 and 23:30 (#2998). Answers that were read before must
      * not change, so the second group is pinned to its earlier result.
      */

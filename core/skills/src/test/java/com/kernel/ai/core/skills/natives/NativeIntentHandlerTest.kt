@@ -6675,6 +6675,41 @@ class NativeIntentHandlerTest {
             )
         }
 
+        /** #3003 review: the answer, through the slot filler, into set_alarm, with the clock at 23:30. */
+        @Test
+        fun `a tonight answer at 23 30 that has passed fails in set_alarm, from the answer through to the handler (#3003)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 23, 30)
+            for (answer in listOf("20 tonight", "9pm tonight", "tonight 9pm", "7 p.m. tonight")) {
+                val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                manager.startSlotFill(
+                    "alarm",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val completed = manager.onUserReply("alarm", answer, now = now) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                val result = handleIntent(handlerAt(now), "set_alarm", completed.params)
+                val failure = result as SkillResult.Failure
+                assertTrue(failure.error.contains("has passed"), "'$answer' ${completed.params}: ${failure.error}")
+            }
+        }
+
+        /** 1am tonight means the coming night, so it is not refused as passed. */
+        @Test
+        fun `1am tonight at 23 30 is the coming night, not a passed time (#3003)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 23, 30)
+            val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            manager.startSlotFill(
+                "alarm",
+                com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                    "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                ),
+            )
+            val completed = manager.onUserReply("alarm", "1am tonight", now = now) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+            val result = handleIntent(handlerAt(now), "set_alarm", completed.params)
+            assertTrue(result !is SkillResult.Failure || !result.error.contains("has passed"), "${completed.params}: $result")
+        }
+
         @Test
         fun `set_alarm tonight at a passed time fails visibly and sets nothing (#3003)`() {
             // set_alarm reads the system clock, so a time that has passed today on any run is 00:01 tonight.
