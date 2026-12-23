@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -61,6 +62,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -173,6 +175,12 @@ fun ConversationListScreen(
         knownActiveIds = current
         if (added.isNotEmpty() && !dragInProgress) lazyListState.animateScrollToItem(0)
     }
+    // #2891: a continued older chat sorts to the top. Only a list the user had at the very top is moved there.
+    ScrollToTopWhenFirstRowMoves(
+        rowIds = if (activeConversationIds == null) null else (pinnedConversations + unpinnedConversations).map { it.id },
+        lazyListState = lazyListState,
+        dragInProgress = dragInProgress,
+    )
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromKey = from.key as? String ?: return@rememberReorderableLazyListState
         val toKey = to.key as? String ?: return@rememberReorderableLazyListState
@@ -1023,3 +1031,46 @@ private fun formatTimestamp(millis: Long): String = JandalDateTimeFormat.formatW
  */
 internal fun newConversationIds(previous: Set<String>?, current: Set<String>): Set<String> =
     if (previous.isNullOrEmpty()) emptySet() else current - previous
+
+/**
+ * Whether the first row changed while the list sat at its very top, so the continued chat should show at the top on
+ * return (#2891). [wasAtTop] is read before the change is laid out. A list the user had scrolled down is never moved,
+ * and a drag is never interrupted.
+ */
+internal fun shouldScrollToTopForMovedFirstRow(
+    previousFirstRowId: String?,
+    currentFirstRowId: String,
+    wasAtTop: Boolean,
+    dragInProgress: Boolean,
+): Boolean =
+    previousFirstRowId != null && previousFirstRowId != currentFirstRowId && wasAtTop && !dragInProgress
+
+/**
+ * Keeps a list the user had at its very top at the top when a continued chat moves to the first row (#2891). The lazy
+ * list keeps its first visible item by key, so the old first row slides down and the moved row lands above the screen.
+ * The top position is read in the composition that sees the change, before that list is measured.
+ */
+@Composable
+internal fun ScrollToTopWhenFirstRowMoves(
+    rowIds: List<String>?,
+    lazyListState: LazyListState,
+    dragInProgress: Boolean,
+) {
+    val firstRowId = rowIds?.firstOrNull()
+    // Saved so the id survives a trip to a chat. A return is handled without it too; the saved id only covers a row
+    // that changed while the screen was away.
+    var knownFirstRowId by rememberSaveable { mutableStateOf<String?>(null) }
+    val atTopState by remember(lazyListState) {
+        derivedStateOf { lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0 }
+    }
+    // Copied to a plain value so the effect uses the top position of the composition that saw the change.
+    val wasAtTop = atTopState
+    LaunchedEffect(firstRowId) {
+        val current = firstRowId ?: return@LaunchedEffect
+        val previous = knownFirstRowId
+        knownFirstRowId = current
+        if (shouldScrollToTopForMovedFirstRow(previous, current, wasAtTop, dragInProgress)) {
+            lazyListState.animateScrollToItem(0)
+        }
+    }
+}
