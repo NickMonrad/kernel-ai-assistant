@@ -1921,12 +1921,15 @@ class ChatViewModel @Inject constructor(
         messageId: String = UUID.randomUUID().toString(),
     ): String {
         val runs = OutsideContent.runs()
-        val outside = outsideRunsStored.getAndSet(runs) != runs
-        return conversationRepository.addMessage(
+        val outside = outsideRunsStored.get() != runs
+        val savedId = conversationRepository.addMessage(
             convId, "assistant", content, thinking,
             toolCallJson = if (outside) OutsideContent.marked(toolCallJson) else toolCallJson,
             messageId = messageId,
         )
+        // After the write: when it is cancelled or fails, the mark goes to the next reply. A lost mark is the unsafe side.
+        outsideRunsStored.set(runs)
+        return savedId
     }
 
     /**

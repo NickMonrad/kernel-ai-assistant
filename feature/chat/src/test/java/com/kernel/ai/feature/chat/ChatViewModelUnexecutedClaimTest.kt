@@ -221,6 +221,33 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `the mark goes to the next reply when a store fails`() = runTest(dispatcher) {
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } throws IllegalStateException("disk")
+        coEvery { inferenceEngine.generate(any()) } returns flow { }
+        every { kernelAIToolSet.terminalToolName() } returns null
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+        OutsideContent.note(SkillCall("query_wikipedia", emptyMap()))
+        val store = ChatViewModel::class.java.declaredMethods.first { it.name == "storeReply" }.apply { isAccessible = true }
+        suspend fun storeReply(): Any? = kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn { next ->
+            try {
+                store.invoke(viewModel, "chat", "text", null, null, "id", next)
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.targetException
+            }
+        }
+        assertTrue(runCatching { storeReply() }.isFailure)
+        val stored = mutableListOf<String?>()
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
+            stored += arg<String?>(4)
+            "stored"
+        }
+        storeReply()
+        storeReply()
+        assertEquals(listOf(true, false), stored.map(::isMarked))
+    }
+
+    @Test
     fun `a reply with no outside tool is not marked`() = runTest(dispatcher) {
         coEvery { inferenceEngine.generate(any()) } returns flow {
             OutsideContent.note(SkillCall("run_intent", mapOf("intent_name" to "set_alarm")))

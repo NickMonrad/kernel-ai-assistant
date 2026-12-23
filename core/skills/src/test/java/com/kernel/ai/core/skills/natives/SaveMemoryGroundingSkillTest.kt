@@ -222,7 +222,9 @@ class SaveMemoryGroundingSkillTest {
         for (name in listOf("query_wikipedia", "search_memory", "run_js", "get_weather_gps", "a_new_tool", "run_intent")) assertTrue(counts(name), name)
         assertTrue(counts("run_intent", "intent_name" to "read_calendar_events"))
         for (name in listOf("set_timer", "load_skill", "save_memory")) assertFalse(counts(name), name)
-        assertFalse(counts("run_intent", "intent_name" to "set_alarm"))
+        for (intent in listOf("set_alarm", "open_app", "navigate_to", "play_media", "pause_media")) {
+            assertFalse(counts("run_intent", "intent_name" to intent), intent)
+        }
     }
 
     @Test

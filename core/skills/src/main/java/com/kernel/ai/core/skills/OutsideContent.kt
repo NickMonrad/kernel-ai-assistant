@@ -24,6 +24,9 @@ object OutsideContent {
         "add_to_list", "bulk_add_to_list", "create_list", "remove_from_list", "add_reminder", "create_note",
         "save_important_date", "remove_important_date", "create_calendar_event",
         "calculate_arithmetic", "convert_units", "convert_cooking_measure",
+        "open_app", "navigate_to", "play_media", "play_media_album", "play_media_playlist", "play_youtube", "play_spotify",
+        "play_plexamp", "play_youtube_music", "play_netflix", "play_plex", "play_podcast", "pause_media", "stop_media",
+        "next_track", "previous_track", "podcast_skip_forward", "podcast_skip_back", "podcast_speed",
     )
 
     fun note(call: SkillCall) {
