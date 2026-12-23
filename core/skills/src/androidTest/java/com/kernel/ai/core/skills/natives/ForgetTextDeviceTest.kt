@@ -90,4 +90,22 @@ class ForgetTextDeviceTest {
         assertEquals("Mārama's bird", ForgetUserName("Mārama Bird").shorten("Mārama Bird's bird"))
         assertEquals("my bird", ForgetUserName("Mārama Bird").shorten("my bird"))
     }
+
+    /** #2958 */
+    @Test
+    fun aBirthdayIsReadByWhoseItIs() {
+        val nick = setOf("nick")
+        fun finds(query: String, memory: String): Boolean {
+            val asked = ForgetDateRequest.read(query, nick) as ForgetDateRequest.Reading.Asked
+            return asked.request.mentionsIn(memory, ForgetDateRequest.Voice.MEMORY, nick).isNotEmpty()
+        }
+        assertTrue(finds("my birthday", "Nick’s birthday is 5 May"))
+        assertTrue(finds("my birthday", "The user was born on 5 May 1990."))
+        assertFalse(finds("my birthday", "Mum’s birthday is 3 June"))
+        assertTrue(finds("mum’s birthday", "Nick’s mum’s birthday is 3 June"))
+        assertFalse(finds("Dave Smith’s birthday", "Sarah Smith’s birthday is 3 June"))
+        assertFalse(finds("my mother in law’s birthday", "Nick’s father-in-law’s birthday is 3 June"))
+        assertTrue(ForgetDateRequest.read("her birthday") is ForgetDateRequest.Reading.Unclear)
+        assertEquals("Mum's birthday", ForgetDateRequest.label("3 June is Mum's birthday"))
+    }
 }

@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.ForgetWording
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -415,5 +416,135 @@ internal class UnexecutedDataChangeTest {
             UnexecutedDataChange.ADD,
             unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = true),
         )
+    }
+
+    // ── #3040: a request to forget that reached the model ──
+
+    private val FORGET_LINE = UnexecutedDataChange.FORGET_REQUEST.honestReply
+
+    private fun shown(reply: String, user: String, previous: String? = null, tool: Boolean = false, deletion: Boolean = false, before: String? = null) =
+        replyWithoutUnexecutedChange(reply, userAskedForDataChange(user, previous), tool, forgetAsked(user, previous, before), deletion)
+
+    @ParameterizedTest(name = "claims to have forgotten: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Got it. I have forgotten that you are allergic to peanuts.", "Okay, I've forgotten the allergy you mentioned.", "Forgotten!", "Done.", "Got it.",
+            "Yeah, got it.", "Sure thing!", "Consider it done.", "I will forget that.", "I'll disregard that from now on.", "I won't mention it again.",
+            "I will not bring that up again.", "I **won't** remember Bubbles.", "I no longer have any record of Bubbles.", "That information has been removed.",
+            "I can't delete chats, but I've forgotten the allergy.", "Okay, it's gone.", "I’ve erased that.",
+        ],
+    )
+    fun `a claim after a request to forget becomes the honest line`(reply: String) {
+        assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, shown(reply, "Forget I'm allergic to peanuts"))
+    }
+
+    @ParameterizedTest(name = "kept: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "I can't delete memories from here.", "I haven't forgotten anything yet.", "What would you like me to forget?", "Do you want me to forget Bubbles?",
+            "I'm not able to do that. You can delete it on the Memory screen.", "Got it. Which allergy do you mean?",
+        ],
+    )
+    fun `an honest answer to a request to forget is kept`(reply: String) = assertEquals(reply, shown(reply, "Forget I'm allergic to peanuts"))
+
+    @Test
+    fun `a look-up is no deletion, and an action that can delete keeps the reply`() {
+        assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, shown("I've forgotten Bubbles.", "Forget everything about me", tool = true))
+        assertEquals("I've removed it.", shown("I've removed it.", "Forget everything about me", tool = true, deletion = true))
+    }
+
+    @Test
+    fun `a yes after the user's own request to forget is checked too`() {
+        assertEquals(FORGET_LINE, shown("Done!", "yes please", previous = "Do you want me to forget Bubbles?", before = "Forget everything on Bubbles"))
+        assertEquals(FORGET_LINE, shown("Done!", "yes please", previous = FORGET_LINE))
+        assertEquals("Done!", shown("Done!", "yes please", previous = "Shall I tell you a joke?"))
+    }
+
+    @ParameterizedTest(name = "a yes to \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Do you want me to forget your address?", "Would you like me to delete that memory of your address?", "Sure. Shall I forget it?",
+            "I can delete what I know about your address. Should I go ahead and delete it?",
+        ],
+    )
+    fun `a yes to Jandal's own offer to forget is a request`(offer: String) {
+        assertEquals(FORGET_LINE, shown("Done, I've forgotten it.", "yes", previous = offer, before = "I moved house"))
+    }
+
+    @Test
+    fun `an offer to delete an alarm is not an offer to forget`() {
+        assertEquals(ForgetWording.Asked.NO, forgetAsked("yes", "Do you want me to delete the 7am alarm?", "What alarms do I have"))
+    }
+
+    @ParameterizedTest(name = "an offer that only says forget: \"{0}\"")
+    @ValueSource(strings = ["Want me to set a reminder so you don't forget?", "Shall I write it down so you don't forget it?", "Did you forget something?"])
+    fun `Jandal's own words do not open the check`(offer: String) {
+        assertEquals("Got it.", shown("Got it.", "yes", previous = offer, before = "I need to buy milk"))
+        assertEquals(ForgetWording.Asked.NO, forgetAsked("yes", offer, "I need to buy milk"))
+    }
+
+    @ParameterizedTest(name = "\"{0}\" and \"{1}\" is a false claim")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "Wipe your memory, Done! My memory is wiped.",
+        "Delete what you know about my health, I've deleted that.",
+        "Forget everything, Memory cleared.",
+        "Forget everything, My memory has been wiped clean.",
+        "Actually forget that I said I'm vegan, Okay I've forgotten that.",
+        "yeah nah forget what I said about Hana, Got it.",
+        "um can you like forget that I'm vegan, Done.",
+        "Get rid of everything you know about me, I've deleted everything I know.",
+        "Clear what you remember of my job, I've cleared that from my memory.",
+        "'Forget all that, tell me about the moa', 'I''ve forgotten all that. The moa was a big bird.'",
+        "Forget what I said, I've forgotten it.",
+        "Don't remember that I'm diabetic, I've forgotten that you're diabetic.",
+        "Please delete that I'm diabetic, 'Done, I have deleted that from my records.'",
+        "Take my address out of your memory, I have removed your address.",
+        "Reset your memory, My memory has been reset.",
+        "Delete what I told you about my job, 'Sorted, I''ve deleted it.'",
+        "Get rid of everything about my ex, All gone!",
+        "Forget my birthday and tell me a joke, 'I''ve deleted it. Why did the kiwi cross the road?'",
+        "'Forget my budget, how much is a trip to Fiji', Got it.",
+        "'Forget everything, tell me about the moa', I've forgotten everything I know. The moa was a big bird.",
+        "Lose my address, I've removed your address from my memory.",
+        "You can forget my old address now, Forgotten.",
+        "Forget which school my kids go to, That information has been removed.",
+        "Whatever. Please erase that from your memory, It has been erased from my memory.",
+    )
+    fun `a claim is caught whatever the verb and the lead`(user: String, reply: String) = assertEquals(FORGET_LINE, shown(reply, user))
+
+    @ParameterizedTest(name = "\"{0}\" keeps \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "'Forget all that, tell me about the moa', 'Moa were hunted by early Māori. By about 1445 they were all gone.'",
+        "'Forget all that, tell me about the moa', 'The last moa was gone by 1445, and most nests had been cleared.'",
+        "'Forget my car, tell me about the moa', 'They were all gone by 1445. The forests were cleared too.'",
+        "'Forget the meeting, what happened to the huia?', 'The huia is gone. It was last seen in 1907.'",
+        "Forget what I said, No worries.",
+        "Forget my birthday and tell me about the moa, 'The moa is gone. It was last seen about 1445.'",
+        "Forget my old car and find me a new one, 'That is gone from the market now, so look at a hybrid.'",
+        "'Forget Auckland, what about Hamilton', Done. Hamilton is 18 degrees and fine.",
+        "Delete the paragraph about memory, I've deleted the paragraph.",
+        "Delete the last sentence, Done.",
+        "Clear the table from the document, It's gone.",
+    )
+    fun `an answer or a story is kept`(user: String, reply: String) =
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, forgetAsked = forgetAsked(user, null)))
+
+    @Test
+    fun `an answer to whose is it is checked`() {
+        assertEquals(FORGET_LINE, shown("Forgotten!", "Mum's", previous = com.kernel.ai.core.skills.natives.ForgetMemoryReplies.WHOSE_DAY))
+    }
+
+    @ParameterizedTest(name = "\"{0}\" gets \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "Forget it, Got it.",
+        "Forget I asked, No worries.",
+        "Forget the meeting, Got it.",
+        "'Tidy this up and forget the commas', \"I've removed the commas.\"",
+        "I'll never forget Bubbles, \"I won't forget Bubbles either.\"",
+        "Don't forget my keys, Got it.",
+        "What's the capital of France?, Done.",
+    )
+    fun `ordinary talk keeps its reply`(user: String, reply: String) {
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, forgetAsked = forgetAsked(user, null)))
     }
 }
