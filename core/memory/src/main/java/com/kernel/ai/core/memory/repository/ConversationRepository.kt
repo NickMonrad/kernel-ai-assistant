@@ -104,11 +104,28 @@ class ConversationRepository @Inject constructor(
      * Marks messages as forget commands (#2939), when the forget flow handled their turn. Their embedding rows go in the
      * same transaction, so a message indexed before it was marked loses its row. Its vector is dropped after the commit.
      */
-    suspend fun markForgetCommand(messageIds: List<String>) = withContext(NonCancellable) {
+    suspend fun markForgetCommand(messageIds: List<String>) = mark(messageIds, ForgetState.COMMAND)
+
+    /** See [ForgetState.forgets]: read when a turn starts, and given to [markIfForgotSince] when its reply is saved. */
+    fun forgetCount(): Long = ForgetState.forgets()
+
+    /**
+     * Marks the saved reply [messageId] as forgotten when a forget runs now, or ran since its turn began at [forgetCountAtStart]
+     * (#3050). That forget could not see the reply, and the model wrote it from what it knew before. Returns true when it
+     * marked. Call it after the save and before indexing: a forget is then either in the count or finds the saved reply.
+     */
+    suspend fun markIfForgotSince(messageId: String, forgetCountAtStart: Long): Boolean {
+        if (!ForgetState.forgotSince(forgetCountAtStart)) return false
+        mark(listOf(messageId), ForgetState.FORGOTTEN)
+        return true
+    }
+
+    private suspend fun mark(messageIds: List<String>, state: String) = withContext(NonCancellable) {
         val ids = messageIds.distinct()
         if (ids.isEmpty()) return@withContext
-        markAndDropFromIndex(ids) { messageDao.markForgetState(ids, ForgetState.COMMAND) }
+        val rowIds = markAndDropRows(ids) { messageDao.markForgetState(ids, state) }
         ForgetState.changed()
+        dropVectors(rowIds)
     }
 
     /**
@@ -117,20 +134,19 @@ class ConversationRepository @Inject constructor(
      */
     suspend fun excludeFromIndex(messageIds: List<String>) = withContext(NonCancellable) {
         if (messageIds.isEmpty()) return@withContext
-        markAndDropFromIndex(messageIds) { messageDao.markIndexExcluded(messageIds) }
+        dropVectors(markAndDropRows(messageIds) { messageDao.markIndexExcluded(messageIds) })
     }
 
-    /** Runs [mark] and deletes the messages' index rows in one transaction, then drops their vectors. */
-    private suspend fun markAndDropFromIndex(ids: List<String>, mark: suspend () -> Unit) {
-        val rowIds = db.withTransaction {
-            val rows = embeddingDao.getRowIdsForMessages(ids)
-            embeddingDao.deleteForMessages(ids)
-            mark()
-            rows
-        }
-        rowIds.forEach { rowId ->
-            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
-        }
+    /** Runs [mark] and deletes the messages' index rows in one transaction. Returns those rows, for [dropVectors]. */
+    private suspend fun markAndDropRows(ids: List<String>, mark: suspend () -> Unit): List<Long> = db.withTransaction {
+        val rows = embeddingDao.getRowIdsForMessages(ids)
+        embeddingDao.deleteForMessages(ids)
+        mark()
+        rows
+    }
+
+    private fun dropVectors(rowIds: List<Long>) = rowIds.forEach { rowId ->
+        runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
     }
 
     /** See [ForgetState.version]: changes when any chat's forget marks change in this process (#2939). */

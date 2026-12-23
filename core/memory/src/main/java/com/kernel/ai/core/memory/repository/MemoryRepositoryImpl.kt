@@ -423,6 +423,7 @@ class MemoryRepositoryImpl @Inject constructor(
             }
             // Counted even when nothing was marked: a memory deleted alone also stops an in-flight distillation (#2939).
             forgetEpochCounter.incrementAndGet()
+            ForgetState.forgetRan()
         }
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
         coreRows.forEach { rowId -> runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) } }

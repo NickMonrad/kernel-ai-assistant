@@ -6,6 +6,7 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import io.mockk.Runs
 import io.mockk.coEvery
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +73,31 @@ class ChatViewModelLiveWindowTest : ChatViewModelTestFixture() {
             excluded.last().containsAll(indexedAfterTurnOne),
             "ids indexed in turn one must be live on turn two: indexed=$indexedAfterTurnOne excluded=${excluded.last()}",
         )
+    }
+
+    @Test
+    fun `a reply is checked against the forgets that ran while it was written, before it is indexed (#3050)`() = runTest(dispatcher) {
+        answerWith("Biscuit will love that.")
+        coEvery { conversationRepository.addMessage(any(), "assistant", any(), any(), any(), any()) } returns "reply-1"
+        var forgets = 4L
+        coEvery { conversationRepository.forgetCount() } answers { forgets }
+        every { inferenceEngine.generate(any()) } answers {
+            // Another screen forgets while the model writes.
+            forgets = 5L
+            flowOf(GenerationResult.Token("Biscuit will love that."), GenerationResult.Complete(durationMs = 1L))
+        }
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.onInputChanged("What can I bake for the dog?")
+        vm.sendMessage()
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            conversationRepository.addMessage(any(), "assistant", any(), any(), any(), any())
+            conversationRepository.markIfForgotSince("reply-1", 4L)
+            ragRepository.indexMessage("reply-1", any(), any())
+        }
     }
 
     @Test

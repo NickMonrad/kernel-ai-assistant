@@ -40,6 +40,7 @@ import com.kernel.ai.core.memory.entity.ImportantDateEntity
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.ListMutationRepository
 import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.kernel.ai.core.memory.dao.NoteDao
@@ -279,7 +280,7 @@ class NativeIntentHandler @Inject constructor(
                 "remove_important_date" -> removeImportantDate(params)
                 "save_memory" -> saveMemory(params)
                 "forget_memory" -> forgetMemory(params)
-                "confirm_forget_memory" -> confirmForgetMemory(params)
+                "confirm_forget_memory" -> ForgetState.whileForgetting { confirmForgetMemory(params) }
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)

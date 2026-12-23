@@ -2001,6 +2001,33 @@ class ChatViewModelRetryStateMachineTest {
         assertFalse(replayedPrompts.last().contains("Pineapple Lumps"))
         coVerify(exactly = 0) { inferenceEngine.resetConversation() }
         coVerify(exactly = 1) { searchMemory.execute(any()) }
+        // #3050: the answer to a search the app ran is saved, but it does not go in the search index.
+        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", "Your favourite coffee is a flat white.", any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), "Your favourite coffee is a flat white.") }
+        coVerify(exactly = 1) { ragRepository.indexMessage(any(), any(), "Earlier answer mentions Pineapple Lumps.") }
+    }
+
+    @Test
+    fun `an answer that used a memory search is not indexed when another tool ran last (#3050)`() = runTest(dispatcher) {
+        setupSearchMemory(SkillResult.Success("- [Message] You: my dog is called Biscuit"))
+        setupSkill("query_wikipedia", SkillResult.Success("Dogs are mammals."))
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        every { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Your dog Biscuit is a mammal."),
+            chain = {
+                realToolSet.searchMemory("dog")
+                realToolSet.queryWikipedia("dog")
+            },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a fact about the kind of pet we talked about")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", any(), any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), any()) }
     }
 
     @Test

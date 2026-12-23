@@ -1,6 +1,12 @@
 package com.kernel.ai.feature.chat
 
+import androidx.lifecycle.ViewModelStore
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
+import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillResult
@@ -8,8 +14,10 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -246,6 +254,139 @@ class ChatViewModelIndexExclusionTest : ChatViewModelTestFixture() {
         assertEquals(1, userIds.size)
         assertEquals(2, replyIds.size)
         assertEquals(replyIds.toSet(), leftOut.toSet())
+    }
+
+    /** The saved messages, as Room would hold them after the turn. */
+    private fun savedMessages(texts: Map<String, String>) = texts.map { (id, text) ->
+        MessageEntity(
+            id = id,
+            conversationId = "conv-existing",
+            role = if (id in userIds) "user" else "assistant",
+            content = text,
+            thinkingText = null,
+            timestamp = 1L,
+            indexExcluded = id in leftOut,
+        )
+    }
+
+    /** Runs a real full rebuild over [messages] and returns the ids it gave a row. */
+    private suspend fun rowsAfterFullRebuild(messages: List<MessageEntity>): List<String> {
+        val rows = mutableListOf<String>()
+        var identity: String? = null
+        val messageDao = mockk<MessageDao>(relaxed = true) {
+            coEvery { getAllForEmbedding() } returns messages
+        }
+        val embeddingDao = mockk<MessageEmbeddingDao>(relaxed = true) {
+            coEvery { indexBlockById(any()) } answers {
+                if (messages.single { it.id == firstArg<String>() }.indexExcluded) "excluded" else ""
+            }
+            coEvery { getRowIdForMessage(any()) } returns null
+            coEvery { getByRowId(any()) } answers { MessageEmbeddingEntity(firstArg(), rows[firstArg<Long>().toInt() - 1], "conv-existing") }
+            coEvery { getByRowIds(any()) } answers {
+                firstArg<List<Long>>().map { MessageEmbeddingEntity(it, rows[it.toInt() - 1], "conv-existing") }
+            }
+            coEvery { insertIfModelFacing(any()) } answers {
+                rows += firstArg<MessageEmbeddingEntity>().messageId
+                rows.size.toLong()
+            }
+        }
+        val migration = EmbeddingIndexMigration(
+            embeddingEngine = mockk { coEvery { embedDocument(any()) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS) { 0.1f } },
+            vectorStore = mockk(relaxed = true) {
+                every { hasTable(any()) } returns true
+                every { rowIds(EmbeddingIndexMigration.MESSAGE_TABLE) } answers { rows.indices.map { it + 1L }.toSet() }
+            },
+            messageDao = messageDao,
+            messageEmbeddingDao = embeddingDao,
+            coreMemoryDao = mockk(relaxed = true),
+            episodicMemoryDao = mockk(relaxed = true),
+            kiwiMemoryDao = mockk(relaxed = true),
+            modelPreferences = mockk(relaxed = true) {
+                coEvery { getEmbeddingIndexIdentity() } answers { identity }
+                coEvery { setEmbeddingIndexIdentity(any()) } answers { identity = firstArg() }
+            },
+            context = mockk {
+                every { filesDir } returns File("build/no-such-dir")
+                every { getExternalFilesDir(any()) } returns null
+            },
+        )
+        assertTrue(migration.awaitRepair())
+        return rows
+    }
+
+    private val recallQuestion = "What's my favourite coffee?"
+    private val searchAnswer = "Your favourite coffee is a flat white."
+
+    private fun memorySearchFinds(evidence: String) {
+        val search = mockk<Skill>(relaxed = true) {
+            every { name } returns "search_memory"
+            coEvery { execute(any()) } returns SkillResult.Success(evidence)
+        }
+        every { skillRegistry.get("search_memory") } returns search
+    }
+
+    @Test
+    fun `a search answer stays out of the index after a full rebuild (#3050)`() = runTest(dispatcher) {
+        memorySearchFinds("my favourite coffee is a flat white")
+        modelReplies(searchAnswer)
+        ask(recallQuestion, fallThrough)
+
+        assertEquals(userIds, indexed)
+        val messages = savedMessages(mapOf(userIds.single() to recallQuestion, replyIds.single() to searchAnswer))
+        assertEquals(userIds, rowsAfterFullRebuild(messages))
+    }
+
+    @Test
+    fun `a stopped search answer stays out of the index after a full rebuild (#3050)`() = runTest(dispatcher) {
+        memorySearchFinds("my favourite coffee is a flat white")
+        askAndStop(recallQuestion)
+
+        assertTrue(indexed.isEmpty())
+        val messages = savedMessages(mapOf(userIds.single() to recallQuestion, replyIds.single() to "The sea is"))
+        assertEquals(userIds, rowsAfterFullRebuild(messages))
+    }
+
+    @Test
+    fun `a stopped answer after the model searched the memory is left out (#3050)`() = runTest(dispatcher) {
+        every { kernelAIToolSet.searchedMemoryInTurn() } returns true
+        askAndStop("Tell me about the pet we talked about")
+
+        assertTrue(indexed.isEmpty())
+        assertEquals(replyIds, leftOut)
+    }
+
+    @Test
+    fun `a search answer cut off by closing the chat is left out (#3050)`() = runTest(dispatcher) {
+        memorySearchFinds("my favourite coffee is a flat white")
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Your favourite"))
+            awaitCancellation()
+        }
+        val saved = mutableListOf<String>()
+        coEvery { conversationRepository.addMessage(any(), "assistant", any(), any(), any(), any()) } answers {
+            saved += thirdArg<String>()
+            "cut-off"
+        }
+        val vm = ask(recallQuestion, fallThrough)
+        ViewModelStore().apply { put("chat", vm) }.clear()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Your favourite"), saved)
+        assertEquals(listOf("cut-off"), leftOut)
+    }
+
+    @Test
+    fun `a reply saved during a forget is marked and left out (#3050)`() = runTest(dispatcher) {
+        val marked = mutableListOf<String>()
+        coEvery { conversationRepository.markIfForgotSince(any(), any()) } answers {
+            marked += firstArg<String>()
+            true
+        }
+        modelReplies("Biscuit will love that.")
+        ask("What can I bake for the dog?", fallThrough)
+
+        assertEquals(replyIds, marked)
+        assertEquals(replyIds, leftOut)
     }
 
     @Test
