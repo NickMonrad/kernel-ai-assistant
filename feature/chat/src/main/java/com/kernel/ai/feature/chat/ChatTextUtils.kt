@@ -777,6 +777,16 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     return actionPhrases.any { lower.contains(it) }
 }
 
+/** A forget verb. Group 1 holds a lead that makes it no request: "don't forget", "I always forget". */
+private val FORGET_REQUEST = Regex(
+    """(?:\b((?:don't|dont|do not)(?: (?:ever|you|let me))?|never|not|not to|won't|can't|i|i'll|i always|i often|i sometimes|i usually|i keep) )?""" +
+        """\b(?:forget|stop remembering|(?:delete|remove|erase|wipe|get rid of) (?:my|that|this|it|what|everything|anything|all|any|the (?:memory|fact|note)))\b""",
+)
+
+/** True when [userText] asks Jandal to forget or delete something it was told (#2988). "Don't forget ..." is not such a request. */
+internal fun asksToForget(userText: String): Boolean =
+    FORGET_REQUEST.findAll(userText.lowercase().replace('’', '\'')).any { it.groupValues[1].isEmpty() }
+
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
     FORGET("I haven't changed anything yet. Want me to forget that?"),

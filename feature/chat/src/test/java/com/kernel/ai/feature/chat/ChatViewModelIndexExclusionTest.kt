@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -77,15 +78,94 @@ class ChatViewModelIndexExclusionTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<String>(), leftOut)
     }
 
-    @Test
-    fun `an exchange whose reply was replaced is left out whole`() = runTest(dispatcher) {
+    private fun modelReplies(reply: String) {
         every { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("I've forgotten your test pet's name."), GenerationResult.Complete(durationMs = 1L))
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L))
+    }
 
+    /** The reply is left out, and the user's words are neither indexed nor left out. */
+    private fun assertOnlyReplyLeftOut() {
+        assertEquals(1, userIds.size)
+        assertEquals(1, replyIds.size)
+        assertEquals(replyIds, leftOut)
+        assertTrue(indexed.isEmpty())
+    }
+
+    @Test
+    fun `a save the model only claimed keeps the user's words indexable`() = runTest(dispatcher) {
+        modelReplies("I've saved that to memory.")
+        val vm = ask("My locker number is 14B, please remember it", fallThrough)
+
+        assertTrue(vm.getConversationAsText().contains("I wasn't able to complete that action"), vm.getConversationAsText())
+        assertOnlyReplyLeftOut()
+    }
+
+    @Test
+    fun `a leaked raw tool call keeps the user's words indexable`() = runTest(dispatcher) {
+        modelReplies("<|tool_call>call:save_memory{content:\"locker number 14B\"}<tool_call|>")
+        val vm = ask("My locker number is 14B, please remember it", fallThrough)
+
+        assertTrue(vm.getConversationAsText().contains("I wasn't able to complete that action"), vm.getConversationAsText())
+        assertOnlyReplyLeftOut()
+    }
+
+    @Test
+    fun `a replaced claim keeps the user's words indexable`() = runTest(dispatcher) {
+        modelReplies("Consider it saved.")
+        val vm = ask("Remember that my locker number is 14B", fallThrough)
+
+        assertTrue(vm.getConversationAsText().contains("I haven't"), vm.getConversationAsText())
+        assertOnlyReplyLeftOut()
+    }
+
+    @Test
+    fun `a failed tool keeps the user's words indexable`() = runTest(dispatcher) {
+        failedTool("save_memory")
+        ask("My locker number is 14B, please remember it", fallThrough)
+
+        assertOnlyReplyLeftOut()
+    }
+
+    private fun failedTool(name: String) {
+        modelReplies("Something went wrong.")
+        every { kernelAIToolSet.terminalToolName() } returns name
+        every { kernelAIToolSet.terminalToolSucceeded() } returns false
+        every { kernelAIToolSet.terminalToolFailed() } returns true
+        every { kernelAIToolSet.terminalToolResult() } returns "I couldn't save that."
+    }
+
+    @Test
+    fun `a forget request stays left out when its claim is replaced`() = runTest(dispatcher) {
+        modelReplies("I've forgotten your test pet's name.")
         ask("Please forget my test pet's name.", fallThrough)
 
         assertTrue(indexed.isEmpty())
         assertEquals((userIds + replyIds).toSet(), leftOut.toSet())
+    }
+
+    @Test
+    fun `a forget request stays left out when its tool or the engine fails`() = runTest(dispatcher) {
+        failedTool("forget_memory")
+        ask("Please forget my test pet's name.", fallThrough)
+        assertEquals((userIds + replyIds).toSet(), leftOut.toSet())
+
+        every { kernelAIToolSet.terminalToolName() } returns null
+        every { inferenceEngine.generate(any()) } returns flow { throw IllegalStateException("engine failed") }
+        ask("Please forget my test pet's name.", fallThrough)
+        assertEquals(2, userIds.size)
+        assertEquals((userIds + replyIds).toSet(), leftOut.toSet())
+    }
+
+    @Test
+    fun `only a request to forget counts as one`() {
+        listOf(
+            "Please forget my locker number", "Can you forget that?", "My sister moved, so forget her old address",
+            "I want you to forget it", "Delete what I told you about my locker", "Don't forget the milk, but forget my locker number",
+        ).forEach { assertTrue(asksToForget(it), it) }
+        listOf(
+            "My locker number is 14B, don't forget it", "Don’t forget my locker number is 14B", "Never forget my locker number",
+            "I always forget my locker number, it's 14B", "Remember I need to remove the tiles", "My locker number is 14B",
+        ).forEach { assertFalse(asksToForget(it), it) }
     }
 
     @Test

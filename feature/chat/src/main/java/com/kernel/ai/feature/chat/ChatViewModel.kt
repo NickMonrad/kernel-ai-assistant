@@ -883,6 +883,14 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
+     * A turn that failed, or whose action did not run, saved nothing, so the user's own words stay indexable (#2988).
+     * A forget request stays left out: it repeats what the user wants gone.
+     */
+    private fun keepFailedTurnIndexable(convId: String, userText: String) {
+        if (!asksToForget(userText)) keepUserMessageIndexable(convId)
+    }
+
+    /**
      * Stores that chat leaves a saved message out of the index (#614), so a full rebuild leaves it out as well (#2988).
      * A write that fails must not fail the turn.
      */
@@ -3797,7 +3805,7 @@ class ChatViewModel @Inject constructor(
             suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
-                keepUserMessageIndexable(convId)
+                keepFailedTurnIndexable(convId, text)
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
@@ -4774,7 +4782,7 @@ class ChatViewModel @Inject constructor(
             if (runDirectBypassAndNzTurns()) return@launch
             // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
             if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) {
-                keepUserMessageIndexable(convId)
+                keepFailedTurnIndexable(convId, text)
                 return@launch
             }
             // _isLoadingModel is always cleared by the outer finally block below.
@@ -5910,6 +5918,7 @@ class ChatViewModel @Inject constructor(
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
                                     if (savedId != null) leaveOutOfIndex(savedId)
+                                    if (resultClaimReplaced || !toolCall.isSuccess) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6066,6 +6075,7 @@ class ChatViewModel @Inject constructor(
                                     indexForRag(savedAssistantMsgId, convId, displayContent)
                                 } else if (savedAssistantMsgId != null) {
                                     leaveOutOfIndex(savedAssistantMsgId)
+                                    if (claimReplaced || isHallucination || isRawToolCall) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6120,7 +6130,7 @@ class ChatViewModel @Inject constructor(
                         is GenerationResult.Error -> {
                             generationResultReceived = true
                             generationErrored = true
-                            keepUserMessageIndexable(convId)
+                            keepFailedTurnIndexable(convId, text)
                             val voiceTurn = pendingVoiceReply
                             _voiceMode.value = null
                             pendingVoiceReply = false
