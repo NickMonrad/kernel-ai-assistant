@@ -54,8 +54,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.collectAsState
 import android.view.HapticFeedbackConstants
 import com.kernel.ai.core.voice.MicHintPolicy
-import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
-import com.kernel.ai.core.voice.SILENCE_MESSAGES
+import com.kernel.ai.core.voice.isSilenceError
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -174,7 +173,7 @@ fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested &
  */
 internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (event) {
     is VoiceInputEvent.Error ->
-        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in SILENCE_MESSAGES
+        isSilenceError(event.category, event.message)
     // #2865: a promoted partial that is not a yes or no is a cut-off command, so it is silence here too.
     is VoiceInputEvent.Transcript -> event.text.isBlank() ||
         (event.fromPartial && !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text))
