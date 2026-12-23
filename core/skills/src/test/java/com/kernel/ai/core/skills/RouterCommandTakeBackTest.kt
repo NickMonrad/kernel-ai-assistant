@@ -85,7 +85,7 @@ class RouterCommandTakeBackTest {
     @Test
     fun `a taken-back command does not run with the words after it as its name`() {
         val commands = listOf(
-            "Call Mum.", "Call an ambulance.", "Forget my dog's name.", "Remove Mum's birthday.", "Remind me to buy bread.",
+            "Call Mum.", "Forget my dog's name.", "Remove Mum's birthday.", "Remind me to buy bread.",
             "Add dentist to my calendar on Friday at 3pm.", "Turn on the lounge light.", "Play some jazz.", "Open the camera.",
             "Navigate to Taupo.", "Delete all my alarms.", "Cancel the timer.", "Set a timer for 5 minutes.", "Add eggs to my shopping list.",
         )
@@ -246,5 +246,91 @@ class RouterCommandTakeBackTest {
         "Text Sarah I've read the letter. Ok, don't send it." to "send_sms",
         "Email Tama saying I'm late. Actually, don't send the email." to nothing,
         "Email Tama saying I'm late. Don't send that text." to "ask send_email",
+    )
+
+    /** #3022 review round 2: "it" is about the last command it fits, and a "don't stop it" about what was just started. */
+    @Test
+    fun `it does not take back an earlier command when a later one fits`() = assertOutcomes(
+        "Turn off the torch. Turn on the wifi. Don't turn it off." to "toggle_flashlight_off+toggle_wifi / I won't turn it off.",
+        "Turn off the torch. Switch on the wifi. Don't turn it off." to "toggle_flashlight_off+smart_home_on / I won't turn it off.",
+        "Turn off the lounge light. Turn on the kitchen light. Don't turn it off." to "smart_home_off+smart_home_on / I won't turn it off.",
+        "Turn off the lounge light and turn on the kitchen light. Don't turn it off." to "smart_home_off+smart_home_on / I won't turn it off.",
+        "Turn on the lounge light and turn off the kitchen light. Don't turn it on." to "smart_home_on+smart_home_off / I won't turn it on.",
+        "Cancel my 7am alarm. Set an alarm for 8am. Don't cancel it." to "cancel_alarm+set_alarm / I won't cancel it.",
+        "Cancel my alarm and set a timer for 5 minutes. Don't cancel it." to "cancel_alarm+set_timer / I won't cancel it.",
+        "Cancel all my alarms. Set an alarm for 8am. Don't cancel that." to "cancel_alarm+set_alarm / I won't cancel that.",
+        "Stop the music. Set a timer for 5 minutes. Don't stop it." to "stop_media+set_timer / I won't stop it.",
+        "Stop the timer. Play some jazz. Don't stop it." to "cancel_timer+play_media / I won't stop it.",
+        "Remove eggs from my shopping list. Add milk to my shopping list. Don't remove it." to
+            "remove_from_list+add_to_list / I won't remove it.",
+        // No later command fits.
+        "Delete my 7am alarm. Turn on the torch. Don't delete it." to "toggle_flashlight_on / I won't delete your 7am alarm.",
+        "Delete my 7am alarm and turn on the torch. Don't delete it." to "toggle_flashlight_on / I won't delete your 7am alarm.",
+        "Turn off the torch. Set a timer for 5 minutes. Don't turn it off." to "set_timer / I won't turn off the torch.",
+        "Turn on the torch. Call Mum. Don't turn it on." to "make_call / I won't turn on the torch.",
+        "Call Mum. Turn on the torch. Don't call her." to "toggle_flashlight_on / I won't call Mum.",
+    )
+
+    private val emergencyCalls = listOf(
+        "Call 111", "Ring 111", "Dial 000", "Phone 112", "Call 911", "Call 999", "Call 1-1-1", "Call an ambulance", "Call the police", "Call the fire brigade",
+        "Give the police a call",
+    )
+
+    /** True when the reply says that the call, or everything, was not done. */
+    private fun takenBack(input: String): Boolean = (router.route(input) as? RouteResult.Clauses)?.skipped.orEmpty()
+        .any { it == nothing || Regex("^don't (?:call|ring|dial|phone|give)\\b(?! (?:them|him)$)").containsMatchIn(it) }
+
+    /** #3022 review round 2: words that may be meant for someone in the room do not stop a call for help. Routes only. */
+    @Test
+    fun `an emergency call goes on after words that may be for someone else`() {
+        val ends = listOf(
+            ". No.", ". No!", ". Stop!", ". No, stop!", ". No, no, no!", ". No, please.", ". Oh no, oh no.", ". Don't!", ". Please don't!", ". Don't do it!",
+            ". Don't do that.", ". No, don't do it.", ". Don't you dare!", ". Stop, don't!", ". Wait, don't!", ". Oh no, don't!", ". Don't call him!",
+            ". No, don't, he's choking.", ". No, don't, stay still.", ". No, please don't!", ". Actually, no.",
+            ", no no no.", ", oh no, oh no.", ", don't do it!", ", oh my god, no, no.", ", please don't.", " - no, no.",
+            " oh no no", " oh no oh no", " no no no", " oh my god no no", " oh my god my god no no", " oh no don't", " no stop", " no no don't do it",
+        )
+        val stopped = emergencyCalls.flatMap { call -> ends.map { call + it } }.filter(::takenBack)
+        assertEquals(emptyList<String>(), stopped.map { "$it => ${outcome(it)}" })
+        assertOutcomes(
+            "Call 111. Don't do it!" to "make_call / I won't do it.",
+            "Call the police. Don't you dare!" to "make_call / I won't do that.",
+            "Turn on the torch and call 111. Don't do it!" to "toggle_flashlight_on+make_call / I won't do it.",
+            "Call 111 and turn on the torch. Don't do it!" to "make_call+toggle_flashlight_on / I won't do it.",
+        )
+    }
+
+    @Test
+    fun `an emergency call is taken back by clear words`() {
+        val ends = listOf(
+            ". No, don't.", ". Never mind.", ". Cancel that.", ". Don't call them.", ". Don't bother.", ". Actually, don't.", ". No, never mind.",
+            ". No, don't bother.", ". Actually, cancel that.", ". No, don't call them.", ". Please don't call them.", ". Sorry, never mind.",
+            ", no, don't.", ", never mind.",
+        )
+        val calls = emergencyCalls - "Give the police a call"
+        val went = calls.flatMap { call -> ends.map { call + it } }.filter { outcome(it) != nothing }
+        assertEquals(emptyList<String>(), went.map { "$it => ${outcome(it)}" })
+        assertOutcomes(
+            "call 111 no don't" to nothing,
+            "call an ambulance never mind" to nothing,
+            "Call an ambulance. No, don't. I've fallen." to "I won't call an ambulance. / I've fallen.",
+            // Other calls are as before.
+            "Call Mum. Don't do it." to nothing,
+            "Call Mum. No, stop!" to nothing,
+        )
+    }
+
+    /** "Oh no" is never a take-back, however often it is said. */
+    @Test
+    fun `oh no repeated is not a take-back`() =
+        listOf("Call Mum, oh no, oh no.", "Call Mum. Oh no, oh no.", "call mum oh my god no no", "call mum oh no oh no")
+            .forEach { assertTrue(!takenBack(it), "$it => ${outcome(it)}") }
+
+    @Test
+    fun `the order of the words counts`() = assertOutcomes(
+        "Navigate from Taupo to Napier. Don't navigate from Napier to Taupo." to "navigate_to / I won't navigate from Napier to Taupo.",
+        "Navigate from Taupo to Napier. Don't navigate from Taupo to Napier." to nothing,
+        "Turn the torch on. Don't turn on the torch." to nothing,
+        "Turn on the torch. Don't turn off the torch." to "toggle_flashlight_on / I won't turn off the torch.",
     )
 }

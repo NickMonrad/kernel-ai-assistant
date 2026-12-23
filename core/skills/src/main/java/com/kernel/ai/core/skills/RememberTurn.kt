@@ -136,14 +136,29 @@ internal object RememberTurn {
 
     private val BARE_NO_RE = Regex("^(?:no|nah)$TAKE_BACK_TAIL$")
     private val BARE_STOP_RE = Regex("^stop$TAKE_BACK_TAIL$")
-    /** "Oh no." and "Oh no, stop!" are what people say when something is wrong. */
-    private val OH_NO_RE = Regex("^oh,? (?:(?:no|stop),? ?)+$")
+    /** "Oh no.", "Oh no, stop!" and "Oh my god, no, no." are what people say when something is wrong. */
+    private const val OH_NO = "oh,? (?:my god,? )*(?:no|stop)(?:,? (?:no|stop|oh|my god))*$"
+    private val OH_NO_RE = Regex("^$OH_NO")
+    private val ENDS_IN_OH_NO_RE = Regex("\\b$OH_NO")
     private val CANCEL_BACK_RE = Regex("^${TAKE_BACK_LEAD}cancel (?:that|it)$TAKE_BACK_TAIL$")
     private val FORGET_BACK_RE = Regex("^${TAKE_BACK_LEAD}forget (?:that|it|this)$TAKE_BACK_TAIL$")
     private val STOP_BACK_RE = Regex("^$TAKE_BACK_LEAD_WORD+stop$TAKE_BACK_TAIL$")
     private val LEAD_BACK_RE = Regex("^(?:$TAKE_BACK_LEAD$DONT_CORE|$TAKE_BACK_LEAD_WORD+no)$TAKE_BACK_TAIL$")
+
+    /** No lead "oh" and no "please": "Oh, don't!" and "No, please don't!" may be said to someone in the room. */
+    private const val CLEAR_LEAD = "(?:(?:actually|no|nah|wait|sorry|on second thoughts?),? )*"
+    private val CLEAR_BACK_RE = Regex(
+        "^$CLEAR_LEAD(?:never ?mind(?: that| it)?|cancel (?:that|it)|(?:don't|dont|do not) bother" +
+            "|(?:actually|no|nah|on second thoughts?),? (?:wait,? )?(?:don't|dont|do not))(?:,? (?:thanks|sorry|after all|jandal))*$",
+    )
     private val COMMAND_BACK_THEN_RE = Regex("^$TAKE_BACK_LEAD_WORD+$DONT_CORE, ")
     private val HAS_DONT_RE = Regex("\\b(?:don't|dont|do not)\\b")
+
+    /** "Call Mum, oh no, oh no": the last words are not a take-back, with or without a comma. */
+    fun endsInOhNo(sentence: String): Boolean = ENDS_IN_OH_NO_RE.containsMatchIn(plainText(sentence))
+
+    /** "No, don't.", "Never mind.", "Cancel that.", "Don't bother.": can't be meant for someone else in the room, as "Don't do it!" can. */
+    fun isClearTakeBack(sentence: String): Boolean = CLEAR_BACK_RE.containsMatchIn(commandText(sentence))
 
     /** "No, don't.", "Never mind.", "Cancel that.", "No, don't, I still need them.", or null when [sentence] is none of these. */
     fun commandTakeBack(sentence: String): CommandBack? {

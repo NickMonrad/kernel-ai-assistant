@@ -15,6 +15,8 @@ import com.kernel.ai.core.skills.RememberTurn.BackKind
  * - A new command after it that the route did not run is named in the reply and not run. The model is not asked, because it
  *   may claim it did it. Anything else said goes to the model, which may answer but not act.
  *
+ * "It" is about the last command it fits, and a call for help stops only after words that can't be for someone in the room.
+ *
  * The words after a text, an email, a note or a memory may belong to it, so those keep their route.
  */
 internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
@@ -45,15 +47,34 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
                 (routeTurn(sentence) as? RouteResult.Clauses)?.takeIf { it.clauses.size > 1 && it.handOff == null && it.skipped.isEmpty() }
                     ?.clauses?.map { it.text } ?: listOf(sentence)
             }
-            for (units in listOf(before, parts)) {
+            val one = PRONOUN_RE.find(negated.rest)?.groupValues?.get(1) in ONE
+            for (units in if (one) listOf(parts) else listOf(before, parts)) {
                 val target = units.indices.reversed().firstOrNull { takesBackNamed(units[it], negated) } ?: continue
+                // "Turn off the torch. Turn on the wifi. Don't turn it off." is about the wifi.
+                if (one && units.drop(target + 1).any { fitsBetter(it, negated.verb) }) continue
                 return Found(units, target, RememberTurn.CommandBack(rest = "", lastOnly = true))
             }
         }
         // A word such as "Wait." or "Stop!" says nothing, so the command before it is still the one directly before.
         val target = before.indices.reversed().firstOrNull { !isFiller(before[it]) } ?: return null
+        if (before.any(::callsForHelp) && !RememberTurn.isClearTakeBack(said[at])) return null
         val back = takeBackOf(before[target], said[at], isLast = said.drop(at + 1).all { isFiller(it) || isOnlyTakeBack(it) }) ?: return null
         return Found(before, target, back)
+    }
+
+    /** "it" in "Don't [verb] it" may be what [later] is about or starts, so it is not about a command before [later]. */
+    private fun fitsBetter(later: String, verb: String): Boolean {
+        val laterVerb = verbOf(later)
+        return laterVerb == verb || (VERB_GROUPS + listOf(TURNS)).any { verb in it && laterVerb in it } ||
+            ((verb in DELETE_VERBS || verb == "stop") && laterVerb in STARTS)
+    }
+
+    /** "Call 111", "Give the police a call". Any call verb in it is enough: in doubt the call goes on. */
+    private fun callsForHelp(command: String): Boolean {
+        val words = command.lowercase()
+        if (!CALL_WORD_RE.containsMatchIn(words)) return false
+        return HELP_RE.containsMatchIn(words) ||
+            DIGITS_RE.findAll(words).any { run -> run.value.filter(Char::isDigit) in EMERGENCY_NUMBERS }
     }
 
     private fun isFiller(sentence: String): Boolean =
@@ -96,6 +117,8 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         val pronoun = PRONOUN_RE.find(negated.rest)
         if (pronoun != null) {
             val (word, particle) = pronoun.destructured
+            // "Call 111. Don't call him!" is about someone else.
+            if (word in setOf("him", "her") && callsForHelp(command)) return false
             // "Cancel my 7am alarm. Don't cancel them." is about other alarms. "Call Alex. Don't call them." is about Alex.
             if (word in MANY && verb !in CALL_VERBS && !MANY_RE.containsMatchIn(command.lowercase())) return false
             return particle.isEmpty() || particle == particleOf(command)
@@ -106,9 +129,15 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         return objectOf(words) == objectOf("${negated.verb} ${negated.rest}") && (hasAll || !ALL_RE.containsMatchIn(negated.rest))
     }
 
-    /** The words that say what a command is about, in any order: "turn the torch on" and "turn on the torch" are the same. */
-    private fun objectOf(command: String): Set<String> =
-        command.replace('\u2019', '\'').split(NOT_WORD_RE).filter { it.isNotEmpty() }.drop(1).filterNot { it in SMALL_WORDS }.toSet()
+    /**
+     * The words that say what a command is about, in their order: "from Taupo to Napier" is not "from Napier to Taupo". Only a
+     * particle may stand anywhere: "turn the torch on" and "turn on the torch" are the same.
+     */
+    private fun objectOf(command: String): Pair<List<String>, Set<String>> {
+        val (particles, words) = command.replace('\u2019', '\'').split(NOT_WORD_RE).filter { it.isNotEmpty() }.drop(1)
+            .filterNot { it in SMALL_WORDS }.partition { it in PARTICLES }
+        return words to particles.toSet()
+    }
 
     private fun withoutCommand(input: String, routed: RouteResult, found: Found, after: List<String>): RouteResult {
         val (units, target, back) = found
@@ -186,6 +215,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
 
     /** "Turn on the torch, no don't.": a comma or a dash in place of the full stop, at the end of [sentence]. */
     private fun splitAtComma(sentence: String): List<String> {
+        if (RememberTurn.endsInOhNo(sentence)) return listOf(sentence)
         for (cut in COMMA_RE.findAll(sentence)) {
             val command = sentence.substring(0, cut.range.first).trim()
             val end = sentence.substring(cut.range.last + 1).trim()
@@ -199,6 +229,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             if (!named && (words == null || (verbOf(command) == "play" && !words.lastOnly))) continue
             // A text, an email or a note goes on after a comma.
             if (!named && ownsWhatFollows(routeTurn(command))) return listOf(sentence)
+            if (!named && callsForHelp(command) && !RememberTurn.isClearTakeBack(end)) continue
             if (named || takeBackOf(command, end, isLast = true)?.rest == "") return listOf(command, end)
         }
         return listOf(sentence)
@@ -209,6 +240,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
      * words are a take-back on their own. "cancel the alarm called never mind" keeps its route.
      */
     private fun endsInTakeBack(input: String, routed: RouteResult): Boolean {
+        if (RememberTurn.endsInOhNo(input)) return false
         if (routed !is RouteResult.RegexMatch && (routed as? RouteResult.FallThrough)?.frame != null) return false
         val words = input.trim().split(WHITESPACE_RE)
         for (count in minOf(MAX_TAKE_BACK_WORDS, words.size - 2) downTo 1) {
@@ -219,6 +251,8 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             val command = words.dropLast(count).joinToString(" ").trimEnd(',', ';')
             val named = negated != null && takesBackNamed(command, negated)
             if (!isOnlyTakeBack(end) && !named) continue
+            // "call 111 oh no don't", "call 111 no no don't do it"
+            if (!named && callsForHelp(command) && (!RememberTurn.isClearTakeBack(end) || OH_END_RE.containsMatchIn(command))) return false
             if (NAMES_SOMETHING_RE.containsMatchIn(command) || TO_RE.containsMatchIn(command)) return false
             if ((routeTurn(command) as? RouteResult.RegexMatch)?.intent?.intentName !in DELETES_AND_CALLS) continue
             if (named || takeBackOf(command, end, isLast = true) != null) return true
@@ -283,6 +317,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
         )
         val PARTICLES = setOf("on", "off", "up", "down")
         val PRONOUN_RE = Regex("^(it|that|this|them|these|those|any|any of them|him|her)(?: (on|off|up|down))?$")
+        val ONE = setOf("it", "that", "this")
         val MANY = setOf("them", "these", "those", "any", "any of them")
 
         /** The command is about more than one thing: "all", "and", or a plural. */
@@ -299,6 +334,17 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
             "set", "start", "create", "make", "add", "put", "book", "schedule", "remind", "play", "open", "launch", "navigate",
             "turn", "switch", "enable", "record", "take",
         )
+
+        /** What "Don't stop it." and "Don't cancel it." may be about when it was just started. */
+        val STARTS = setOf("set", "start", "create", "make", "add", "put", "book", "schedule", "remind", "wake", "play", "open")
+        val TURNS = setOf("turn", "switch", "enable", "disable")
+
+        /** A call for help. A number or name that is missing here is taken back like any other call. */
+        val EMERGENCY_NUMBERS = setOf("111", "000", "112", "911", "999")
+        val HELP_RE = Regex("\\b(?:ambulance|police|fire|emergency)\\b")
+        val CALL_WORD_RE = Regex("\\b(?:call|ring|phone|dial)\\b")
+        val DIGITS_RE = Regex("\\d(?:[\\s-]?\\d)*")
+        val OH_END_RE = Regex("\\b(?:oh|god),?$", RegexOption.IGNORE_CASE)
         val LOOKUPS = setOf("check", "find", "show", "get", "read", "list")
         val OWNS_WHAT_FOLLOWS = setOf("send_sms", "send_email", "create_note", "save_memory")
         val DELETES_AND_CALLS = setOf(

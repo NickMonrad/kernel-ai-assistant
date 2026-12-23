@@ -322,6 +322,27 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3007: a recording skill stands in for the phone, so nothing dials. */
+    @Test
+    fun `an emergency call goes on after words for someone else, and stops after a clear take-back`() = runTest(dispatcher) {
+        val called = mutableListOf<String?>()
+        every { skillRegistry.get("make_call") } returns object : Skill {
+            override val name = "make_call"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                called += call.arguments["contact"]
+                return SkillResult.Success("Recorded.")
+            }
+        }
+        model(advice)
+        send("Call the police. Don't do it!")
+        send("Call 111. Don't you dare!", voice = true)
+        assertEquals(listOf<String?>("the police", "111"), called)
+        for (said in listOf("Call the police. No, don't.", "Call 111. Never mind.", "Call an ambulance. Don't call them.")) send(said)
+        assertEquals(2, called.size)
+    }
+
     /** #3007 */
     @Test
     fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
