@@ -10,20 +10,55 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 /** The slots this file reads. A contact, time, list or other slot never takes these rules. */
 fun isPlaceSlot(slotName: String): Boolean = slotName == "destination" || slotName == "location"
 
-/** Words a destination reply may carry in front of the place, as one match: "navigate to", "take me to", "to". */
+/**
+ * Words a destination reply may carry in front of the place, as one match. "navigate" and "directions" count only with a
+ * "to" after them, so "Navigate Cafe" and "Directions Health Centre" stay whole. "Go to" is not a lead: "Go To Market" is a
+ * place. A bare "to" is a lead: "To Kauwhata" is "Kauwhata". The lead must end at a space or at the end of the reply.
+ */
 private val DESTINATION_LEAD = Regex(
     """^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?""" +
-        """(?:(?:i\s+)?(?:want|would\s+like|need)\s+to\s+go\s+to|""" +
-        """navigate(?:\s+(?:me|us))?(?:\s+to)?|drive(?:\s+(?:me|us))?\s+to|take\s+me(?:\s+to)?|get\s+me\s+to|""" +
-        """go\s+to|directions?(?:\s+to)?|to)\s+""",
+        """(?:(?:i'?d\s+like|i\s+(?:would\s+like|want|need)|want|would\s+like|need)\s+to\s+go\s+to|""" +
+        """let'?s\s+go\s+to|""" +
+        """navigate(?:\s+(?:me|us))?\s+to|drive(?:\s+(?:me|us))?\s+to|take\s+(?:me|us)\s+to|""" +
+        """(?:get|give)\s+me\s+directions\s+to|directions?\s+to|get\s+me\s+to|to)(?:\s+|$)""",
     RegexOption.IGNORE_CASE,
 )
+
+/** A reply that is only a command word, with nothing after it: "navigate", "directions", "take me". Asks again. */
+private val BARE_DESTINATION_COMMAND = Regex(
+    """^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:navigate|directions?|drive|take\s+(?:me|us)|get\s+me|give\s+me|let'?s\s+go)(?:\s+(?:me|us))?(?:\s+to)?$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Place words (#2979 review). One shared list: a reply whose last word is one of these is a place, and a command does not
+ * run. Matched on the last word, singular or plural. No place name is listed here.
+ */
+private val PLACE_WORDS = setOf(
+    "road", "rd", "street", "st", "lane", "ln", "avenue", "ave", "drive", "bay", "island", "hill", "beach", "cafe",
+    "restaurant", "station", "school", "centre", "center", "mall", "park", "home", "work", "place", "terrace", "tce",
+    "crescent", "highway", "hwy", "reserve", "falls", "lake", "river", "marae", "hospital", "airport", "wharf", "grove",
+    "court", "parade", "quay", "cove", "valley", "ridge", "bridge", "hotel", "motel", "marina", "plaza", "square",
+    "pub", "tavern", "bakery", "winery", "museum", "cemetery",
+)
+
+/** True when the last word of [text] is a place word, singular or plural. */
+fun endsInPlaceWord(text: String): Boolean {
+    val last = text.trim().trimEnd('.', '!', '?', ',').substringAfterLast(' ').lowercase()
+    return last in PLACE_WORDS || last.removeSuffix("s") in PLACE_WORDS
+}
 
 /** A closing "please" or "thanks", with any full stop or question mark after it. */
 private val TRAILING_POLITE = Regex("""(?:[\s,]*(?:please|thanks|thank\s+you))+[\s.!?]*$""", RegexOption.IGNORE_CASE)
 
-/** "in", "for" or "at" in front of a weather place: "in Taupo" is "Taupo". */
-private val PLACE_LEAD = Regex("""^(?:in|for|at)\s+""", RegexOption.IGNORE_CASE)
+/**
+ * A weather place's lead: "in", "for" or "at", or a whole weather question's lead: "what's the weather in", "forecast for".
+ * "weather in Torch Bay" is "Torch Bay".
+ */
+private val PLACE_LEAD = Regex(
+    """^(?:(?:what'?s|what\s+is|how'?s|how\s+is)\s+)?(?:the\s+)?(?:(?:weather|forecast)(?:\s+|$))?(?:(?:in|for|at)(?:\s+|$))?""",
+    RegexOption.IGNORE_CASE,
+)
 
 /** A weather reply that means the phone's own place: "here", "my location", "where I am". */
 private val HERE_PLACE = Regex(
@@ -39,23 +74,20 @@ private val PLACE_CANCEL = Regex(
 )
 
 /**
- * The destination a reply names, with the words in front of it and a closing "please" taken off: "navigate to Taupo" is
- * "Taupo". A reply with nothing left after the words is kept as it was. "To Kauwhata" is "Kauwhata": a lead "to" cannot be
- * told apart from a place that starts with "To", so a typed "To Kauwhata" is read as "Kauwhata".
+ * The destination a reply names, with its lead words and a closing "please" taken off: "navigate to Taupo" is "Taupo".
+ * Returns "" when nothing is left (a bare command word, or "navigate to"), so the validator asks again.
  */
 fun normalizeDestinationReply(text: String): String {
     val trimmed = text.trim()
     val withoutPolite = trimmed.replace(TRAILING_POLITE, "").trim()
-    val withoutLead = withoutPolite.replace(DESTINATION_LEAD, "").trim()
-    return withoutLead.ifEmpty { trimmed }
+    if (BARE_DESTINATION_COMMAND.matches(withoutPolite)) return ""
+    return withoutPolite.replace(DESTINATION_LEAD, "").trim()
 }
 
-/** The weather place a reply names: "in Taupo" is "Taupo", and a closing "please" is taken off. */
+/** The weather place a reply names: "in Taupo" is "Taupo", and a closing "please" is taken off. "" when nothing is left. */
 fun normalizeLocationReply(text: String): String {
-    val trimmed = text.trim()
-    val withoutPolite = trimmed.replace(TRAILING_POLITE, "").trim()
-    val withoutLead = withoutPolite.replace(PLACE_LEAD, "").trim()
-    return withoutLead.ifEmpty { trimmed }
+    val withoutPolite = text.trim().replace(TRAILING_POLITE, "").trim()
+    return withoutPolite.replace(PLACE_LEAD, "").trim()
 }
 
 /** The value a place reply carries for its slot, or the text as it was when the slot is not a place. */
@@ -72,20 +104,32 @@ fun isHerePlaceReply(text: String): Boolean = HERE_PLACE.matches(text.trim())
 fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim())
 
 /**
- * True when a place reply is a regex match for a DIFFERENT intent than the one the question asks about ("set a timer for 5
- * minutes" while a destination is asked). That reply runs as a new command, and the question is dropped.
+ * True when a reply to a place question is a command that runs instead of filling the question (#2979 review).
+ *
+ * Order: (1) a reply that ends in a place word is a place; (2) a same-intent weather command runs with its own place and day;
+ * (3) a `smart_home_*` match is a place unless the reply starts with turn, switch or shut; (4) any other regex match, a
+ * slot-needing match or a joined request for another intent runs. Everything else fills the question.
+ * A slot that is not a place never takes this rule.
  */
-fun placeReplyRunsOtherCommand(route: QuickIntentRouter.RouteResult, pendingIntent: String): Boolean {
-    val regex = route as? QuickIntentRouter.RouteResult.RegexMatch ?: return false
-    return regex.intent.intentName != pendingIntent
+fun placeReplyRunsOtherCommand(
+    reply: String,
+    route: QuickIntentRouter.RouteResult,
+    pendingIntent: String,
+    slotName: String,
+): Boolean {
+    if (!isPlaceSlot(slotName)) return false
+    if (endsInPlaceWord(withoutClosingPolite(reply))) return false
+    val intent = when (route) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> route.intent.intentName
+        is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent.intentName
+        is QuickIntentRouter.RouteResult.Clauses -> return true
+        else -> return false
+    }
+    if (intent == pendingIntent) return pendingIntent == "get_weather" && route is QuickIntentRouter.RouteResult.RegexMatch
+    if (intent.startsWith("smart_home_") && !SMART_HOME_VERB.containsMatchIn(reply.trim())) return false
+    return true
 }
 
-/**
- * The value of [slotName] when a place reply is a regex match for the same intent and carries it: "navigate to Taupo"
- * answering the destination question is "Taupo". Null otherwise, so the reply's own text is read.
- */
-fun placeReplyValue(route: QuickIntentRouter.RouteResult, pendingIntent: String, slotName: String): String? {
-    val regex = route as? QuickIntentRouter.RouteResult.RegexMatch ?: return null
-    if (regex.intent.intentName != pendingIntent) return null
-    return regex.intent.params[slotName]?.takeIf { it.isNotBlank() }
-}
+private val SMART_HOME_VERB = Regex("""^(?:turn|switch|shut)\b""", RegexOption.IGNORE_CASE)
+
+private fun withoutClosingPolite(text: String): String = text.trim().replace(TRAILING_POLITE, "").trim()

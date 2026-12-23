@@ -192,7 +192,14 @@ class SlotFillerManager @Inject constructor(
                 promptTemplate = validationResult.errorMessage
                     ?: "Please try again.",
             )
-            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
+            // #2979: a place question the cap ends on this reply is left with "OK, I'll leave that." (the reply does not
+            // reach the model as a turn, and the question does not reopen).
+            val retryRequest = countMiss(conversationId, pending, retrySpec)
+                ?: return if (isPlaceSlot(pending.missingSlot.name)) {
+                    SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+                } else {
+                    SlotFillResult.Abandoned
+                }
             return SlotFillResult.InvalidSlot(retryRequest)
         }
 
