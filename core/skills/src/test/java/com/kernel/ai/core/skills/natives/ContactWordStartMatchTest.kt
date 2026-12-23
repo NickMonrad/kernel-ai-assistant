@@ -483,8 +483,9 @@ class ContactWordStartMatchTest {
 
     @Test
     fun `make_call saved alias gran still wins over a contact who is not named Gran`() {
-        val alias = ContactAliasEntity(alias = "gran", displayName = "Heather Hale", contactId = "7", phoneNumber = "0299000111")
-        val f = fixture(listOf("Grant Jones"))
+        // #3016: the stored ID must name Heather Hale (fixture id = index + 1), or it is not used.
+        val alias = ContactAliasEntity(alias = "gran", displayName = "Heather Hale", contactId = "2", phoneNumber = "0299000111")
+        val f = fixture(listOf("Grant Jones", "Heather Hale"))
         f.store(alias)
         val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "gran")) }
         assertEquals("Calling Heather Hale", assertInstanceOf(SkillResult.Success::class.java, result).content)
@@ -1114,9 +1115,9 @@ class ContactWordStartMatchTest {
     /** #3004: a nickname that matches only by accents dials its contact when no contact has the spoken name. */
     @Test
     fun `a nickname typed with accents dials its contact when no contact has that name (#3004)`() {
-        val f = fixture(listOf("Someone Else"))
+        val f = fixture(listOf("Someone Else", "Nana Person"))
         f.store(ContactAliasEntity(
-            alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
+            alias = "nana", displayName = "Nana Person", contactId = "2", phoneNumber = "0299000007",
         ))
         val match = resolveMatch(f, "Nānā")
         assertEquals("0299000007", match?.phoneNumber)
@@ -1138,9 +1139,9 @@ class ContactWordStartMatchTest {
     /** #3004: an exact nickname spelling wins even when a contact has the spoken name. */
     @Test
     fun `an exact nickname spelling wins over a contact with the same spoken name (#3004)`() {
-        val f = fixture(listOf("Nānā"))
+        val f = fixture(listOf("Nānā", "Nana Person"))
         f.store(ContactAliasEntity(
-            alias = "nānā", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007",
+            alias = "nānā", displayName = "Nana Person", contactId = "2", phoneNumber = "0299000007",
         ))
         assertEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
     }
@@ -1238,8 +1239,8 @@ class ContactWordStartMatchTest {
     /** #3013 M2: an accent-only nickname with a different person found by name asks, and dials nothing yet. */
     @Test
     fun `an accent-only nickname asks about a different person found by name instead of dialling (M2)`() {
-        val f = fixture(listOf("José Ruiz"))
-        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        val f = fixture(listOf("Ann Ray", "José Ruiz"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "1", phoneNumber = "0299000009"))
         val match = resolveMatch(f, "José")
         assertEquals("José Ruiz", match?.displayName)
         assertEquals(close, match?.strength)
@@ -1248,20 +1249,23 @@ class ContactWordStartMatchTest {
     /** #3013 M2 for email: the same question, never a draft before the yes. */
     @Test
     fun `an accent-only nickname email asks about a different person found by name (M2)`() {
-        val f = fixture(listOf("José Ruiz"))
-        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "9", phoneNumber = "0299000009"))
+        val f = fixture(listOf("Ann Ray", "José Ruiz"))
+        f.store(ContactAliasEntity(alias = "jose", displayName = "Ann Ray", contactId = "1", phoneNumber = "0299000009"))
         val match = resolveEmailMatch(f, "José")
         assertEquals("José Ruiz", match?.displayName)
         assertEquals(close, match?.strength)
     }
 
-    /** #3013 permission: without READ_CONTACTS the accent-only nickname is used (accepted, stated in the PR). */
+    /**
+     * #3016: without READ_CONTACTS the stored contact ID cannot be confirmed, so the accent-only nickname is not dialled.
+     * This replaces the #3013 "dials without permission" rule, which used the stored ID unchecked.
+     */
     @Test
-    fun `without contacts permission an accent-only nickname still dials (accepted, #3013)`() {
+    fun `without contacts permission an accent-only nickname is not dialled until its contact is confirmed (#3016)`() {
         val f = fixture(listOf("Someone Else"))
         f.store(ContactAliasEntity(alias = "nana", displayName = "Nana Person", contactId = "7", phoneNumber = "0299000007"))
         every { f.contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
-        assertEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
+        assertNotEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
     }
 
     /** #3013 L2: any other failure of the contact check means the accent-only nickname is not used. */
