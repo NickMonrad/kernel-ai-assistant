@@ -52,6 +52,13 @@ private const val SESSION_RESULT_TIMEOUT_MS = 6_000L
 private const val REFRESH_SETTLE_MS = 300L
 
 /**
+ * #3017: how long a restarted recognizer listens before the start cue plays again. If the user began to speak
+ * during the restart, the recognizer reports it only some time after it is ready (269 ms in the S23U log on #3017),
+ * and a cue must not sound over them. The recognizer already listens during this time, so no words are lost.
+ */
+internal const val RESTART_CUE_HOLD_MS = 400L
+
+/**
  * No-speech budget for a REFRESHED alert recognizer (#1433).  The original
  * recognizer already consumed most of the handoff window before the platform's
  * no-speech timeout; the replacement only needs to cover the remaining command
@@ -218,8 +225,7 @@ internal fun shouldRetryWithPlatformAfterRecognitionError(
  * recognizer's no-speech window (~5 s observed on the S21) is shorter than the
  * cue-to-command handoff, so without the refresh the first wake session would
  * terminate before the command arrives and a retry session would become the
- * normal path.  The refresh reuses the same capture session id and emits no
- * events, so the session-level attempt count and journal correlation are
+ * normal path.  The refresh reuses the same capture session id, so the session-level attempt count and journal correlation are
  * unchanged.  #1008: applies to on-device alert sessions too (used when the online
  * fallback is off); the refresh always restarts on the session's own backend.
  */
@@ -370,10 +376,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
     /**
      * #1433: whether `ListeningStarted` has already been emitted for the current
-     * capture session.  An in-place recognizer refresh must not re-emit readiness
-     * (the wake-command path has already played its cue and the clock-alert path
-     * plays its listening cue per readiness event).  Reset whenever the session is
-     * allocated, replaced or terminated.
+     * capture session.  A later readiness in the same session is reported only after an
+     * in-place refresh on silence, as `afterSilenceRestart` (#3017).  Reset whenever the
+     * session is allocated, replaced or terminated.
      */
     @Volatile
     private var readinessEmittedForSession = false
@@ -1063,12 +1068,10 @@ class NativeAndroidVoiceInputController @Inject constructor(
             cancelStartupFallback()
             resetSessionWatchdog()
             Log.i(TAG, "Android native STT ready: sessionId=$sessionId mode=$mode backend=$backend")
-            // #1433: readiness is idempotent per capture session.  An in-place
-            // recognizer refresh must not re-emit ListeningStarted (the wake-command
-            // path already played its cue, and ClockAlertService plays its listening
-            // cue per readiness event).  The first readiness of a session is always
-            // emitted — including from a replacement recognizer when the original
-            // failed before ever becoming ready.
+            // #1433: the first readiness of a session is always emitted — including from a
+            // replacement recognizer when the original failed before ever becoming ready.
+            // #3017: after that, only a restart on silence reports readiness again, so the
+            // cue plays again; any other replacement recognizer stays quiet.
             if (!readinessEmittedForSession) {
                 readinessEmittedForSession = true
                 // #1973: start request to the session's first ready (the ready cue follows at once). A
@@ -1082,6 +1085,23 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 _events.tryEmit(VoiceInputEvent.ListeningStarted(mode, sessionId))
             } else {
                 JandalEvents.record("voice", "stt_ready", "mode" to mode, "backend" to backend)
+                if (isRefreshed) announceRestartWhenQuiet()
+            }
+        }
+
+        /**
+         * #3017: reports the restarted recognizer's readiness after [RESTART_CUE_HOLD_MS], unless the user is
+         * already speaking or the session has ended by then.
+         */
+        private fun announceRestartWhenQuiet() {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate).launch {
+                delay(RESTART_CUE_HOLD_MS)
+                if (sessionCompleted || !isSessionWanted(sessionId)) return@launch
+                if (heardSpeech || sawPartialTranscript) {
+                    Log.i(TAG, "STT_RESTART restart ready, no cue because speech began: sessionId=$sessionId mode=$mode")
+                    return@launch
+                }
+                _events.tryEmit(VoiceInputEvent.ListeningStarted(mode, sessionId, afterSilenceRestart = true))
             }
         }
 

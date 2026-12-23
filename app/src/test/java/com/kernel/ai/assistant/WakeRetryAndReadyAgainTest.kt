@@ -87,6 +87,23 @@ class WakeRetryAndReadyAgainTest {
         }
 
     @Test
+    fun `a restart cue does not use up the offline model's cue after a later stall (#3017)`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val voice = FakeWakeVoice()
+            val cue = CueCounter()
+            val mode = VoiceCaptureMode.AlertCommand
+            val attempt = async { runWakeAttempt(voice, journal(), cue, attempt = 1) }
+            voice.bus.emit(VoiceInputEvent.ListeningStarted(mode, 1L))
+            voice.bus.emit(VoiceInputEvent.ListeningStarted(mode, 1L, afterSilenceRestart = true))
+            voice.bus.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+            voice.bus.emit(VoiceInputEvent.ListeningStarted(mode, 1L))
+            voice.bus.emit(VoiceInputEvent.Transcript(mode, "what time", captureSessionId = 1L))
+            attempt.await()
+
+            assertEquals(3, cue.plays)
+        }
+
+    @Test
     fun `a retry that stalls after speech ends with the normal error and no further listen (#2944)`() =
         runTest(UnconfinedTestDispatcher()) {
             val voice = FakeWakeVoice()
