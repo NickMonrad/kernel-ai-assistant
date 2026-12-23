@@ -65,6 +65,13 @@ interface MessageDao {
     @Query("UPDATE messages SET toolCallJson = :toolCallJson WHERE id = :id")
     suspend fun updateToolCallJson(id: String, toolCallJson: String?)
 
+    @Query("UPDATE messages SET exchange_tokens = :tokens WHERE id = :id")
+    suspend fun updateExchangeTokens(id: String, tokens: Int?)
+
+    /** #2880: a stored count covers a user message and its reply, so an edit to either drops the counts of the whole chat. */
+    @Query("UPDATE messages SET exchange_tokens = NULL WHERE conversationId = (SELECT conversationId FROM messages WHERE id = :id)")
+    suspend fun clearExchangeTokensInChatOf(id: String)
+
     @Query("UPDATE messages SET engine_content = :engineContent WHERE id = :id")
     suspend fun updateEngineContent(id: String, engineContent: String?)
 }

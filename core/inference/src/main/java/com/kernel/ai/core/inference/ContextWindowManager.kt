@@ -128,6 +128,18 @@ class ContextWindowManager {
             }
         }
 
+        /**
+         * Share of the replay budget that the replayed history is expected to fill (#2880). The budget alone fills the window
+         * up to [RESPONSE_RESERVE] below the reset trigger, so an accurate count would reset more often than the old
+         * chars * 4/7 count, whose overcount of prose left room by accident. 0.4 is the largest step of 0.05 with no more
+         * resets per 30 turns than the old count, for prose, digit-heavy and tool-heavy chats (ReplayCadenceSimulationTest).
+         * A higher share replays more turns and resets more often.
+         */
+        const val REPLAY_CAP_FRACTION = 0.4
+
+        /** Tokens the replayed history is expected to fill, out of [budget]. A share, so it follows the fixed prompt's size. */
+        fun replayCap(budget: Int): Int = (budget * REPLAY_CAP_FRACTION).toInt()
+
         /** Smallest replay history budget, in tokens. */
         const val MIN_REPLAY_HISTORY_TOKENS = 512
 
@@ -161,41 +173,30 @@ class ContextWindowManager {
     fun conservativeTokenEstimate(text: String): Int = (text.length * 4 / 7).coerceAtLeast(1)
 
     /**
-     * Returns the most recent (user, assistant) pairs from [turns] that fit
-     * within [budget] tokens, in chronological order. [conservative] costs turns with
-     * [conservativeTokenEstimate] instead of [estimateTokens].
+     * Returns the most recent [turns] that fit, in chronological order (#2880). A turn is kept when both hold:
+     * - The summed [ReplayTurn.cost], which does not under-count, stays within [budget].
+     * - The summed [ReplayTurn.expectedTokens] stays within [cap], so the chat has room to grow before the next reset (see
+     *   [replayCap]). Turns that fit [budget] at the conservative cost are kept past the cap, so a stored native count
+     *   never shortens the replay.
      *
-     * When the most recent turn alone exceeds [budget] (e.g. a very long tool
-     * result), it is included truncated rather than dropping all history. This
-     * prevents complete context amnesia (#446) when a single large turn fills
-     * the budget.
+     * When the most recent turn alone does not fit (e.g. a very long tool result), it is included truncated rather than
+     * dropping all history. This prevents complete context amnesia (#446) when a single large turn fills the budget.
      */
-    fun selectHistory(
-        turns: List<Pair<String, String>>,
-        budget: Int,
-        conservative: Boolean = false,
-    ): List<Pair<String, String>> {
+    fun selectHistory(turns: List<ReplayTurn>, budget: Int, cap: Int = replayCap(budget)): List<ReplayTurn> {
         if (turns.isEmpty() || budget <= 0) return emptyList()
-        val costOf: (String) -> Int = if (conservative) this::conservativeTokenEstimate else this::estimateTokens
-        val charsPerToken = if (conservative) 1.75 else CHARS_PER_TOKEN.toDouble()
-        var remaining = budget
-        val result = ArrayDeque<Pair<String, String>>()
-        for (turn in turns.reversed()) {
-            val cost = costOf(turn.first) + costOf(turn.second)
-            if (remaining < cost) {
-                // If we haven't collected any turns yet, the most recent turn alone exceeds
-                // the budget. Include it truncated so at least one turn of context survives.
-                // Guard requires remaining >= 2: estimateTokens() has coerceAtLeast(1) so each
-                // half costs minimum 1 token — a budget of 1 would produce 2 tokens (overflow).
-                if (result.isEmpty() && remaining >= 2) {
-                    val maxCharsEach = (remaining * charsPerToken / 2).toInt()
-                    result.addFirst(turn.first.take(maxCharsEach) to turn.second.take(maxCharsEach))
-                }
-                break
-            }
+        var cost = 0
+        var conservative = 0
+        var expected = 0
+        val result = ArrayDeque<ReplayTurn>()
+        for (turn in turns.asReversed()) {
+            cost += turn.cost
+            conservative += turn.conservativeCost
+            expected += turn.expectedTokens
+            if (cost > budget || (expected > cap && conservative > budget)) break
             result.addFirst(turn)
-            remaining -= cost
         }
+        // Each half of a truncated turn costs at least 1 token, so a budget of 1 has no room for one.
+        if (result.isEmpty() && budget >= 2) result.addFirst(turns.last().truncatedTo(budget))
         return result
     }
 
@@ -214,27 +215,6 @@ class ContextWindowManager {
             appendLine("[End of previous conversation]")
             appendLine()
         }
-    }
-
-    /**
-     * Extracts complete (user, assistant) pairs from a flat message list.
-     * Incomplete trailing pairs (e.g. a user message with no response yet) are dropped.
-     */
-    fun extractTurns(messages: List<Pair<String, Boolean>>): List<Pair<String, String>> {
-        // messages is list of (content, isUser)
-        val result = mutableListOf<Pair<String, String>>()
-        var i = 0
-        while (i < messages.size - 1) {
-            val (userContent, isUser) = messages[i]
-            val (assistantContent, isAssistant) = messages[i + 1]
-            if (isUser && !isAssistant) {
-                result.add(userContent to assistantContent)
-                i += 2
-            } else {
-                i++
-            }
-        }
-        return result
     }
 
     /** Fraction of [historyBudget] consumed by [turns]. Values > 1.0 indicate overflow. */
