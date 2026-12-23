@@ -894,6 +894,20 @@ class ChatViewModelLockedActionTest {
         assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
     }
 
+    @Test
+    fun `locked, a refused spoken question opens no answer mic and still runs the lapse (#2372)`() = runTest(dispatcher) {
+        var micOpens = 0
+        LockedActionGate.install(locked = { lockedNow }, optIn = { optInNow }, openAnswerMic = { micOpens++; true })
+        val vm = askedInHandoffChat()
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertEquals(0, micOpens, "a question that was never heard opens no mic")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
     /** #2837: a silent capture on the chat mic, the error the chat mic emits when nothing was heard. */
     private suspend fun TestScope.silentChatCapture() {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))

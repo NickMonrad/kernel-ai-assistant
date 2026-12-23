@@ -6684,6 +6684,38 @@ class ActionsViewModelVoiceTest {
 
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
     }
+
+    @Test
+    fun `a voice command holds the service until its slot question stops, and releases it after a refusal (#2372)`() =
+        runTest(dispatcher) {
+            every { InferenceGenerationService.holdForAcceptedReply() } returns 7
+            every { quickIntentRouter.route("send a text message to my wife") } returns
+                QuickIntentRouter.RouteResult.NeedsSlot(
+                    intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "my wife")),
+                    missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to {contact}?"),
+                )
+            viewModel.executeAction("send a text message to my wife", InputMode.Voice)
+            runCurrent()
+            verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            runCurrent()
+            verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        }
+
+    @Test
+    fun `a failed voice command holds the service until its error reply stops (#2372)`() = runTest(dispatcher) {
+        every { InferenceGenerationService.holdForAcceptedReply() } returns 8
+        every { quickIntentRouter.route("broken command") } throws IllegalStateException("boom")
+        viewModel.executeAction("broken command", InputMode.Voice)
+        runCurrent()
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(8) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(8) }
+    }
 }
 
 private class ActionsAdmissionAwareVoiceInputController(
