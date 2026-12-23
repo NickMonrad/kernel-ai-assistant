@@ -96,15 +96,28 @@ object ForgetWording {
     internal fun withoutTail(text: String): String {
         var current = text
         repeat(MAX_TAILS) {
-            // "My best mate" is a person.
-            if (A_MATE.containsMatchIn(current)) return current
-            current = RouterLeads.stripTrailingSignOffs(current).trimEnd { it.isWhitespace() || it in ".!?," }.replaceFirst(TAIL, "")
+            current = withoutSignOff(current).trimEnd { it.isWhitespace() || it in ".!?," }.replaceFirst(TAIL, "")
         }
         return current
     }
 
     private const val MAX_TAILS = 3
-    private val A_MATE = re("\\b(?:best|old|good|new|close)\\s+mate$")
+
+    /** Nothing after it but words that end a request: "my old school mate eh". */
+    private const val SIGN_OFFS_ONLY = "\\b(?=(?:[\\s,]{1,3}(?:eh|aye|mate|bro|now|please|thanks|cheers|ta)\\b){0,3}[\\s,.!?]*$)"
+
+    /** "my best mate", "my old school mate", "Hana's little bro": a person, not a sign-off. With a comma before it, it is one. */
+    private val A_MATE = re(
+        "(?:\\b(?:my|our|his|her|their|your|a|an|the)|${AP}s)\\s+(?:[\\p{L}-]+\\s+){0,2}?" +
+            "(?:best|old|oldest|good|great|new|close|closest|dear|big|little|older|younger|baby|school|primary|college|uni|work|gym|team|class|" +
+            "flat|room|house|rugby|footy|netball|cricket|fishing|drinking|army|childhood|running|surfing|golf)\\s+(?:mate|bro)$SIGN_OFFS_ONLY",
+    )
+    private val AYE_BRO = re("(?<![\\s,])(?:\\s*,\\s*|\\s+)(?:aye|bro)[\\s,.!?]*$")
+    private val OWNED_BRO = re("(?:\\b(?:my|our|his|her|their|your|a|an|the|is|called|named)|${AP}s)\\s+bro$SIGN_OFFS_ONLY")
+
+    private fun withoutSignOff(text: String): String =
+        (A_MATE.find(text) ?: OWNED_BRO.find(text))?.let { text.substring(0, it.range.last + 1) }
+            ?: RouterLeads.stripTrailingSignOffs(text).replaceFirst(AYE_BRO, "")
     private val TAIL = re("(?<!\\s)\\s+(?:for\\s+me|now)$")
 
     /** "the accident I told you about", "the address I gave you". */
@@ -179,7 +192,7 @@ object ForgetWording {
 
     /** What [text] asks to forget, with its leads and sign-offs already removed ([RouterLeads]); null when it names no fact. */
     fun read(text: String): Request? {
-        val said = afterForget(RouterLeads.stripTrailingSignOffs(text))?.let(::withoutTail) ?: return null
+        val said = afterForget(withoutSignOff(withoutSignOff(text)))?.let(::withoutTail) ?: return null
         if (ALL_ABOUT_ME.matches(said) || EVERYTHING_BARE.matches(said)) return Request(EVERYTHING, Kind.EVERYTHING, explicit = true)
         var rest = said.replaceFirst(FROM_MEMORY, "")
         var explicit = rest != said

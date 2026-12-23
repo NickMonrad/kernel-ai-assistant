@@ -58,7 +58,7 @@ class ForgetWordingRouteTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "Forget my birthday and set a timer for 5 minutes", "Set a timer for 5 minutes and forget Bubbles", "Forget Bubbles and forget Rex",
+            "Forget my birthday and set a timer for 5 minutes", "Set a timer for 5 minutes and forget Bubbles", "Forget Bubbles and forget Rex", "Forget my address and forget my shoe size", "Forget my dog, forget my cat",
             "Forget my birthday and text Hana I'm late", "Forget my birthday and call Hana", "Forget I'm vegan, add cheese to my list",
         ],
     )

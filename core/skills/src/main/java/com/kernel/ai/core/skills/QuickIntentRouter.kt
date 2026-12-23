@@ -7495,7 +7495,7 @@ class QuickIntentRouter(
         }
         // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
         FORGET_MEMORY_RE.matchEntire(trimmed)?.let { match ->
-            val query = match.groupValues[1].trim()
+            val query = ForgetWording.withoutTail(match.groupValues[1].trim())
             val explicitMemory = EXPLICIT_MEMORY_ABOUT_RE.containsMatchIn(trimmed)
             if (!forgetMemoryQueryVetoed(query, explicitMemory)) {
                 return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
@@ -7511,7 +7511,7 @@ class QuickIntentRouter(
             val phrase = match.groupValues[1].trim()
             if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase.replace(FORGET_POSSESSIVE_TAIL_RE, "").trim())) {
                 val stripped = phrase.replace(FORGET_POSSESSIVE_TAIL_RE, "").trim()
-                if (FORGET_POSSESSIVE_JOINED_COMMAND_RE.containsMatchIn(stripped) || FORGET_POSSESSIVE_COMMAND_START_RE.containsMatchIn(stripped)) {
+                if (AND_FORGET_RE.containsMatchIn(stripped) || FORGET_POSSESSIVE_JOINED_COMMAND_RE.containsMatchIn(stripped) || FORGET_POSSESSIVE_COMMAND_START_RE.containsMatchIn(stripped)) {
                     return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)
                 }
                 if (possessiveObjectVetoed(stripped)) return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)

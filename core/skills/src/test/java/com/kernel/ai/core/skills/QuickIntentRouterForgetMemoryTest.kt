@@ -103,7 +103,7 @@ class QuickIntentRouterForgetMemoryTest {
 
     @Test
     fun trailingPoliteWordsStillRouteToForgetMemory() {
-        assertEquals("I like cats please", forgetQuery("forget that I like cats please"))
+        assertEquals("I like cats", forgetQuery("forget that I like cats please"))
     }
 
     @Test
