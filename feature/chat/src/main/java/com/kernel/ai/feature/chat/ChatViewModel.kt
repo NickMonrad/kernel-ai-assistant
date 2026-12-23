@@ -3747,6 +3747,12 @@ class ChatViewModel @Inject constructor(
             val joinedRoute = routerRoute as? QuickIntentRouter.RouteResult.Clauses
             val mealPlannerRoute = routerRoute ?: QuickIntentRouter.RouteResult.FallThrough(input = text)
             logTurnStage("route_done")
+            // #3031: an emergency call is never an answer. It ends the open question here and is not given to the meal planner.
+            val emergencyCall = routerRoute != null && quickIntentRouter.isEmergencyCall(
+                routedText,
+                answerTo = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name,
+            )
+            if (emergencyCall) slotFillerManager.dropPending(convId)
             // Review r1 M1 / H3: a command the router recognises ends an open did-you-mean contact question, so the
             // command runs and a later yes cannot dial the bound contact. Only one "Did you mean" question is open.
             if (!safeRunIntentTest && ContactChoiceResolver.isCommandRoute(routerRoute) &&
@@ -3769,6 +3775,7 @@ class ChatViewModel @Inject constructor(
             if (!safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 !framedRoute &&
+                !emergencyCall &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
                 // #2876: the planner turn returns before the non-affirmation clear below, so an offer left from an

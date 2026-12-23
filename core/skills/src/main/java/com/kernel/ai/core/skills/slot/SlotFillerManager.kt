@@ -349,7 +349,8 @@ class SlotFillerManager @Inject constructor(
         return next
     }
 
-    private fun dropPending(conversationId: String) {
+    /** Ends the open question for [conversationId] with nothing acted on. */
+    fun dropPending(conversationId: String) {
         pendingRequests.remove(conversationId)
         recoveryConversations.remove(conversationId)
     }

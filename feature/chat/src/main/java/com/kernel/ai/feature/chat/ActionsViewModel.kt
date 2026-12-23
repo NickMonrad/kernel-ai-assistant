@@ -1884,6 +1884,8 @@ class ActionsViewModel @Inject constructor(
             }
         }
         cancelPendingVoiceSpeech()
+        // #3031: from the wake word or the widget an emergency call can come while a question is open.
+        if (_pendingSlot.value != null && quickIntentRouter.isEmergencyCall(normalizedQuery)) dropQuestionForEmergencyCall()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
@@ -2000,6 +2002,12 @@ class ActionsViewModel @Inject constructor(
             setSlotReplyAutoRearmArmed(false, "onSlotReplyDropListQuestion")
             clearExpectedSlotPromptSpeech()
             _pendingSlot.value = null
+            executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+            return
+        }
+        // #3031: an emergency call is never an answer. It drops the question and runs as a new command.
+        if (quickIntentRouter.isEmergencyCall(text, answerTo = pending.request.missingSlot.name)) {
+            dropQuestionForEmergencyCall()
             executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
             return
         }
@@ -2132,6 +2140,13 @@ class ActionsViewModel @Inject constructor(
             return
         }
         completeSlotFill(pending, mergedParams)
+    }
+
+    private fun dropQuestionForEmergencyCall() {
+        Log.d(TAG, "ADB_SLOT_STATE action=dropQuestion intent=${_pendingSlot.value?.request?.intentName} reason=emergencyCall")
+        setSlotReplyAutoRearmArmed(false, "emergencyCall")
+        clearExpectedSlotPromptSpeech()
+        _pendingSlot.value = null
     }
 
     /** A reply to the did-you-mean question (#2980). Each step maps to the sheet's own prime, complete or end. */
