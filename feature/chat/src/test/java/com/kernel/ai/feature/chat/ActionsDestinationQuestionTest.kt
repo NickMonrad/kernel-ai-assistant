@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
@@ -36,6 +37,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -185,5 +187,75 @@ class ActionsDestinationQuestionTest {
             calls += call
             return SkillResult.Success("Executed ${call.arguments["intent_name"]}")
         }
+    }
+
+    @Test
+    fun `a place question the cap ends in Quick Actions says OK, I'll leave that, runs nothing, and the next reply does not reopen it`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+        repeat(2) {
+            viewModel.onSlotReply(tooLong)
+            advanceUntilIdle()
+        }
+        assertEquals("destination", viewModel.pendingSlot.value?.request?.missingSlot?.name, "open after two misses")
+
+        viewModel.onSlotReply(tooLong)
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("OK, I'll leave that.", insertedActions.last().resultText)
+        assertEquals(0, runIntent.calls.size)
+
+        viewModel.onSlotReply("Taupo")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value, "the next reply must not reopen it")
+        assertTrue(runIntent.calls.none { it.arguments["destination"] == "Taupo" })
+    }
+
+    @Test
+    fun `sweep - each place name answers the destination question in Quick Actions as the place, and runs nothing else`() = runTest(dispatcher) {
+        val failures = mutableListOf<String>()
+        for (name in PlaceReplySweep.placeNames) {
+            runIntent.calls.clear()
+            viewModel.executeAction("navigate to $tooLong")
+            advanceUntilIdle()
+            viewModel.onSlotReply(name)
+            advanceUntilIdle()
+            val navigations = runIntent.calls.filter { it.arguments["intent_name"] == "navigate_to" }
+            val others = runIntent.calls.filter { it.arguments["intent_name"] != "navigate_to" }
+            if (others.isNotEmpty() || navigations.size != 1 || navigations.single().arguments["destination"] != name) {
+                failures += "'$name' ran ${runIntent.calls.map { it.arguments["intent_name"] }}"
+            }
+        }
+        println("SWEEP quickactions places=${PlaceReplySweep.placeNames.size} failures=${failures.size} ${failures.take(20)}")
+        assertTrue(failures.isEmpty(), "place names that ran something else: $failures")
+    }
+
+    @Test
+    fun `sweep - each command as the reply in Quick Actions drops the destination question and runs nothing as a place`() = runTest(dispatcher) {
+        val failures = mutableListOf<String>()
+        // Only commands the real router reads as a command are swept. A reply it cannot read ("text mum") is still read as
+        // the place, as before (reported as an exception in the PR); the count of those is printed.
+        val sweepRouter = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
+        val routed = PlaceReplySweep.commandReplies.filter { sweepRouter.route(it) !is QuickIntentRouter.RouteResult.FallThrough }
+        val unrouted = PlaceReplySweep.commandReplies - routed.toSet()
+        println("SWEEP quickactions unrouted=${unrouted.size} ${unrouted.take(100)}")
+        for (command in routed) {
+            runIntent.calls.clear()
+            viewModel.executeAction("navigate to $tooLong")
+            advanceUntilIdle()
+            viewModel.onSlotReply(command)
+            advanceUntilIdle()
+            val asPlace = runIntent.calls.any { it.arguments["intent_name"] == "navigate_to" }
+            // The command may open its own question (set a timer asks how long): only a place question still open is a failure.
+            val openPlace = viewModel.pendingSlot.value?.request?.let { isPlaceSlot(it.missingSlot.name) } == true
+            if (openPlace || asPlace) {
+                failures += "'$command' openPlace=$openPlace asPlace=$asPlace"
+            }
+            viewModel.onSlotReply("never mind")
+            advanceUntilIdle()
+        }
+        println("SWEEP quickactions commands=${routed.size} failures=${failures.size} ${failures.take(20)}")
+        assertTrue(failures.isEmpty(), "commands kept as places or left the question open: $failures")
     }
 }

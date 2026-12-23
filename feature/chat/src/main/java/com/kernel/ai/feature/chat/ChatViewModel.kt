@@ -112,7 +112,6 @@ import com.kernel.ai.core.skills.slot.isHerePlaceReply
 import com.kernel.ai.core.skills.slot.isPlaceCancelReply
 import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
-import com.kernel.ai.core.skills.slot.placeReplyValue
 import com.kernel.ai.core.skills.slot.nextMissCount
 import com.kernel.ai.core.skills.slot.withRetryApology
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
@@ -3879,11 +3878,9 @@ class ChatViewModel @Inject constructor(
             if (!safeRunIntentTest && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
                 slotFillerManager.pendingRequestFor(convId)?.takeIf { isPlaceSlot(it.missingSlot.name) }?.let { open ->
                     val route = quickIntentRouter.route(text)
-                    if (placeReplyRunsOtherCommand(route, open.intentName)) {
+                    if (placeReplyRunsOtherCommand(text, route, open.intentName, open.missingSlot.name)) {
                         Log.d("KernelAI", "SlotPlace: question dropped for another command intent=${open.intentName}")
                         slotFillerManager.dropQuestion(convId)
-                    } else {
-                        placeReplyValue(route, open.intentName, open.missingSlot.name)?.let { slotText = it }
                     }
                 }
             }

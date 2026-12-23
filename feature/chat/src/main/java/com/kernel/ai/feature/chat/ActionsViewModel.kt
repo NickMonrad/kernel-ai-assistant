@@ -39,7 +39,6 @@ import com.kernel.ai.core.skills.slot.isHerePlaceReply
 import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
-import com.kernel.ai.core.skills.slot.placeReplyValue
 import com.kernel.ai.core.skills.slot.nextMissCount
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
 import com.kernel.ai.core.skills.slot.retryApologyPrefix
@@ -1986,7 +1985,7 @@ class ActionsViewModel @Inject constructor(
         val isPlace = isPlaceSlot(pending.request.missingSlot.name)
         if (isPlace && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
             val route = quickIntentRouter.route(text)
-            if (placeReplyRunsOtherCommand(route, pending.request.intentName)) {
+            if (placeReplyRunsOtherCommand(text, route, pending.request.intentName, pending.request.missingSlot.name)) {
                 Log.d(TAG, "ADB_SLOT_STATE action=dropPlaceQuestion intent=${pending.request.intentName}")
                 setSlotReplyAutoRearmArmed(false, "onSlotReplyDropPlace")
                 clearExpectedSlotPromptSpeech()
@@ -1994,7 +1993,6 @@ class ActionsViewModel @Inject constructor(
                 executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
                 return
             }
-            placeReplyValue(route, pending.request.intentName, pending.request.missingSlot.name)?.let { placeText = it }
         }
         val reminderReply = scheduleSlotReply(
             pending.request.intentName,
@@ -2020,12 +2018,6 @@ class ActionsViewModel @Inject constructor(
                 apologisedTimeOfDayQuestion(pending.request.missingSlot, pending.request.existingParams),
             )
             if (reask == null) {
-                // #2979: the cap ended the question on a refused value. Ending it here, rather than running the reply, stops
-                // the same refusal from reopening it (as the chat path does).
-                if (isPlace) {
-                    endOpenQuestion(text, SLOT_LEFT_REPLY, pending.inputMode)
-                    return
-                }
                 _pendingSlot.value = null
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
                 return
@@ -2076,7 +2068,7 @@ class ActionsViewModel @Inject constructor(
             } else {
                 normalizeSlotReply(reminderReply?.value ?: placeText, pending.request.missingSlot.name)
             }
-        if (normalizedText.isBlank()) {
+        if (normalizedText.isBlank() && !isPlace) {
             cancelSlotFill()
             return
         }
@@ -2096,6 +2088,12 @@ class ActionsViewModel @Inject constructor(
                 ),
             )
             if (reask == null) {
+                // #2979: the cap ended a place question on a refused value. The question is left (as the chat path does), so
+                // the same refusal does not reopen it.
+                if (isPlace) {
+                    endOpenQuestion(text, SLOT_LEFT_REPLY, pending.inputMode)
+                    return
+                }
                 _pendingSlot.value = null
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
                 return

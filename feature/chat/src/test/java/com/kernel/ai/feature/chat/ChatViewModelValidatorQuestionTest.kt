@@ -6,6 +6,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -880,5 +881,98 @@ class ChatViewModelValidatorQuestionTest : ChatViewModelTestFixture() {
         assertEquals("7:00", calls.single().arguments["time"])
         assertEquals("monday", calls.single().arguments["day"]?.lowercase())
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a place question the cap ends on a third refused reply says OK, I'll leave that, and the next reply does not reopen it`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("navigate_to") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(contractRouter)
+        advanceUntilIdle()
+
+        vm.onInputChanged("take me to $tooLongDestination")
+        vm.sendMessage()
+        advanceUntilIdle()
+        repeat(2) {
+            vm.onInputChanged(tooLongDestination)
+            vm.sendMessage()
+            advanceUntilIdle()
+        }
+        vm.onInputChanged(tooLongDestination)
+        vm.sendMessage()
+        advanceUntilIdle()
+        val afterCap = vm.getConversationAsText()
+        assertTrue(afterCap.contains("OK, I'll leave that."), "the cap must say it left the question: $afterCap")
+        assertFalse(afterCap.endsWith("Where would you like to go?"), "the question must not be asked again: $afterCap")
+        assertFalse(slotFillerManager.hasPendingFor(convId))
+
+        vm.onInputChanged("Taupo")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertFalse(slotFillerManager.hasPendingFor(convId), "the next reply must not reopen it")
+        assertTrue(calls.none { it.arguments["destination"] == "Taupo" }, "the answer after the cap is not a destination")
+    }
+
+    @Test
+    fun `sweep - each place name answers the destination question as the place, and runs nothing else`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("navigate_to") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(contractRouter)
+        advanceUntilIdle()
+        val failures = mutableListOf<String>()
+        for (name in PlaceReplySweep.placeNames) {
+            calls.clear()
+            vm.onInputChanged("take me to $tooLongDestination")
+            vm.sendMessage()
+            advanceUntilIdle()
+            vm.onInputChanged(name)
+            vm.sendMessage()
+            advanceUntilIdle()
+            val navigations = calls.filter { it.arguments["intent_name"] == "navigate_to" }
+            val others = calls.filter { it.arguments["intent_name"] != "navigate_to" }
+            if (others.isNotEmpty() || navigations.size != 1 || navigations.single().arguments["destination"] != name) {
+                failures += "'$name' ran ${calls.map { it.arguments["intent_name"] }}"
+            }
+        }
+        println("SWEEP chat places=${PlaceReplySweep.placeNames.size} failures=${failures.size} ${failures.take(20)}")
+        assertTrue(failures.isEmpty(), "place names that ran something else: $failures")
+    }
+
+    @Test
+    fun `sweep - each command as the reply to the destination question drops it and runs nothing as a place`() = runTest(dispatcher) {
+        useRealValidators()
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("navigate_to") } returns null
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(contractRouter)
+        advanceUntilIdle()
+        val failures = mutableListOf<String>()
+        // Only commands the real router reads as a command are swept. A reply it cannot read ("text mum") is still read as
+        // the place, as before (reported as an exception in the PR); the count of those is printed.
+        val sweepRouter = QuickIntentRouter(intentContractRegistry = IntentContractRegistry())
+        val routed = PlaceReplySweep.commandReplies.filter { sweepRouter.route(it) !is QuickIntentRouter.RouteResult.FallThrough }
+        val unrouted = PlaceReplySweep.commandReplies - routed.toSet()
+        println("SWEEP chat unrouted=${unrouted.size} ${unrouted.take(100)}")
+        for (command in routed) {
+            calls.clear()
+            vm.onInputChanged("take me to $tooLongDestination")
+            vm.sendMessage()
+            advanceUntilIdle()
+            vm.onInputChanged(command)
+            vm.sendMessage()
+            advanceUntilIdle()
+            val asPlace = calls.any { it.arguments["intent_name"] == "navigate_to" }
+            // The command may open its own question (set a timer asks how long): only a place question still open is a failure.
+            val openPlace = slotFillerManager.pendingRequestFor(convId)?.let { isPlaceSlot(it.missingSlot.name) } == true
+            if (openPlace || asPlace) {
+                failures += "'$command' openPlace=$openPlace asPlace=$asPlace"
+            }
+        }
+        println("SWEEP chat commands=${routed.size} failures=${failures.size} ${failures.take(20)}")
+        assertTrue(failures.isEmpty(), "commands kept as places or left the question open: $failures")
     }
 }
