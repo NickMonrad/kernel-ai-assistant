@@ -110,12 +110,12 @@ class ConversationRepository @Inject constructor(
     fun forgetCount(): Long = ForgetState.forgets()
 
     /**
-     * Marks the saved reply [messageId] as forgotten when a forget ran since its turn began at [forgetCountAtStart]
+     * Marks the saved reply [messageId] as forgotten when a forget runs now, or ran since its turn began at [forgetCountAtStart]
      * (#3050). That forget could not see the reply, and the model wrote it from what it knew before. Returns true when it
      * marked. Call it after the save and before indexing: a forget is then either in the count or finds the saved reply.
      */
     suspend fun markIfForgotSince(messageId: String, forgetCountAtStart: Long): Boolean {
-        if (ForgetState.forgets() == forgetCountAtStart) return false
+        if (!ForgetState.forgotSince(forgetCountAtStart)) return false
         mark(listOf(messageId), ForgetState.FORGOTTEN)
         return true
     }

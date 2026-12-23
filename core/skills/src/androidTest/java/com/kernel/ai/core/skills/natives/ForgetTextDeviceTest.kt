@@ -76,6 +76,13 @@ class ForgetTextDeviceTest {
         val fact = ForgetText("I'm allergic to peanuts")
         assertTrue(ForgetText("Also, given that you have a peanut allergy, we’ll keep it safe").says(fact, byUser = false, userName = emptySet(), covered = false))
         assertFalse(ForgetText("If you’re allergic to peanuts, use sunflower seeds").says(fact, byUser = false, userName = emptySet(), covered = true))
+        // Plain statements, and the search for the first letters that comes before the split into words.
+        val home = ForgetText("I live in Ōkārito")
+        assertTrue(ForgetText("We’ve lived in Ōkārito for six years").says(home, byUser = true, userName = emptySet(), covered = false))
+        assertFalse(ForgetText("House prices in Ōkārito went up").says(home, byUser = false, userName = emptySet(), covered = false))
+        val beginnings = home.bare.flatMap { ForgetText.beginnings(it) }
+        assertTrue(ForgetText.mayHave("Back home in ŌKĀRITO", beginnings))
+        assertFalse(ForgetText.mayHave("It’s raining", beginnings))
     }
 
     @Test

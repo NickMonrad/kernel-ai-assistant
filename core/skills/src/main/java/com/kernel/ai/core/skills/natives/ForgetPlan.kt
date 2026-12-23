@@ -108,10 +108,6 @@ data class ForgetPlan(
         )
     }
 
-    /** How many messages and summaries go when only [memory] is picked. */
-    fun countsFor(memory: ForgetMemoryCandidate): Pair<Int, Int> =
-        messages.count { memory.id in messageOwners[it.id].orEmpty() } to summaries.count { memory.id in summaryOwners[it.id].orEmpty() }
-
     /** The texts being forgotten: the memories, and the request itself when it states a fact. */
     private fun factsFor(taken: List<ForgetMemoryCandidate>): List<String> =
         taken.map { it.text } + listOf(query).filter { statesFact || taken.isEmpty() }

@@ -209,21 +209,225 @@ internal class ForgetText(val text: String) {
      *   ..."): only the words from the first to the last of them are compared;
      * - in Jandal's replies a fact about the user must be said of the user ("you have a peanut allergy"), or name the
      *   person or thing by its name. A recipe that says "if you're allergic" or "guests allergic to nuts" does not state it;
-     * - Jandal rewords more, so half of a long fact is enough when three words and a person are there.
+     * - Jandal rewords more, so half of a long fact is enough when three words and a person are there;
+     * - a plain statement counts with fewer of the words: see [statesPlainly].
      */
     fun says(fact: ForgetText, byUser: Boolean, userName: Set<String>, covered: Boolean): Boolean {
-        if (byUser && covered) return !(fact.isAboutI(userName) && isAboutMyOther(fact))
+        if (!namesAsIn(fact) || namesOther(fact)) return false
+        if (byUser && covered) return !(fact.isAboutI(userName) && (isAboutMyOther(fact) || asksInGeneral(userName) || isOnlyWished(fact)))
         val every = fact.on(fact.basis)
         val all = (every - userName).ifEmpty { every }
         // Most sentences share no word with the fact.
         if (tokens.none { t -> all.any { sameWord(it, t) } } && all.none { it == NAME }) return false
-        val things = (all - ForgetSummaryMatcher.GENERIC).takeIf { !byUser && it.size >= 2 } ?: all
-        return sequenceOf(all, things).distinct().any { saysAll(fact, it, byUser, userName, covered) }
+        val things = (all - ForgetSummaryMatcher.GENERIC).takeIf { t -> t.size >= 2 && (!byUser || t.any { it in fact.rareWords }) } ?: all
+        return sequenceOf(all, things).distinct().any { saysAll(fact, it, byUser, userName, covered) } || statesPlainly(fact, byUser, userName)
+    }
+
+    /** "What is asthma", "do any good builders live in Karori": a question without a word about the user. */
+    private fun asksInGeneral(userName: Set<String>): Boolean =
+        words.firstOrNull()?.raw in QUESTIONS && words.none { it.raw in MINE || it.stem in userName }
+
+    /** "I want to live in Karori" next to "I live in Karori", and "play some jazz" next to "I play jazz". */
+    private fun isOnlyWished(fact: ForgetText): Boolean {
+        val first = words.indexOfFirst { w -> !w.isStop && fact.content.any { sameWord(it, w.stem) } }
+        if (first == 0 && words[0].raw in COMMANDS && words.none { it.raw in MINE }) return true
+        val subject = (first - 1 downTo 0).firstOrNull { words[it].raw in SPEAKER } ?: return false
+        return words[subject].raw == "id" || words.subList(subject, first).any { w -> w.raw in MIGHT || w.raw in WANTING && fact.words.none { it.raw == w.raw } }
+    }
+
+    /** Every person here with the name in [fact] is another one: "my workmate Tane", "Tane from next door", "Tane Smith". */
+    private fun namesOther(fact: ForgetText): Boolean {
+        val person = fact.person?.takeIf { it.names.isNotEmpty() } ?: return false
+        val at = words.indices.filter { words[it].stem in person.names && words[it].stem in capitals }
+        return at.isNotEmpty() && at.all { isOtherOfName(it, person, fact) }
+    }
+
+    private fun isOtherOfName(i: Int, person: Person, fact: ForgetText): Boolean {
+        val before = words.getOrNull(i - 1)?.stem
+        if (before in person.kinds) return false
+        val next = words.getOrNull(i + 1)?.takeIf { it.part == words[i].part }
+        val hasSurname = next != null && next.stem in capitals && next.stem !in fact.bare && next.stem !in EVERYDAY && words[i].stem !in owners
+        return (person.kinds.isNotEmpty() && before in RELATIVES) || hasSurname || (next?.raw == "from" && words.getOrNull(i + 2)?.raw !in ME_OR_US && fact.words.none { it.raw == "from" })
+    }
+
+    /**
+     * When [fact] gives a name and that word is here, it must be here as a name: "Biscuit", "called biscuit", "my dog
+     * biscuit" or "biscuit is my dog". "Can my dog eat a biscuit?" has only the ordinary word (#3050).
+     */
+    private fun namesAsIn(fact: ForgetText): Boolean {
+        if (fact.givenName.isEmpty()) return true
+        val name = fact.words.filter { it.stem in fact.givenName }.mapTo(HashSet()) { it.raw }
+        if (words.none { it.stem in fact.givenName }) return true
+        val kinds = fact.bare - fact.givenName
+        val isTitle = SPOKEN_WORD.findAll(text).filter { it.value.length > 3 }.toList().let { l -> l.size > 1 && l.all { it.value[0].isUpperCase() } }
+        if (!isTitle && SPOKEN_WORD.findAll(text).any { it.value[0].isUpperCase() && normalise(it.value) in name }) return true
+        return words.indices.any { i ->
+            if (words[i].raw !in name) return@any false
+            val before = (i - 1 downTo 0).firstOrNull { words[it].raw != "is" }
+            val isKind = before == i - 1 && words[before].stem in kinds && words.getOrNull(i - 2)?.raw in MY_OUR_YOUR
+            val isTold = words.getOrNull(i + 1)?.raw == "is" && words.getOrNull(i + 2)?.raw in MY_OUR_YOUR && words.getOrNull(i + 3)?.stem in kinds
+            isKind || isTold || (before != null && words[before].key == NAME)
+        }
+    }
+
+    /**
+     * A plain statement of [fact] that shares too few of its words for [saysAll] (#3050): "My diabetes has been playing
+     * up", "Since you take sertraline", "I've lived in Karori for six years", "Tane's epilepsy". One word of the fact must
+     * be rare, so not an everyday word, and in the same clause it must be tied to whom the fact is about:
+     * - a fact about the user, with no other word that matters ("I take sertraline"): the rare word is the user's own, see
+     *   [isOwn];
+     * - a fact that says where the user lives or works, or what they like, hate or can't have: the text says that too;
+     * - a fact about someone else: the text has that person, by name or as "my brother".
+     */
+    private fun statesPlainly(fact: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
+        val rare = fact.rareWords - userName
+        if (words.none { w -> !w.isStop && rare.any { sameWord(it, w.stem) } } || fact.isOppositeOf(this)) return false
+        val wanted = fact.bare - userName
+        val relation = fact.relation
+        fun isRelation(w: Word) = !w.isStop && relation.any { sameWord(it, w.stem) }
+        // "I take melatonin" is the point of "I take melatonin to sleep".
+        val doing = wanted.filter { isHolding(it) && !it.all(Char::isDigit) }
+        val rest = wanted.filter { w -> w !in rare && !isHolding(w) && relation.none { sameWord(it, w) } }
+        val isAboutI = fact.isAboutI(userName)
+        val person = if (isAboutI) null else fact.person
+        return words.indices.any { r ->
+            val word = words[r]
+            val key = rare.firstOrNull { !word.isStop && sameWord(it, word.stem) } ?: return@any false
+            val clause = words.indices.filter { words[it].part == word.part }
+            fun isSame(at: Collection<Int>) = fact.negates(userName) { f -> at.any { sameWord(f, words[it].stem) } } ==
+                negatesNear { w -> at.any { words[it].stem == w } }
+            if (person != null) return@any key !in person.names && clause.any { p ->
+                val with = clause.filter { i -> i != p && !words[i].isStop && wanted.any { sameWord(it, words[i].stem) } }
+                val hasRelation = relation !in STRONG || clause.any { isRelation(words[it]) }
+                p != r && isPerson(p, person, fact, byUser) && hasRelation && isSame(with + clause.filter { isRelation(words[it]) }) &&
+                    clause.none { words[it].raw in CONDITIONS } && (words[p].raw !in OTHER_PEOPLE || with.size >= 2)
+            }
+            if (!isAboutI && relation.isEmpty()) return@any false
+            val isDoing = clause.any { i -> !words[i].isStop && doing.any { sameWord(it, words[i].stem) } }
+            if (relation.isEmpty() && (rest.isEmpty() || isDoing)) return@any isSame(listOf(r)) && isOwn(r, fact, byUser, userName, isPlace = key in fact.capitalsInside || word.stem in capitalsInside)
+            val second = clause.filter { i -> i != r && if (relation.isEmpty()) !words[i].isStop && rest.any { sameWord(it, words[i].stem) } else isRelation(words[i]) }
+                .minByOrNull { kotlin.math.abs(it - r) } ?: return@any false
+            isSame(listOf(second, r)) && isSaidPlainly(minOf(second, r)..maxOf(second, r), setOf(second, r), byUser, userName)
+        }
+    }
+
+    private val rareWords: Set<String> by lazy(LazyThreadSafetyMode.NONE) { bare.filterTo(HashSet(), ::isRare) }
+
+    /** The group of [RELATIONS] this fact speaks of, or empty: "I live in Karori" is about where someone lives. */
+    private val relation: Set<String> by lazy(LazyThreadSafetyMode.NONE) {
+        RELATIONS.firstOrNull { r -> bare.any { w -> r.any { sameWord(it, w) } } }.orEmpty()
+    }
+
+    /** A word that few texts have, so it shows what a text is about: "sertraline", "Karori", not "car" or "Friday". */
+    private fun isRare(word: String): Boolean =
+        word.length > 2 && word.none(Char::isDigit) && word !in EVERYDAY && word !in ForgetSummaryMatcher.GENERIC && word !in FILLERS &&
+            word !in RELATIVES && word !in ACTIVITY && RELATIONS.none { r -> r.any { sameWord(it, word) } } && !isHolding(word)
+
+    /** Whom a fact is about: "my brother Tane" is {brother} and {tane}. */
+    private class Person(val kinds: Set<String>, val names: Set<String>)
+
+    private val person: Person? by lazy(LazyThreadSafetyMode.NONE) {
+        val kinds = words.filter { it.stem in RELATIVES }.mapTo(HashSet()) { it.stem }
+        val names = givenName.filterTo(HashSet()) { it !in kinds }
+        words.forEachIndexed { i, w ->
+            val isNext = i > 0 && words[i - 1].stem in RELATIVES
+            if (!w.isStop && w.stem !in RELATIVES && w.stem in capitals && (isNext || i == 0)) names += w.stem
+        }
+        if (kinds.isEmpty() && names.isEmpty()) null else Person(kinds, names)
+    }
+
+    /** The word [i] is [person]: "Tane", "my brother", or "he" and "she". "Tane from work" and "my workmate Tane" are not. */
+    private fun isPerson(i: Int, person: Person, fact: ForgetText, byUser: Boolean): Boolean {
+        val w = words[i]
+        val before = words.getOrNull(i - 1)
+        if (w.raw in HE_OR_SHE) return words.none { it.stem in RELATIVES && it.stem !in person.kinds }
+        if (w.stem in person.names && w.stem in capitals) {
+            return !isOtherOfName(i, person, fact)
+        }
+        // "my brother Sam" is not "my brother Tane".
+        val next = words.getOrNull(i + 1)
+        val isNamedOther = person.names.isNotEmpty() && next != null && next.stem in capitals && next.stem !in fact.bare
+        return w.stem in person.kinds && !isNamedOther && before?.raw in (if (byUser) MY_OR_OUR else setOf("your"))
+    }
+
+    /** Words that say no more than that someone has, takes or does a thing. */
+    private fun isHolding(word: String): Boolean = word in HOLDING || word in ACTIVITY || word in TAKING || word.all(Char::isDigit)
+
+    /** May stand between the user and the words of a fact without changing what is said. */
+    private fun isSmall(w: Word): Boolean =
+        w.raw !in ABOUT && (w.isStop || isHolding(w.stem) || w.stem in FILLERS || w.raw in LIGHT || w.raw in TELLING || w.raw.endsWith("ly") || w.raw in SMALL)
+
+    private fun isOther(w: Word): Boolean = w.stem in RELATIVES || w.raw in OTHER_PEOPLE || w.stem in owners || w.stem in OTHERS
+
+    /** "Diabetic friend", "sertraline for mum": the word at [i] goes with someone else. */
+    private fun isForOther(i: Int): Boolean {
+        val after = words.drop(i + 1).take(4).takeWhile { it.part == words[i].part }
+        return after.firstOrNull()?.let(::isOther) == true || (after.firstOrNull()?.raw == "for" && after.any(::isOther))
+    }
+
+    /**
+     * The rare word at [i] is the user's own: "my diabetes", "I've been taking sertraline", "as a diabetic, I", "how's the
+     * ukulele practice going?". Questions about it, advice ("tune your ukulele", "when you take sertraline") and other
+     * people's do not count. [isPlace]: a name may be a place, and "I've been to Taranaki" says little, so only "my Corolla".
+     */
+    private fun isOwn(i: Int, fact: ForgetText, byUser: Boolean, userName: Set<String>, isPlace: Boolean): Boolean {
+        val clause = words.indices.filter { words[it].part == words[i].part }
+        val lead = clause.filter { it < i }.map { words[it] }
+        if (lead.any { it.raw in CONDITIONS || (!byUser && it.raw in WHENEVER) }) return false
+        val isPractice = fact.words.any { it.stem in ACTIVITY }
+        if (!isPractice && isForOther(i)) return false
+        val possessives = if (byUser) MY_OR_OUR else setOf("your")
+        val subjects = if (byUser) SUBJECTS else LISTENER
+        val at = lead.indexOfLast { it.raw in possessives || it.raw in subjects || it.stem in userName }
+        if (at >= 0) {
+            val between = lead.drop(at + 1)
+            if (between.any { isOther(it) || it.raw in ABOUT }) return false
+            if (lead[at].raw in possessives || lead[at].stem in owners) {
+                val isAdvice = !byUser && at in 1..2 && lead.take(at).none { it.isStop || it.raw in PERSONAL } && clause.first() == 0
+                return !isAdvice && between.none { it.raw in STATE_VERBS } && between.count { !isSmall(it) } <= 1
+            }
+            if (lead[at].raw == "youd" || isCondition(i)) return false
+            val isDone = between.any { isHolding(it.stem) || it.raw in STATE_VERBS || it.raw in TELLING } || lead[at].raw in CONTRACTED
+            return (!isPlace || between.any { isHolding(it.stem) && it.raw !in STATE_VERBS }) && isDone && between.all(::isSmall)
+        }
+        if (isPlace && !isPractice) return false
+        if (lead.any(::isOther)) return false
+        if (isAs(i, byUser)) return true
+        val after = clause.filter { it > i }.map { words[it] }
+        if (byUser) return after.getOrNull(0)?.raw in MAKING && after.getOrNull(1)?.raw == "me"
+        val who = after.indexOfFirst { it.raw in LISTENER }
+        if (who in 0..1 && after.getOrNull(who + 1)?.let { it.raw in TELLING || isHolding(it.stem) } == true) return true
+        val said = lead.map { it.raw }
+        return ("how" in said && after.any { it.raw in GOING }) || said.windowed(2).any { it == listOf("luck", "with") }
+    }
+
+    /** "As a diabetic, I ...", "Being coeliac, you'll want ...": who the next clause is about is meant by the word at [i]. */
+    private fun isAs(i: Int, byUser: Boolean): Boolean {
+        val lead = words.take(i).filter { it.part == words[i].part }
+        val next = words.firstOrNull { it.part > words[i].part }?.raw
+        return lead.firstOrNull()?.raw in setOf("as", "being") && lead.drop(1).all(::isSmall) && next in (if (byUser) SUBJECTS + MY_OR_OUR + "ill" else LISTENER + "your" + "youll")
+    }
+
+    /** The user is the subject of the words in [span], with only small words between: "I've lived in Karori", "your job at". */
+    private fun isSaidPlainly(span: IntRange, at: Set<Int>, byUser: Boolean, userName: Set<String>): Boolean {
+        val part = words[span.first].part
+        val possessives = if (byUser) MY_OR_OUR else setOf("your")
+        val subjects = if (byUser) SUBJECTS else LISTENER
+        if (words.take(span.first).any { it.part == part && it.raw in CONDITIONS } || isForOther(span.last)) return false
+        val owner = (span.last - 1 downTo 0).firstOrNull { words[it].part == part && (words[it].raw in possessives || words[it].raw in subjects || words[it].stem in userName) }
+            ?: return false
+        if (words[owner].raw !in possessives && (words[owner].raw == "youd" || isCondition(minOf(owner, span.first)))) return false
+        val between = (minOf(owner + 1, span.first) until span.last).filter { it !in at && it != owner }.map { words[it] }
+        if (between.any { isOther(it) || it.raw in ABOUT || it.raw in WISHING }) return false
+        return between.count { !isSmall(it) } <= 1
     }
 
     /** "My brother has asthma" next to "I have asthma": the last subject before the fact's words is someone of the user's. */
     private fun isAboutMyOther(fact: ForgetText): Boolean {
         val first = words.indexOfFirst { w -> !w.isStop && fact.content.any { sameWord(it, w.stem) } }
+        // "Mum takes sertraline": no "my" is needed.
+        val relative = (first - 1 downTo 0).firstOrNull { words[it].stem in RELATIVES }
+        if (relative != null && words.subList(relative, first).none { it.raw in SPEAKER }) return true
         val owner = (first - 1 downTo 0).firstOrNull { words[it].raw in MINE } ?: return false
         return words[owner].raw in MY_OR_OUR && words.subList(owner, first).any { it.stem in RELATIVES }
     }
@@ -311,9 +515,9 @@ internal class ForgetText(val text: String) {
         val next = words.getOrNull(span.last + 1)
         if (!byUser && next != null && next.raw in LISTENER && words.getOrNull(span.last + 2)?.raw in TELLING) return true
         fun isOwner(i: Int) = words[i].let { it.raw in subjects || it.raw in possessives || it.stem in userName }
-        val owner = (span.last downTo 0).firstOrNull(::isOwner) ?: return false
+        val owner = (span.last downTo 0).firstOrNull(::isOwner) ?: return isAs(span.first, byUser)
         val between = (owner + 1 until span.last).filter { it !in at }.map { words[it] }
-        if (between.any { it.raw in OTHER_PEOPLE || it.stem in owners || it.stem in capitalsInside }) return false
+        if (between.any { it.raw in OTHER_PEOPLE || it.stem in owners || it.stem in capitalsInside || it.raw in MIGHT }) return false
         val others = between.filter { !it.isStop && it.stem !in FILLERS && it.raw !in LIGHT && it.raw !in TELLING && it.stem !in TAKING }
         if (words[owner].raw in possessives || words[owner].stem in owners) {
             // "your sister is allergic": a noun and its verb stand between.
@@ -330,6 +534,9 @@ internal class ForgetText(val text: String) {
         if (value.size in 1..2 && (bare - value.toSet()).isNotEmpty()) value.toSet() else emptySet()
     }
 
+    /** The fact names an animal, so a user who says the name means the animal: "I took Biscuit to the vet". */
+    val namesPet: Boolean by lazy(LazyThreadSafetyMode.NONE) { givenName.isNotEmpty() && (bare - givenName).any { it in PETS } }
+
     /** This sentence gives the name in [fact] to something else: "my bird is called Kiwi" next to "my cat is called Kiwi". */
     fun namesAnother(fact: ForgetText): Boolean {
         if (NAME !in withNaming || !bare.containsAll(fact.givenName) || (fact.bare - fact.givenName).any { it in bare }) return false
@@ -340,9 +547,10 @@ internal class ForgetText(val text: String) {
     /**
      * Jandal uses the name of a pet, person or thing: "How's Biscuit today?", "For Bubbles, keep the food varied" (#3050).
      * The name must be written as a name, between words that a name stands between. "A biscuit recipe", "a Kiwi classic"
-     * and "Biscuit Base" do not use it.
+     * and "Biscuit Base" do not use it. The user does so too, and at the start of a sentence with "he" or "she" after it:
+     * "Biscuit rolled in the mud, so I washed him".
      */
-    fun usesName(name: Set<String>): Boolean {
+    fun usesName(name: Set<String>, byUser: Boolean = false): Boolean {
         if (name.isEmpty() || !bare.containsAll(name)) return false
         val said = SPOKEN_WORD.findAll(text).toList()
         fun word(i: Int) = said.getOrNull(i)?.value?.let(::normalise)
@@ -351,8 +559,11 @@ internal class ForgetText(val text: String) {
             if (run.any { !it.value[0].isUpperCase() } || run.map { stem(normalise(it.value)) }.toSet() != name) return@any false
             val last = run.last()
             val gap = text.substring(last.range.last + 1, said.getOrNull(i + run.size)?.range?.first ?: text.length)
-            val isFollowed = OWNER_END.containsMatchIn(last.value) || gap.isBlank().not() || i + run.size == said.size || word(i + run.size) in AFTER_NAME
-            word(i - 1) in BEFORE_NAME && isFollowed
+            val isFollowed = OWNER_END.containsMatchIn(last.value) || gap.isBlank().not() || i + run.size == said.size || word(i + run.size) in AFTER_NAME ||
+                (word(i - 1) in setOf("is", "how", "hows") && word(i + run.size)?.endsWith("ing") == true)
+            val isStart = byUser && i == 0 && said.getOrNull(run.size)?.value?.get(0)?.isLowerCase() == true && words.any { it.raw in HE_OR_SHE } &&
+                word(run.size) != "from"
+            isStart || ((word(i - 1) in BEFORE_NAME || (byUser && word(i - 1) in CARING)) && isFollowed && !(word(i + run.size) == "from" && word(i + run.size + 1) !in ME_OR_US))
         }
     }
 
@@ -445,7 +656,70 @@ internal class ForgetText(val text: String) {
             "mum", "dad", "mother", "father", "nan", "nana", "grandma", "grandad", "koro", "kui", "brother", "sister", "son", "daughter", "kid",
             "child", "children", "wife", "husband", "partner", "boyfriend", "girlfriend", "uncle", "aunt", "auntie", "cousin", "niece", "nephew",
             "friend", "mate", "flatmate", "neighbour", "boss", "colleague", "teacher", "dog", "cat",
+            "grandmother", "grandfather", "gran", "granddad", "parent", "workmate", "roommate", "coworker", "baby", "twin", "stepson", "stepdaughter",
+            "horse", "puppy", "kitten", "rabbit", "bird", "fish",
+        ).mapTo(HashSet(), ::stem)
+
+        /** Other people a text can be about, whoever they are. */
+        private val OTHERS = setOf("people", "person", "someone", "anyone", "everyone", "patient", "client", "guest", "customer", "student", "guy", "woman", "man", "lady", "player", "band", "folk")
+        private val MY_OUR_YOUR = setOf("my", "our", "your")
+        private val SUBJECTS = setOf("i", "im", "ive", "we", "weve")
+        private val CONTRACTED = setOf("im", "ive", "weve", "youre", "youve")
+        private val HOLDING = setOf(
+            "have", "has", "had", "got", "take", "taking", "took", "taken", "use", "using", "own", "drive", "driving", "drove", "type", "diagnosed",
+            "diagnosi", "suffer", "suffering", "suffered", "manage", "managing", "started", "start", "starting", "prescribed", "train", "training",
+            "trained", "doing", "living", "live", "still", "run", "running", "forgot", "forget", "left", "need", "miss", "missed",
         )
+        private val SMALL = setOf("always", "never", "ever", "often", "already", "ago", "since", "over", "down", "out", "back", "here", "near", "one", "well", "all", "daily", "new", "old", "yet")
+        private val ABOUT = setOf("about", "asked", "ask", "find", "show", "search", "look", "looking", "explain", "read", "reading", "book", "price", "meeting", "meet", "visit", "visiting")
+        private val WISHING = setOf("would", "could", "might", "should", "may", "id", "youd", "want", "wanted", "used", "wish", "hope", "love", "looking", "thinking", "can")
+        private val WANTING = setOf("want", "wanted", "wish", "used", "hope")
+        private val COMMANDS = setOf("play", "take", "learn", "practise", "use", "start", "drive", "eat", "make", "get", "keep", "leave", "study")
+        private val MIGHT = setOf("could", "might", "may", "should", "would")
+        private val WHENEVER = setOf("when", "whenever", "once", "before")
+        private val PERSONAL = setOf("remember", "forget", "hope", "sorry", "glad", "great", "how", "sound", "sounds", "know", "saved", "noted", "note")
+        private val MAKING = setOf("makes", "gives", "helps", "keeps", "made", "gave")
+        private val GOING = setOf("going", "coming", "treating", "getting", "today")
+
+        /** What a fact can say about a thing or place, in the words that people use for it. */
+        private val LIVES = setOf("live", "home", "house", "place", "flat", "based", "moved", "moving", "resident", "address", "neighbourhood")
+        private val WORKS = setOf("work", "job", "shift", "office", "employed", "employer", "workplace", "role", "teach", "taught", "clas")
+        private val REACTS = setOf("allergic", "allergy", "react", "intolerant", "intolerance", "epipen")
+        private val HATES = setOf("hate", "dislike", "detest", "loathe")
+        private val LIKES = setOf("like", "love", "enjoy", "prefer", "favourite", "fan")
+        private val RELATIONS = listOf(LIVES, WORKS, REACTS, HATES, LIKES)
+
+        /** Without these the text can say the opposite: "your son's cashews" next to "my son is allergic to cashews". */
+        private val STRONG = setOf(REACTS, HATES, LIKES)
+
+        /** Stems of words too common to show on their own what a text is about. */
+        private val EVERYDAY = (
+            "time day week month year today tomorrow yesterday tonight morning afternoon evening night weekend monday tuesday wednesday thursday " +
+                "friday saturday sunday january february march april june july august september october november december spring summer autumn " +
+                "winter hour minute second date birthday christma easter holiday party wedding anniversary appointment meeting trip lunch dinner " +
+                "breakfast meal food drink snack water tea coffee milk juice beer wine bread butter cheese egg meat chicken beef pork lamb fish " +
+                "rice pasta sugar salt pepper honey fruit apple banana orange lemon berry vegetable potato tomato onion garlic carrot nut peanut " +
+                "cake biscuit cookie chocolate soup salad sauce oil flour recipe kitchen bathroom bedroom room garden garage shed door window " +
+                "table chair bed desk drawer cupboard box bag key phone number email address computer laptop screen tv music song film movie book " +
+                "game sport ball team club school class college university hospital clinic doctor dentist nurse teacher chef driver builder " +
+                "plumber engineer lawyer manager student office factory shop store supermarket bank church library park beach river lake sea " +
+                "mountain hill road street town city country island car bike bicycle truck van bu train plane boat ferry petrol money dollar " +
+                "price bill card cash account password code pin passport licence insurance tax rent mortgage loan head hair eye ear nose mouth " +
+                "tooth teeth face neck shoulder arm elbow wrist hand finger back chest heart stomach leg knee ankle foot feet toe skin blood " +
+                "bone pain sore sick ill cold flu headache fever surgery operation medicine medication pill tablet red blue green yellow black " +
+                "white brown grey pink purple big small large little long short tall high low hot warm cool wet dry old new young good bad best " +
+                "better great nice favourite easy hard happy sad tired busy scared afraid worried angry early late fast slow heavy light left " +
+                "right north south east west one two three four five six seven eight nine ten first second third last next every each many much " +
+                "more most some few only always never often sometimes usually people person family friend child children kid baby boy girl man " +
+                "woman men women guy lady animal pet tree flower plant grass sun rain wind snow weather paper pen picture photo colour size " +
+                "name word letter story news question answer problem idea plan list thing something anything nothing everything way place part " +
+                "side end start top bottom middle inside outside home house flat clothe shirt shoe sock hat coat jacket dress glasse glas watch " +
+                "ring come came coming goe going went gone say said tell told ask asked see saw seen look looking find found give gave put run " +
+                "walk talk call buy bought sell sold pay paid send sent bring brought read write wrote sleep wake wear open close stop help try " +
+                "turn move meet met visit wait leaving leave leave cook bake clean wash carry carrie hold cut break broke fix build built wooden " +
+                "wood metal brass gold silver plastic glass stone full time parttime half quarter whole shift worker job staff business company"
+            ).split(' ').mapTo(HashSet(), ::stem)
+        private val PETS = setOf("dog", "cat", "horse", "pony", "puppy", "kitten", "rabbit", "bunny", "bird", "budgie", "parrot", "fish", "goldfish", "hamster", "tortoise", "turtle", "lizard", "goat", "sheep", "lamb", "cow", "pig", "chicken", "hen", "duck")
         private val PASSIVE_NAMING = setOf("called", "named")
         private val NAME_ADVERBS = setOf("now", "also", "actually", "really", "just", "officially", "usually", "mostly")
         private val INTRODUCTIONS = setOf(listOf("i", "am"), listOf("this", "is"), listOf("call", "me"), listOf("go", "by"))
@@ -472,6 +746,7 @@ internal class ForgetText(val text: String) {
         private val MINE = SPEAKER + setOf("my", "our", "mine")
         private val CONDITIONS = setOf("if", "whether", "unless", "anyone", "someone", "case")
         private val ASKING = setOf("do", "does", "did", "are", "am", "have", "would", "could", "can", "should", "will", "is")
+        private val QUESTIONS = ASKING + setOf("what", "who", "why", "where", "when", "which", "how", "whats", "whos")
         private val STATE_VERBS = setOf("is", "was", "has", "had", "are", "were", "have")
         private val ACTIVITY = setOf(
             "learn", "learning", "learnt", "learned", "play", "playing", "practise", "practising", "practice", "practicing", "study", "studying",
@@ -490,6 +765,8 @@ internal class ForgetText(val text: String) {
             "for", "with", "to", "about", "of", "and", "is", "how", "has", "does", "did", "will", "can", "give", "keep", "let", "that",
             "while", "when", "if", "hope", "from", "by", "forget", "remember", "since", "because", "as", "hi", "hello", "hey", "like",
         )
+        private val CARING = setOf("took", "take", "walk", "walked", "feed", "fed", "gave", "wash", "washed", "brush", "brushed", "left", "love", "miss")
+        private val ME_OR_US = setOf("me", "us")
         private val AFTER_NAME = setOf(
             "is", "was", "has", "had", "will", "would", "can", "could", "might", "may", "does", "did", "doing", "today", "tonight", "a", "an",
             "the", "in", "on", "at", "for", "to", "and", "or", "with", "some", "his", "her", "their", "this", "from", "too", "likes", "loves",
@@ -528,11 +805,81 @@ internal class ForgetText(val text: String) {
 
         fun stem(word: String): String = if (word.length > 3 && word.endsWith("s")) word.dropLast(1) else word
 
-        /** Equal, or both all letters with the same first six ("allergic", "allergy"). */
+        /** Equal, two forms of one word, or both all letters with the same first six ("allergic", "allergy"). */
         fun sameWord(a: String, b: String): Boolean {
             if (a == b) return true
-            if (a.length < MIN_PREFIX || b.length < MIN_PREFIX || !a.regionMatches(0, b, 0, MIN_PREFIX)) return false
+            if (a.length < MIN_PREFIX || b.length < MIN_PREFIX || !a.regionMatches(0, b, 0, MIN_PREFIX)) return isFormOf(a, b)
             return a.all(Char::isLetter) && b.all(Char::isLetter)
+        }
+
+        private val IRREGULAR = mapOf(
+            "took" to "take", "taken" to "take", "drove" to "drive", "driven" to "drive", "ate" to "eat", "eaten" to "eat", "taught" to "teach",
+            "ran" to "run", "swam" to "swim", "grew" to "grow", "grown" to "grow", "sang" to "sing", "wrote" to "write", "written" to "write",
+            "kept" to "keep", "left" to "leave", "made" to "make", "rode" to "ride", "ridden" to "ride", "wore" to "wear", "worn" to "wear",
+        )
+
+        /** "live", "lived" and "living"; "took" and "take"; "teach" and "teacher" (#3050). */
+        private fun isFormOf(a: String, b: String): Boolean {
+            if (a.isEmpty() || b.isEmpty() || a[0] != b[0]) return IRREGULAR[a] == b || IRREGULAR[b] == a
+            if (a.length < 3 || b.length < 3 || !a.regionMatches(0, b, 0, 2)) return false
+            if (!isInflected(a) && !isInflected(b)) return false
+            val forms = baseForms(a)
+            return baseForms(b).any { it in forms }
+        }
+
+        private fun isInflected(word: String): Boolean =
+            word.endsWith("ing") || word.endsWith("ed") || word.endsWith("er") || word.endsWith("ie") || word in IRREGULAR
+
+        private fun baseForms(word: String): Set<String> = buildSet {
+            add(IRREGULAR[word] ?: word)
+            when {
+                word.length > 4 && (word.endsWith("ied") || word.endsWith("ie")) -> add(word.substringBeforeLast("ie") + "y")
+                word.length > 4 && word.endsWith("ing") -> addAll(verbs(word.dropLast(3)))
+                word.length > 4 && word.endsWith("ed") && !word.endsWith("eed") -> addAll(verbs(word.dropLast(2)))
+                word.length > 6 && word.endsWith("er") -> add(word.dropLast(2))
+            }
+        }
+
+        /** The verbs that lose "ing" or "ed" to become [rest]: "liv" is live, "runn" run, "work" work. */
+        private fun verbs(rest: String): List<String> {
+            val vowels = rest.count { it in "aeiouy" }
+            val last = rest.lastOrNull() ?: return emptyList()
+            return when {
+                vowels == 0 || rest.length < 2 -> emptyList()
+                rest.length > 2 && last == rest[rest.length - 2] -> listOf(rest, rest.dropLast(1))
+                // One short syllable doubles its last letter ("running"), so a single one lost an "e" ("living").
+                vowels == 1 && last !in "aeiouywx" && rest[rest.length - 2] in "aeiou" -> listOf(rest + "e")
+                else -> listOf(rest, rest + "e")
+            }
+        }
+
+        /** The first letters that every form of [word] has, for [mayHave]. */
+        fun beginnings(word: String): Set<String> {
+            val base = IRREGULAR[word] ?: word
+            return (setOf(word, base) + IRREGULAR.filterValues { it == base }.keys).mapTo(HashSet()) { it.take(if (it.length > 3) 3 else 2) }
+        }
+
+        /** True when a word of [text] starts with one of [beginnings]. Cheap: nothing is split. An apostrophe is no letter. */
+        fun mayHave(text: String, beginnings: Collection<String>): Boolean {
+            var isStart = true
+            for (i in text.indices) {
+                val c = text[i]
+                if (c == '\'' || c == '’') continue
+                val isLetter = c.isLetterOrDigit()
+                if (isStart && isLetter && beginnings.any { startsAt(text, i, it) }) return true
+                isStart = !isLetter
+            }
+            return false
+        }
+
+        private fun startsAt(text: String, from: Int, beginning: String): Boolean {
+            var at = from
+            for (c in beginning) {
+                while (at < text.length && (text[at] == '\'' || text[at] == '’')) at++
+                if (at >= text.length || text[at].lowercaseChar() != c) return false
+                at++
+            }
+            return true
         }
 
         /** Shared words as a share of all the words of both sides. */

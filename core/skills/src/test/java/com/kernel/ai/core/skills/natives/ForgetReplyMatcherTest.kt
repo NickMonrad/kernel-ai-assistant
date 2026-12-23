@@ -296,6 +296,532 @@ class ForgetReplyMatcherTest {
         ),
     )
 
+    /** Plain statements in other words, from the kinds that the first review found missed. */
+    private val plain = listOf(
+        Case(
+            "I live in Karori",
+            listOf(
+                user("I've lived in Karori for six years."),
+                user("My flat in Karori is freezing."),
+                jandal("Since you live in Karori, the 2 bus is handy."),
+                jandal("Your place in Karori gets the southerly, so check the windows."),
+                user("I'm meeting a mate in Karori at noon.", false),
+                user("My aunt lives in Karori.", false),
+                jandal("House prices in Karori went up last year.", false),
+                jandal("If you lived in Karori, you could walk there.", false),
+                user("I used to work in Karori.", false),
+            ),
+        ),
+        Case(
+            "I take sertraline for anxiety",
+            listOf(
+                user("I forgot to take my sertraline this morning."),
+                user("I've been taking sertraline since March."),
+                jandal("Since you take sertraline, check with a pharmacist before taking St John's wort."),
+                jandal("Don't forget your sertraline tonight."),
+                user("What is sertraline?", false),
+                user("My friend takes sertraline.", false),
+                jandal("Sertraline is a common antidepressant.", false),
+                jandal("When people take sertraline, they can feel drowsy.", false),
+                user("I'm reading a book about sertraline.", false),
+            ),
+        ),
+        Case(
+            "I have type 2 diabetes",
+            listOf(
+                user("My diabetes has been playing up."),
+                user("I was diagnosed with diabetes last year."),
+                jandal("With your diabetes in mind, I kept the sugar low."),
+                jandal("Because you have diabetes, swap the juice for water."),
+                user("Is there a cure for diabetes?", false),
+                user("I'm baking for a diabetic friend.", false),
+                jandal("Diabetes affects how the body uses sugar.", false),
+                jandal("If you have diabetes, talk to your doctor first.", false),
+            ),
+        ),
+        Case(
+            "I'm learning the ukulele",
+            listOf(
+                user("I've got ukulele practice at six."),
+                user("My ukulele lesson moved to Friday."),
+                jandal("How's the ukulele practice going?"),
+                jandal("Good luck with the ukulele recital!"),
+                jandal("Have fun with the ukulele you're learning."),
+                user("How much does a ukulele cost?", false),
+                jandal("A ukulele has four strings.", false),
+                jandal("Tune your ukulele before each song.", false),
+                jandal("You could learn the ukulele or the guitar.", false),
+                user("I saw a ukulele band at the market.", false),
+            ),
+        ),
+        Case(
+            "my dog is called Biscuit",
+            listOf(
+                user("Biscuit rolled in the mud, so I washed him."),
+                user("I took Biscuit to the vet."),
+                user("my dog biscuit is limping"),
+                jandal("Is Biscuit feeling better?"),
+                user("Can my dog eat a biscuit?", false),
+                user("Where can I buy dog biscuits?", false),
+                jandal("A plain biscuit is fine for your dog now and then.", false),
+                jandal("Healthy Dog Biscuit Recipes", false),
+            ),
+        ),
+        Case(
+            "my brother Tane has epilepsy",
+            listOf(
+                user("Tane's epilepsy meds need a refill."),
+                user("My brother's epilepsy is under control."),
+                jandal("Since Tane has epilepsy, avoid strobe lights at the party."),
+                user("Tane from work has epilepsy too.", false),
+                user("Tane is coming for tea.", false),
+                jandal("Epilepsy can start at any age.", false),
+                user("My workmate Tane has asthma.", false),
+            ),
+        ),
+        Case(
+            "I'm allergic to cashews",
+            listOf(
+                user("I react badly to cashews."),
+                user("My cashew allergy is a pain at Christmas."),
+                jandal("I left the cashews out because of your allergy."),
+                user("I bought cashews for the guests.", false),
+                jandal("Toast the cashews until golden.", false),
+                user("Are my kids allergic to cashews?", false),
+                jandal("Cashew allergy is rarer than peanut allergy.", false),
+            ),
+        ),
+        Case(
+            "I work at Mitre 10 in Petone",
+            listOf(
+                user("I worked late at Mitre 10 again."),
+                jandal("How was your shift at Mitre 10 in Petone?"),
+                user("Is Mitre 10 in Petone open today?", false),
+                jandal("Mitre 10 in Petone closes at six.", false),
+            ),
+        ),
+    )
+
+    /** Written before the matcher learned plain statements. First run: 30 of 35 found, 4 of 36 taken by mistake. */
+    private val secondHoldOut = listOf(
+        Case(
+            "I live in Titirangi",
+            listOf(
+                user("We've been living in Titirangi since the kids were small."),
+                user("I moved to Titirangi in 2019."),
+                jandal("Your house in Titirangi is close to the beach tracks."),
+                jandal("You're based in Titirangi, so allow an hour for the airport."),
+                user("I went for a walk in Titirangi.", false),
+                user("Do any good builders live in Titirangi?", false),
+                jandal("Titirangi has a lovely gallery.", false),
+                jandal("You could live in Titirangi and take the train.", false),
+            ),
+        ),
+        Case(
+            "I take lithium",
+            listOf(
+                user("My lithium dose went up."),
+                user("I ran out of lithium, and I take it every night."),
+                jandal("As you take lithium, drink plenty of water in the heat."),
+                jandal("Your lithium levels need a blood test every few months."),
+                user("How do lithium batteries work?", false),
+                user("My uncle takes lithium.", false),
+                jandal("Lithium is a soft, light metal.", false),
+                jandal("Anyone who takes lithium should drink water.", false),
+            ),
+        ),
+        Case(
+            "I have epilepsy",
+            listOf(
+                user("My epilepsy means I can't drive."),
+                user("As an epileptic, I avoid flashing lights."),
+                jandal("Given your epilepsy, skip the laser show."),
+                user("Can dogs get epilepsy?", false),
+                user("My cousin has epilepsy.", false),
+                jandal("Epilepsy is a condition of the brain.", false),
+            ),
+            memory = "User has epilepsy",
+        ),
+        Case(
+            "I'm studying botany",
+            listOf(
+                user("I've got a botany exam on Monday."),
+                user("My botany assignment is late."),
+                jandal("How are the botany studies coming along?"),
+                jandal("You're studying botany, so this fern guide may help."),
+                user("What is botany?", false),
+                user("Is Botany Downs far from the airport?", false),
+                jandal("Botany is the study of plants.", false),
+                jandal("Many people study botany at Otago.", false),
+            ),
+        ),
+        Case(
+            "my cat is called Pepper",
+            listOf(
+                user("Pepper scratched the couch, and I told her off."),
+                user("Can you remind me to feed Pepper?"),
+                user("My cat Pepper is asleep."),
+                jandal("I hope Pepper likes the new bed."),
+                user("Can my cat eat pepper?", false),
+                user("Add pepper to the shopping list.", false),
+                jandal("Season with salt and pepper.", false),
+                jandal("Pepper is not safe for cats.", false),
+                user("I met a woman called Pepper at work.", false),
+            ),
+        ),
+        Case(
+            "my neighbour Odette restores brass telescopes",
+            listOf(
+                user("Odette showed me her telescopes."),
+                user("My neighbour's telescopes are worth a lot."),
+                jandal("She restores brass telescopes, so a tin of polish would suit her."),
+                jandal("Odette's telescopes sound wonderful."),
+                user("Odette is away this week.", false),
+                user("I want to buy a telescope.", false),
+                jandal("Galileo improved the telescope in 1609.", false),
+                jandal("Brass polish works on taps too.", false),
+            ),
+        ),
+        Case(
+            "I'm allergic to penicillin",
+            listOf(
+                user("Penicillin gives me a rash, I'm allergic."),
+                user("Tell the doctor about my penicillin allergy."),
+                jandal("You're allergic to penicillin, so tell the pharmacist."),
+                user("Who discovered penicillin?", false),
+                user("My son is allergic to penicillin.", false),
+                jandal("Penicillin was discovered in 1928.", false),
+                jandal("Some people have a penicillin allergy.", false),
+            ),
+        ),
+        Case(
+            "I hate olives",
+            listOf(
+                user("I've always hated olives."),
+                jandal("No olives, since you hate them."),
+                jandal("I know you dislike olives, so I used capers."),
+                user("Put olives on the shopping list.", false),
+                user("My dad hates olives.", false),
+                jandal("Scatter the olives over the top.", false),
+            ),
+        ),
+        Case(
+            "I drive a Corolla",
+            listOf(
+                user("My Corolla needs a warrant."),
+                user("I've been driving a Corolla for years."),
+                jandal("Your Corolla takes 91 petrol."),
+                user("How much is a new Corolla?", false),
+                jandal("The Corolla is a popular car.", false),
+                user("My mum drives a Corolla.", false),
+            ),
+        ),
+        Case(
+            "I'm a teacher at Naenae College",
+            listOf(
+                user("I've taught at Naenae College for ten years."),
+                user("My class at Naenae College is noisy."),
+                jandal("As a teacher at Naenae College, you may get a discount."),
+                user("Where is Naenae College?", false),
+                jandal("Naenae College is in Lower Hutt.", false),
+            ),
+        ),
+    )
+
+    /** Written after the fixes from [secondHoldOut]. First run: 25 of 28 found, 1 of 24 taken by mistake. */
+    private val thirdHoldOut = listOf(
+        Case(
+            "I live in Waipukurau",
+            listOf(
+                user("I grew up in Napier but I live in Waipukurau now."),
+                user("We moved to Waipukurau for the quiet."),
+                user("Our house in Waipukurau has a leaky roof."),
+                jandal("How's life in your new place in Waipukurau?"),
+                jandal("Since your home is in Waipukurau, Hastings is a half-hour drive."),
+                user("My parents live in Waipukurau.", false),
+                user("What time does the bakery in Waipukurau open?", false),
+                user("We stopped in Waipukurau for a pie.", false),
+                jandal("Waipukurau is in Hawke's Bay.", false),
+            ),
+        ),
+        Case(
+            "I take warfarin",
+            listOf(
+                user("I'm on warfarin, can I eat spinach?"),
+                user("I took my warfarin late last night."),
+                jandal("Because you're taking warfarin, keep your greens steady."),
+                jandal("You mentioned your warfarin, so ask before you take aspirin."),
+                user("Is warfarin used in rat poison?", false),
+                user("Mum takes warfarin.", false),
+                jandal("Warfarin thins the blood.", false),
+                jandal("If someone takes warfarin, cranberry juice can matter.", false),
+            ),
+        ),
+        Case(
+            "I'm lactose intolerant",
+            listOf(
+                user("Lactose makes me ill, so no milk."),
+                user("My lactose intolerance is worse this week."),
+                jandal("You're lactose intolerant, so I used oat milk."),
+                user("What is lactose?", false),
+                user("My nephew is lactose intolerant.", false),
+                jandal("Hard cheese has little lactose.", false),
+            ),
+        ),
+        Case(
+            "I'm training for a triathlon",
+            listOf(
+                user("My triathlon training starts at five."),
+                user("I've been training for a triathlon since May."),
+                jandal("How is the triathlon training going?"),
+                jandal("Good luck with the triathlon on Sunday."),
+                user("Who won the triathlon at the Olympics?", false),
+                jandal("A triathlon has a swim, a ride and a run.", false),
+            ),
+        ),
+        Case(
+            "my rabbit is called Clover",
+            listOf(
+                user("I gave Clover a carrot."),
+                user("Clover chewed the cable, so I moved her hutch."),
+                jandal("Rabbits like Clover love fresh hay."),
+                jandal("How's Clover settling in?"),
+                user("Can rabbits eat clover?", false),
+                user("We sowed clover in the back paddock.", false),
+                jandal("Clover adds nitrogen to the soil.", false),
+            ),
+        ),
+        Case(
+            "my daughter Ngaire plays the trombone",
+            listOf(
+                user("Ngaire's trombone needs a new slide."),
+                user("My daughter practises the trombone after tea."),
+                jandal("Since Ngaire plays the trombone, a mute would save your ears."),
+                user("Ngaire has a dentist appointment.", false),
+                user("Who invented the trombone?", false),
+                jandal("The trombone is a brass instrument.", false),
+            ),
+        ),
+        Case(
+            "I'm scared of moths",
+            listOf(
+                user("I've always been scared of moths."),
+                jandal("You're scared of moths, so close the window at night."),
+                user("A moth got into the pantry.", false),
+                jandal("Moths are drawn to light.", false),
+            ),
+        ),
+        Case(
+            "I love rhubarb",
+            listOf(
+                user("I really love rhubarb."),
+                jandal("You love rhubarb, so here's a crumble."),
+                jandal("Since rhubarb is a favourite of yours, try it with ginger."),
+                user("Can I freeze rhubarb?", false),
+                user("My nan loves rhubarb.", false),
+                jandal("Rhubarb leaves are poisonous.", false),
+            ),
+        ),
+    )
+
+    /** Mostly texts that share words with the fact and do not state it. First run: 11 of 14 found, 4 of 39 by mistake. */
+    private val lookAlikes = listOf(
+        Case(
+            "I live in Raglan",
+            listOf(
+                user("I had a surf lesson in Raglan.", false),
+                user("I want to live in Raglan one day.", false),
+                user("Our friends have a house in Raglan.", false),
+                user("Book us a place in Raglan for the weekend.", false),
+                jandal("You asked about flats in Raglan.", false),
+                jandal("Raglan is home to a famous left-hand break.", false),
+                jandal("Your drive to Raglan takes two hours.", false),
+                user("I'm so glad I moved to Raglan."),
+            ),
+        ),
+        Case(
+            "I have gout",
+            listOf(
+                user("My boss has gout.", false),
+                user("What foods cause gout?", false),
+                jandal("Your question about gout is a good one for a doctor.", false),
+                jandal("You can lower the risk of gout with more water.", false),
+                jandal("Gout is a kind of arthritis.", false),
+                user("My gout is back."),
+                jandal("Sorry to hear your gout has flared up."),
+            ),
+            memory = "User has gout",
+        ),
+        Case(
+            "I take melatonin to sleep",
+            listOf(
+                user("Do I need a prescription for melatonin?", false),
+                user("Our vet gave the dog melatonin.", false),
+                user("I read an article about melatonin.", false),
+                jandal("You can buy melatonin at a chemist.", false),
+                jandal("Take melatonin an hour before bed.", false),
+                jandal("Your body makes melatonin at night.", false),
+                user("I take melatonin at nine every night."),
+                jandal("You take melatonin, so dim the lights early."),
+            ),
+        ),
+        Case(
+            "I'm learning to knit",
+            listOf(
+                user("Can you knit?", false),
+                user("My nan knits jumpers.", false),
+                jandal("Knit two, then purl two.", false),
+                jandal("If you want to knit a hat, use thick wool.", false),
+                user("I'm still learning to knit."),
+                jandal("How's the knitting going?"),
+            ),
+        ),
+        Case(
+            "my son Kahu is allergic to bees",
+            listOf(
+                user("Kahu wants a bee costume.", false),
+                user("Kahu from next door is allergic to bees.", false),
+                user("My son has a football game.", false),
+                jandal("Bees are good for the garden.", false),
+                jandal("Some children are allergic to bees.", false),
+                user("Kahu carries an EpiPen because he's allergic to bees."),
+                jandal("Kahu is allergic to bees, so tell the camp leaders."),
+            ),
+        ),
+        Case(
+            "I play the bagpipes",
+            listOf(
+                user("Who's playing the bagpipes on this song?", false),
+                user("Play some bagpipes music.", false),
+                jandal("You could hire a piper who plays the bagpipes.", false),
+                jandal("The bagpipes have a chanter and drones.", false),
+                user("I've played the bagpipes since school."),
+                jandal("Your bagpipes need warm-up time in the cold."),
+            ),
+        ),
+        Case(
+            "I like licorice",
+            listOf(
+                user("Put licorice on the list.", false),
+                user("My sister likes licorice.", false),
+                jandal("Licorice comes from a root.", false),
+                jandal("Would you like some licorice with that?", false),
+                jandal("You don't like licorice, so I left it out.", false),
+                user("I like licorice a lot."),
+            ),
+        ),
+        Case(
+            "my husband Matiu is a firefighter",
+            listOf(
+                user("Matiu needs new boots.", false),
+                user("Call the firefighters!", false),
+                jandal("Firefighters train every week.", false),
+                user("Matiu is on call, he's a firefighter."),
+                jandal("Matiu's shifts as a firefighter must be tough."),
+            ),
+        ),
+    )
+
+    /** Written last, and not used to change the matcher. */
+    private val lastHoldOut = listOf(
+        Case(
+            "I live in Kerikeri",
+            listOf(
+                user("I've been in Kerikeri a year, and I love living here."),
+                user("My house in Kerikeri backs onto the orchard."),
+                jandal("Living in Kerikeri, you'll have plenty of citrus."),
+                jandal("Your home in Kerikeri is warm enough for bananas."),
+                user("I'd love to live in Kerikeri.", false),
+                user("We ate at a cafe in Kerikeri.", false),
+                user("My brother moved to Kerikeri.", false),
+                jandal("Many growers live in Kerikeri.", false),
+                jandal("You might like Kerikeri in spring.", false),
+            ),
+        ),
+        Case(
+            "I take methotrexate for arthritis",
+            listOf(
+                user("My arthritis flares up in winter."),
+                user("I took my methotrexate on Monday."),
+                jandal("With your arthritis, a jar opener is worth buying."),
+                jandal("You take methotrexate, so skip the wine."),
+                user("Does ginger help arthritis?", false),
+                user("My aunty has arthritis.", false),
+                jandal("Methotrexate is taken once a week.", false),
+                jandal("Arthritis is common in older dogs.", false),
+            ),
+        ),
+        Case(
+            "I'm allergic to shellfish",
+            listOf(
+                user("I can't have prawns because of my shellfish allergy."),
+                user("I'm really allergic to shellfish."),
+                jandal("Given your shellfish allergy, I chose the lamb."),
+                user("Is Priya allergic to shellfish?", false),
+                user("I cooked shellfish for the guests.", false),
+                jandal("Shellfish should smell of the sea.", false),
+                jandal("Label the dish for guests with a shellfish allergy.", false),
+            ),
+        ),
+        Case(
+            "I play the oboe",
+            listOf(
+                user("My oboe reed broke."),
+                user("I played the oboe in the school orchestra."),
+                jandal("How's the oboe going?"),
+                jandal("Your oboe practice is at four."),
+                user("Which song has an oboe solo?", false),
+                user("My niece plays the oboe.", false),
+                jandal("The oboe gives the tuning note.", false),
+                jandal("You could play it on an oboe or a flute.", false),
+            ),
+        ),
+        Case(
+            "my dog is called Pickle",
+            listOf(
+                user("Pickle ate a sock, so he's at the vet."),
+                user("I walked Pickle before work."),
+                jandal("Does Pickle like the beach?"),
+                jandal("Pickle sounds like a handful!"),
+                user("Can dogs eat a pickle?", false),
+                user("Put a pickle in my burger.", false),
+                jandal("A dill pickle has a lot of salt.", false),
+                jandal("Pickle the onions overnight.", false),
+            ),
+        ),
+        Case(
+            "my wife Aroha is pregnant",
+            listOf(
+                user("Aroha's pregnancy is going well."),
+                user("My wife is pregnant with twins."),
+                jandal("Since Aroha is pregnant, pick a pasteurised cheese."),
+                user("Aroha wants a new lamp.", false),
+                user("My colleague Aroha is pregnant.", false),
+                jandal("Pregnant women should avoid soft cheese.", false),
+                jandal("Aroha means love.", false),
+            ),
+        ),
+        Case(
+            "I work for a roofing company",
+            listOf(
+                user("I've worked in roofing since I was twenty."),
+                jandal("Your roofing job sounds cold in winter."),
+                user("I need a quote for roofing.", false),
+                jandal("Roofing iron comes in many colours.", false),
+            ),
+        ),
+        Case(
+            "I hate karaoke",
+            listOf(
+                user("I hated karaoke at the work do."),
+                jandal("You hate karaoke, so how about bowling?"),
+                user("Where can we do karaoke?", false),
+                user("My mates love karaoke.", false),
+                jandal("Karaoke started in Japan.", false),
+            ),
+        ),
+    )
+
     private data class Result(val hits: Int, val wrong: List<String>, val missed: List<String>)
 
     private fun run(cases: List<Case>): Result {
@@ -333,7 +859,6 @@ class ForgetReplyMatcherTest {
         assertEquals(
             listOf(
                 "assistant: After a long shift as a nurse at Wairau Hospital, you deserve a quiet night in with takeaways and a film.",
-                "assistant: Your job at Wairau Hospital sounds full on.",
             ),
             r.missed,
         )
@@ -344,14 +869,75 @@ class ForgetReplyMatcherTest {
     fun theHoldOut() {
         val r = run(holdOut)
         assertEquals(emptyList<String>(), r.wrong, "taken by mistake")
-        assertEquals(22, r.hits)
+        assertEquals(24, r.hits)
         assertEquals(
             listOf(
                 "user: Juniper threw a shoe, so no ride today.",
-                "assistant: Being coeliac, you'll want tamari instead of soy sauce.",
-                "assistant: How's learning te reo Māori going for you?",
                 "user: It's Rowan here.",
                 "assistant: Sweet, Rowan it is. I'll use that name.",
+            ),
+            r.missed,
+        )
+    }
+
+    @Test
+    fun thePlainStatements() {
+        val r = run(plain)
+        assertEquals(emptyList<String>(), r.wrong, "taken by mistake")
+        assertEquals(emptyList<String>(), r.missed, "missed")
+    }
+
+    /** Missed while Pepper is also a woman in another message: the name alone then says too little. */
+    @Test
+    fun theSecondHoldOut() {
+        val r = run(secondHoldOut)
+        assertEquals(emptyList<String>(), r.wrong, "taken by mistake")
+        assertEquals(
+            listOf(
+                "user: Pepper scratched the couch, and I told her off.",
+                "user: Can you remind me to feed Pepper?",
+                "assistant: I hope Pepper likes the new bed.",
+                "assistant: No olives, since you hate them.",
+            ),
+            r.missed,
+        )
+    }
+
+    @Test
+    fun theThirdHoldOut() {
+        val r = run(thirdHoldOut)
+        assertEquals(emptyList<String>(), r.wrong, "taken by mistake")
+        assertEquals(
+            listOf(
+                "user: Lactose makes me ill, so no milk.",
+                "assistant: Since rhubarb is a favourite of yours, try it with ginger.",
+            ),
+            r.missed,
+        )
+    }
+
+    @Test
+    fun theLookAlikes() {
+        val r = run(lookAlikes)
+        assertEquals(emptyList<String>(), r.wrong, "taken by mistake")
+        assertEquals(
+            listOf(
+                "user: Matiu is on call, he's a firefighter.",
+            ),
+            r.missed,
+        )
+    }
+
+    @Test
+    fun theLastHoldOut() {
+        val r = run(lastHoldOut)
+        assertEquals(emptyList<String>(), r.wrong, "taken by mistake")
+        assertEquals(
+            listOf(
+                "assistant: Living in Kerikeri, you'll have plenty of citrus.",
+                "user: I walked Pickle before work.",
+                "assistant: Does Pickle like the beach?",
+                "assistant: Pickle sounds like a handful!",
             ),
             r.missed,
         )

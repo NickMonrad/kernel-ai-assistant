@@ -140,6 +140,23 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
+    fun aReplySavedAfterTheForgetReadTheMessagesIsMarkedAndNeverIndexed() = runBlocking {
+        val fact = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val atTurnStart = conversations.forgetCount()
+        val late = ForgetState.whileForgetting {
+            val read = memory.messagesForForgetMatching(excludeMessageId = null).map { it.id }
+            val saved = conversations.addMessage("chat", "assistant", "Biscuit would love a run on the beach.")
+            assertEquals(true, conversations.markIfForgotSince(saved, atTurnStart))
+            memory.forgetMemoriesAndMessages(emptyList(), emptyList(), read)
+            assertEquals(listOf(fact), read)
+            saved
+        }
+
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = late, conversationId = "chat")))
+        assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
+    }
+
+    @Test
     fun indexingAnUnmarkedMessageWritesItsRow() = runBlocking {
         val id = conversations.addMessage("chat", "assistant", "Noted, you have a dog.")
 
