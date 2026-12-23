@@ -6721,6 +6721,59 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(8) }
     }
+
+    @Test
+    fun `the answer to a follow-up question takes its own hold, released only when its spoken reply stops (#2264)`() =
+        runTest(dispatcher) {
+            every { InferenceGenerationService.holdForAcceptedReply() } returnsMany listOf(7, 9)
+            val voiceViewModel = ActionsViewModel(
+                quickIntentRouter = QuickIntentRouter(),
+                slotValidationRegistry = SlotValidationRegistry(),
+                skillRegistry = skillRegistry,
+                quickActionDao = quickActionDao,
+                speechStopCoordinator = speechStopCoordinator,
+                voiceInputController = voiceInputController,
+                voiceOutputController = voiceOutputController,
+                voiceOutputPreferences = voiceOutputPreferences,
+                startListeningCuePlayer = startListeningCuePlayer,
+                voiceInputPreferences = voiceInputPreferences,
+                kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+            )
+            coEvery {
+                voiceInputController.startListening(VoiceCaptureMode.Command)
+            } returns VoiceInputStartResult.Started(1L)
+
+            voiceViewModel.executeAction("set a timer", InputMode.Voice)
+            runCurrent()
+            assertEquals("duration_seconds", voiceViewModel.pendingSlot.value?.request?.missingSlot?.name)
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("How long would you like the timer for?"))
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            runCurrent()
+            verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+
+            voiceViewModel.onSlotReply("5 minutes", InputMode.Voice)
+            advanceTimeBy(5_000)
+            runCurrent()
+            verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(9) }
+
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            runCurrent()
+            verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(9) }
+        }
+
+    @Test
+    fun `clearing the view model releases the answer speech hold (#2264)`() = runTest(dispatcher) {
+        every { InferenceGenerationService.holdForAcceptedReply() } returns 7
+        stubWifeSmsSlot()
+        viewModel.executeAction("send a text message to my wife", InputMode.Voice)
+        runCurrent()
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+        ActionsViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
 }
 
 private class ActionsAdmissionAwareVoiceInputController(

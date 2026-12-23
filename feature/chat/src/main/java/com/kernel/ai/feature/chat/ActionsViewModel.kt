@@ -2117,7 +2117,14 @@ class ActionsViewModel @Inject constructor(
     private fun completeSlotFill(pending: PendingSlotState, mergedParams: Map<String, String>) {
         Log.d(TAG, "ADB_SLOT_STATE action=complete intent=${pending.request.intentName} finalSlots=${mergedParams.keys}")
         _pendingSlot.value = null
+        // The answer to a follow-up question is spoken with the screen possibly off, so it takes its own hold (#2264).
+        val holdSeq = if (pending.inputMode == InputMode.Voice) {
+            InferenceGenerationService.holdForAcceptedReply()
+        } else {
+            InferenceGenerationService.NO_HANDOFF
+        }
         viewModelScope.launch {
+            var holdPassedOn = false
             _uiState.value = UiState.Executing
             try {
                 stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
@@ -2130,16 +2137,18 @@ class ActionsViewModel @Inject constructor(
                 )
                 // #2673: slots first; the locked question comes last, in chat, and reads back the whole action.
                 if (result.lockedHandoff) {
-                    handoffLockedQuestionToChat(pending.originalQuery, result.entity, InferenceGenerationService.NO_HANDOFF)
+                    handoffLockedQuestionToChat(pending.originalQuery, result.entity, holdSeq)
+                    holdPassedOn = true
                     return@launch
                 }
                 quickActionDao.insert(result.entity)
-                speakForVoice(
+                holdPassedOn = speakForVoice(
                     pending.inputMode,
                     result.entity.resultText,
                     delayMs = if (pending.inputMode == InputMode.Voice) VOICE_REPLY_TTS_DELAY_MS else 0L,
                     spokenOverride = result.spokenSummary,
                     userValues = mergedParams.values,
+                    holdSeq = holdSeq,
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "ActionsViewModel: onSlotReply failed — ${e.message}", e)
@@ -2150,12 +2159,14 @@ class ActionsViewModel @Inject constructor(
                     isSuccess = false,
                 )
                 quickActionDao.insert(entity)
-                speakForVoice(
+                holdPassedOn = speakForVoice(
                     pending.inputMode,
                     entity.resultText,
                     delayMs = if (pending.inputMode == InputMode.Voice) VOICE_REPLY_TTS_DELAY_MS else 0L,
+                    holdSeq = holdSeq,
                 )
             } finally {
+                if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
             }
@@ -2367,6 +2378,7 @@ class ActionsViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         greetingMatchGate.unregister(this)
+        endAnswerSpeechHold()
         // QuickIntentRouter is a @Singleton — no cleanup needed here.
         // startListeningCuePlayer is also a @Singleton that intentionally outlives this ViewModel
         // (it is process-scoped). Its release() hook exists for audio-system recovery scenarios
@@ -2570,9 +2582,9 @@ class ActionsViewModel @Inject constructor(
 
     /**
      * An in-place match with a deterministic missing or invalid slot opens the slot sheet instead of
-     * running, so the SlotReply mic opens after the question (#2082). Returns true when it did.
+     * running, so the SlotReply mic opens after the question (#2082). Null when no slot was needed. Otherwise
+     * whether the hold passed on to the slot question's speech (#2264).
      */
-    /** Null when no slot was needed. Otherwise whether the hold passed on to the slot question's speech (#2264). */
     private fun primeInPlaceSlotIfNeeded(
         query: String,
         intent: QuickIntentRouter.MatchedIntent,
