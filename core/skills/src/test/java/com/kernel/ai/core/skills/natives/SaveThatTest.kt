@@ -9,6 +9,7 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.slot.SlotAnswers
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -137,22 +138,46 @@ class SaveThatTest {
         // The older guard asks about these (#3112). They must not be cut up.
         for (want in listOf("Nick wants to save money because the rent is going up", "Nick wants to save that money for the kids", "Nick wants to store the boat that is in the garage")) {
             assertNull(after(want.replace("Nick wants", "I want"), want), want)
-            assertEquals(want, SaveThat.read(want, "Nick").text)
+            assertEquals("", SaveThat.read(want, "Nick").text)
         }
     }
 
+    /** [old] rows are from before the app started. */
+    private fun chat(first: String, reply: String, statement: String, old: Boolean, id: String = "statement"): String? {
+        val now = if (old) 0 else System.currentTimeMillis()
+        val rows = listOf("user" to first, "assistant" to reply, "user" to statement, "assistant" to "OK.", "user" to "save that")
+            .mapIndexed { i, (role, text) -> row(i, role, text).copy(timestamp = now + i) }
+        return saved(nothing, *rows.mapIndexed { i, r -> if (i == 2) r.copy(id = id) else r }.toTypedArray())
+    }
+
     @Test
-    fun `an answer to Jandal's question is not a statement`() {
-        fun chat(first: String, question: String) =
-            saved(nothing, row(0, "user", first), row(1, "assistant", question), row(2, "user", "I'm running late"), row(3, "assistant", "Opening the message."), row(4, "user", "save that"))
-        assertNull(chat("text mum", "What would you like the message to say?"))
-        assertNull(chat("mum", "What should I say? You can type it."))
-        assertEquals("Nick is running late", chat("kia ora Jandal", "Kia ora! How can I help?"))
+    fun `an answer to a slot question is not a statement`() {
+        SlotAnswers.note("answer")
+        assertNull(chat("text mum", "What would you like the message to say?", "I'm running late", old = false, id = "answer"))
+        assertNull(chat("text mum", "What would you like the message to say?", "I'm running late", old = true), "after a restart")
+    }
+
+    @Test
+    fun `any other question from Jandal does not block the save`() {
+        for (old in listOf(false, true)) {
+            assertEquals("Nick's shoe size is 11", chat("what's the capital of Peru?", "Lima. Anything else I can help with?", "my shoe size is 11", old))
+            assertEquals("Nick's shoe size is 11", chat("kia ora Jandal", "How can I help?", "my shoe size is 11", old))
+        }
+        assertEquals("Nick's shoe size is 11", chat("I like shoes", "Do you collect them?", "my shoe size is 11", old = false))
+    }
+
+    @Test
+    fun `a topic that the statement does not share makes Jandal ask`() {
+        assertNull(after("I park on level 3 at work", "The user would like me to remember their parking spot."))
+        assertEquals("What would you like me to remember?", toolSet.terminalToolResult())
     }
 
     @Test
     fun `a text about the request only is never saved`() {
-        val contents = listOf("The user said: righto save that", "Save that information", "User confirmed they want this saved to memory.", "User prefers to save things.")
+        val contents = listOf(
+            "The user said: righto save that", "Save that information", "User confirmed they want this saved to memory.", "User prefers to save things.",
+            "The user has provided information to be saved",
+        )
         for (content in contents) {
             assertNull(after("where is the ladder?", content), content)
             assertEquals("the ladder is behind the shed", after("the ladder is behind the shed", content), content)

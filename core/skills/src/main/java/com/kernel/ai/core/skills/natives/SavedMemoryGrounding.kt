@@ -7,6 +7,7 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.natives.SavedMemoryText.Relation
+import com.kernel.ai.core.skills.slot.SlotAnswers
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -68,13 +69,14 @@ class SavedMemoryCheck @Inject constructor(
     }
 
     /**
-     * The message at [at] may only fill in what Jandal asked: "I'm running late" after "What should the text say?". The question
-     * after a greeting ("Hi! How can I help?") asks for nothing.
+     * The message at [at] only fills in what Jandal asked: "I'm running late" after "What should the text say?". The chat notes
+     * these ([SlotAnswers]). For a message from before the app started, a reply that is only one short question counts as one.
      */
     private fun answersQuestion(messages: List<MessageEntity>, at: Int): Boolean {
-        val reply = messages.getOrNull(at - 1)?.takeIf { it.role == "assistant" && '?' in it.content } ?: return false
-        val before = messages.take(messages.indexOf(reply)).lastOrNull { it.role == "user" } ?: return false
-        return !SaveThat.isGreeting(before.content)
+        if (SlotAnswers.knows(messages[at].timestamp)) return messages[at].id in SlotAnswers
+        val reply = messages.getOrNull(at - 1)?.takeIf { it.role == "assistant" } ?: return false
+        val before = messages.take(at - 1).lastOrNull { it.role == "user" } ?: return false
+        return SaveThat.isShortQuestion(reply.content) && !SaveThat.isGreeting(before.content)
     }
 
     private companion object {

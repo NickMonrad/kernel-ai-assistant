@@ -109,6 +109,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
+import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -772,6 +773,9 @@ class ChatViewModel @Inject constructor(
      * See issue #621.
      */
     private var pendingConfirmationIntent: QuickIntentRouter.MatchedIntent? = null
+
+    /** A field, so that it exists before the first message of this chat: older messages are unknown to it (#3103). */
+    private val slotAnswers = SlotAnswers
 
     /**
      * The mutating-tool gate for the turn in progress: set only for a framed fall-through (ADR 0023, PR 2a). The legacy
@@ -4079,7 +4083,10 @@ class ChatViewModel @Inject constructor(
             }
             // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
             if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
-                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
+                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) {
+                    slotAnswers.note(userMsgId)
+                    return@launch
+                }
             }
 
             // Confirmation shortcut (#621): if the user affirms a classifier match that

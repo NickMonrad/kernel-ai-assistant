@@ -53,7 +53,7 @@ internal object SaveThat {
     /** Words about the request itself. A text of only these holds nothing to save: "User confirmed they want this saved to memory." */
     private val REQUEST_WORDS = setOf(
         "the", "a", "this", "that", "it", "these", "those", "what", "they", "them", "their", "i", "me", "you", "user", "user's", "just", "said", "says", "to", "in", "for", "is", "be",
-        "want", "wants", "wanted", "asked", "confirmed", "prefers", "likes", "would", "like", "save", "saved", "saving", "remember", "remembered", "store", "stored",
+        "want", "wants", "wanted", "asked", "requested", "confirmed", "has", "have", "been", "provided", "given", "shared", "some", "prefers", "likes", "would", "like", "save", "saved", "saving", "remember", "remembered", "store", "stored",
         "memory", "later", "important", "conversation", "exchange", "message", "chat", "information", "info", "fact", "statement", "something", "thing", "things",
     )
 
@@ -77,9 +77,8 @@ internal object SaveThat {
             else -> null
         }
         if (fact != null) return Reading(ofTheUser(fact, name).replaceFirstChar(Char::uppercase))
-        // "Nick wants to save money because the rent is going up" is about money: the text stays whole.
-        val isInformation = noun.isNotEmpty() || link.lowercase() in ABOUT
-        return Reading(if (isInformation) "" else content, mayUseStatement = true, topic = body)
+        // "Remember their parking spot" or "save money because the rent is going up": a topic or a thing, so Jandal asks.
+        return Reading("", mayUseStatement = true, topic = body)
     }
 
     private fun pointsBack(text: String, user: String): Reading? {
@@ -132,6 +131,11 @@ internal object SaveThat {
 
     fun isGreeting(message: String): Boolean =
         message.lowercase().replace('’', '\'').split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }.all { it in GREETING }
+
+    fun isShortQuestion(reply: String): Boolean =
+        reply.trim().endsWith("?") && reply.trim().split(SENTENCE).size == 1 && reply.trim().split(Regex("\\s+")).size <= SHORT_QUESTION
+
+    private const val SHORT_QUESTION = 12
 
     /** [message] when every sentence of it is a clear statement: no question, command or remark. Null when in doubt. */
     fun statement(message: String): String? {
