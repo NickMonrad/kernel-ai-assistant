@@ -50,6 +50,21 @@ class SavedMemoryCheck @Inject constructor(
         return confirmed.takeIf { replies.none { OutsideContent.isMarked(it.toolCallJson) } }
     }
 
+    /**
+     * The user's own message before "save that", when it is a statement (#3103). Only the message directly before counts: after a
+     * question or a command, "that" is something else. Outside content in the chat rules it out, as for [confirmedReply].
+     */
+    suspend fun statementBeforeSaveThat(conversationId: String?): String? {
+        if (conversationId == null) return null
+        // All rows, so that a forgotten message or a forget request is seen and not skipped over.
+        val messages = messageDao.getByConversation(conversationId)
+        val last = messages.indexOfLast { it.role == "user" }
+        if (last < 1 || !SaveRequest.isSaveThat(messages[last].content)) return null
+        val earlier = messages.take(last)
+        if (earlier.any { it.role == "assistant" && OutsideContent.isMarked(it.toolCallJson) }) return null
+        return earlier.lastOrNull { it.role == "user" }?.takeIf { it.forgetState == null }?.let { SaveThat.statement(it.content) }
+    }
+
     private companion object {
         const val MAX_MESSAGES = 20
     }

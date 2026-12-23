@@ -21,13 +21,14 @@ object SaveRequest {
     private val SENTENCE = Regex("(?<=[.!?])\\s+|\\n+")
 
     private val YES = setOf("yes", "yeah", "yep", "yup", "ya", "yea", "aye", "sure", "ok", "okay", "correct", "right", "exactly", "true", "absolutely", "definitely", "indeed", "both", "all")
-    private val POLITE = setOf("please", "thanks", "thank", "you", "jandal", "hey", "great", "cool", "awesome", "perfect", "nice", "good", "can", "could", "will", "would", "just", "and", "for", "me")
+    private val POLITE = setOf("please", "thanks", "thank", "you", "jandal", "hey", "great", "cool", "awesome", "perfect", "nice", "good", "righto", "alright", "cheers", "ta", "sweet", "then", "now", "actually", "can", "could", "will", "would", "just", "and", "for", "me")
     private val AGREEING = setOf("that's", "thats", "that", "it", "it's", "is", "i", "do", "am", "have", "of", "the", "them", "we", "are", "totally", "spot", "on", "to", "quite")
     private val SAVING = setOf("remember", "save", "store", "note", "memorise", "memorize", "keep", "bear", "forget", "write", "add", "commit", "put")
     private val POINTING = setOf("that", "this", "it", "these", "those")
     private val SAVED_KIND = setOf(
         "recipe", "one", "info", "information", "fact", "facts", "answer", "list", "idea", "tip", "advice", "detail", "details", "plan", "address", "number", "date", "time",
     )
+    private val FACT_KIND = setOf("info", "information", "fact", "facts", "detail", "details")
     private val SAVE_TAIL = setOf("the", "down", "in", "mind", "to", "your", "memory", "a", "of", "make", "take", "don't", "dont", "later", "next", "too", "all", "always", "must")
     private val NO = setOf("no", "nope", "nah", "not", "never", "neither", "none", "don't", "dont", "isn't", "aren't", "wrong", "stop", "cancel")
     private val SOMEONE = setOf("he", "she", "they", "he's", "she's", "they're", "him", "her")
@@ -57,6 +58,12 @@ object SaveRequest {
         val asked = SavedMemoryText.words(question).map { SavedMemoryText.stem(it.norm) }.toSet()
         val picked = said.map { it.norm }.filter { it !in SavedMemoryText.SMALL && SavedMemoryText.stem(it) in asked }
         return if (picked.isEmpty()) null else Confirmed(question, picked.toSet())
+    }
+
+    /** Only "save that": it names nothing, unlike "save that recipe", which points at Jandal's answer (#3103). */
+    internal fun isSaveThat(text: String): Boolean {
+        val words = words(plain(text))
+        return isBareSave(words) && words.any { it in POINTING } && words.none { it in SAVED_KIND && it !in FACT_KIND }
     }
 
     private fun isBareSave(words: List<String>): Boolean {
