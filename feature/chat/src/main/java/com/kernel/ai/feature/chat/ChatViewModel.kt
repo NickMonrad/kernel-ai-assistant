@@ -6208,7 +6208,7 @@ class ChatViewModel @Inject constructor(
                                             needsHallucinationRetry ||
                                             isHallucination ||
                                             isRawToolCall ||
-                                            kernelAIToolSet.wasToolCalled() ||
+                                            toolTouchedReply() ||
                                             kernelAIToolSet.loadSkillCalledInCurrentAttempt() ||
                                             kernelAIToolSet.terminalToolCalledInCurrentAttempt()
                                     val measuredToolTokens =

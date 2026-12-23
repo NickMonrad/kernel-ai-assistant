@@ -117,6 +117,21 @@ class ChatViewModelReplayTokensTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a turn with a refused save does not measure the tool declarations`() = runTest(dispatcher) {
+        fun measured(vm: ChatViewModel) =
+            ChatViewModel::class.java.getDeclaredField("measuredToolDeclarationTokenEstimate").apply { isAccessible = true }.get(vm)
+        for (refused in listOf(false, true)) {
+            val vm = start()
+            every { inferenceEngine.generate(any()) } returns
+                flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, prefillTokenCount = 50_000))
+            every { kernelAIToolSet.saveFailedInTurn() } returns refused
+            advanceUntilIdle()
+            ask(vm, "Tell me about the sea")
+            assertEquals(refused, measured(vm) == null, "refused=$refused measured=${measured(vm)}")
+        }
+    }
+
+    @Test
     fun `a restored chat is replayed at its stored counts`() = runTest(dispatcher) {
         fun history(tokens: Int?) = List(20) { i ->
             MessageEntity(
