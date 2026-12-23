@@ -484,8 +484,8 @@ class SherpaOnnxStreamEndTest {
 
     @Test
     fun `refused audio focus plays no chunk and ends a streamed reply with SpeakingStopped only (#2372)`() = runBlocking {
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
         val controller = newController()
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
         val events = Channel<VoiceOutputEvent>(Channel.UNLIMITED)
         val collector = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { controller.events.collect { events.send(it) } }
         val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
@@ -502,8 +502,8 @@ class SherpaOnnxStreamEndTest {
 
     @Test
     fun `refused audio focus plays nothing on a non-streamed reply and speak still returns (#2372)`() = runBlocking {
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
         val controller = newController()
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
         val events = Channel<VoiceOutputEvent>(Channel.UNLIMITED)
         val collector = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { controller.events.collect { events.send(it) } }
 
@@ -519,8 +519,8 @@ class SherpaOnnxStreamEndTest {
 
     @Test
     fun `delayed audio focus is not treated as granted and plays nothing (#2372)`() = runBlocking {
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         val controller = newController()
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_DELAYED
 
         withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The reply.")) }
 
@@ -541,11 +541,11 @@ class SherpaOnnxStreamEndTest {
 
     @Test
     fun `the caller can speak again after a refused reply (#2372)`() = runBlocking {
+        val controller = newController()
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returnsMany listOf(
             AudioManager.AUDIOFOCUS_REQUEST_FAILED,
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
         )
-        val controller = newController()
 
         withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The refused reply.")) }
         withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "The granted reply.")) }

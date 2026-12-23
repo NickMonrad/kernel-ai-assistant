@@ -41,6 +41,18 @@ internal class SpeakingStopGate(private val deliver: (VoiceOutputEvent) -> Unit)
         return true
     }
 
+    /**
+     * Ends a reply that was refused audio focus before any audio: queues SpeakingStopped with no SpeakingStarted before
+     * it, so listeners see the reply end and no speech card shows (#2372). The caller checks the reply is still current.
+     */
+    fun endRefused() {
+        synchronized(lock) {
+            startedToken = NO_TOKEN
+            pending += VoiceOutputEvent.SpeakingStopped
+        }
+        drain()
+    }
+
     private fun drain() {
         synchronized(lock) {
             if (draining) return

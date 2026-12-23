@@ -40,7 +40,8 @@ interface VoicePcmTrack {
 
 /** Focus and speaking-event side effects that belong to the controller, not the reply stream. */
 interface VoiceReplyHooks {
-    fun onPlaybackStarting(generation: Long, text: String)
+    /** Called before the first audio of a reply. False when audio focus was refused: nothing is written (#2372). */
+    fun onPlaybackStarting(generation: Long, text: String): Boolean
     fun onPlaybackEnded(generation: Long)
 }
 
@@ -284,13 +285,20 @@ class VoiceReplyStream<T>(
 
     private suspend fun playAudio() {
         var track: VoicePcmTrack? = null
+        var focusRefused = false
         val gaps = PlaybackGapMeter(sampleRate)
         try {
             for (chunk in audio) {
                 playedCount.incrementAndGet()
                 if (!isCurrent() || finishing.get()) break
+                // A refused reply still takes its chunks off the channel, so the producer finishes, but writes none.
+                if (focusRefused) continue
                 val waveform = chunk.samples
-                val active = track ?: openTrack().also { track = it }
+                val active = track ?: openTrack()?.also { track = it }
+                if (active == null) {
+                    focusRefused = true
+                    continue
+                }
                 val arrival = clock()
                 // Ready before the audio already queued ran out: the producer was not late, so a gap here is playback.
                 val readyBeforeGapStart = chunk.readyAtNanos <= gaps.playedUntilNanos
@@ -350,8 +358,9 @@ class VoiceReplyStream<T>(
         }
     }
 
-    private fun openTrack(): VoicePcmTrack {
-        hooks.onPlaybackStarting(generation, spokenText)
+    /** The track for this reply, or null when the hooks refuse playback (audio focus, #2372). */
+    private fun openTrack(): VoicePcmTrack? {
+        if (!hooks.onPlaybackStarting(generation, spokenText)) return null
         return sink.open(sampleRate, pitch)
     }
 

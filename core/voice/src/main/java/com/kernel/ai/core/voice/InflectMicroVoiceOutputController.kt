@@ -1,8 +1,6 @@
 package com.kernel.ai.core.voice
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
@@ -90,7 +88,10 @@ class InflectMicroVoiceOutputController @Inject constructor(
     internal var primeFailureHook: (Exception) -> Unit = {}
     /** The runner that last finished its priming synthesis (#2501). A loaded runner is primed at most once. */
     @Volatile private var primedRunner: InflectMicroOnnxRunner? = null
-    @Volatile private var audioFocusRequest: AudioFocusRequest? = null
+    /** Audio focus for speech; a refused request plays nothing (#2372). */
+    private val audioFocus by lazy { VoiceOutputAudioFocus({ audioManager }, TAG, "Inflect Micro") }
+    /** The reply whose audio focus was refused; its end is reported as SpeakingStopped (#2372). */
+    @Volatile private var refusedGeneration = NO_GENERATION
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -204,7 +205,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
         synchronized(stateLock) { if (!measuring) runner?.cancel() }
         activeReply.getAndSet(null)?.abort()
         sink.silenceActive()
-        releaseAudioFocus()
+        audioFocus.release()
     }
 
     private fun isCurrent(generation: Long): Boolean = !stopped && playbackGeneration.get() == generation
@@ -469,45 +470,36 @@ class InflectMicroVoiceOutputController @Inject constructor(
         }
     }
 
-    private fun requestAudioFocus() {
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .setAcceptsDelayedFocusGain(false)
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { }
-            .build()
-        audioFocusRequest = request
-        audioManager.requestAudioFocus(request)
-    }
-
-    private fun releaseAudioFocus() {
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        audioFocusRequest = null
-    }
-
     private inner class ControllerHooks : VoiceReplyHooks {
-        override fun onPlaybackStarting(generation: Long, text: String) {
-            requestAudioFocus()
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean {
+            if (!audioFocus.request()) {
+                refusedGeneration = generation
+                return false
+            }
             VoiceOutputTrace.speakingStarted("inflect", text)
             VoiceOutputTrace.logSpeakingStarted("inflect", text.length)
             speakingStopGate.markStarted(generation, VoiceOutputEvent.SpeakingStarted(text))
+            return true
         }
 
         override fun onPlaybackEnded(generation: Long) {
             // Once per reply, on every exit path including stop(). The gate pairs the stop with this reply's
             // SpeakingStarted, so a stale unwind cannot end a newer reply's speech.
-            if (playbackGeneration.get() == generation) releaseAudioFocus()
+            if (playbackGeneration.get() == generation) audioFocus.release()
+            if (refusedGeneration == generation) {
+                refusedGeneration = NO_GENERATION
+                // A refused reply that was not stopped ends with SpeakingStopped, as a played one does (#2372).
+                if (playbackGeneration.get() == generation) speakingStopGate.endRefused()
+                return
+            }
             if (speakingStopGate.claimStopped(generation)) VoiceOutputTrace.logSpeakingStopped("inflect")
         }
     }
 
     private companion object {
         const val TAG = "KernelAI"
+        /** Matches no playback generation, which start at 0 and only count up (#2372). */
+        const val NO_GENERATION = -1L
         const val SHERPA_ESPEAK_DATA_DIR = "espeak-ng-data"
         /** The one-off priming utterance after a fresh load (#2501). */
         const val PRIME_TEXT = "Hello."

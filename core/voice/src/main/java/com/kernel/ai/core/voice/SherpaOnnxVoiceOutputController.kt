@@ -1,9 +1,7 @@
 package com.kernel.ai.core.voice
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.AudioFocusRequest
 import android.util.Log
 import com.kernel.ai.core.inference.NATIVE_SYNTHESIS_MAX_BUDGET_MS
 import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
@@ -182,7 +180,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private val audioManager by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
-    @Volatile private var audioFocusRequest: AudioFocusRequest? = null
+    /** Audio focus for speech; a refused request plays nothing (#2372). */
+    private val audioFocus by lazy { VoiceOutputAudioFocus({ audioManager }, TAG, "Sherpa") }
 
     // ── VoiceOutputController ────────────────────────────────────────────────
 
@@ -271,14 +270,18 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 val sampleRate = reflectGetSampleRate(audioResult)
 
                 if (!stopped) {
-                    requestAudioFocus()
-                    VoiceOutputTrace.speakingStarted("sherpa", spokenText)
-                    VoiceOutputTrace.logSpeakingStarted(
-                        "sherpa",
-                        spokenText.length,
-                    )
-                    speakingStopGate.markStarted(stopToken, VoiceOutputEvent.SpeakingStarted(request.text))
-                    playOnAudioTrack(samples, sampleRate, myGeneration)
+                    if (audioFocus.request()) {
+                        VoiceOutputTrace.speakingStarted("sherpa", spokenText)
+                        VoiceOutputTrace.logSpeakingStarted(
+                            "sherpa",
+                            spokenText.length,
+                        )
+                        speakingStopGate.markStarted(stopToken, VoiceOutputEvent.SpeakingStarted(request.text))
+                        playOnAudioTrack(samples, sampleRate, myGeneration)
+                    } else {
+                        // Focus refused: nothing plays, and the reply ends as a played one does (#2372).
+                        speakingStopGate.endRefused()
+                    }
                 }
                 endNonStreamingSpeech(stopToken)
                 VoiceOutputResult.Spoken
@@ -298,7 +301,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
     /** Ends a non-streaming reply's speech: releases audio focus and emits SpeakingStopped if it had started. */
     private fun endNonStreamingSpeech(stopToken: Long) {
-        releaseAudioFocus()
+        audioFocus.release()
         if (speakingStopGate.claimStopped(stopToken)) VoiceOutputTrace.logSpeakingStopped("sherpa")
         scheduleSpeedGateMeasurement()
     }
@@ -493,7 +496,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
     override fun stop() {
         stopped = true
-        releaseAudioFocus()
+        audioFocus.release()
         clearStreamingPlayback()
     }
 
@@ -771,7 +774,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         // For single-speaker voices always use sid=0; for multi-speaker, clamp to valid range.
         val effectiveSid = effectiveSid(speakerCount, activeSid)
         var emittedStarted = false
-        var requestedAudioFocus = false
+        // Null until the reply's first chunk asks for focus; then whether it was granted (#2372).
+        var focusGranted: Boolean? = null
 
         // Pipeline: synthesis and playback run as concurrent coroutines connected by a bounded
         // channel. While chunk N is playing, chunk N+1 is already being synthesised. This
@@ -891,6 +895,17 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                         }
                         // Every chunk, with its own text: a token-streamed session opens with
                         // empty request text.
+                        // Focus is asked once per reply, before its first audio. A refusal plays nothing and ends the reply
+                        // as a played one does, with no SpeakingStarted first (#2372).
+                        if (focusGranted == null) {
+                            focusGranted = audioFocus.request()
+                            if (focusGranted == false) speakingStopGate.endRefused()
+                        }
+                        if (focusGranted != true) {
+                            stoppedEarly = true
+                            playEnd = "refused"
+                            break
+                        }
                         VoiceOutputTrace.speakingStarted("sherpa_stream", chunk.text)
                         if (!emittedStarted) {
                             VoiceOutputTrace.logSpeakingStarted(
@@ -900,10 +915,6 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             playbackStartedFlag.set(true)
                             speakingStopGate.markStarted(playbackToken, VoiceOutputEvent.SpeakingStarted(releasedRequest.text))
                             emittedStarted = true
-                        }
-                        if (!requestedAudioFocus) {
-                            requestAudioFocus()
-                            requestedAudioFocus = true
                         }
                         timing?.playStarted(chunk)
                         playOnAudioTrack(chunk.samples, chunk.sampleRate, playbackToken = playbackToken)
@@ -923,7 +934,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         } finally {
             // Runs exactly once per worker, including when stop() cancels it. The gate, not
             // activeStreamingPlayback (which stop() clears first), decides whether this unwind ends speech.
-            releaseAudioFocus()
+            audioFocus.release()
             finishStreamingPlayback(playbackToken)
             outcome.complete(
                 when {
@@ -1120,30 +1131,6 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     }
 
     // ── AudioFocus ───────────────────────────────────────────────────────────
-
-    private fun requestAudioFocus() {
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAcceptsDelayedFocusGain(false)
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { }
-            .build()
-        audioFocusRequest = request
-        val result = audioManager.requestAudioFocus(request)
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            Log.w(TAG, "SherpaOnnx audio focus not granted: $result")
-        }
-    }
-
-    private fun releaseAudioFocus() {
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        audioFocusRequest = null
-    }
 
     private fun unavailableMessage(voice: SherpaPiperVoice): String =
         "Sherpa-ONNX TTS is not available for ${voice.displayName}. " +
