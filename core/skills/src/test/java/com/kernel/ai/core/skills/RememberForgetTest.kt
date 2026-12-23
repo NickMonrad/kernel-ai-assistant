@@ -39,6 +39,8 @@ class RememberForgetTest {
             "Forget my shed code and save that my gate code is 7719", "Forget that my shed code is 3302 and remember that my gate code is 7719",
             "Don't forget that my gate code is 7719 and forget my shed code", "Save to memory that my gate code is 7719 and forget my shed code",
             "Save that and forget my shed code", "Save that, then forget my shed code",
+            "Remember he's called Max and forget that he's called Biscuit", "Remember that my dog is called Max, then forget my shed code",
+            "Forget that I drive a Mazda and remember that I drive a Toyota", "Forget that I cook and remember Ana likes green",
             "Set a timer for 5 minutes and remember that my gate code is 7719 and forget my shed code",
             "Forget my shed code. Set a timer for 5 minutes.", "Forget my shed code, and set a timer for 5 minutes", "Forget my shed code. Forget my gate code.",
             "Forget my shed code. What's the weather?", "forget my shed code. what's the weather", "Forget my shed code. What is the capital of France?",
@@ -109,6 +111,9 @@ class RememberForgetTest {
             "Don't let me forget my keys | model",
             "What did I ask you to remember? | model",
             "Forget to lock up and I'm toast | model",
+            "Forget that I meet people and remember names | model",
+            "Forget that I cook and remember every recipe | model",
+            "Forget that I travel and remember when it was cheap | model",
             "Remember my gate code is 7719. Don't forget it. | model",
         ],
     )

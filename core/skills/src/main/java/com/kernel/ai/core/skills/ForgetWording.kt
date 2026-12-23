@@ -322,12 +322,21 @@ object ForgetWording {
     fun isJoined(message: String, isRefused: Boolean, isCommand: (String) -> Boolean): Boolean {
         val (forgets, others) = parts(message)
         val requests = forgets.mapNotNull { read(it) }.filter { it.kind != Kind.EVERYTHING }
-        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any { isCommand(it) || SAVE_THAT.matches(it) }) ||
+        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any { (isCommand(it) && !goesOn(it, forgets)) || SAVE_THAT.matches(it) }) ||
             questionBeside(message)?.let { it.isOther && it.kind != Kind.NAME && it.kind != Kind.EVERYTHING } == true
     }
 
     /** "Save that and forget my shed code": a save of what was just said is a command too. */
     private val SAVE_THAT = re("^(?:please\\s+)?(?:save|remember|note|keep)\\s+(?:that|this|it)[\\s.!,]*$")
+
+    /** "remember names", "remember every recipe": not "remember that …", "remember my …" or "remember he's …". */
+    private val REMEMBER_THINGS = re("^remember\\s+(?!(?:that|my|our|his|her|their|i|we|he|she|it|they)\\b)")
+
+    private val REMEMBER_WHEN = re("^remember\\s+(?:when|how|what|where|who|why)\\b")
+
+    /** "Forget that I meet people and remember names" is one fact: the second part is what someone does, not a request. */
+    private fun goesOn(part: String, forgets: List<String>): Boolean =
+        REMEMBER_THINGS.containsMatchIn(part) && (REMEMBER_WHEN.containsMatchIn(part) || !ONE_THING_IS.containsMatchIn(part)) && forgets.any { HABIT.containsMatchIn(it) }
 
     private val SAVE_HEAD = re("^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:remember|save|note)\\s+(?:that\\s+)?")
 
@@ -347,7 +356,7 @@ object ForgetWording {
     private const val STATE = "(?:am|are|was|were|have|had|like|love|hate|prefer|live|work|need|want|own|know|\\p{L}+ed)\\b"
     private val HABIT = re(
         "\\b(?:(?:i|we|you|they|people|kids)\\s+(?!$STATE)\\p{L}|(?:if|when|whenever|once|can|could|will|would|may|might|must|should|do|does|did|" +
-            "don${AP}t|doesn${AP}t|says?|said|told|asked|goes|called|let|lets|makes?)\\b|(?:tends?|wants?|likes?|has|have|needs?|used|going|trying|is)\\s+to\\b)",
+            "don${AP}t|doesn${AP}t|says?|said|told|asked|goes|let|lets|makes?)\\b|(?:tends?|wants?|likes?|has|have|needs?|used|going|trying|is)\\s+to\\b)",
     )
     private val PERSON = re("\\b(?:i|we|you|they)(?:${AP}\\p{L}+)?\\b")
     private val ONE_THING_IS = re("(?:\\b(?:is|was|has|likes|loves|hates|lives|works|prefers)\\b|\\p{L}${AP}s\\s)")
