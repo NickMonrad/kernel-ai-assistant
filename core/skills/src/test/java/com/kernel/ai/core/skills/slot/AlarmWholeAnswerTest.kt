@@ -80,7 +80,8 @@ class AlarmWholeAnswerTest {
         assertEquals("tomorrow", tomorrow?.get("day"))
         assertEquals("20:00", tomorrow?.get("time"))
         val midnight = schedule("tonight at 12", "14:00")
-        assertEquals("tomorrow", midnight?.get("day"))
+        // Round 2: an am time tonight carries no day; the handler picks today if still ahead, otherwise tomorrow.
+        assertNull(midnight?.get("day"))
         assertEquals("00:00", midnight?.get("time"))
     }
 
@@ -134,8 +135,9 @@ class AlarmWholeAnswerTest {
     /** 1am and 12:30am tonight mean the coming night, so they ring tomorrow even at 23:30. */
     @Test
     fun `am tonight means the coming night and pm or 24-hour tonight is today`() {
-        assertEquals("tomorrow", schedule("1am tonight", "23:30")?.get("day"))
-        assertEquals("tomorrow", schedule("12:30am tonight", "23:30")?.get("day"))
+        // Round 2: am tonight carries no day (the handler decides).
+        assertNull(schedule("1am tonight", "23:30")?.get("day"))
+        assertNull(schedule("12:30am tonight", "23:30")?.get("day"))
         assertEquals("today", schedule("20 tonight", "23:30")?.get("day"))
         assertEquals("tonight", schedule("20 tonight", "23:30")?.get(DAY_CUE_PARAM))
         assertEquals("today", schedule("9pm tonight", "23:30")?.get("day"))
