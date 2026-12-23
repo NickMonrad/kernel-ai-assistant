@@ -2017,6 +2017,10 @@ class ChatViewModel @Inject constructor(
             false
         }
 
+    /** Jandal's latest reply before the turn whose assistant message is [assistantMsgId] (#3053: read by the calendar gate). */
+    private fun previousAssistantReplyBefore(assistantMsgId: String): String? =
+        _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
+
     private fun recordConversationEpoch() {
         conversationEpochSeen = inferenceEngine.conversationEpoch.value
     }
@@ -5136,7 +5140,7 @@ class ChatViewModel @Inject constructor(
                 if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
-                kernelAIToolSet.resetTurnState(userMessage = text)
+                kernelAIToolSet.resetTurnState(userMessage = text, previousAssistantReply = previousAssistantReplyBefore(assistantMsgId))
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val dataChangeTurn = userAskedForDataChange(
                     text,

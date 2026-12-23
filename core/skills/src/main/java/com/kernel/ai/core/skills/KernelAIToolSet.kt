@@ -403,6 +403,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolCapability: CapabilityKey? = null
     // The current turn's user message; lets queryWikipedia answer the original question (#1689).
     @Volatile private var turnUserMessage: String? = null
+    // #3053: Jandal's reply in the turn before, read only to tell a yes to a calendar offer from other yeses.
+    @Volatile private var turnPreviousAssistantReply: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
@@ -476,8 +478,9 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
-    fun resetTurnState(userMessage: String? = null) {
+    fun resetTurnState(userMessage: String? = null, previousAssistantReply: String? = null) {
         turnUserMessage = userMessage
+        turnPreviousAssistantReply = previousAssistantReply
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -905,6 +908,32 @@ class KernelAIToolSet @Inject constructor(
         val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
+
+        // #3053: a model-made calendar event runs only when the user asked for one. Refused before dispatch: nothing is
+        // created, and the model is told to answer normally. Same shape as the unknown-intent hint: no device action ran.
+        if (resolvedIntentName == "create_calendar_event" &&
+            !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousAssistantReply)
+        ) {
+            Log.i(TAG, "ToolSet: create_calendar_event refused, the user did not ask for an event")
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            val refusal = CalendarEventRequest.REFUSAL
+            val toolResult = mapOf("status" to "error", "error" to refusal)
+            recordLocalToolResult(
+                diagnosticOrder,
+                "Refused",
+                refusal,
+                toolResult,
+                succeeded = false,
+                directReply = false,
+                deliveredToModel = true,
+            )
+            attemptTerminalToolCalled = hadTerminalCall
+            lastToolResult = refusal
+            recordToolOutcome("run_intent", succeeded = false)
+            captureTerminalResult("run_intent")
+            terminalToolIsNoAction = true
+            return toolResult
+        }
 
         val reservedSkillNames = setOf(
             "load_skill",
