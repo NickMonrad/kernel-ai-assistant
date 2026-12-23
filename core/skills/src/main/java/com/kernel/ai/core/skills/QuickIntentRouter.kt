@@ -5289,7 +5289,8 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "remove_important_date",
             regex = Regex(
-                """^(?:remove|delete|forget)\s+(.+?\b(?:birthday|anniversary)\b.*)$""",
+                // "forget <a birthday>" asks first and takes memories and messages too: ForgetWording (#2958).
+                """^(?:remove|delete)\s+(.+?\b(?:birthday|anniversary)\b.*)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -6327,6 +6328,14 @@ class QuickIntentRouter(
         // alone ("dim the lights and turn on the fan" must not run the fan). A remind-that clause is kept as before.
         // A self-correction fragment ("Actually 7") and a one-word interjection ("What? Turn on the light") are read by the
         // correction and lead steps, not as a clause that falls through.
+        // A memory forget keeps its own veto (#2581): it is never joined. With only statements beside it ("Forget Bubbles. She was
+        // my fish.") the whole request routes as one. Beside another command it is framed, so that no single route can take the
+        // other command and drop the forget (#3040).
+        val forgets = parts.indices.filter { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }
+        if (forgets.isNotEmpty()) {
+            return if (parts.indices.none { it !in forgets && RouterClauses.hasHead(parts[it]) }) null
+            else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+        }
         val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
         if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
                 !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
@@ -6350,8 +6359,6 @@ class QuickIntentRouter(
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
         if (kept.any { it !in remindThat && results[it] is RouteResult.FallThrough }) return null
-        // A memory forget keeps its own veto (#2581): it is never joined, so the whole request routes as before.
-        if (kept.any { (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
         // A single kept clause routes as it would alone, unless a negated part was dropped: then it is a Clauses, so the
         // skipped part is said in the reply.
@@ -6366,8 +6373,8 @@ class QuickIntentRouter(
 
     // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
     // forget_memory intent finds it and asks for a yes before anything is deleted. A lead of "don't", "I" or "it" never
-    // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Birthdays and
-    // important dates keep their removal rules.
+    // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Other wordings are
+    // read by ForgetWording (#3040). The important dates list keeps its removal rule.
     // #2582 — "forget what I said about the timer" is explicit memory phrasing too.
     private val EXPLICIT_MEMORY_ABOUT_RE = Regex("""\b(?:the\s+memory\s+about|what\s+i\s+said\s+about)\b""", RegexOption.IGNORE_CASE)
     private val FORGET_MEMORY_RE = Regex(
@@ -6431,7 +6438,7 @@ class QuickIntentRouter(
         return query.takeIf { FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(it) }
     }
 
-    // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
+    // #2581 — a forget phrase whose remainder is a command, a conversational object or a date-list/timer rule is not a
     // memory request: it falls through to the normal routing, as before. Verbs and connectors are checked at the start
     // and after "and"/"then", so "I live in Auckland and set an alarm" is vetoed too.
     private val FORGET_COMMAND_VERBS =
@@ -6451,7 +6458,7 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val FORGET_RULE_OBJECT_RE = Regex(
-        """\b(?:birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
+        """\bimportant\s+(?:dates?|days?)\b""",
         RegexOption.IGNORE_CASE,
     )
     // "forget that alarm at 7", "forget that my timer", "forget that reminder about mum" name a clock or reminder, not a
@@ -6465,6 +6472,34 @@ class QuickIntentRouter(
         """^(?:i\s+(?:want|need)|i(?:\s+would|'?d|’d)\s+like)\s+(?:(?:a|an|to\s+set\s+(?:a|an)|to)\s+)?(?:alarms?|timers?|reminders?)\b""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** A command after a full stop, which [FORGET_AND_COMMAND_RE] does not read. */
+    private val FORGET_THEN_COMMAND_RE = Regex("""[.!?]\s+(?:please\s+)?(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+
+    /** "our plans for tomorrow" is as little a memory as "my plans for tomorrow". */
+    private val OTHER_OWNER_RE = Regex("""^(?:our|his|her|their)\s+""", RegexOption.IGNORE_CASE)
+
+    /** "I want to forget my ex": the user speaks of their own forgetting. [lead] is [input] without its leads. */
+    private fun isOwnForgetting(input: String, lead: String): Boolean =
+        lead.startsWith("forget", ignoreCase = true) && input.trim().removeSuffix(lead).trim().endsWith(" to", ignoreCase = true)
+
+    /**
+     * #3040, #2958 — a forget request in any other wording ([ForgetWording]), with the same vetoes as "forget that …". A
+     * command joined to it is framed, so nothing runs. Null leaves the text to the patterns after it, as before.
+     */
+    private fun anyWordingForgetRoute(trimmed: String): RouteResult? {
+        val request = ForgetWording.read(trimmed) ?: return null
+        val query = request.query
+        if (FORGET_AND_COMMAND_RE.containsMatchIn(query) || FORGET_THEN_COMMAND_RE.containsMatchIn(query)) {
+            // "Forget Spotify, play it on YouTube" is no forget request: a name with a command keeps its route.
+            return if (request.kind == ForgetWording.Kind.NAME) null else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.UnsafeClauses)
+        }
+        if (request.kind == ForgetWording.Kind.POSSESSION && !request.explicit &&
+            possessiveObjectVetoed(OTHER_OWNER_RE.replace(query, "my "))
+        ) return null
+        if (forgetMemoryQueryVetoed(query, request.explicit)) return null
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+    }
 
     /** True when [query] (the phrase after "forget that …") must not become a forget_memory request. */
     private fun forgetMemoryQueryVetoed(query: String, explicitMemory: Boolean): Boolean {
@@ -6712,6 +6747,7 @@ class QuickIntentRouter(
 
     private fun routeWithValues(input: String): RouteResult {
         val lead = RouterLeads.strip(input).text
+        if (isOwnForgetting(input, lead)) return RouteResult.FallThrough(input = input.trim())
         // ADR-0023 step 1 (#2788): trailing politeness ("thanks", "thank you", "please") is not part of a value. A payload
         // (a message body, a note, a reminder task, a forgotten memory) keeps its words, so the politeness strip skips it.
         val stripped = RouterLeads.stripTrailingPolite(lead)
@@ -7437,8 +7473,8 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
         }
         // #2838 — a possessive forget routes to forget_memory with the same confirmation. A joined command, a command that starts
-        // the phrase, or a conversational or schedule object never runs or saves: it falls through framed. A date rule ("my mum and
-        // dad's anniversary", "my birthday") keeps its own route, so the possessive route stands aside for it.
+        // the phrase, or a conversational or schedule object never runs or saves: it falls through framed. "… from my important
+        // dates" keeps its own route, so the possessive route stands aside for it.
         FORGET_POSSESSIVE_RE.matchEntire(trimmed)?.let { match ->
             val phrase = match.groupValues[1].trim()
             if (FORGET_POSSESSIVE_NAMED_RE.containsMatchIn(phrase.replace(FORGET_POSSESSIVE_TAIL_RE, "").trim())) {
@@ -7454,6 +7490,8 @@ class QuickIntentRouter(
                     }
             }
         }
+        // Not for a frame's payload ("I need to forget Bubbles"): that is the user's own forgetting.
+        if (!regexOnly) anyWordingForgetRoute(trimmed)?.let { return it }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
             ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed) ||

@@ -70,4 +70,14 @@ class ForgetTextDeviceTest {
         assertEquals("Mārama's bird", ForgetUserName("Mārama Bird").shorten("Mārama Bird's bird"))
         assertEquals("my bird", ForgetUserName("Mārama Bird").shorten("my bird"))
     }
+
+    /** #2958 */
+    @Test
+    fun aBirthdayIsReadByWhoseItIs() {
+        val mine = ForgetDateRequest.of("my birthday")!!
+        assertTrue(mine.isStatedIn("Nick’s birthday is 5 May", setOf("nick")))
+        assertTrue(mine.isStatedIn("The user was born on 5 May 1990.", emptySet()))
+        assertFalse(mine.isStatedIn("Mum’s birthday is 3 June", setOf("nick")))
+        assertEquals("Mum's birthday", ForgetDateRequest.label("3 June is Mum's birthday"))
+    }
 }

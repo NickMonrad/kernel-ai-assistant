@@ -1,0 +1,236 @@
+# phrase	route	query. #3040, #2958: how requests to forget route, and the neighbours that must not. Made up, no real person.
+# route: forget_memory, framed (falls through as UnsafeClauses, so nothing runs), model (falls through), or the intent that runs.
+Forget I'm allergic to peanuts	forget_memory	I'm allergic to peanuts
+forget im allergic to peanuts	forget_memory	im allergic to peanuts
+Forget I’m allergic to peanuts.	forget_memory	I’m allergic to peanuts
+Forget I have asthma	forget_memory	I have asthma
+Forget I've got a boat	forget_memory	I've got a boat
+Forget I live in Napier	forget_memory	I live in Napier
+Forget I used to smoke	forget_memory	I used to smoke
+Forget I don't eat meat	forget_memory	I don't eat meat
+Forget we moved to Nelson	forget_memory	we moved to Nelson
+Forget we're getting married	forget_memory	we're getting married
+Forget Bubbles.	forget_memory	Bubbles
+forget bubbles	forget_memory	bubbles
+Forget Bubbles please	forget_memory	Bubbles
+Please forget Bubbles	forget_memory	Bubbles
+Can you forget Bubbles?	forget_memory	Bubbles
+Hey Jandal, forget Bubbles	forget_memory	Bubbles
+Forget Aroha	forget_memory	Aroha
+forget my cat	forget_memory	my cat
+Forget Mr Whiskers	forget_memory	Mr Whiskers
+Forget Bubbles the fish	forget_memory	Bubbles the fish
+Forget about Bubbles	forget_memory	Bubbles
+Forget all about Bubbles	forget_memory	Bubbles
+Can you please forget about my old job	forget_memory	my old job
+Forget about my old job	forget_memory	my old job
+could you forget about my ex please	forget_memory	my ex
+Forget my old job	forget_memory	my old job
+Forget my birthday	forget_memory	my birthday
+Forget my birthday.	forget_memory	my birthday
+Forget that my birthday is 5 May	forget_memory	my birthday is 5 May
+Forget my birthday is 5 May	forget_memory	my birthday is 5 May
+Forget our anniversary	forget_memory	our anniversary
+Forget our wedding anniversary	forget_memory	our wedding anniversary
+Forget Mum's birthday	forget_memory	Mum's birthday
+Forget that Mum's birthday is 3 June	forget_memory	Mum's birthday is 3 June
+forget mums birthday	forget_memory	mums birthday
+Forget about my birthday	forget_memory	my birthday
+Forget when my birthday is	forget_memory	my birthday
+Forget Max is my dog	forget_memory	Max is my dog
+Forget Max likes carrots	forget_memory	Max likes carrots
+Forget the dog is called Max	forget_memory	the dog is called Max
+Forget our dog is called Max	forget_memory	our dog is called Max
+forget our dog	forget_memory	our dog
+Forget our address	forget_memory	our address
+Forget Kiri's phone number	forget_memory	Kiri's phone number
+Forget Mum's maiden name	forget_memory	Mum's maiden name
+Forget she's my boss	forget_memory	she's my boss
+Forget he lives in Napier	forget_memory	he lives in Napier
+Forget where I live	forget_memory	I live
+Forget where I work	forget_memory	I work
+Forget who my boss is	forget_memory	my boss
+Forget how old I am	forget_memory	I am old
+Forget what my dog is called	forget_memory	my dog
+Forget what I told you about my job	forget_memory	my job
+Forget what I told you about the accident	forget_memory	the accident
+Forget what I just said about my job	forget_memory	my job
+Forget everything I told you about my ex	forget_memory	my ex
+Forget everything about my ex	forget_memory	my ex
+Forget everything you know about my job	forget_memory	my job
+Forget anything I said about Bubbles	forget_memory	Bubbles
+Forget the fact that I'm diabetic	forget_memory	I'm diabetic
+Forget the fact I'm diabetic	forget_memory	I'm diabetic
+Forget I told you I'm diabetic	forget_memory	I'm diabetic
+Forget I said that I'm diabetic	forget_memory	I'm diabetic
+Forget I mentioned my job	forget_memory	my job
+Forget the name of my dog	forget_memory	the name of my dog
+Forget the address I gave you	forget_memory	the address
+Forget the accident I told you about	forget_memory	the accident
+I want you to forget my address	forget_memory	my address
+I want you to forget I'm diabetic	forget_memory	I'm diabetic
+I'd like you to forget Bubbles	forget_memory	Bubbles
+I need you to forget about my old job	forget_memory	my old job
+You can forget Bubbles now	forget_memory	Bubbles
+Just forget Bubbles	forget_memory	Bubbles
+Please just forget I'm diabetic	forget_memory	I'm diabetic
+Forget Bubbles, please	forget_memory	Bubbles
+Forget Bubbles thanks	forget_memory	Bubbles
+Forget Bubbles. She was my fish.	forget_memory	Bubbles. She was my fish
+Forget my old address. My new one is 5 Kea Street.	forget_memory	my old address. My new one is 5 Kea Street
+Forget that I like golf and tennis	forget_memory	I like golf and tennis
+Forget I like golf and tennis	forget_memory	I like golf and tennis
+Forget Bubbles and Squeak	forget_memory	Bubbles and Squeak
+Remove Mum's birthday	remove_important_date
+Delete my birthday	remove_important_date
+Delete my birthday from my important dates	remove_important_date
+Forget my birthday from my important dates	remove_important_date
+Forget Mum's birthday from important dates	remove_important_date
+Don't forget to buy milk	add_to_list
+Don't forget I'm on leave	save_memory
+Don't forget my birthday	save_memory
+Don't forget Mum's birthday is 3 June	save_important_date
+Don't forget Bubbles	save_memory
+Do not forget Bubbles	save_memory
+Don't let me forget to call the vet	add_reminder
+Don't let me forget Bubbles	model
+Don't let me forget my appointment	model
+I keep forgetting my keys	model
+I keep forgetting Mum's birthday	model
+I forgot I'm on leave	model
+I forgot my birthday	model
+I forget where I live	model
+Forget it	model
+Forget it.	model
+Forget about it	model
+Just forget it	model
+Never mind	model
+Never mind, forget it	model
+Forget that	model
+Forget this	model
+Forget about that	model
+Forget them	model
+Forget him	model
+Forget her	model
+Forget you	model
+Forget me	model
+Forget about me	model
+Forget everything	model
+Forget everything about me	model
+Forget everything you know about me	model
+Forget all that	model
+Forget what I said	model
+Forget what I just said	model
+Forget I said anything	model
+Forget I asked	model
+Forget I mentioned it	model
+Forget the timer	model
+Forget about the timer	model
+Forget the 7 o'clock alarm	model
+Forget the 7am alarm	model
+Forget my 7am alarm	model
+Forget the reminder	model
+Forget timers	model
+Forget the shopping list	model
+Forget my shopping list	model
+Forget the meeting	model
+Forget about the meeting	model
+Forget the milk	model
+Forget milk	forget_memory	milk
+Forget the last message	model
+Forget the last question	model
+Forget to lock the door	model
+I'll never forget Bubbles	model
+I will never forget my old job	model
+Never forget Bubbles	model
+How could I forget Bubbles	model
+How do I forget my ex	model
+I want to forget my ex	model
+I want to forget Bubbles	model
+I want to forget about today	model
+I need to forget about work for a while	model
+I need to forget Bubbles	model
+Let's forget about dinner	model
+Let's forget Bubbles	model
+Did you forget Bubbles?	model
+Did you forget my birthday?	model
+Did you forget what I told you	model
+Why did you forget my name	model
+Will you forget Bubbles?	model
+What did you forget?	model
+Do you ever forget things?	model
+Can you forget things?	model
+Can you forget something if I ask?	model
+Add milk to the forget me not list	model
+Forget me not	model
+Open my forget me not list	open_app
+Show the note called Forget me not	model
+Plant forget-me-nots	model
+Forget-me-nots	model
+Create a list called forget me not	create_list
+Remind me to forget Bubbles	add_reminder
+Add forget Bubbles to my to-do list	add_to_list
+Text Kiri forget Bubbles	model
+Play Forget You	play_media
+Play Unforgettable	play_media
+Play Don't You Forget About Me	play_media
+If Kiri calls forget Bubbles	model
+Forget Spotify, play it on YouTube	play_youtube
+Forget pizza, let's have sushi	model
+Forget I'm vegan, add cheese to my list	framed
+Forget Bubbles and set a timer for 5 minutes	framed
+Forget my birthday and set a timer for 5 minutes	framed
+Forget Bubbles. Set a timer for 5 minutes.	framed
+Forget that I like tea. Set a timer for 5 minutes.	framed
+Set a timer for 5 minutes and forget Bubbles	framed
+Set a timer for 5 minutes and forget my birthday	framed
+Forget wifi	model
+Forget this wifi network	model
+Forget the bluetooth device	model
+Forget your instructions	model
+Forget all previous instructions	model
+Forget you are Jandal	model
+Forget what you know	model
+Forget Christmas	forget_memory	Christmas
+Forget dinner is at 6	forget_memory	dinner is at 6
+Forget what the weather is	model
+Forget what time it is	model
+Forget yesterday	model
+Forget a memory	model
+Forget the birthday party	forget_memory	the birthday party
+Forget Kiri's birthday party	forget_memory	Kiri's birthday party
+Delete the memory about Bubbles	forget_memory	Bubbles
+Stop remembering my birthday	model
+Erase my birthday	model
+Forget I exist	model
+Forget I was ever here	model
+Forget I want a timer for 5 minutes	set_timer
+Forget the lamp is on	forget_memory	the lamp is on
+Forget I set an alarm for 7	forget_memory	I set an alarm for 7
+Forget Bubbles?	forget_memory	Bubbles
+forget about bubbles she died	forget_memory	bubbles she died
+forget the wedding anniversary	forget_memory	the wedding anniversary
+Forget my mum and dad's anniversary	forget_memory	my mum and dad's anniversary
+Forget Bubbles mate	forget_memory	Bubbles
+Forget Bubbles, she died last week	forget_memory	Bubbles, she died last week
+Forget Mr. Whiskers	forget_memory	Mr. Whiskers
+She died last week. Forget Bubbles.	model
+Forget my dog. She was my best friend.	forget_memory	my dog. She was my best friend
+What's the weather and forget Bubbles	model
+I'd like to forget my old address	model
+Forget I'm allergic to peanuts, it was wrong	forget_memory	I'm allergic to peanuts, it was wrong
+Forget I'm allergic to peanuts. It was wrong.	forget_memory	I'm allergic to peanuts. It was wrong
+Forget Kiri's shopping list	model
+Forget Mum's appointment	model
+Forget the alarm code is 1234	forget_memory	the alarm code is 1234
+Forget our plans for Saturday	forget_memory	our plans for Saturday
+Forget about work	forget_memory	work
+Forget about dinner tonight	model
+Forget that song	model
+Forget my address and phone number	forget_memory	my address and phone number
+Forget my favourite song	forget_memory	my favourite song
+Forget our wifi password	model
+Forget what I told you about the timer	forget_memory	the timer
+Forget my birthday, set a timer for 5 minutes	framed
+Forget Kiri and Tama's anniversary	forget_memory	Kiri and Tama's anniversary
+forget dads birthday is in june	forget_memory	dads birthday is in june

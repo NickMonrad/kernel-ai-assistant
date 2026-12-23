@@ -12,6 +12,8 @@ data class ForgetStore(
     val messages: List<ForgetMessageSource>,
     val name: ForgetUserName = ForgetUserName(null),
     val requestMessageId: String? = null,
+    /** The rows of the important dates list whose label is what the request names (#2958). */
+    val dates: List<ForgetDate> = emptyList(),
 )
 
 /**
@@ -34,13 +36,14 @@ class ForgetUserName(fullName: String?) {
 /** A chat summary a forget deletes. [saysMore]: it says more than what is being forgotten, so it is quoted in full. */
 data class ForgetSummary(val row: ForgetMemoryCandidate, val saysMore: Boolean)
 
-/** Exactly what one answer deletes ([memories], [summaries]) and marks as forgotten ([messages]). */
+/** Exactly what one answer deletes ([memories], [summaries], [dates]) and marks as forgotten ([messages]). */
 data class ForgetDeletion(
     val memories: List<ForgetMemoryCandidate>,
     val messages: List<ForgetMessageCandidate>,
     val summaries: List<ForgetSummary>,
+    val dates: List<ForgetDate> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty()
+    val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty() && dates.isEmpty()
 
     /** The ids of what says more than the fact. A question about one choice quotes all of these. */
     val sayingMore: Set<String>
@@ -48,7 +51,8 @@ data class ForgetDeletion(
 
     /** Every id with the text it had. */
     val texts: Map<String, String> by lazy(LazyThreadSafetyMode.NONE) {
-        memories.associate { it.id to it.text } + messages.associate { it.id to it.text } + summaries.associate { it.row.id to it.row.text }
+        memories.associate { it.id to it.text } + messages.associate { it.id to it.text } +
+            summaries.associate { it.row.id to it.row.text } + dates.associate { it.id to it.text }
     }
 }
 
@@ -77,6 +81,10 @@ data class ForgetPlan(
     val left: Int = 0,
     /** Memories the last question listed that now say something else and no longer match. They are kept. */
     val changed: Set<String> = emptySet(),
+    /** Saved dates with the label the request names. They go with a yes, or with "all", never with one picked memory (#2958). */
+    val dates: List<ForgetDate> = emptyList(),
+    /** The request is about a birthday or anniversary, so everything found gives the same day. */
+    val aboutDate: Boolean = false,
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
@@ -87,17 +95,19 @@ data class ForgetPlan(
 
     /** No memory, one memory, or copies of one: a plain yes is enough. Otherwise the user must choose. */
     val oneFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
-        memories.size <= 1 || ForgetMemoryMatcher.nearDuplicates(memories)
+        aboutDate || memories.size <= 1 || ForgetMemoryMatcher.nearDuplicates(memories)
     }
 
-    val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty()
+    val isEmpty: Boolean get() = memories.isEmpty() && messages.isEmpty() && summaries.isEmpty() && dates.isEmpty()
 
     /** What goes when the user picks the memories with the ids [picked], or everything when it is null. */
     fun deletion(picked: Set<String>?): ForgetDeletion {
         fun goes(owners: Set<String>?) = picked == null || owners.orEmpty().any { it in picked }
         val taken = memories.filter { picked == null || it.id in picked }
         val facts = factsFor(taken).map(::textOf)
+        val all = picked == null || memories.all { it.id in picked }
         return ForgetDeletion(
+            dates = if (all) dates else emptyList(),
             memories = taken,
             messages = messages.filter { goes(messageOwners[it.id]) }.map { m ->
                 m.copy(saysMore = ForgetSummaryMatcher.saysMore(facts, textOf(m.sentence), name.stems, ForgetText.OTHER_PEOPLE))
@@ -114,7 +124,7 @@ data class ForgetPlan(
 
     /** The texts being forgotten: the memories, and the request itself when it states a fact. */
     private fun factsFor(taken: List<ForgetMemoryCandidate>): List<String> =
-        taken.map { it.text } + listOf(query).filter { statesFact || taken.isEmpty() }
+        taken.map { it.text } + listOf(query).filter { statesFact || taken.isEmpty() } + dates.map { it.text }
 
     /** True when the user's profile still states what [deletion] forgot. The profile is never changed. */
     fun profileStates(profile: String, deletion: ForgetDeletion): Boolean {
@@ -127,7 +137,7 @@ data class ForgetPlan(
 }
 
 /** What a yes would take now that the last question did not mention. */
-data class ForgetChanges(val newMemories: Int = 0, val newSummaries: Int = 0, val newMessages: Int = 0, val edited: Int = 0) {
+data class ForgetChanges(val newMemories: Int = 0, val newSummaries: Int = 0, val newMessages: Int = 0, val edited: Int = 0, val newDates: Int = 0) {
     companion object {
         val NONE = ForgetChanges()
 
@@ -135,6 +145,7 @@ data class ForgetChanges(val newMemories: Int = 0, val newSummaries: Int = 0, va
             newMemories = now.memories.count { it.id !in shown.texts },
             newSummaries = now.summaries.count { it.row.id !in shown.texts },
             newMessages = now.messages.count { it.id !in shown.texts },
+            newDates = now.dates.count { it.id !in shown.texts },
             edited = now.texts.count { (id, text) -> id in shown.texts && shown.texts[id] != text },
         )
     }
@@ -199,6 +210,7 @@ object ForgetPlanner {
      * while it is still stored with the same text, so a yes never leaves behind something the question promised to take.
      */
     fun plan(query: String, stored: ForgetStore, before: ForgetPlan? = null): ForgetPlan {
+        ForgetDateRequest.of(query)?.let { return datePlan(query, it, stored, before) }
         val specific = ForgetMemoryMatcher.isSpecificEnough(query)
         val name = stored.name
         val asked = name.shorten(query)
@@ -222,6 +234,7 @@ object ForgetPlanner {
                 ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core.filter { it.id !in listed }), name.stems).size
             },
             changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in listed },
+            dates = stored.dates,
         )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
 
@@ -237,6 +250,36 @@ object ForgetPlanner {
         val messages = found.filter { memories.isEmpty() || messageOwners.getValue(it.id).isNotEmpty() }
         val plan = empty.copy(messages = messages, messageOwners = messageOwners)
         return plan.withSummaries(stored, facts).keeping(before, stored)
+    }
+
+    /** A birthday or anniversary (#2958): everything that gives the same person's day, and the saved date, in one question. */
+    private fun datePlan(query: String, request: ForgetDateRequest, stored: ForgetStore, before: ForgetPlan?): ForgetPlan {
+        val userName = stored.name.stems
+        fun states(row: ForgetMemoryCandidate) = request.isStatedIn(stored.name.shorten(row.text), userName)
+        val current = stored.core.associateBy { it.id }
+        val kept = before?.memories.orEmpty().filter { current[it.id]?.text == it.text }
+        val all = (kept + stored.core.filter(::states)).distinctBy { it.id }
+        val memories = all.take(ForgetMemoryMatcher.MAX_MATCHES)
+        val owners = memories.map { it.id }.toSet()
+        val messages = stored.messages.mapNotNull { m ->
+            request.sentenceIn(m.copy(content = stored.name.shorten(m.content)), userName)?.let { ForgetMessageMatcher.candidate(m, it) }
+        }
+        val summaries = stored.summaries.filter(::states)
+        return ForgetPlan(
+            query = query,
+            memories = memories,
+            messages = messages,
+            messageOwners = messages.associate { it.id to owners },
+            summaries = summaries,
+            summaryOwners = summaries.associate { it.id to owners },
+            name = stored.name,
+            requestMessageId = stored.requestMessageId,
+            unlisted = all.size - memories.size,
+            left = all.size - memories.size,
+            changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in owners },
+            dates = stored.dates,
+            aboutDate = true,
+        ).keeping(before, stored)
     }
 
     private fun ForgetPlan.withSummaries(stored: ForgetStore, facts: List<ForgetText>): ForgetPlan {

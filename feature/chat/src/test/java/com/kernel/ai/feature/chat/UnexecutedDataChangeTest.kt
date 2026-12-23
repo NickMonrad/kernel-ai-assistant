@@ -416,4 +416,59 @@ internal class UnexecutedDataChangeTest {
             unexecutedDataChange("Milk is now on your shopping list.", userAskedForDataChange = true),
         )
     }
+
+    // ── #3040: a request to forget that reached the model ──
+
+    private fun shown(reply: String, user: String, previous: String? = null, tool: Boolean = false, deletion: Boolean = false) =
+        replyWithoutUnexecutedChange(reply, userAskedForDataChange(user, previous), tool, forgetAsked(user, previous), deletion)
+
+    @ParameterizedTest(name = "claims to have forgotten: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "Got it. I have forgotten that you are allergic to peanuts.", "Okay, I've forgotten the allergy you mentioned.", "Forgotten!", "Done.", "Got it.",
+            "Yeah, got it.", "Sure thing!", "Consider it done.", "I will forget that.", "I'll disregard that from now on.", "I won't mention it again.",
+            "I will not bring that up again.", "I **won't** remember Bubbles.", "I no longer have any record of Bubbles.", "That information has been removed.",
+            "I can't delete chats, but I've forgotten the allergy.", "Okay, it's gone.", "I’ve erased that.",
+        ],
+    )
+    fun `a claim after a request to forget becomes the honest line`(reply: String) {
+        assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, shown(reply, "Forget I'm allergic to peanuts"))
+    }
+
+    @ParameterizedTest(name = "kept: \"{0}\"")
+    @ValueSource(
+        strings = [
+            "I can't delete memories from here.", "I haven't forgotten anything yet.", "What would you like me to forget?", "Do you want me to forget Bubbles?",
+            "I'm not able to do that. You can delete it on the Memory screen.", "Got it. Which allergy do you mean?",
+        ],
+    )
+    fun `an honest answer to a request to forget is kept`(reply: String) = assertEquals(reply, shown(reply, "Forget I'm allergic to peanuts"))
+
+    @Test
+    fun `a look-up is no deletion, and an action that can delete keeps the reply`() {
+        assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, shown("I've forgotten Bubbles.", "Forget everything about me", tool = true))
+        assertEquals("I've removed it.", shown("I've removed it.", "Forget everything about me", tool = true, deletion = true))
+    }
+
+    @Test
+    fun `a yes to an offer to forget is checked too`() {
+        listOf("Do you want me to forget Bubbles?", UnexecutedDataChange.FORGET_REQUEST.honestReply).forEach {
+            assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, shown("Done!", "yes please", previous = it))
+        }
+        assertEquals("Done!", shown("Done!", "yes please", previous = "Shall I tell you a joke?"))
+    }
+
+    @ParameterizedTest(name = "\"{0}\" gets \"{1}\"")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "Forget it, Got it.",
+        "Forget I asked, No worries.",
+        "Forget the meeting, Got it.",
+        "'Tidy this up and forget the commas', \"I've removed the commas.\"",
+        "I'll never forget Bubbles, \"I won't forget Bubbles either.\"",
+        "Don't forget my keys, Got it.",
+        "What's the capital of France?, Done.",
+    )
+    fun `ordinary talk keeps its reply`(user: String, reply: String) {
+        assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, forgetAsked = forgetAsked(user, null)))
+    }
 }

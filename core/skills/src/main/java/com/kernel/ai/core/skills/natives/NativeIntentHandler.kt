@@ -3240,12 +3240,13 @@ class NativeIntentHandler @Inject constructor(
         val approximate = matchImportantDates(label, dates).map { it.label }.distinct()
         return when (approximate.size) {
             0 -> importantDateNotFoundReply(label)
-            1 -> SkillResult.DirectReply(
-                "Did you mean ${approximate.single()}? Say 'remove ${approximate.single()} from important dates' to remove it.",
-            )
+            1 -> importantDateDidYouMean(approximate.single())
             else -> importantDateAmbiguousReply(approximate)
         }
     }
+
+    private fun importantDateDidYouMean(label: String): SkillResult =
+        SkillResult.DirectReply("Did you mean $label? Say 'remove $label from important dates' to remove it.")
 
     private fun deleteImportantDate(requested: String, match: ImportantDateEntity): SkillResult {
         val deleted = runBlocking { importantDateRepository.deleteByLabel(match.label) }
@@ -3986,6 +3987,7 @@ class NativeIntentHandler @Inject constructor(
             val plan = planForget(query)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
+                if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE)
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
                 SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
             } else {
@@ -4011,8 +4013,29 @@ class NativeIntentHandler @Inject constructor(
         val answerId = forgetMemoryPending.requestMessageId
         val requestId = if (before == null) answerId else before.requestMessageId
         val messages = memoryRepository.messagesForForgetMatching(excludeMessageId = answerId).filter { it.id != requestId }
-        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userProfileRepository.getName()), requestId)
+        val userName = userProfileRepository.getName()
+        val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() })
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates)
         return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+    }
+
+    /** The saved dates whose label is exactly what [query] names, with "our" as "my" (#2958). Looser hits are never deleted. */
+    private suspend fun datesNamed(query: String, userName: String?): List<ForgetDate> {
+        val label = ForgetDateRequest.label(query)
+        val mine = if (label.startsWith("our ", ignoreCase = true)) "my " + label.substring(4) else label
+        val all = importantDateRepository.getAll()
+        return listOf(label, mine).distinct().flatMap { matchExactImportantDates(it, userName, all) }.distinctBy { it.id }
+            .map { ForgetDate(it.id, it.label, formatImportantDate(it.month, it.day, it.year)) }
+    }
+
+    /** "Did you mean Mum's birthday?" when only a similar saved date exists, as for "remove …" (#2689). Deletes nothing. */
+    private suspend fun approximateDateReply(query: String): SkillResult? {
+        val similar = matchImportantDates(ForgetDateRequest.label(query), importantDateRepository.getAll()).map { it.label }.distinct()
+        return when (similar.size) {
+            0 -> null
+            1 -> importantDateDidYouMean(similar.single())
+            else -> importantDateAmbiguousReply(similar)
+        }
     }
 
     /** Asks [ask] and holds it for the answer. Deletes nothing. */
@@ -4059,6 +4082,8 @@ class NativeIntentHandler @Inject constructor(
                 episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
                 messageIds = deletion.messages.map { it.id },
             )
+            // The dates list is not in that transaction (it also cancels the date's notification), so a failure is said.
+            val datesFailed = runCatching { deletion.dates.forEach { importantDateRepository.deleteByLabel(it.label) } }.isFailure
             forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
             return SkillResult.DirectReply(
                 ForgetMemoryReplies.forgotten(
@@ -4068,6 +4093,8 @@ class NativeIntentHandler @Inject constructor(
                     profileStill,
                     unlisted = answer.unlisted,
                     changed = answer.changedMemories,
+                    dates = deletion.dates,
+                    datesFailed = datesFailed,
                 ),
             )
         } catch (e: Exception) {

@@ -117,9 +117,11 @@ class QuickIntentRouterForgetMemoryTest {
     }
 
     @Test
-    fun birthdaysAndImportantDatesKeepTheirOwnRule() {
-        isNotForgetMemory("forget that Sarah's birthday is in March")
-        isNotForgetMemory("forget that the anniversary is on Friday")
+    fun onlyTheImportantDatesListKeepsItsOwnRule() {
+        // #2958: a birthday or anniversary is forgotten in one question, with its memories and messages.
+        assertEquals("Sarah's birthday is in March", forgetQuery("forget that Sarah's birthday is in March"))
+        assertEquals("the anniversary is on Friday", forgetQuery("forget that the anniversary is on Friday"))
+        isNotForgetMemory("forget Sarah's birthday from my important dates")
         isNotForgetMemory("forget that important date for the wedding")
     }
 

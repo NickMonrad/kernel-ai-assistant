@@ -1,0 +1,77 @@
+package com.kernel.ai.core.skills
+
+import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.time.Duration
+
+/** #3040, #2958: every way to ask Jandal to forget something reaches forget_memory, and its neighbours keep their route. */
+class ForgetWordingRouteTest {
+
+    private val router = QuickIntentRouter()
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("table")
+    fun `the wording routes as the table says`(row: Row) {
+        val result = router.route(row.phrase)
+        val actual = when (result) {
+            is RouteResult.RegexMatch -> result.intent.intentName
+            is RouteResult.NeedsSlot -> result.intent.intentName
+            is RouteResult.FallThrough -> if (result.frame == FallThroughFrame.UnsafeClauses) "framed" else "model"
+            else -> result.toString()
+        }
+        assertEquals(row.route, actual, result.toString())
+        if (row.route == "forget_memory") assertEquals(row.query, (result as RouteResult.RegexMatch).intent.params["query"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Forget I'm allergic to peanuts", "Forget Bubbles.", "Can you please forget about my old job", "forget everything you know about me",
+            "Forget me", "forget all my memories", "Forget what I told you about my knee",
+        ],
+    )
+    fun `a request about the user is outright`(message: String) = assertEquals(ForgetWording.Asked.OUTRIGHT, ForgetWording.asked(message))
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Forget the meeting", "Tidy this up and forget the commas", "Forget I asked", "Forget what I said", "I want to forget my ex"])
+    fun `a forget that may mean never mind is in passing`(message: String) =
+        assertEquals(ForgetWording.Asked.IN_PASSING, ForgetWording.asked(message))
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Forget it", "Forget about it", "Never mind", "Don't forget to buy milk", "Don't let me forget my appointment", "I'll never forget Bubbles",
+            "I keep forgetting my keys", "Did you forget my birthday?", "I always forget my keys", "Add milk to the forget me not list",
+        ],
+    )
+    fun `anything else is no request to forget`(message: String) = assertEquals(ForgetWording.Asked.NO, ForgetWording.asked(message))
+
+    @Test
+    fun `long input does not stall the patterns`() {
+        val long = listOf("forget " + "a ".repeat(4000), "forget " + "x".repeat(8000), "forget the " + "word ".repeat(2000) + "my", "forget what " + "i ".repeat(3000))
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) { long.forEach { ForgetWording.read(it); ForgetWording.asked(it) } }
+    }
+
+    @Test
+    fun `the table covers at least eighty phrases on each side`() {
+        val (forgets, others) = table().partition { it.route == "forget_memory" }
+        assertTrue(forgets.size >= 80 && others.size >= 80, "${forgets.size} and ${others.size}")
+    }
+
+    data class Row(val phrase: String, val route: String, val query: String?) {
+        override fun toString() = phrase
+    }
+
+    companion object {
+        @JvmStatic
+        fun table(): List<Row> = ForgetWordingRouteTest::class.java.getResource("/router/forget_wording.tsv")!!.readText().lines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split("\t") }.map { Row(it[0], it[1], it.getOrNull(2)) }
+    }
+}

@@ -542,6 +542,12 @@ class KernelAIToolSet @Inject constructor(
      */
     fun actionRanInTurn(): Boolean =
         actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+
+    /**
+     * True when this turn may have deleted something the user asked to forget (#3040). Only run_intent has actions that
+     * delete (a saved date, a list item): a search_memory or a weather look-up does not make "I've forgotten it" true.
+     */
+    fun deletionMayHaveRunInTurn(): Boolean = actionRanInTurn() && "run_intent" in turnToolNames
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult

@@ -61,6 +61,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
+import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
@@ -5266,11 +5267,11 @@ class ChatViewModel @Inject constructor(
                 }
                 kernelAIToolSet.resetTurnState(userMessage = text)
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
-                val dataChangeTurn = userAskedForDataChange(
-                    text,
-                    _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
-                )
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn)
+                val previousReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
+                val dataChangeTurn = userAskedForDataChange(text, previousReply)
+                // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
+                val forgetTurn = forgetAsked(text, previousReply)
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, forgetAsked = forgetTurn)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5785,6 +5786,8 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                        forgetAsked = forgetTurn,
+                                        deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                     )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -5869,7 +5872,10 @@ class ChatViewModel @Inject constructor(
                                 // native tool calls and forcing a replay drops prior turns from the
                                 // tight history budget, causing context amnesia (#446).
                             } else {
-                                val isHallucination = looksLikeToolConfirmation(fullContent)
+                                // #3040: "Done! I've forgotten it." gets the honest forget line below; a retry could not forget it either.
+                                val claimsForgotten = !kernelAIToolSet.deletionMayHaveRunInTurn() &&
+                                    unexecutedDataChange(fullContent, userAskedForDataChange = false, forgetAsked = forgetTurn) != null
+                                val isHallucination = !claimsForgotten && looksLikeToolConfirmation(fullContent)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
                                 val isRawToolCall = if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
@@ -5974,6 +5980,8 @@ class ChatViewModel @Inject constructor(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+                                        forgetAsked = forgetTurn,
+                                        deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                     )
                                 }
                                 _messages.update { msgs ->
@@ -6135,7 +6143,7 @@ class ChatViewModel @Inject constructor(
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
                                 val unsafe = looksLikeToolConfirmation(fullContent) ||
-                                    (unexecutedDataChange(fullContent, dataChangeTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
+                                    (unexecutedDataChange(fullContent, dataChangeTurn, forgetTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
                                     } else {

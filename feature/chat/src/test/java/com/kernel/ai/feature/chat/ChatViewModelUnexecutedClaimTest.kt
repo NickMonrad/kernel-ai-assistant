@@ -31,7 +31,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a model-only claim of a forget is stored as the honest offer`() = runTest(dispatcher) {
+    fun `a model-only claim of a forget is stored as the honest line`() = runTest(dispatcher) {
         val userTurn = "Please forget my test pet's name."
         modelReplies("I've forgotten your test pet's name.")
         val viewModel = createViewModel(routerThatFallsThrough())
@@ -41,7 +41,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        val honest = UnexecutedDataChange.FORGET.honestReply
+        val honest = UnexecutedDataChange.FORGET_REQUEST.honestReply
         coVerify {
             conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any(), any())
         }
@@ -68,7 +68,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a yes to an honest offer that is answered with a claim is stored as the honest offer`() = runTest(dispatcher) {
+    fun `a yes to an honest offer that is answered with a claim is stored as the honest line`() = runTest(dispatcher) {
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("I've forgotten your test pet's name."), GenerationResult.Complete(durationMs = 0)),
             flowOf(GenerationResult.Token("Done, I've forgotten it."), GenerationResult.Complete(durationMs = 0)),
@@ -83,12 +83,28 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        val honest = UnexecutedDataChange.FORGET.honestReply
+        val honest = UnexecutedDataChange.FORGET_REQUEST.honestReply
         coVerify(exactly = 2) {
             conversationRepository.addMessage(any(), eq("assistant"), eq(honest), any(), any(), any())
         }
         coVerify(exactly = 0) {
             conversationRepository.addMessage(any(), eq("assistant"), eq("Done, I've forgotten it."), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `a bare done after a request to forget is stored as the honest line, with no retry`() = runTest(dispatcher) {
+        modelReplies("Done! I've forgotten that.")
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Forget everything you know about me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify {
+            conversationRepository.addMessage(any(), eq("assistant"), eq(UnexecutedDataChange.FORGET_REQUEST.honestReply), any(), any(), any())
         }
     }
 }
