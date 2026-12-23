@@ -661,9 +661,9 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * True when the contact that now holds [alias]'s stored ID still has the stored display name (#3016). Compared with
-     * [ContactNameFolding], so accents and capitals don't matter. A missing contact, a renamed one, or no READ_CONTACTS
-     * all give false, and then the stored ID is not used.
+     * True when the contact that now holds [alias]'s stored ID still has the stored display name (#3016), compared with
+     * [ContactNameFolding] so accents and capitals don't matter. Email is the only path that reads a contact by its
+     * stored ID; a missing contact, a renamed one, or no READ_CONTACTS all give false.
      */
     private fun aliasIdStillNamed(alias: ContactAliasEntity): Boolean {
         if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
@@ -687,25 +687,28 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * The fallback when a saved nickname's stored ID no longer names its person (#3016): the stored display name is
-     * looked up by name with the usual rules. Whatever is found is asked about (CLOSE), never dialled at once, because
-     * it is not the contact the nickname was saved for. Several or none gives null.
+     * The email fallback when a saved nickname's stored ID no longer names its person (#3016). Exactly one contact whose
+     * name is the stored name (folded) is used without a question. A merely similar name is asked about (CLOSE). Several
+     * contacts with the stored name, or none, give null.
      */
-    private fun aliasNameFallback(alias: ContactAliasEntity): ContactMatch? =
-        (searchContactByName(alias.displayName) as? ContactSearch.Found)?.match
-            ?.copy(strength = ContactMatchStrength.CLOSE)
-
-    /** The email counterpart of [aliasNameFallback] (#3016): asked about, never drafted at once. */
-    private fun aliasEmailNameFallback(alias: ContactAliasEntity): EmailMatch? =
-        (searchContactEmailResult(alias.displayName, null) as? EmailSearch.Found)?.match
-            ?.copy(strength = ContactMatchStrength.CLOSE)
+    private fun aliasEmailNameFallback(alias: ContactAliasEntity): EmailMatch? {
+        val byName = searchContactEmailResult(alias.displayName, null) as? EmailSearch.Found ?: return null
+        val sameName = ContactNameFolding.fold(byName.match.displayName) == ContactNameFolding.fold(alias.displayName)
+        return byName.match.copy(
+            strength = if (sameName && byName.match.strength == ContactMatchStrength.EXACT) {
+                ContactMatchStrength.EXACT
+            } else {
+                ContactMatchStrength.CLOSE
+            },
+        )
+    }
 
     // ── SMS ───────────────────────────────────────────────────────────────────
 
     private suspend fun sendSms(params: Map<String, String>, route: IntentRoute): SkillResult {
         val contact = params["contact"] ?: params["phone"]
         
-        // A self term resolves without Contacts. A saved nickname needs READ_CONTACTS to confirm its stored ID (#3016).
+        // A self term or saved nickname resolves without Contacts; only an unmatched name needs READ_CONTACTS.
         if (contact != null && contact.any { it.isLetter() } && !resolvesWithoutContacts(contact) &&
                 context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1867,7 +1870,7 @@ class NativeIntentHandler @Inject constructor(
         val looksLikeNumber = contact.replace(Regex("[\\s\\-().+]"), "").all { it.isDigit() } &&
             contact.replace(Regex("[\\s\\-().+]"), "").isNotEmpty()
         
-        // A self term resolves without Contacts. A saved nickname needs READ_CONTACTS to confirm its stored ID (#3016).
+        // A self term or saved nickname resolves without Contacts; only an unmatched name needs READ_CONTACTS.
         if (!looksLikeNumber && !resolvesWithoutContacts(contact) && context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return SkillResult.CapabilityRequired(
@@ -1990,19 +1993,15 @@ class NativeIntentHandler @Inject constructor(
     private val selfContactTerms = setOf("myself", "me", "my number", "my phone", "my cell")
 
     /**
-     * True when [contact] is a self term, or a saved nickname whose stored contact ID is still confirmed by Contacts
-     * (#3016). Same normalisation as [resolveContactNumber]. Anything else needs READ_CONTACTS to be looked up.
+     * True when [contact] is a self term or a saved nickname, so it resolves from the app's own data
+     * (own number or the stored alias row) and needs no READ_CONTACTS. Same normalisation as [resolveContactNumber].
      */
     private suspend fun resolvesWithoutContacts(contact: String): Boolean {
         if (contact.trim().lowercase() in selfContactTerms) return true
         val aliasKey = contact.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
-        if (aliasKey.isEmpty()) return false
-        val alias = when (val lookup = contactAliasRepository.lookup(aliasKey)) {
-            is AliasLookup.Exact -> lookup.entity
-            is AliasLookup.Folded -> lookup.entity
-            else -> return false
+        return aliasKey.isNotEmpty() && contactAliasRepository.lookup(aliasKey).let {
+            it is AliasLookup.Exact || it is AliasLookup.Folded
         }
-        return withContext(Dispatchers.IO) { aliasIdStillNamed(alias) }
     }
 
     private fun isNamedContactLookup(contact: String): Boolean =
@@ -2017,8 +2016,7 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun contactMatchExists(name: String): Boolean {
         val aliasKey = name.trim().lowercase().removePrefix("my ").removePrefix("the ").trim()
         when (val lookup = contactAliasRepository.lookup(name)) {
-            is AliasLookup.Exact -> return aliasKnown(lookup.entity)
-            is AliasLookup.Folded -> return aliasKnown(lookup.entity)
+            is AliasLookup.Exact, is AliasLookup.Folded -> return true
             is AliasLookup.Ambiguous -> return withContext(Dispatchers.IO) { exactContactCheck(name) == ExactContactCheck.FOUND }
             AliasLookup.None -> Unit
         }
@@ -2042,11 +2040,6 @@ class NativeIntentHandler @Inject constructor(
                 false
             }
         }
-    }
-
-    /** A saved nickname exists while its stored contact checks out, or its stored name is still found (#3016). */
-    private suspend fun aliasKnown(alias: ContactAliasEntity): Boolean = withContext(Dispatchers.IO) {
-        aliasIdStillNamed(alias) || searchContactByName(alias.displayName) != ContactSearch.None
     }
 
     @SuppressLint("MissingPermission")
@@ -2177,13 +2170,9 @@ class NativeIntentHandler @Inject constructor(
         // 1. Saved nicknames (#2980, #3004). A nickname that matches only after folding is weighed against the contacts.
         when (val lookup = runBlocking { contactAliasRepository.lookup(aliasKey(name)) }) {
             is AliasLookup.Exact -> {
-                if (aliasIdStillNamed(lookup.entity)) {
-                    Log.d(TAG, "Alias resolved to a saved contact")
-                    // A confirmed saved nickname dials at once (#2980, #3016).
-                    return lookup.entity.nicknameMatch()
-                }
-                Log.d(TAG, "Saved nickname's contact no longer has its stored name; looking the name up")
-                return aliasNameFallback(lookup.entity)
+                Log.d(TAG, "Alias resolved to a saved contact")
+                // A saved nickname always dials at once (#2980).
+                return lookup.entity.nicknameMatch()
             }
             is AliasLookup.Folded -> return resolveAccentOnlyNickname(name, lookup.entity)
             is AliasLookup.Ambiguous -> {
@@ -2252,25 +2241,20 @@ class NativeIntentHandler @Inject constructor(
      * pick nobody. A different single person found by name asks first (#2994), and nothing is dialled before the yes.
      * Otherwise the nickname dials.
      */
-    private fun resolveAccentOnlyNickname(name: String, nickname: ContactAliasEntity): ContactMatch? {
-        val stillNamed = aliasIdStillNamed(nickname)
-        return when (exactContactCheck(name)) {
+    private fun resolveAccentOnlyNickname(name: String, nickname: ContactAliasEntity): ContactMatch? =
+        when (exactContactCheck(name)) {
             ExactContactCheck.FOUND, ExactContactCheck.UNKNOWN -> spokenExactMatch(name)
-            ExactContactCheck.NOT_FOUND -> when {
-                !stillNamed -> aliasNameFallback(nickname)
-                else -> when (val byName = searchContactByName(name)) {
-                    is ContactSearch.Found ->
-                        if (byName.match.contactId != nickname.contactId) {
-                            byName.match.copy(strength = ContactMatchStrength.CLOSE)
-                        } else {
-                            nickname.nicknameMatch()
-                        }
-                    ContactSearch.None -> nickname.nicknameMatch()
-                    ContactSearch.Several -> null
-                }
+            ExactContactCheck.NOT_FOUND -> when (val byName = searchContactByName(name)) {
+                is ContactSearch.Found ->
+                    if (byName.match.contactId != nickname.contactId) {
+                        byName.match.copy(strength = ContactMatchStrength.CLOSE)
+                    } else {
+                        nickname.nicknameMatch()
+                    }
+                ContactSearch.None -> nickname.nicknameMatch()
+                ContactSearch.Several -> null
             }
         }
-    }
 
     /** The contact found by [name] only when its name is spelled the spoken way, with or without "my"/"the" (#3013 M2). */
     private fun spokenExactMatch(name: String): ContactMatch? =
