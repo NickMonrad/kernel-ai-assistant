@@ -478,10 +478,10 @@ internal fun splitAnswerLabel(reading: String): AnswerClock {
     val body = reading.replace(ANSWER_ENDING_RE, "").trimEnd()
     val m = LABEL_TAIL_RE.find(body) ?: return AnswerClock(body, null, null)
     val words = m.groupValues[2]
-    val named = m.groupValues[1] == "called" || words.startsWith("the ")
     return AnswerClock(
         clock = body.substring(0, m.range.first),
-        label = if (named) words.removePrefix("the ").trim() else null,
+        // Round 3: every tail that is not a day, date or repeat (BAD_LABEL_RE, checked in isWholeClockAnswer) is the label.
+        label = words.removePrefix("the ").trim(),
         tail = words,
     )
 }
