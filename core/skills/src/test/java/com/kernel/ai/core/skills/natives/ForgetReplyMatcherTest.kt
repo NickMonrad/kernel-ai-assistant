@@ -960,7 +960,7 @@ class ForgetReplyMatcherTest {
         assertTrue("2 chat messages mention it" in question, question)
         assertTrue("Hemi's party is at the zoo\"" in question.substringAfter("…"), question)
         val reply = ForgetMemoryReplies.forgotten(emptyList(), ask.deletion.messages.size)
-        assertEquals("Okay, I stopped using 2 chat messages that mention it; they stay visible in the chat.", reply)
+        assertEquals("Okay, I stopped using the 2 chat messages I found that mention it; they stay visible in the chat.", reply)
     }
 
     @Test
@@ -1002,6 +1002,44 @@ class ForgetReplyMatcherTest {
             val got = ask(request, "user" to "My name is Wren.", "user" to "Thanks, Wren!", "assistant" to "You're Wren.").deletion.messages.map { it.id }
             assertEquals(listOf("0", "2"), got, request)
         }
+    }
+
+    private fun marked(query: String, vararg texts: String) =
+        ask(query, *texts.map { (if (it.startsWith("J: ")) "assistant" else "user") to it.removePrefix("J: ") }.toTypedArray()).deletion.messages.map { it.text }
+
+    @Test
+    fun anEverydayWordNeedsMoreThanAPossessive() {
+        assertEquals(
+            listOf("My diet is going well.", "I'm on a diet, so no cake."),
+            marked("I'm on a diet", "My diet coke went flat.", "My diet is going well.", "I'm on a diet, so no cake.", "J: Your diet plan app has an update."),
+        )
+        assertEquals(
+            listOf("I'm a twin.", "My twin is taller than me.", "You're a twin, so two cakes."),
+            marked("I'm a twin", "I'm a twin.", "My twin is taller than me.", "J: You're a twin, so two cakes.", "J: Your twin beds need sheets."),
+        )
+        assertEquals(
+            listOf("I'm still saving for a fridge."),
+            marked("I'm saving for a fridge", "My fridge is making a noise.", "I'm still saving for a fridge.", "J: Your fridge should be at four degrees."),
+        )
+        assertEquals(
+            listOf("I keep to a tight budget."),
+            marked("I'm on a tight budget", "J: Your budget is a good place to start.", "I keep to a tight budget.", "My jeans are too tight."),
+        )
+        assertEquals(
+            listOf("My diet for my cholesterol is boring."),
+            marked("I'm on a diet for my cholesterol", "My diet coke went flat.", "My diet for my cholesterol is boring."),
+        )
+    }
+
+    @Test
+    fun wordsThatOnlyLookLikeFormsAreNotTheSame() {
+        listOf("brother" to "broth", "mother" to "moth", "number" to "numb", "corner" to "corn", "weather" to "wheat").forEach { (a, b) ->
+            assertEquals(false, ForgetText.sameWord(a, b), "$a, $b")
+        }
+        listOf("live" to "lived", "take" to "took", "teach" to "teacher", "diabetic" to "diabete", "run" to "running").forEach { (a, b) ->
+            assertTrue(ForgetText.sameWord(a, b), "$a, $b")
+        }
+        assertEquals(emptyList<String>(), marked("I hate broth", "I hate my brother's music.", "My brother hates waiting."))
     }
 
     @Test

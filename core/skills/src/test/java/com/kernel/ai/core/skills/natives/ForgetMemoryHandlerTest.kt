@@ -422,7 +422,7 @@ class ForgetMemoryHandlerTest {
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
-        assertEquals("Okay, I deleted 1 chat summary and stopped using 1 chat message that mentions it; it stays visible in the chat.", reply.content)
+        assertEquals("Okay, I deleted 1 chat summary and stopped using the chat message I found that mentions it; it stays visible in the chat.", reply.content)
         coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-fish"), listOf("m1")) }
     }
 
@@ -488,7 +488,7 @@ class ForgetMemoryHandlerTest {
             coEvery { profileRepository.get() } returns profile
             forget("my fish is called Bubbles")
             val other = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
-            assertTrue(other.content.startsWith("Okay, I stopped using 1 chat message"), other.content)
+            assertTrue(other.content.startsWith("Okay, I stopped using the chat message I found"), other.content)
             assertFalse(other.content.contains("profile"), other.content)
         }
     }
@@ -897,7 +897,7 @@ class ForgetMemoryHandlerTest {
         )
         assertEquals(
             "Forgotten: \"Nick's fish is called Bubbles\". I also deleted 2 chat summaries. " +
-                "I also stopped using 1 chat message that mentions it; it stays visible in the chat.",
+                "I also stopped using the chat message I found that mentions it; it stays visible in the chat.",
             answer("yes"),
         )
     }

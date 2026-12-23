@@ -213,7 +213,7 @@ internal class ForgetText(val text: String) {
      * - a plain statement counts with fewer of the words: see [statesPlainly].
      */
     fun says(fact: ForgetText, byUser: Boolean, userName: Set<String>, covered: Boolean): Boolean {
-        if (!namesAsIn(fact) || namesOther(fact)) return false
+        if (!namesAsIn(fact) || namesOther(fact) || isPartOfAnother(fact, userName)) return false
         if (byUser && covered) return !(fact.isAboutI(userName) && (isAboutMyOther(fact) || asksInGeneral(userName) || isOnlyWished(fact)))
         val every = fact.on(fact.basis)
         val all = (every - userName).ifEmpty { every }
@@ -233,6 +233,16 @@ internal class ForgetText(val text: String) {
         if (first == 0 && words[0].raw in COMMANDS && words.none { it.raw in MINE }) return true
         val subject = (first - 1 downTo 0).firstOrNull { words[it].raw in SPEAKER } ?: return false
         return words[subject].raw == "id" || words.subList(subject, first).any { w -> w.raw in MIGHT || w.raw in WANTING && fact.words.none { it.raw == w.raw } }
+    }
+
+    /** "My diet coke" and "your twin beds" next to "I'm on a diet" and "I'm a twin": an everyday word that only tells what kind of thing it is. */
+    private fun isPartOfAnother(fact: ForgetText, userName: Set<String>): Boolean {
+        val only = (fact.bare - userName).singleOrNull()?.takeIf { fact.isAboutI(userName) && (it in EVERYDAY || it in RELATIVES) } ?: return false
+        val at = words.indices.filter { !words[it].isStop && sameWord(only, words[it].stem) }
+        return at.isNotEmpty() && at.all { i ->
+            val next = words.getOrNull(i + 1)?.takeIf { it.part == words[i].part }
+            words.getOrNull(i - 1)?.raw in MY_OUR_YOUR && next != null && !isSmall(next)
+        }
     }
 
     /** Every person here with the name in [fact] is another one: "my workmate Tane", "Tane from next door", "Tane Smith". */
@@ -717,7 +727,50 @@ internal class ForgetText(val text: String) {
                 "ring come came coming goe going went gone say said tell told ask asked see saw seen look looking find found give gave put run " +
                 "walk talk call buy bought sell sold pay paid send sent bring brought read write wrote sleep wake wear open close stop help try " +
                 "turn move meet met visit wait leaving leave leave cook bake clean wash carry carrie hold cut break broke fix build built wooden " +
-                "wood metal brass gold silver plastic glass stone full time parttime half quarter whole shift worker job staff business company"
+                "wood metal brass gold silver plastic glass stone full time parttime half quarter whole shift worker job staff business company " +
+                "fridge freezer oven stove microwave toaster kettle dishwasher heater heating aircon fan lamp bulb switch plug socket battery " +
+                "charger cable wire remote speaker headphone camera printer router wifi internet website app ipad keyboard mouse alarm clock " +
+                "timer calendar reminder note sofa couch cushion pillow blanket sheet duvet mattress curtain blind carpet rug mat shelf shelve " +
+                "wardrobe closet mirror sink tap bath shower toilet towel soap shampoo toothbrush toothpaste brush comb razor tissue nappy " +
+                "laundry washing dryer iron vacuum broom mop bucket bin rubbish recycling roof ceiling wall floor stair step hall hallway " +
+                "lounge deck patio balcony fence gate driveway lawn hedge mower tool hammer drill screw nail paint painting ladder rope tape " +
+                "glue scissor knife fork spoon plate bowl cup mug pot pan lid jar bottle tin can lunchbox container foil napkin diet snacking " +
+                "cereal porridge oat toast sandwich wrap burger pie pizza noodle curry stew roast sausage bacon ham steak mince tuna salmon " +
+                "prawn avocado broccoli cabbage cauliflower lettuce cucumber capsicum pumpkin corn pea bean lentil mushroom spinach celery " +
+                "kumara herb spice ginger chilli grape pear peach plum mango melon kiwifruit strawberry blueberry raspberry lime coconut " +
+                "raisin almond yoghurt yogurt cream custard jam jelly marmite vegemite mustard mayo mayonnaise ketchup gravy stock vinegar " +
+                "dessert pudding muffin scone slice cracker chip crisp lolly sweet candy treat gum coke cola lemonade fizz soda smoothie " +
+                "whisky gin vodka rum cider cocktail champagne ice baking cooking eating drinking brunch supper picnic barbecue bbq takeaway " +
+                "leftover menu cafe restaurant pub bar body belly tummy throat tongue lip chin cheek forehead eyebrow beard moustache thumb " +
+                "thigh calf calve hip waist rib spine lung liver kidney brain nerve muscle joint shin heel ache cough sneeze rash itch bruise " +
+                "burn cramp wound virus bug germ allergie symptom dose vitamin supplement plaster bandage mask jab checkup " +
+                "test result scan weight height exercise workout stretch sleeping nap dream stress mood energy health fitness " +
+                "breath sweat tear voice sight hearing twin coin budget saving save spending spend cost fee charge payment wage salary income " +
+                "pension bonus debt credit debit atm invoice receipt refund discount sale deal bargain voucher coupon subscription tip power " +
+                "rate share interest fund investment profit travel travelling journey flight airport airline ticket hotel motel hostel booking " +
+                "reservation suitcase luggage visa map route tour tourist vacation cruise camp tent caravan campervan cabin " +
+                "walking track trail swim swimming station platform taxi uber lift ride driving parking carpark traffic motorway " +
+                "highway roundabout bridge tunnel corner warrant rego tyre tire wheel engine brake gear seat seatbelt boot bonnet windscreen " +
+                "helmet ute trailer work working career boss deadline project report presentation interview contract task " +
+                "roster overtime retirement retired training course lesson homework assignment exam study degree certificate uniform badge " +
+                "locker photocopier document file folder form envelope stamp parcel package delivery post mail courier signature moment decade " +
+                "century past future present weekday fortnight midday midnight noon sunrise sunset dawn dusk daily weekly monthly yearly soon " +
+                "later already recent usual regular routine schedule age temperature forecast storm thunder lightning hail frost fog mist " +
+                "cloud sky sunny rainy windy cloudy sunshine sunscreen umbrella raincoat gumboot heatwave drought flood earthquake air " +
+                "dust smoke fire flame shopping grocerie grocery trolley basket mall market dairy checkout queue till brand gift wrapping dres " +
+                "skirt jean trouser jumper hoodie sweater cardigan vest scarf glove belt tie suit underwear bra pyjama slipper sneaker sandal " +
+                "handbag backpack wallet purse sunglasse necklace bracelet earring jewellery makeup lipstick perfume toy doll puzzle " +
+                "board match race score goal win winner loser player coach radio " +
+                "playlist album concert gig show series episode channel netflix video dvd theatre stage magazine newspaper chapter " +
+                "thought feeling memory memorie secret joke mistake accident trouble issue noise sound smell taste mess seed soil " +
+                "compost hose weed bush leaf branch root log stick rock sand mud puddle valley forest field farm ant fly spider wasp " +
+                "mosquito rat insect worm bird feather nest collar leash kennel cage litter kind sort type piece bit lot pair group set row " +
+                "line edge shape square circle round sharp soft smooth rough dirty broken empty loud quiet dark bright cheap expensive free " +
+                "fresh spare extra main real normal strange special perfect ready safe dangerous important possible different similar certain " +
+                "other another same own able making made doing talking getting being having using trying waiting sitting standing lying " +
+                "running moving opening closing reading writing watching listening speaking saying telling asking buying selling paying " +
+                "bringing carrying holding putting wearing cleaning fixing building breaking cutting helping playing living staying visiting " +
+                "starting stopping finishing changing growing stay finish change grow listen speak sit stand lie laugh cry smile play"
             ).split(' ').mapTo(HashSet(), ::stem)
         private val PETS = setOf("dog", "cat", "horse", "pony", "puppy", "kitten", "rabbit", "bunny", "bird", "budgie", "parrot", "fish", "goldfish", "hamster", "tortoise", "turtle", "lizard", "goat", "sheep", "lamb", "cow", "pig", "chicken", "hen", "duck")
         private val PASSIVE_NAMING = setOf("called", "named")
@@ -816,11 +869,13 @@ internal class ForgetText(val text: String) {
             "took" to "take", "taken" to "take", "drove" to "drive", "driven" to "drive", "ate" to "eat", "eaten" to "eat", "taught" to "teach",
             "ran" to "run", "swam" to "swim", "grew" to "grow", "grown" to "grow", "sang" to "sing", "wrote" to "write", "written" to "write",
             "kept" to "keep", "left" to "leave", "made" to "make", "rode" to "ride", "ridden" to "ride", "wore" to "wear", "worn" to "wear",
+            // Only by name: "brother" is no form of "broth", nor "corner" of "corn".
+            "teacher" to "teach", "painter" to "paint", "gardener" to "garden",
         )
 
         /** "live", "lived" and "living"; "took" and "take"; "teach" and "teacher" (#3050). */
         private fun isFormOf(a: String, b: String): Boolean {
-            if (a.isEmpty() || b.isEmpty() || a[0] != b[0]) return IRREGULAR[a] == b || IRREGULAR[b] == a
+            if (IRREGULAR[a] == b || IRREGULAR[b] == a) return true
             if (a.length < 3 || b.length < 3 || !a.regionMatches(0, b, 0, 2)) return false
             if (!isInflected(a) && !isInflected(b)) return false
             val forms = baseForms(a)
@@ -828,7 +883,7 @@ internal class ForgetText(val text: String) {
         }
 
         private fun isInflected(word: String): Boolean =
-            word.endsWith("ing") || word.endsWith("ed") || word.endsWith("er") || word.endsWith("ie") || word in IRREGULAR
+            word.endsWith("ing") || word.endsWith("ed") || word.endsWith("ie") || word in IRREGULAR
 
         private fun baseForms(word: String): Set<String> = buildSet {
             add(IRREGULAR[word] ?: word)
@@ -836,7 +891,6 @@ internal class ForgetText(val text: String) {
                 word.length > 4 && (word.endsWith("ied") || word.endsWith("ie")) -> add(word.substringBeforeLast("ie") + "y")
                 word.length > 4 && word.endsWith("ing") -> addAll(verbs(word.dropLast(3)))
                 word.length > 4 && word.endsWith("ed") && !word.endsWith("eed") -> addAll(verbs(word.dropLast(2)))
-                word.length > 6 && word.endsWith("er") -> add(word.dropLast(2))
             }
         }
 

@@ -695,8 +695,9 @@ object ForgetMemoryReplies {
             (if (unlisted == 0) "" else " There ${if (unlisted == 1) "is 1 more memory that mentions" else "are $unlisted more memories that mention"} it. Ask again to forget ${if (unlisted == 1) "it" else "them"}.") +
             (if (changed == 0) "" else " ${changedMemories(changed)}")
         val stopped = if (markedCount == 0) "" else
-            "that ${mentionVerb(markedCount)} it; ${stay(markedCount)} visible in the chat."
-        val msgs = if (markedCount == 0) "" else chatMessages(markedCount)
+            "I found that ${mentionVerb(markedCount)} it; ${stay(markedCount)} visible in the chat."
+        // "The 2 chat messages I found": loosely worded mentions can be left, so it does not say that every one is gone (#3050).
+        val msgs = if (markedCount == 0) "" else "the ${chatMessages(markedCount).removePrefix("1 ")}"
         if (matches.isEmpty()) {
             return when {
                 summaryCount == 0 -> "Okay, I stopped using $msgs $stopped$tail"
