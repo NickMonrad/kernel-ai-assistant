@@ -3785,6 +3785,7 @@ class ChatViewModel @Inject constructor(
                 if (_messages.value.any { it.forgetState != null && before[it.id] == null }) requestHistoryReplay("forgotten")
             }
             forgetCountAtTurnStart = conversationRepository.forgetCount()
+            activeReplyIsMemorySearchAnswer = false
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,
@@ -5879,7 +5880,7 @@ class ChatViewModel @Inject constructor(
                                 // actions, weather, or system info which are ephemeral (#614).
                                 // An answer that used a memory search repeats what it found, whatever tool ran last (#3050).
                                 val isIndexable = shouldIndexToolCallResult(toolCall.skillName) &&
-                                    !isPersonalMemoryRecall && !kernelAIToolSet.searchedMemoryInTurn()
+                                    !activeReplyIsMemorySearchAnswer && !kernelAIToolSet.searchedMemoryInTurn()
                                 if (savedId != null && !resultClaimReplaced && isIndexable) {
                                     indexForRag(savedId, convId, resultContent)
                                 } else {
@@ -6041,7 +6042,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     // The app ran the memory search itself: the answer repeats what is stored, so indexing it
                                     // would keep a copy that outlives a forget (#3050).
-                                    if (!isPersonalMemoryRecall) indexForRag(savedAssistantMsgId, convId, displayContent)
+                                    if (!activeReplyIsMemorySearchAnswer) indexForRag(savedAssistantMsgId, convId, displayContent)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
