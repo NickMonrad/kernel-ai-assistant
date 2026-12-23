@@ -1036,7 +1036,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { skillRegistry.get("run_intent") }
-            coVerify(exactly = 0) { skillExecutor.execute(any(), any()) }
+            coVerify(exactly = 0) { skillExecutor.execute(any(), any(), any()) }
             // A later title call may carry the raw text, so take the framed turn's own prompt.
             val framedPrompt = prompts.last { it.contains(nonToolTurnInstruction()) }
             assertTrue(framedPrompt.contains("turn the heater up a bit"), framedPrompt)

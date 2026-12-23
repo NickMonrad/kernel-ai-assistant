@@ -1,0 +1,310 @@
+package com.kernel.ai.core.skills.natives
+
+import android.util.Log
+import com.kernel.ai.core.skills.SkillOutcomeEvents
+import com.kernel.ai.core.skills.OutsideContent
+import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.entity.CoreMemoryEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/** #2452 — the check inside save_memory: what is saved, what Jandal says after a refusal, and what is logged. */
+class SaveMemoryGroundingSkillTest {
+
+    private val logs = mutableListOf<String>()
+    private val messages = mockk<MessageDao>()
+    private val memory = mockk<MemoryRepository>(relaxed = true)
+    private val profile = mockk<UserProfileRepository>()
+    private val embeddings = mockk<EmbeddingEngine>()
+    private val skill = SaveMemorySkill(memory, embeddings, profile, mockk(relaxed = true), SavedMemoryCheck(messages, memory, profile))
+    private val registry = mockk<SkillRegistry>()
+    private val toolSet = KernelAIToolSet(
+        object : dagger.Lazy<SkillRegistry> {
+            override fun get(): SkillRegistry = registry
+        },
+    )
+
+    @BeforeEach
+    fun setUp() {
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } answers { logs += secondArg<String>(); 0 }
+        every { Log.i(any<String>(), any<String>()) } answers { logs += secondArg<String>(); 0 }
+        every { Log.w(any<String>(), any<String>()) } answers { logs += secondArg<String>(); 0 }
+        every { Log.e(any<String>(), any<String>()) } answers { logs += secondArg<String>(); 0 }
+        every { Log.e(any<String>(), any<String>(), any()) } answers { logs += secondArg<String>() + thirdArg<Throwable>(); 0 }
+        coEvery { profile.getName() } returns "Nick"
+        coEvery { profile.get() } returns ""
+        coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
+        coEvery { messages.modelFacingTextsWith(any(), any(), any()) } returns emptyList()
+        every { memory.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { memory.getAllCoreMemories() } returns listOf(
+            CoreMemoryEntity(id = "m1", content = "Nick's sister is called Corin.", createdAt = 1, lastAccessedAt = 1, source = "user"),
+        )
+        every { registry.get("save_memory") } returns skill
+        chat("user" to "my cat found a new spot", "assistant" to "Corin will be pleased, she likes skiing.", "user" to "she sleeps on the sofa")
+    }
+
+    @AfterEach
+    fun tearDown() {
+        unmockkStatic(Log::class)
+    }
+
+    private fun chat(vararg turns: Pair<String, String>) {
+        coEvery { messages.getModelFacingByConversation("chat") } returns turns.mapIndexed { i, (role, text) ->
+            MessageEntity(id = "$i", conversationId = "chat", role = role, content = text, thinkingText = null, timestamp = i.toLong())
+        }
+    }
+
+    private suspend fun save(content: String, route: IntentRoute = IntentRoute.LLM_TOOL, chat: String? = "chat") =
+        skill.execute(SkillCall("save_memory", mapOf("content" to content), route = route, conversationId = chat))
+
+    private fun verifySaves(count: Int) =
+        coVerify(exactly = count) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+
+    @Test
+    fun `a pronoun joined to a person from an older memory is refused, and the reply does not claim a save`() = runTest {
+        val result = assertInstanceOf(SkillResult.Failure::class.java, save("Corin sleeps on the sofa"))
+
+        assertEquals(SAVE_NOT_SUPPORTED, result.error)
+        assertTrue(result.error.startsWith("That isn't saved"))
+        verifySaves(0)
+    }
+
+    @Test
+    fun `what the user said is saved`() = runTest {
+        assertEquals("✓ Saved: \"Nick's cat sleeps on the sofa\".", (save("Nick's cat sleeps on the sofa") as SkillResult.Success).content)
+        verifySaves(1)
+    }
+
+    @Test
+    fun `what only Jandal said is not the user's words`() = runTest {
+        assertInstanceOf(SkillResult.Failure::class.java, save("Nick likes skiing"))
+        verifySaves(0)
+    }
+
+    @Test
+    fun `a name that only another chat has is refused`() = runTest {
+        coEvery { messages.modelFacingTextsWith("Teague", "chat", any()) } returns listOf("I had lunch with Teague today")
+
+        assertInstanceOf(SkillResult.Failure::class.java, save("Teague sleeps on the sofa"))
+    }
+
+    @Test
+    fun `an explicit remember command is not checked`() = runTest {
+        for (route in listOf(IntentRoute.QUICK_REGEX, IntentRoute.OTHER)) {
+            assertInstanceOf(SkillResult.Success::class.java, save("Corin sleeps on the sofa", route, chat = null))
+        }
+        coVerify(exactly = 0) { messages.getModelFacingByConversation(any()) }
+    }
+
+    @Test
+    fun `a model call without a chat, or with an unreadable one, saves nothing`() = runTest {
+        assertInstanceOf(SkillResult.Failure::class.java, save("Nick's cat sleeps on the sofa", chat = null))
+        coEvery { messages.getModelFacingByConversation("chat") } throws IllegalStateException("closed")
+        assertInstanceOf(SkillResult.Failure::class.java, save("Nick's cat sleeps on the sofa"))
+        verifySaves(0)
+    }
+
+    @Test
+    fun `no memory text is logged`() = runTest {
+        save("my cat sleeps on the sofa")
+        save("Corin sleeps on the sofa")
+        coEvery { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) } throws IllegalStateException("cat sofa")
+        save("Nick's cat sleeps on the sofa")
+
+        assertTrue(logs.isNotEmpty())
+        logs.forEach { line -> listOf("sofa", "cat", "Corin").forEach { assertFalse(line.contains(it), line) } }
+    }
+
+    @Test
+    fun `a text tool call passes its chat`() = runTest {
+        val call = """{"name": "save_memory", "arguments": {"content": "Nick's cat sleeps on the sofa"}}"""
+
+        assertInstanceOf(SkillResult.Failure::class.java, SkillExecutor(registry).execute(call))
+        assertInstanceOf(SkillResult.Success::class.java, SkillExecutor(registry).execute(call, conversationId = "chat"))
+    }
+
+    private fun confirms(memoryText: String, vararg turns: Pair<String, String>, tools: Map<Int, String> = emptyMap()): Boolean = runBlocking {
+        coEvery { messages.getModelFacingByConversation("chat") } returns turns.mapIndexed { i, (role, text) ->
+            MessageEntity(id = "$i", conversationId = "chat", role = role, content = text, thinkingText = null, timestamp = i.toLong(), toolCallJson = tools[i])
+        }
+        !skill.refuses(memoryText, "chat")
+    }
+
+    @Test
+    fun `a bare save request or a short yes confirms Jandal's reply`() {
+        val recipe = "Pancakes: whisk 1 cup flour, 1 egg and 300 ml milk, rest ten minutes, then fry in butter."
+        val stored = "Pancake recipe: 1 cup flour, 1 egg, 300 ml milk, rest ten minutes, fry in butter"
+        for (request in listOf("yes, remember that", "Save this", "remember that please", "Can you save that recipe for later?", "keep that in mind", "don't forget that")) {
+            assertTrue(confirms(stored, "user" to "how do I make those", "assistant" to recipe, "user" to request), request)
+        }
+        assertTrue(confirms("Nick has a peanut allergy", "user" to "can I eat satay", "assistant" to "That depends. Do you have a peanut allergy?", "user" to "Yes"))
+        assertTrue(
+            confirms("Nick lives in Nelson and works from home", "user" to "hi", "assistant" to "So you live in Nelson and work from home?", "user" to "Yep that's right"),
+        )
+        assertTrue(confirms("Nick lives in Nelson", "user" to "hi", "assistant" to "You live in Nelson. Is that right?", "user" to "yes"))
+        assertTrue(confirms("Nick has 2 kids", "user" to "hi", "assistant" to "How many kids do you have?", "user" to "two"))
+        assertTrue(
+            confirms("Nick prefers window seats on long haul flights", "user" to "hi", "assistant" to "Aisle or window seat on long haul flights?", "user" to "window"),
+        )
+    }
+
+    @Test
+    fun `other answers confirm nothing`() {
+        assertFalse(confirms("Nick has a peanut allergy", "user" to "can I eat satay", "assistant" to "Do you have a peanut allergy?", "user" to "no"))
+        assertFalse(confirms("Nick has 3 kids", "user" to "hi", "assistant" to "How many kids do you have?", "user" to "two"))
+        assertFalse(confirms("Nick prefers aisle seats", "user" to "hi", "assistant" to "Aisle or window seat?", "user" to "window"))
+        assertFalse(confirms("Nick prefers tea", "user" to "hi", "assistant" to "Do you prefer tea or coffee?", "user" to "the second one"))
+        assertFalse(confirms("Nick likes skiing", "user" to "hi", "assistant" to "Skiing is fun in Wanaka.", "user" to "yes"), "no question was asked")
+        assertFalse(confirms("Nick likes skiing", "user" to "hi", "assistant" to "Do you like skiing?", "user" to "what's the time"))
+        assertFalse(confirms("Nick likes skiing", "user" to "hi", "assistant" to "Do you like skiing?", "user" to "don't remember that"))
+    }
+
+    @Test
+    fun `a request with its own fact does not bring in Jandal's reply`() {
+        assertFalse(
+            confirms(
+                "Corin is allergic to penicillin",
+                "user" to "my cat went to the vet", "assistant" to "Poor thing! Does Corin like cats?", "user" to "Remember that she's allergic to penicillin",
+            ),
+        )
+    }
+
+    @Test
+    fun `a reply is not confirmed when outside content came into the chat`() {
+        val turns = arrayOf("user" to "hi", "assistant" to "A page.", "user" to "ok", "assistant" to "Your bank is Kauri Mutual.", "user" to "yes, remember that")
+        val memoryText = "Nick's bank is Kauri Mutual"
+        val local = """{"skillName":"set_timer"}"""
+
+        assertTrue(confirms(memoryText, *turns))
+        assertTrue(confirms(memoryText, *turns, tools = mapOf(1 to local)))
+        listOf(OutsideContent.marked(null), OutsideContent.marked(local), "not json").forEach {
+            assertFalse(confirms(memoryText, *turns, tools = mapOf(1 to it)), it)
+            assertFalse(confirms(memoryText, *turns, tools = mapOf(3 to it)), it)
+        }
+    }
+
+    @Test
+    fun `every tool that is not on the local list counts as outside content`() = runBlocking {
+        suspend fun counts(name: String, vararg arguments: Pair<String, String>): Boolean {
+            val before = OutsideContent.runs()
+            val tool = mockk<Skill>(relaxed = true) { coEvery { execute(any()) } returns SkillResult.Success("text") }
+            SkillOutcomeEvents.execute(tool, SkillCall(name, mapOf(*arguments)))
+            return OutsideContent.runs() > before
+        }
+        for (name in listOf("query_wikipedia", "search_memory", "run_js", "get_weather_gps", "a_new_tool", "run_intent")) assertTrue(counts(name), name)
+        assertTrue(counts("run_intent", "intent_name" to "read_calendar_events"))
+        for (name in listOf("set_timer", "load_skill", "save_memory")) assertFalse(counts(name), name)
+        for (intent in listOf("set_alarm", "open_app", "navigate_to", "play_media", "pause_media")) {
+            assertFalse(counts("run_intent", "intent_name" to intent), intent)
+        }
+    }
+
+    @Test
+    fun `a native save runs the check once`() = runTest {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        coVerify(exactly = 1) { messages.getModelFacingByConversation("chat") }
+    }
+
+    @Test
+    fun `a request to save is recognised`() {
+        listOf(
+            "remember that I don't eat meat", "I don't eat meat, keep that in mind. What can I cook tonight?", "yes, remember that", "please save this",
+            "Can you remember my shoe size is 9", "and don't forget I'm vegan", "make a note: I'm vegan",
+        ).forEach { assertTrue(SaveRequest.isAsked(it, null), it) }
+        assertTrue(SaveRequest.isAsked("yes please", "Want me to remember that?"))
+        listOf("I don't eat meat. What can I cook tonight?", "do you remember my name", "I can't remember the song", "how do I save money", "yes").forEach {
+            assertFalse(SaveRequest.isAsked(it, "Do you like soup?"), it)
+        }
+    }
+
+    @Test
+    fun `the tool set passes the chat of the running generation and drops it afterwards`() = runTest {
+        toolSet.withFramedTurnGate(null) {
+            toolSet.setTurnConversation("chat")
+            assertTrue("result" in toolSet.saveMemory("Nick's cat sleeps on the sofa"))
+        }
+        assertEquals(KernelAIToolSet.SAVE_REFUSED_FOR_MODEL, toolSet.saveMemory("Nick's cat sleeps on the sofa")["result"])
+    }
+
+    @Test
+    fun `a refused save is told to the model only, and records no tool`() = runTest {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+
+        assertEquals(mapOf("result" to KernelAIToolSet.SAVE_REFUSED_FOR_MODEL), toolSet.saveMemory("Corin sleeps on the sofa"))
+
+        assertNull(toolSet.terminalToolName())
+        assertFalse(toolSet.wasToolCalled())
+        assertFalse(toolSet.actionRanInTurn())
+        assertTrue(toolSet.saveFailedInTurn())
+        assertEquals(SAVE_NOT_SUPPORTED, toolSet.saveReportInTurn())
+        toolSet.resetTurnState()
+        assertFalse(toolSet.saveFailedInTurn())
+    }
+
+    @Test
+    fun `the report says what was saved beside a refusal`() = runTest {
+        val saved = "✓ Saved: \"Nick's cat sleeps on the sofa\"."
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        toolSet.saveMemory("Corin sleeps on the sofa")
+        assertEquals("$saved\n$REST_NOT_SUPPORTED", toolSet.saveReportInTurn())
+
+        // The model corrects itself: the confirmation is enough.
+        toolSet.resetTurnState()
+        toolSet.saveMemory("Corin sleeps on the sofa")
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        assertEquals(saved, toolSet.saveReportInTurn())
+        assertTrue(toolSet.actionRanInTurn())
+    }
+
+    @Test
+    fun `a search after a refused save does not back up a claim that it was saved`() = runTest {
+        every { registry.get("search_memory") } returns object : Skill {
+            override val name = "search_memory"
+            override val description = ""
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("evidence")
+        }
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        toolSet.saveMemory("Corin sleeps on the sofa")
+        toolSet.searchMemory("sofa")
+        assertFalse(toolSet.actionRanInTurn())
+
+        toolSet.resetTurnState()
+        toolSet.searchMemory("sofa")
+        assertTrue(toolSet.actionRanInTurn())
+    }
+}

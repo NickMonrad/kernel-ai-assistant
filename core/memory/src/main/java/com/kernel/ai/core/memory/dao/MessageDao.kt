@@ -54,6 +54,13 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id IN (:ids) AND forget_state IS NULL")
     suspend fun getModelFacingByIds(ids: List<String>): List<MessageEntity>
 
+    /** Texts of other chats that contain [word], for the check on model-written memories (#2452). [word] holds letters and digits only. */
+    @Query(
+        "SELECT content FROM messages WHERE conversationId != :conversationId AND forget_state IS NULL " +
+            "AND content LIKE '%' || :word || '%' LIMIT :limit",
+    )
+    suspend fun modelFacingTextsWith(word: String, conversationId: String, limit: Int): List<String>
+
     @Query("UPDATE messages SET forget_state = :state WHERE id IN (:ids) AND forget_state IS NULL")
     suspend fun markForgetState(ids: List<String>, state: String): Int
 

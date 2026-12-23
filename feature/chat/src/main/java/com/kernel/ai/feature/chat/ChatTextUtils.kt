@@ -1202,10 +1202,130 @@ internal fun replyWithoutUnexecutedChange(
     toolRanThisTurn: Boolean,
     forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
     deletionMayHaveRun: Boolean = toolRanThisTurn,
+    /** The reply already starts with what was not saved (#2452). A claim that is left must not delete the answer. */
+    saveReported: Boolean = false,
 ): String {
     if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST.honestReply
     if (toolRanThisTurn) return response
-    return unexecutedDataChange(response, userAskedForDataChange)?.honestReply ?: response
+    val claim = unexecutedDataChange(response, userAskedForDataChange) ?: return response
+    return if (saveReported && claim == UnexecutedDataChange.SAVE) response else claim.honestReply
+}
+
+private const val MARKS = "[*_]{0,3}"
+private const val SENTENCE_END = "[.!?]+(?=[*_\"')\u201D]*(?:\\s|$))"
+
+/** The start of a sentence that claims a save, up to what was saved. Groups: before it, markdown marks, a yes, the bare claim. */
+private val SAVE_CLAIM_START = Regex(
+    "(^\\s*(?:[-*\u2022>]\\s+)?|[.!?:][*_\"')\u201D]{0,3}\\s+)($MARKS)" +
+        "((?:yes|yep|yeah|sure|absolutely|definitely|of course|no)\\b)?[,!.]?\\s*" +
+        "(?:(?:sure thing|got it|okay|ok|great|lovely|perfect|thanks|cool|awesome|done|all right|alright|no worries)[,!.]?\\s+){0,2}" +
+        "(?:(memory (?:saved|updated)|(?:saved|noted|remembered)(?: that| it)?)|" +
+        "(?:i(?:['\u2019]ve| have)?(?: just| now| also)? (?:saved|noted|remembered|stored|recorded)" +
+        "|i(?:['\u2019]ll| will)(?: be sure to| make sure to| also)? (?:remember|keep|note|save)))(?![a-z])",
+    RegexOption.IGNORE_CASE,
+)
+
+/** "that for you", "it in mind when I suggest recipes": all that a bare claim says. */
+private val BARE_OBJECT = Regex(
+    "^(?: (?:that|this|it|them|those|both(?: of (?:those|them))?|all (?:of )?(?:that|those|them)))?" +
+        "(?: down| in mind| for (?:you|later|next time|the future|future reference)| (?:to|in) (?:your |my )?memory| now| too| as well){0,3}" +
+        "(?: (?:when|whenever|next time|going forward|from now on)\\b[^.!?,;:\\n]*)?(?=$MARKS\\s*(?:[.!,;:\u2014\u2013]|- |$))",
+    RegexOption.IGNORE_CASE,
+)
+private val THAT_CLAUSE = Regex("^(?: down)? (?:that (?=\\S+ \\S)|(?=(?:you|your)\\b))", RegexOption.IGNORE_CASE)
+
+/** Where the claim ends and other words go on. A plain ", and" can be a list, so it needs a new subject or an order. */
+private val CLAIM_BREAK = Regex(
+    "(?:,? (?=(?:so|but) )|, (?=and (?:i|you|we|here|it|please|that['\u2019]s|don['\u2019]t|make|there)\\b)|\\s*; |:? [\u2014\u2013-] |\\s*[\u2014\u2013]|: )",
+    RegexOption.IGNORE_CASE,
+)
+private val SAYS_MORE = Regex(",| and | or |\\b(?:should|must|need|never|avoid|because|if|until|unless)\\b", RegexOption.IGNORE_CASE)
+private val ONLY_ACKNOWLEDGES =
+    Regex("""^(?:(?:sure thing|got it|okay|ok|done|all done|great|no worries|no problem|sweet as|cool|thanks|thank you|lovely|perfect)[ ,.!*_]*)*$""")
+
+/**
+ * [reply] after a refused save (#2452): the words that claim a save go and the rest stays. When it is not clear where a claim
+ * ends, the text is kept: a claim that is left does less harm than a lost warning. [report] tells the user what was and was not
+ * saved. It is shown when they asked for a save, or when the claim was all the reply said. When another memory was saved,
+ * [confirmations] stands in for the claims that went. Returns [reply] itself when nothing changes.
+ */
+internal fun replyAfterRefusedSave(reply: String, userAsked: Boolean, report: String, confirmations: String): String {
+    val lines = reply.split("\n")
+    val kept = lines.map(::withoutSaveClaims)
+    val changed = kept != lines
+    // A line that held only a claim goes, with its bullet.
+    val left = if (changed) lines.indices.filter { kept[it] == lines[it] || kept[it].any(Char::isLetterOrDigit) }.joinToString("\n") { kept[it] }.trim() else reply
+    val hasAnswer = left.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(left.lowercase().trim())
+    val lead = when {
+        userAsked || (changed && !hasAnswer) -> report
+        changed -> confirmations
+        else -> ""
+    }
+    return when {
+        lead.isBlank() -> left
+        !hasAnswer -> lead
+        else -> "$lead\n\n$left"
+    }
+}
+
+private fun withoutSaveClaims(line: String): String {
+    var text = line
+    var from = 0
+    while (true) {
+        val claim = SAVE_CLAIM_START.find(text, from) ?: return text
+        val shorter = withoutClaim(text, claim)
+        if (shorter == null) from = claim.range.last + 1 else text = shorter
+    }
+}
+
+/** [line] without the words of [claim], or null when they stay. */
+private fun withoutClaim(line: String, claim: MatchResult): String? {
+    val (start, marks, yes, short) = claim.destructured
+    val before = line.substring(0, claim.range.first) + start
+    val rest = line.substring(claim.range.last + 1)
+    val bare = BARE_OBJECT.find(rest)?.takeIf { it.value.isNotBlank() || short.isNotEmpty() }
+    var after = when {
+        bare != null -> rest.substring(bare.range.last + 1)
+        short.isNotEmpty() -> return null
+        else -> afterSavedFact(rest) ?: return null
+    }
+    var open = marks
+    if (open.isNotEmpty() && after.startsWith(open)) {
+        after = after.removePrefix(open)
+        open = ""
+    }
+    val end = Regex("^[.!]+").find(after)
+    val goesOn = end == null && after.isNotBlank()
+    after = if (end != null) after.substring(end.value.length) else after.replace(Regex("^\\s*(?:[,;:\u2014\u2013]|- )\\s*"), "")
+    if (open.isNotEmpty() && after.startsWith(open)) {
+        after = after.removePrefix(open)
+        open = ""
+    }
+    after = after.trimStart()
+    val lead = when {
+        yes.isEmpty() -> before + open
+        goesOn -> "$before$open$yes, "
+        else -> "$before$open$yes. "
+    }
+    return if (yes.isEmpty() || !goesOn) lead + after.replaceFirstChar(Char::uppercase) else lead + after
+}
+
+/** What follows "I've saved" + " that you're allergic, so avoid nuts": the words after the fact, or the fact too when it says more. */
+private fun afterSavedFact(rest: String): String? {
+    val that = THAT_CLAUSE.find(rest) ?: return null
+    // "I've saved you a step".
+    if (!that.value.contains("that", ignoreCase = true) && Regex("^ you (?:a|an|the|some|time)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rest)) return null
+    val body = rest.substring(that.range.last + 1)
+    val end = Regex(SENTENCE_END).find(body)
+    if (end?.value?.contains('?') == true) return null
+    val sentence = body.substring(0, end?.range?.first ?: body.length)
+    CLAIM_BREAK.find(sentence)?.let { return body.substring(it.range.last + 1).let { more -> ", $more" } }
+    return when {
+        !SAYS_MORE.containsMatchIn(sentence) -> body.substring(sentence.length)
+        // "I've saved your name and address" is not a sentence without its start.
+        body.startsWith("your", ignoreCase = true) && !that.value.contains("that", ignoreCase = true) -> null
+        else -> ", $body"
+    }
 }
 
 /** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */

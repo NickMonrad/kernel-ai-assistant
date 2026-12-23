@@ -39,7 +39,7 @@ object SkillOutcomeEvents {
         // An outside-chat caller (widget, Actions) cannot take a spoken yes and never writes the chat's hold. A voice
         // quick action ([voiceHandoffQuery]) hands a HIGH call to chat, which asks and takes the spoken answer.
         val held = LockedActionGate.check(call, outsideChat, voiceHandoffQuery)
-        return (held ?: skill.execute(call)).also { record(call, it) }
+        return (held ?: skill.execute(call).also { OutsideContent.note(call) }).also { record(call, it) }
     }
 
     fun record(call: SkillCall, result: SkillResult) {

@@ -90,6 +90,21 @@ internal object ToolCallExtractor {
         return null
     }
 
+    /** A text-form save_memory call: what it saves, and where the call is in the reply (#2956). */
+    data class SaveMemoryCall(val content: String, val range: IntRange)
+
+    /** The first tool call in [text] when it is a save_memory call, in either format, or null. */
+    fun saveMemoryCall(text: String): SaveMemoryCall? {
+        val native = extractNativeToolCall(text)
+        val json = native ?: extractToolCallJson(text) ?: return null
+        val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return null
+        if (call.optString("name") != "save_memory") return null
+        val content = call.optJSONObject("arguments")?.optString("content").orEmpty()
+        val start = if (native != null) text.indexOf("<|tool_call>") else text.indexOf(json)
+        val end = if (native != null) text.indexOf("<tool_call|>", start) + "<tool_call|>".length else start + json.length
+        return SaveMemoryCall(content, start until end)
+    }
+
     /** Converts camelCase to snake_case for mapping native tool names to SkillRegistry names. */
     fun camelToSnake(name: String): String =
         name.replace(Regex("([A-Z])")) { "_${it.value.lowercase()}" }.trimStart('_')

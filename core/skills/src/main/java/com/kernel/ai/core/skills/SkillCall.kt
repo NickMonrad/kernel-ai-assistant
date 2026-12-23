@@ -16,4 +16,8 @@ data class SkillCall(
      * model call they are only candidates: the save links one that shares a word with the saved text.
      */
     val sourceMessageIds: List<String> = emptyList(),
+    /** The chat whose model turn made this call, or null outside a model turn (#2452). */
+    val conversationId: String? = null,
+    /** The caller already ran this skill's check on the text and it passed, so the skill does not run it again (#2452). */
+    val alreadyChecked: Boolean = false,
 )

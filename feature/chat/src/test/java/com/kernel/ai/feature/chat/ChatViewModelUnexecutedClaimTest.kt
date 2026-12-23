@@ -1,16 +1,30 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.WikipediaVisibleResult
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -109,6 +123,189 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** A turn in which the tool set refused a save and the model wrote [reply]. [andThen] adds a tool that ran after it. */
+    private fun modelRepliesAfterRefusedSave(reply: String, andThen: () -> Unit = {}) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            // #2452: the chat is set before the model can call a tool.
+            verify { kernelAIToolSet.setTurnConversation("conv-existing") }
+            every { kernelAIToolSet.saveFailedInTurn() } returns true
+            every { kernelAIToolSet.saveReportInTurn() } returns SAVE_NOT_SUPPORTED
+            every { kernelAIToolSet.saveConfirmationsInTurn() } returns ""
+            andThen()
+            if (reply.isNotEmpty()) emit(GenerationResult.Token(reply))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.storedReplyTo(userTurn: String, leaveChat: Boolean = false): Pair<String, String?> {
+        val stored = mutableListOf<Pair<String, String?>>()
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
+            stored += thirdArg<String>() to arg<String?>(4)
+            "stored"
+        }
+        every { kernelAIToolSet.terminalToolName() } returns null
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+        viewModel.onInputChanged(userTurn)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        if (leaveChat) {
+            androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        }
+        return stored.last()
+    }
+
+    @Test
+    fun `a refused save the user did not ask for keeps the answer and is not mentioned`() = runTest(dispatcher) {
+        val answer = "Try a chickpea curry with rice, or a mushroom risotto."
+        modelRepliesAfterRefusedSave("Got it, I've saved that. $answer")
+        assertEquals(answer, storedReplyTo("I don't eat meat. What can I cook tonight?").first)
+    }
+
+    @Test
+    fun `a refused save the user asked for shows the refusal and keeps the answer`() = runTest(dispatcher) {
+        val answer = "Try a chickpea curry with rice, or a mushroom risotto."
+        modelRepliesAfterRefusedSave("I'll keep that in mind! $answer")
+        assertEquals("$SAVE_NOT_SUPPORTED\n\n$answer", storedReplyTo("I don't eat meat, keep that in mind. What can I cook tonight?").first)
+    }
+
+    @Test
+    fun `a refused save with no other answer shows the refusal`() = runTest(dispatcher) {
+        modelRepliesAfterRefusedSave("Lovely, I've saved that your sister sleeps on the sofa.")
+        assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("My cat is odd, she sleeps on the sofa").first)
+    }
+
+    @Test
+    fun `a blank reply after a refused save the user asked for shows the refusal`() = runTest(dispatcher) {
+        modelRepliesAfterRefusedSave("")
+        assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("Remember that she sleeps on the sofa").first)
+    }
+
+    private fun searchRan() {
+        every { kernelAIToolSet.wasToolCalled() } returns true
+        every { kernelAIToolSet.terminalToolName() } returns "search_memory"
+        every { kernelAIToolSet.terminalToolRequest() } returns "{}"
+        every { kernelAIToolSet.terminalToolDetail() } returns "a note"
+        every { kernelAIToolSet.terminalToolPresentation() } returns null
+        every { kernelAIToolSet.terminalToolSpokenSummary() } returns null
+        every { kernelAIToolSet.terminalToolSucceeded() } returns true
+    }
+
+    @Test
+    fun `a claim of a save after a refused save and a search is removed`() = runTest(dispatcher) {
+        modelRepliesAfterRefusedSave("I found your note about the sofa. I've saved that for you.", ::searchRan)
+        assertEquals("I found your note about the sofa.", storedReplyTo("My cat is odd, she sleeps on the sofa").first)
+    }
+
+    @Test
+    fun `a read tool's result shown for a blank reply is stored with its tool`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            searchRan()
+            every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns null
+            every { kernelAIToolSet.readToolVisibleResultInTurn() } returns WikipediaVisibleResult("Found: a note", "Found a note")
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        val (reply, toolCallJson) = storedReplyTo("What do my notes say about the sofa?")
+        assertEquals("Found: a note", reply)
+        assertTrue(toolCallJson.orEmpty().contains("search_memory"), toolCallJson)
+    }
+
+    private fun isMarked(toolCallJson: String?) = OutsideContent.isMarked(toolCallJson)
+
+    @Test
+    fun `a reply after an outside tool ran is marked in the store, whichever way it is stored`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            OutsideContent.note(SkillCall("query_wikipedia", emptyMap()))
+            emit(GenerationResult.Token("The page says it is a bird."))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        val (reply, toolCallJson) = storedReplyTo("Tell me about the kea")
+        assertEquals("The page says it is a bird.", reply)
+        assertTrue(isMarked(toolCallJson))
+        assertEquals(null, toolCallInfoFromJson(toolCallJson), "the mark alone shows no tool chip")
+    }
+
+    @Test
+    fun `a reply cut off by leaving the chat is marked too`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            OutsideContent.note(SkillCall("query_wikipedia", emptyMap()))
+            emit(GenerationResult.Token("The page says"))
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val (reply, toolCallJson) = storedReplyTo("Tell me about the kea", leaveChat = true)
+        assertEquals("The page says", reply)
+        assertTrue(isMarked(toolCallJson))
+    }
+
+    @Test
+    fun `the mark goes to the next reply when a store fails`() = runTest(dispatcher) {
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } throws IllegalStateException("disk")
+        coEvery { inferenceEngine.generate(any()) } returns flow { }
+        every { kernelAIToolSet.terminalToolName() } returns null
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+        OutsideContent.note(SkillCall("query_wikipedia", emptyMap()))
+        val store = ChatViewModel::class.java.declaredMethods.first { it.name == "storeReply" }.apply { isAccessible = true }
+        suspend fun storeReply(): Any? = kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn { next ->
+            try {
+                store.invoke(viewModel, "chat", "text", null, null, "id", next)
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.targetException
+            }
+        }
+        assertTrue(runCatching { storeReply() }.isFailure)
+        val stored = mutableListOf<String?>()
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
+            stored += arg<String?>(4)
+            "stored"
+        }
+        storeReply()
+        storeReply()
+        assertEquals(listOf(true, false), stored.map(::isMarked))
+    }
+
+    @Test
+    fun `a reply with no outside tool is not marked`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            OutsideContent.note(SkillCall("run_intent", mapOf("intent_name" to "set_alarm")))
+            emit(GenerationResult.Token("Whisk the eggs."))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        assertFalse(isMarked(storedReplyTo("How do I make pancakes?").second))
+    }
+
+    @Test
+    fun `a router tool's own result is stored with the mark`() = runTest(dispatcher) {
+        val outside = mockk<Skill>(relaxed = true) {
+            every { name } returns "get_weather"
+            coEvery { execute(any()) } returns SkillResult.Success("Rain in Nelson")
+        }
+        every { skillRegistry.get("get_weather") } returns outside
+        val stored = mutableListOf<String?>()
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
+            stored += arg<String?>(4)
+            "stored"
+        }
+        val viewModel = createViewModel(
+            mockk(relaxed = true) {
+                every { route(any()) } returns QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("get_weather", emptyMap()))
+            },
+        )
+        advanceUntilIdle()
+        viewModel.onInputChanged("weather in Nelson")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        assertTrue(isMarked(stored.last()))
+    }
+
+    @Test
+    fun `the refusal wording passes the checks for false claims`() {
+        for (text in listOf(SAVE_NOT_SUPPORTED, REST_NOT_SUPPORTED)) {
+            assertFalse(looksLikeToolConfirmation(text), text)
+            assertEquals(null, unexecutedDataChange(text, userAskedForDataChange = true), text)
+        }
+    }
+
     @Test
     fun `a forget joined to another command gets the fixed line, and the model is not asked`() = runTest(dispatcher) {
         modelReplies("Got it.")
@@ -121,5 +318,40 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
         coVerify(exactly = 0) { inferenceEngine.generate(any()) }
         coVerify { conversationRepository.addMessage(any(), eq("assistant"), eq(ForgetMemoryReplies.JOINED), any(), any(), any()) }
+    }
+
+    @Test
+    fun `only the claims of a save leave the reply`() {
+        fun shown(reply: String, asked: Boolean = false, confirmations: String = "") = replyAfterRefusedSave(reply, asked, "REPORT", confirmations)
+        val plain = "Keep the leftovers in a sealed box. You can save the sauce for later. Do you want the recipe?"
+        assertSame(plain, shown(plain))
+        assertEquals("REPORT\n\n$plain", shown(plain, asked = true))
+        assertEquals("REPORT", shown("Got it! I've noted that."))
+        assertEquals("REPORT", shown("Saved!", asked = true))
+        assertEquals("✓ Saved: a\n\nTry a curry.", shown("I've saved both of those. Try a curry.", confirmations = "✓ Saved: a"))
+        val list = "Here are two ideas:\n\n- Curry\n- Risotto"
+        assertEquals(list, shown("I'll remember that. $list"))
+        assertEquals(list, shown("- **Saved!**\n$list"))
+        listOf(
+            "I've noted that, so avoid the satay and get help if your throat swells." to "So avoid the satay and get help if your throat swells.",
+            "I've noted that you're allergic to nuts, so avoid the satay." to "So avoid the satay.",
+            "I've noted that you're allergic to nuts and should avoid satay." to "You're allergic to nuts and should avoid satay.",
+            "I\u2019ve noted that you\u2019re allergic; carry your pen. Try rice." to "Carry your pen. Try rice.",
+            "I've saved that \u2014 don't eat the satay." to "Don't eat the satay.",
+            "Noted, but check the label first." to "But check the label first.",
+            "Yes, absolutely. I've noted that you're allergic." to "Yes, absolutely.",
+            "Yes, I've noted that. It has nuts." to "Yes. It has nuts.",
+            "Yes, I've noted that, so avoid it." to "Yes, so avoid it.",
+            "**I've noted that.** Try rice." to "Try rice.",
+            "**I've noted that**, so avoid it." to "So avoid it.",
+            "**I've noted that. Avoid satay.**" to "**Avoid satay.**",
+            "Try rice. I'll keep that in mind when I suggest recipes." to "Try rice.",
+            "Got it, I've saved that for you! Saved to the oven: a tray." to "Saved to the oven: a tray.",
+        ).forEach { (reply, left) -> assertEquals(left, shown(reply), reply) }
+        listOf(
+            "Make sure it is saved first.", "I've saved you a step by grating the cheese.", "It's stored best in glass jars.", "That's stored in the pantry.",
+            "I've noted the main risks below.", "I'll keep it simple.", "I've noted that you like tea, right?", "I've saved your name and address.",
+            "You weigh it: I've noted 1.5 cups.", "I stored it in the fridge once.",
+        ).forEach { assertSame(it, shown(it), it) }
     }
 }
