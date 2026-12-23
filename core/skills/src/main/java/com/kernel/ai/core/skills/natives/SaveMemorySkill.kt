@@ -139,7 +139,7 @@ bulk_add_to_list (two or more items) for that instead.
      * as the model's own call. Null when the message does not ask.
      */
     suspend fun saveAsked(message: String, conversationId: String): SkillResult? {
-        val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId, userProfileRepository.getName()) }
+        val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId, userProfileRepository.getName(), nativeIntentHandler::isContact) }
         return when (reading) {
             AskedFact.Reading.NotAsked -> null
             is AskedFact.Reading.Fact -> SkillOutcomeEvents.execute(

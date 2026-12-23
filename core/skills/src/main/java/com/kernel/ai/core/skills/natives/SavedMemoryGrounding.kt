@@ -72,17 +72,27 @@ class SavedMemoryCheck @Inject constructor(
         return SaveThat.statement(earlier[at].content)
     }
 
-    /** The fact in the user's last [message], which asks to keep it, or why there is none (#3135). */
-    internal suspend fun askedFact(message: String, conversationId: String, userName: String?): AskedFact.Reading {
+    /** The fact in the user's last [message], which asks to keep it, or why there is none (#3135). [isContact] looks up a saved contact. */
+    internal suspend fun askedFact(message: String, conversationId: String, userName: String?, isContact: suspend (String) -> Boolean): AskedFact.Reading {
         val messages = messageDao.getByConversation(conversationId)
         val last = messages.indexOfLast { it.role == "user" }
         val before = messages.take(maxOf(last, 0))
         val at = before.indexOfLast { it.role == "user" && it.forgetState == null }
-        // Names in a web page or an email are not the people this chat is about.
-        val answer = before.drop(at + 1).lastOrNull { it.role == "assistant" && !OutsideContent.isMarked(it.toolCallJson) }
-        val reading = AskedFact.read(message, AskedFact.Context(before.getOrNull(at)?.content, answer?.content, userName))
-        if (reading != AskedFact.Reading.Before) return reading
-        return statementBeforeSaveThat(conversationId)?.let { AskedFact.Reading.Fact(it) } ?: AskedFact.Reading.Unclear
+        return when (val reading = AskedFact.read(message)) {
+            is AskedFact.Reading.Before -> statementBeforeSaveThat(conversationId)?.let(AskedFact::own) ?: AskedFact.Reading.Unclear
+            is AskedFact.Reading.About -> {
+                val own = SavedMemoryText.words(userName.orEmpty()).map { it.norm }.toSet()
+                val said = listOfNotNull(before.getOrNull(at)?.content, reading.rest).joinToString("\n")
+                val answer = before.drop(at + 1).filter { it.role == "assistant" }.joinToString("\n") { it.content }
+                val name = NamedPerson.only(reading.text.take(3).trim(' ', '\'').lowercase(), said, answer, own) { person ->
+                    val older = memoryRepository.getAllCoreMemories().filter { it.category == "user" }.map { it.content } +
+                        memoryRepository.observeEpisodicMemories().first().map { it.content }
+                    NamedPerson.inMemories(person, older, own) ?: AskedFact.Known(null).takeIf { isContact(person) }
+                }
+                name?.let { AskedFact.Reading.Fact(AskedFact.withName(reading.text, it)) } ?: AskedFact.Reading.Unclear
+            }
+            else -> reading
+        }
     }
 
     /**

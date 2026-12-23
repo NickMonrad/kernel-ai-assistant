@@ -1811,6 +1811,19 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
+    /** True when a saved contact has [name] as its first words: "Ana" for "Ana Reid" (#3135). False without READ_CONTACTS. */
+    suspend fun isContact(name: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            contactAliasRepository.getByAlias(name) != null ||
+                queryContactDisplayNames("${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} LIKE ?", arrayOf("$name%"))
+                    .any { "$it ".startsWith("$name ", ignoreCase = true) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "Contact lookup failed: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun queryContactDisplayNames(selection: String, selectionArgs: Array<String>): List<String> =
         context.contentResolver.query(

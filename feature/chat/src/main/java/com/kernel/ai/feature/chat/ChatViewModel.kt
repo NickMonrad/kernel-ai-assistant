@@ -3873,7 +3873,8 @@ class ChatViewModel @Inject constructor(
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
+            // #3135: a fact this turn did save is reported, so that the reply agrees with what is stored.
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = askedSaveReport ?: HONEST_ACTION_FAILURE) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 _messages.update { msgs ->
@@ -3889,7 +3890,7 @@ class ChatViewModel @Inject constructor(
                         loadSkillAbortProbeFailurePersisted = true
                     }
                 }
-                finalizeVoicePlaybackForResponse(message)
+                finalizeVoicePlaybackForResponse(message.replaceFirst("✓ ", ""))
                 activeStreamingMsgId = null
                 activeStreamingPersistenceDisabled = false
                 activeStreamingContent = StringBuilder()

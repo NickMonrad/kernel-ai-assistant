@@ -101,6 +101,46 @@ class SaveMemoryGroundingSkillTest {
         assertTrue(toolSet.saveHandledInTurn())
     }
 
+    @Test
+    fun `the chat does not save a fact itself after any action, whatever came of it`() = runTest {
+        val actions = listOf("send_sms", "send_email", "add_to_list", "create_note", "add_reminder", "create_calendar_event", "set_alarm", "make_call", "no_such_intent")
+        every { registry.get("get_system_info") } returns null
+        for (result in listOf(SkillResult.Success("Done."), SkillResult.Failure("run_intent", "No."))) {
+            every { registry.get("run_intent") } returns mockk(relaxed = true) { every { name } returns "run_intent"; coEvery { execute(any()) } returns result }
+            for (intent in actions) {
+                toolSet.resetTurnState()
+                toolSet.runIntent(intent, "{}")
+                toolSet.getSystemInfo()
+                assertTrue(toolSet.saveHandledInTurn(), intent)
+            }
+            // A lookup keeps nothing.
+            for (lookup in listOf("get_time", "get_battery")) {
+                toolSet.resetTurnState()
+                toolSet.runIntent(lookup, "{}")
+                assertFalse(toolSet.saveHandledInTurn(), lookup)
+            }
+        }
+        // The router ran a part of the message.
+        toolSet.resetTurnState()
+        toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = setOf("send_sms"), readOnly = false))
+        assertTrue(toolSet.saveHandledInTurn())
+    }
+
+    @Test
+    fun `a very long message is read in no time`() = runTest {
+        val long = listOf("!", "...", "?! ", "a ", "so ", "and ", "I am ", "Rosalind ", "Rosalind and ", "my sister ", "please, ", "imagine ", "the film is a ", "\n", "**a ", "remember ", "don't forget that ").map { it.repeat(20_000 / it.length) }
+        AskedFact.read("I'm vegan, remember that")
+        for (text in long) for (message in listOf(text, "I'm vegan, keep that in mind$text", "${text}keep that in mind", "I'm vegan ${text.take(900)}, remember that")) {
+            val start = System.nanoTime()
+            val reading = AskedFact.read(message)
+            if (message.trim().length > 1_000) assertFalse(reading is AskedFact.Reading.Fact)
+            // The message before can be as long.
+            NamedPerson.only("she", text, text, setOf("nick")) { null }
+            val ms = (System.nanoTime() - start) / 1_000_000
+            assertTrue(ms < 100, "${text.take(20)}: $ms ms")
+        }
+    }
+
     private fun verifySaves(count: Int) =
         coVerify(exactly = count) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
 

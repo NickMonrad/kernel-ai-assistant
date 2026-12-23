@@ -87,7 +87,7 @@ internal object KeepRequest {
     /** A request in a sentence, with the user's own words before and after it. Null words could not be told from the request (#3135). */
     class Found(val target: Target, val before: String?, val after: String?)
 
-    private val REPORTED = Regex("(?:\\b(?:says?|said|saying|goes|reads|wrote|(?:told|tells?|asked) (?:me|us|him|her|them))[\\s,:]*|[\"\u201c]\\s*)$")
+    private val REPORTED = Regex("(?:\\b(?:says?|said|saying|goes|reads|wrote|(?:told|tell(?:s|ing)?|asked|remind(?:s|ed|ing)) (?:me|us|him|her|them))[\\s,:]*|[\"\u201c]\\s*)$")
     private val BREAK = Regex("[,;:\u2013\u2014]\\s*")
 
     /** The first request in [sentence] to keep a fact. Unlike [of] it does not count one that is only reported: "Mum says keep that in mind". */
