@@ -293,6 +293,69 @@ class AndroidTextToSpeechControllerTest {
     }
 
     @Test
+    fun `refused audio focus speaks nothing, ends the reply with SpeakingStopped and releases no focus (#2372)`() =
+        runTest(dispatcher) {
+            val (controller, factory) = buildController()
+            every { audioManager.requestAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+            val events = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch { controller.events.collect { events += it } }
+            runCurrent()
+
+            val result = controller.speak(VoiceSpeakRequest(text = "hello", locale = Locale.US))
+            runCurrent()
+
+            assertEquals(VoiceOutputResult.Spoken, result)
+            verify(exactly = 0) { factory.created.single().speak(any(), any(), any(), any()) }
+            assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingRefused, VoiceOutputEvent.SpeakingStopped), events)
+            verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+        }
+
+    @Test
+    fun `delayed audio focus is not treated as granted and speaks nothing (#2372)`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        every { audioManager.requestAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_DELAYED
+
+        controller.speak(VoiceSpeakRequest(text = "hello", locale = Locale.US))
+        runCurrent()
+
+        verify(exactly = 0) { factory.created.single().speak(any(), any(), any(), any()) }
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test
+    fun `granted audio focus speaks the reply (#2372)`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+
+        controller.speak(VoiceSpeakRequest(text = "hello", locale = Locale.US))
+        runCurrent()
+
+        verify(exactly = 1) { factory.created.single().speak("hello", any(), any(), any()) }
+    }
+
+    @Test
+    fun `the caller can speak again after a refused reply (#2372)`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        every { audioManager.requestAudioFocus(any()) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
+        )
+
+        assertEquals(
+            VoiceOutputResult.Spoken,
+            controller.speak(VoiceSpeakRequest(text = "refused", locale = Locale.US)),
+        )
+        runCurrent()
+        assertEquals(
+            VoiceOutputResult.Spoken,
+            controller.speak(VoiceSpeakRequest(text = "granted", locale = Locale.US)),
+        )
+        runCurrent()
+
+        verify(exactly = 0) { factory.created.single().speak("refused", any(), any(), any()) }
+        verify(exactly = 1) { factory.created.single().speak("granted", any(), any(), any()) }
+    }
+
+    @Test
     fun `streaming session uses the recovered engine after fallback`() = runTest(dispatcher) {
         val (controller, factory) = buildController(
             factory = FakeTtsFactory(

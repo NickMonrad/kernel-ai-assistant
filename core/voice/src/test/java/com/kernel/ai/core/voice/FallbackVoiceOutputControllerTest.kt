@@ -1985,4 +1985,22 @@ class FallbackVoiceOutputControllerTest {
             const val UNWIND_DELAY_MS = 10L
         }
     }
+
+    @Test
+    fun `a refused streamed reply clears its volume-key acceptance at the stop, so the next press is not swallowed (#2372)`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.AndroidTts
+            val session = mockk<VoiceOutputStreamingSession>()
+            coEvery { session.append(any(), any()) } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.openStreamingSession(any()) } returns session
+            val controller = buildController()
+
+            controller.openStreamingSession(VoiceSpeakRequest("Kia ora."))
+            assertTrue(controller.replyAccepted.first())
+
+            androidEvents.emit(VoiceOutputEvent.SpeakingRefused)
+            androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+            assertFalse(controller.replyAccepted.first())
+        }
 }
