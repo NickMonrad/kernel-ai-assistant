@@ -388,10 +388,14 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
         // is not stored as noon: it asks again.
         if (hours == 12) {
             val bareMorning = BARE_MORNING_TWELVE_RE.matchEntire(cleaned.trim()) ?: run {
+                // Round 4: stored as a plain "12:mm" question (the hour is 00:mm, spoken "12"): the am/pm question is
+                // "Midday or midnight?", never a noon time. The day and the label are kept.
                 val minute = parsed.params["minutes"]?.toIntOrNull() ?: 0
                 return buildMap {
-                    put(BARE_TIME_PARAM, clockText(12, minute))
+                    put(BARE_TIME_PARAM, clockText(0, minute))
+                    put(BARE_SPOKEN_PARAM, "12")
                     parsed.params["day"]?.let { put("day", it) }
+                    putAll(alarmLabelOf(parsed.params))
                 }
             }
             val minutes = bareMorning.groupValues[1].ifEmpty { "00" }
@@ -503,7 +507,11 @@ internal fun timeOfDayParams(
 ): Map<String, String>? {
     if (bareTime.isNullOrBlank()) return null
     val (hour, minute) = bareTime.split(":").map { it.toInt() }
-    if (spoken == "12") return middayParams(reply, minute, day, now)
+    // Round 4: "12 this morning" or "12 in the evening" does not answer "Midday or midnight?": it asks again, never noon.
+    if (spoken == "12") {
+        if (MORNING_OR_EVENING_RE.containsMatchIn(reply)) return null
+        return middayParams(reply, minute, day, now)
+    }
     explicitTimeOfDay(reply, day, now)?.let { return it }
     val tonight = day.equals("tonight", ignoreCase = true)
     if (dayPart == "night" && !tonight) {
@@ -535,6 +543,9 @@ private fun explicitTimeOfDay(reply: String, day: String?, now: LocalDateTime): 
     if (!schedule.containsKey("time")) return null
     return schedule.filterKeys { it == "time" || it == "day" || it == DAY_CUE_PARAM }
 }
+
+/** A morning or evening word in a reply to "Midday or midnight?": not an answer to that question (#3003 round 4). */
+private val MORNING_OR_EVENING_RE = Regex("""\b(?:morning|evening)\b""", RegexOption.IGNORE_CASE)
 
 /** The midday and midnight words for a bare 12 (#2234). */
 private val MIDDAY_WORDS = setOf("midday", "noon", "afternoon", "pm")
