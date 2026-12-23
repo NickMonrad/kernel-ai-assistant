@@ -2020,6 +2020,8 @@ class LiteRtInferenceEngine @Inject constructor(
             "gen_$start"
         }
 
+        // Removes "[User's Name]"-style placeholders from the visible text before it reaches display, speech or storage (#3055).
+        val namePlaceholders = NamePlaceholderStreamFilter()
         fun emitVisibleToken(delta: String) {
             if (delta.isEmpty()) return
             if (containsProtocolSyntaxOrPrefix(delta)) {
@@ -2033,7 +2035,13 @@ class LiteRtInferenceEngine @Inject constructor(
             visibleChunkCount.incrementAndGet()
             lastVisibleMs.set(clockMs())
             idleAllowanceMs.set(0L)
-            trySend(GenerationResult.Token(delta))
+            val cleaned = namePlaceholders.push(delta)
+            if (cleaned.isNotEmpty()) trySend(GenerationResult.Token(cleaned))
+        }
+
+        fun flushVisibleTokens() {
+            val rest = namePlaceholders.flush()
+            if (rest.isNotEmpty()) trySend(GenerationResult.Token(rest))
         }
 
         // A pass that showed visible text then went silent past the idle bound (#2595). The partial text is kept and the
@@ -2051,6 +2059,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 },
             ) {
                 thinkingCut.set(true)
+                flushVisibleTokens()
                 Log.w(
                     TAG,
                     "thinking_trace watchdog_cut reason=pass_idle_after_text visibleChunks=${visibleChunkCount.get()} " +
@@ -2407,6 +2416,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                 stream.finishNormally {
                                     try {
                                         emitEmission(thinkingStateMachine.finish())
+                                        flushVisibleTokens()
                                         val durationMs = clockMs() - start
                                         val prefillTokenCount = logLiteRtBenchmarkInfo(conv, _activeBackend.value)
                                         val contextTokenCount = readContextTokenCount(conv)
