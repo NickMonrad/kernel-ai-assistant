@@ -106,22 +106,31 @@ bulk_add_to_list (two or more items) for that instead.
     """.trimIndent()
 
     /**
-     * True when the check refuses [content], so that the tool set can answer the model without ending the turn (#2452). A text that
+     * True when the check refuses [modelContent], so that the tool set can answer the model without ending the turn (#2452). A text that
      * [execute] answers with a question or adds to a list is not refused.
      */
-    suspend fun refuses(content: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refuses(modelContent: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
         val userName = userProfileRepository.getName()
+        val content = factToSave(modelContent, conversationId, userName)
         clarificationPromptForSaveMemory(content, userName) == null &&
             dictatedListIntent(listRouter, content, userName) == null &&
             savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
     }
 
+    /** The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103). */
+    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String {
+        val reading = SaveThat.read(modelContent, userName)
+        if (!reading.mayUseStatement) return reading.text
+        return savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text
+    }
+
     override suspend fun execute(call: SkillCall): SkillResult {
-        val rawContent = call.arguments["content"]
+        val givenContent = call.arguments["content"]
             ?: return SkillResult.Failure(name, "Missing 'content' argument")
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()
+                val rawContent = if (call.route == IntentRoute.LLM_TOOL) factToSave(givenContent, call.conversationId, userName) else givenContent
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }

@@ -10,6 +10,8 @@ import com.kernel.ai.core.skills.WikipediaVisibleResult
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.slot.SlotAnswers
+import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -296,6 +298,26 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         viewModel.sendMessage()
         advanceUntilIdle()
         assertTrue(isMarked(stored.last()))
+    }
+
+    @Test
+    fun `only a message that answers a slot question is noted as an answer`() = runTest(dispatcher) {
+        val ids = mutableMapOf<String, String>()
+        coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any(), any()) } answers {
+            secondArg<String>().also { ids[thirdArg()] = it }
+        }
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), "I'm running late") } returns true
+        every { slotFillerManager.onUserReply(any(), "I'm running late", any(), any()) } returns SlotFillResult.Cancelled("OK.")
+        modelReplies("Good to know.")
+        val viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+        for (text in listOf("I'm running late", "my shoe size is 11")) {
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        assertTrue(ids.getValue("I'm running late") in SlotAnswers)
+        assertFalse(ids.getValue("my shoe size is 11") in SlotAnswers)
     }
 
     @Test

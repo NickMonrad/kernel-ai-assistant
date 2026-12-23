@@ -7,6 +7,7 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.natives.SavedMemoryText.Relation
+import com.kernel.ai.core.skills.slot.SlotAnswers
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +49,35 @@ class SavedMemoryCheck @Inject constructor(
         val reply = replies.lastOrNull() ?: return null
         val confirmed = SaveRequest.confirmed(messages[last].content, reply.content) ?: return null
         return confirmed.takeIf { replies.none { OutsideContent.isMarked(it.toolCallJson) } }
+    }
+
+    /**
+     * The user's own message before "save that", when it is a statement (#3103). Only the message directly before counts: after a
+     * question or a command, "that" is something else. Outside content in the chat rules it out, as for [confirmedReply].
+     */
+    suspend fun statementBeforeSaveThat(conversationId: String?): String? {
+        if (conversationId == null) return null
+        // All rows, so that a forgotten message or a forget request is seen and not skipped over.
+        val messages = messageDao.getByConversation(conversationId)
+        val last = messages.indexOfLast { it.role == "user" }
+        if (last < 1 || !SaveRequest.isSaveThat(messages[last].content)) return null
+        val earlier = messages.take(last)
+        if (earlier.any { it.role == "assistant" && OutsideContent.isMarked(it.toolCallJson) }) return null
+        val at = earlier.indexOfLast { it.role == "user" }
+        if (at < 0 || earlier[at].forgetState != null || answersQuestion(earlier, at)) return null
+        return SaveThat.statement(earlier[at].content)
+    }
+
+    /**
+     * The message at [at] only fills in what Jandal asked: "I'm running late" after "What should the text say?". The chat notes
+     * these ([SlotAnswers]) while the app runs. The model asks such questions too, so a reply that is only one short question
+     * counts as well. The question after a greeting ("Hi! How can I help?") asks for nothing.
+     */
+    private fun answersQuestion(messages: List<MessageEntity>, at: Int): Boolean {
+        if (messages[at].id in SlotAnswers) return true
+        val reply = messages.getOrNull(at - 1)?.takeIf { it.role == "assistant" } ?: return false
+        val before = messages.take(at - 1).lastOrNull { it.role == "user" } ?: return false
+        return SaveThat.isShortQuestion(reply.content) && !SaveThat.isGreeting(before.content)
     }
 
     private companion object {

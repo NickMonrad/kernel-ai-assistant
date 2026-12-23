@@ -112,6 +112,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
+import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -4189,7 +4190,10 @@ class ChatViewModel @Inject constructor(
             }
             // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
             if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
-                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
+                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) {
+                    SlotAnswers.note(userMsgId)
+                    return@launch
+                }
             }
 
             // Confirmation shortcut (#621): if the user affirms a classifier match that
