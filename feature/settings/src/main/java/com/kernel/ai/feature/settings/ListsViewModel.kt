@@ -810,6 +810,7 @@ class ListsViewModel @Inject constructor(
                                 parentRowId = null,
                                 reparent = group.parent.id == pendingPlacement.draggedRowId &&
                                     pendingPlacement.reparents,
+                                moved = group.parent.id == pendingPlacement.draggedRowId,
                             ),
                         ) +
                             group.children.map { child ->
@@ -818,6 +819,7 @@ class ListsViewModel @Inject constructor(
                                     parentRowId = group.parent.id,
                                     reparent = child.id == pendingPlacement.draggedRowId &&
                                         pendingPlacement.reparents,
+                                    moved = child.id == pendingPlacement.draggedRowId,
                                 )
                             }
                     }
@@ -1001,6 +1003,37 @@ class ListsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The fallback for a refused Add sub-item (#1718): adds the same text as a top-level item. The add
+     * is guarded like the sub-item write, so a deleted list shows the list-changed message instead of
+     * crashing. The "kept as a top-level item" message is set only after the add succeeded.
+     */
+    private suspend fun addKeptAsTopLevel(
+        listId: Long,
+        text: String,
+        description: String,
+        dueAt: Long?,
+        isFavourite: Boolean,
+        notificationTime: Long?,
+        onItemCreated: (Long) -> Unit,
+    ) {
+        val createdItemId = structureMutationOrMessage {
+            listMutations.addItem(listId, text, dueAt, notificationTime, description, isFavourite)
+        } ?: return
+        nextcloudMessage = SUB_ITEM_KEPT_AS_TOP_LEVEL_MESSAGE
+        onItemCreated(createdItemId)
+        if (notificationTime != null) {
+            val listName = listEntities.value.firstOrNull { it.id == listId }?.name ?: ""
+            scheduler.schedule(
+                itemId = createdItemId,
+                itemText = text,
+                listId = listId,
+                listName = listName,
+                triggerAtMs = notificationTime,
+            )
+        }
+    }
+
     /** Creates a child directly under [parentItemId], expands that group, and keeps the sort. */
     fun addSubItem(
         listId: Long,
@@ -1017,21 +1050,8 @@ class ListsViewModel @Inject constructor(
         itemFilter = ItemFilter.ALL
         clearItemSearchQuery()
         viewModelScope.launch {
-            val result = structureMutationOrMessage(
-                onRefused = {
-                    // The parent changed under the user, so keep the text as a top-level item (#1718).
-                    nextcloudMessage = SUB_ITEM_KEPT_AS_TOP_LEVEL_MESSAGE
-                    addItem(
-                        listId = listId,
-                        itemText = trimmed,
-                        description = description,
-                        dueAt = dueAt,
-                        isFavourite = isFavourite,
-                        notificationTime = notificationTime,
-                        onItemCreated = onItemCreated,
-                    )
-                },
-            ) {
+            var refused = false
+            val result = structureMutationOrMessage(onRefused = { refused = true }) {
                 listMutations.addSubItem(
                     listId = listId,
                     parentItemId = parentItemId,
@@ -1041,7 +1061,14 @@ class ListsViewModel @Inject constructor(
                     description = description,
                     isFavourite = isFavourite,
                 )
-            } ?: return@launch
+            }
+            if (result == null) {
+                // The parent changed under the user, so keep the text as a top-level item (#1718).
+                if (refused) {
+                    addKeptAsTopLevel(listId, trimmed, description, dueAt, isFavourite, notificationTime, onItemCreated)
+                }
+                return@launch
+            }
             applyCheckedStateReminderTransitions(result.checkedStateMutation)
             if (boundItemListId == listId) {
                 collapsedParentItemIds = collapsedParentItemIds - parentItemId

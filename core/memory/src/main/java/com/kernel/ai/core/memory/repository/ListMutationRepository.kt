@@ -591,6 +591,8 @@ class ListMutationRepository @Inject constructor(
         val rowId: Long,
         val parentRowId: Long?,
         val reparent: Boolean = false,
+        /** The row the user dragged; it must still exist, even when its parent does not change (#1718). */
+        val moved: Boolean = false,
     )
 
     /**
@@ -622,7 +624,7 @@ class ListMutationRepository @Inject constructor(
         requireContentMutationAllowed(requireList(listId).collectionId)
         val active = listItemDao.getAllByListUnordered(listId).filter { it.lifecycle == ListLifecycle.ACTIVE.name }
         val byRowId = active.associateBy { it.id }
-        require(visibleRows.filter { it.reparent }.all {
+        require(visibleRows.filter { it.moved || it.reparent }.all {
             it.rowId in byRowId && (it.parentRowId == null || it.parentRowId in byRowId)
         }) { "The moved row or its new parent is no longer active" }
         val effectiveTopLevelItemIds = deriveHierarchy(active).topLevelItemIds.toSet()
