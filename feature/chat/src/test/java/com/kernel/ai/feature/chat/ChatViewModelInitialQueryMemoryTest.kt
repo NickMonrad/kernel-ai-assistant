@@ -120,6 +120,7 @@ class ChatViewModelInitialQueryMemoryTest {
 
     private var lockedNow = false
     private val CALL_QUERY = "call the vet"
+    private val CONVERSATION_ID = "conversation-1"
     private var optInNow = false
     private val prompts = mutableListOf<String>()
 
@@ -348,18 +349,21 @@ class ChatViewModelInitialQueryMemoryTest {
     fun `a call is not repeated when the restored snapshot predates the submit but its turn is already in Room (#1467)`() = runTest(dispatcher) {
         lockedNow = false
         val calls = stubCallSkill()
-        val handle = SavedStateHandle(mapOf("initialQuery" to CALL_QUERY, "minimalContext" to true))
-        // What a save taken before the submit would hold: the nav argument, but not the submitted flag.
+        // The conversation ID is set on init, before the submit, so a save taken after init holds it too.
+        val handle = SavedStateHandle(
+            mapOf("initialQuery" to CALL_QUERY, "minimalContext" to true, "conversationId" to CONVERSATION_ID),
+        )
+        // What a save taken after init and before the submit would hold: the ID and the nav argument, not the submitted flag.
         val snapshotBeforeSubmit = handle.keys().associateWith { handle.get<Any?>(it) }
 
         handOver(CALL_QUERY, callRouter(), handle)
         assertEquals(1, calls.size)
 
-        // The turn's user message was written to Room before dispatch, so the restored chat already holds it.
-        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+        // The turn's user message was written to Room before dispatch, so the restored chat of that ID already holds it.
+        coEvery { conversationRepository.getMessagesOnce(CONVERSATION_ID) } returns listOf(
             MessageEntity(
                 id = "user-1",
-                conversationId = "conversation-1",
+                conversationId = CONVERSATION_ID,
                 role = "user",
                 content = CALL_QUERY,
                 thinkingText = null,
