@@ -423,7 +423,7 @@ class QuickIntentRouterEmergencyCallTest {
         assertFalse(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
 
     @ParameterizedTest
-    @ValueSource(strings = [" ", "a", "a ", "station ", "or the ", "'s ", "on 1"])
+    @ValueSource(strings = [" ", "a", "a ", "station ", "or the ", "'s ", "on 1", "my old ", "dave tomorrow ", "at the ", "5 kea "])
     fun `a very long text after a service is read quickly`(filler: String) {
         for (start in listOf("call an ambulance ", "call ambo dave ", "I need the police ")) {
             val text = start + filler.repeat(40_000 / filler.length) + "!"
@@ -453,9 +453,9 @@ class QuickIntentRouterEmergencyCallTest {
         fun calls() = lines("calls.txt")
 
         @JvmStatic
-        fun callsWithMoreWords() = lines("calls-3126.txt")
+        fun callsWithMoreWords() = lines("calls-3126.txt") + lines("calls-3126-review.txt")
 
         @JvmStatic
-        fun otherThings() = lines("ordinary-3126.txt")
+        fun otherThings() = lines("ordinary-3126.txt") + lines("ordinary-3126-review.txt")
     }
 }

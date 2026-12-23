@@ -3449,12 +3449,19 @@ class ChatViewModel @Inject constructor(
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
         if (LockedActionGate.isHeldIn(convId)) LockedActionGate.cancelPending()
+        val firstMessage = _messages.value.isEmpty()
         _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
         viewModelScope.launch {
             val skill = skillRegistry.get(call.intentName)
             val params = if (skill != null) call.params else mapOf("intent_name" to call.intentName) + call.params
             val result = (skill ?: skillRegistry.get("run_intent"))?.let { SkillOutcomeEvents.execute(it, params, IntentRoute.QUICK_REGEX) }
             conversationRepository.addMessage(convId, "user", text)
+            if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
+                val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
+                conversationRepository.renameConversation(convId, placeholder)
+                _conversationTitle.value = placeholder
+                titleIsPlaceholder = true
+            }
             // Set only when the reply is there: a running answer that ends before this must not take the voice flag.
             val voice = submitMode == SubmitMode.Voice
             when (result) {

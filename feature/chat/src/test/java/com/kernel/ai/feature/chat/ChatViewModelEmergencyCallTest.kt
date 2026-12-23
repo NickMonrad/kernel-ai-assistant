@@ -12,6 +12,7 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -168,6 +169,8 @@ class ChatViewModelEmergencyCallTest : ChatViewModelTestFixture() {
 
         assertEquals(listOf<String?>("111"), contacts)
         assertTrue(vm.getConversationAsText().contains("Press call to ring 111."))
+
+        coVerify(exactly = 1) { conversationRepository.renameConversation(any(), "He's not breathing, call 111…") }
 
         // The due reset is still made (and fails) before another message is routed.
         send(vm, "call 111 2345")
