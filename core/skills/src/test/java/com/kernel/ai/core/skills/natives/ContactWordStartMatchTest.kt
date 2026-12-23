@@ -772,7 +772,7 @@ class ContactWordStartMatchTest {
     @Test
     fun `a confirmed number or address that matches no contact starts nothing (review r3 H1)`() {
         val f = fixture(listOf("Mary Smith"))
-        for (said in listOf("5", "111", "021 555 1234", "tom@example.com")) {
+        for (said in listOf("5", "021 555 1234", "tom@example.com")) {
             val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to said, CONTACT_CHOICE_CONFIRM to "true")) }
             assertEquals("Say 'call' and the number.", assertInstanceOf(SkillResult.Failure::class.java, result, said).error, said)
         }

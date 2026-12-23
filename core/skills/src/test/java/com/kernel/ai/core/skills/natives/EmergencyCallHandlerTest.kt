@@ -12,6 +12,7 @@ import android.telephony.TelephonyManager
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
@@ -274,6 +275,34 @@ class EmergencyCallHandlerTest {
     @Test
     fun `an ordinary number still asks for the call permission`() {
         assertInstanceOf(SkillResult.CapabilityRequired::class.java, call("021 111 000"))
+        assertTrue(started.isEmpty())
+    }
+
+    /** A yes to "Did you mean ...?" (the confirm flag) still reaches the dialler for an emergency service. */
+    private fun confirmed(contact: String): SkillResult =
+        runBlocking { handler.handle("make_call", mapOf("contact" to contact, CONTACT_CHOICE_CONFIRM to "true")) }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "ambulance", "the police"])
+    fun `a confirmed emergency service opens the dialler with contacts permission`(contact: String) {
+        allPermissions()
+        confirmed(contact)
+        assertEquals(listOf(Started(Intent.ACTION_DIAL, "tel:111")), started)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "ambulance", "the police"])
+    fun `a confirmed emergency service opens the dialler without contacts permission`(contact: String) {
+        permissions = setOf(android.Manifest.permission.CALL_PHONE)
+        confirmed(contact)
+        assertEquals(listOf(Started(Intent.ACTION_DIAL, "tel:111")), started)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["5", "021 555 1234"])
+    fun `a confirmed number that is not an emergency service is still refused`(contact: String) {
+        allPermissions()
+        assertInstanceOf(SkillResult.Failure::class.java, confirmed(contact))
         assertTrue(started.isEmpty())
     }
 
