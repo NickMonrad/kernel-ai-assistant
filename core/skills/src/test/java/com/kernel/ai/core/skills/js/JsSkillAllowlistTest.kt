@@ -122,6 +122,15 @@ class JsSkillAllowlistTest {
     }
 
     @Test
+    fun `the page response carries exactly the CSP header for its own skill`() {
+        assertEquals(
+            mapOf("Content-Security-Policy" to JsSkillAllowlist.contentSecurityPolicy("query-wikipedia")),
+            JsSkillAllowlist.pageResponseHeaders("query-wikipedia"),
+        )
+        assertNull(JsSkillAllowlist.pageResponseHeaders("no-such-skill"))
+    }
+
+    @Test
     fun `an unknown skill has no policy`() {
         assertNull(JsSkillAllowlist.contentSecurityPolicy("no-such-skill"))
         assertNull(JsSkillAllowlist.contentSecurityPolicy("../query-wikipedia"))

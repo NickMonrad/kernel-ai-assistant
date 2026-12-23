@@ -46,6 +46,10 @@ internal object JsSkillAllowlist {
         return "default-src 'none'; script-src 'unsafe-inline'; connect-src $connect; base-uri 'none'; form-action 'none'"
     }
 
+    /** The response headers for a bundled page: the CSP only. Null for an unknown skill. */
+    fun pageResponseHeaders(skillName: String): Map<String, String>? =
+        contentSecurityPolicy(skillName)?.let { mapOf("Content-Security-Policy" to it) }
+
     /** True when [skillName] may load [url] from the network. */
     fun isRequestAllowed(skillName: String, url: String): Boolean {
         val hosts = hostsBySkill[skillName] ?: return false

@@ -17,8 +17,10 @@ import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * #3062 device check of the skill WebView's hardening. It makes no network call: the request answers are checked
- * directly, and the settings are read back from a real WebView on the main thread.
+ * #3062 device check of the skill WebView's hardening. The WebView is made by [newSkillWebView], the same factory the
+ * runner uses, so the settings checked here are the ones a real lookup gets. The WebSocket probe counts only a CSP
+ * violation, so it fails when the policy is missing; the fetch probe is blocked by the request interceptor. Nothing
+ * here reaches a real host: evil.example is refused by the interceptor and the CSP.
  *
  * Not run in this change (no phones were used). Run with am instrument, never a Gradle connected task
  * (see .docs/agents/validation.md).
@@ -28,16 +30,22 @@ class JsSkillWebViewHardeningDeviceTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
-    /** Runs inside the loaded page through the real client. Reports: fetch, websocket, navigation. */
+    /**
+     * Runs inside the loaded page through the real client. Reports: fetch, websocket, navigation.
+     * The WebSocket is "blocked" only when the page's CSP reports a connect-src violation, never on a plain error,
+     * because evil.example does not resolve and a missing CSP would otherwise look like a block.
+     */
     private val probeJs = """
+        document.addEventListener('securitypolicyviolation', (e) => {
+          if (String(e.violatedDirective).startsWith('connect-src')) Probe.report('websocket', 'blocked');
+        });
         (async () => {
           try { await fetch('https://evil.example/x'); Probe.report('fetch', 'allowed'); }
           catch (e) { Probe.report('fetch', 'blocked'); }
           try {
             const ws = new WebSocket('wss://evil.example/x');
             ws.onopen = () => Probe.report('websocket', 'allowed');
-            ws.onerror = () => Probe.report('websocket', 'blocked');
-          } catch (e) { Probe.report('websocket', 'blocked'); }
+          } catch (e) { /* a CSP block is reported by the violation event above */ }
           setTimeout(() => { location.href = 'https://evil.example/'; }, 100);
           setTimeout(() => Probe.report('navigation', 'stayed:' + location.host), 1500);
         })();
@@ -54,8 +62,7 @@ class JsSkillWebViewHardeningDeviceTest {
         }
         lateinit var webView: WebView
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            webView = WebView(context)
-            applyHardenedSettings(webView.settings)
+            webView = newSkillWebView(context)
             webView.addJavascriptInterface(probe, "Probe")
             webView.webViewClient = JsSkillWebViewClient(context.assets, "query-wikipedia", JsSkillCall("query-wikipedia")) { view ->
                 view.evaluateJavascript(probeJs, null)
@@ -74,9 +81,8 @@ class JsSkillWebViewHardeningDeviceTest {
     @Test
     fun theThreeUnsafeSettingsAreOffAndFileAndMixedContentAreLocked() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val webView = WebView(context)
+            val webView = newSkillWebView(context)
             try {
-                applyHardenedSettings(webView.settings)
                 assertHardened(webView.settings)
             } finally {
                 webView.destroy()
@@ -128,5 +134,9 @@ class JsSkillWebViewHardeningDeviceTest {
         assertNotNull(response)
         assertEquals(200, response!!.statusCode)
         assertEquals("text/html", response.mimeType)
+        assertEquals(
+            JsSkillAllowlist.contentSecurityPolicy("query-wikipedia"),
+            response.responseHeaders["Content-Security-Policy"],
+        )
     }
 }

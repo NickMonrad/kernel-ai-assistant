@@ -58,9 +58,8 @@ class JsSkillRunner @Inject constructor(
     private suspend fun runInWebView(skillName: String, args: Map<String, String>): String =
         withContext(Dispatchers.Main) {
             val call = JsSkillCall(skillName)
-            val webView = WebView(context)
+            val webView = newSkillWebView(context)
             try {
-                applyHardenedSettings(webView.settings)
                 webView.addJavascriptInterface(ResultBridge(call), BRIDGE_NAME)
 
                 val argsJson = JSONObject(args as Map<*, *>).toString()
@@ -124,6 +123,13 @@ internal fun applyHardenedSettings(settings: WebSettings) {
 }
 
 /**
+ * The one place a skill WebView is made (#3062). The runner and the device test both use it, so the device test checks
+ * the settings the runner really gets.
+ */
+internal fun newSkillWebView(context: Context): WebView =
+    WebView(context).also { applyHardenedSettings(it.settings) }
+
+/**
  * The WebViewClient for one skill call (#3062). Answers every sub-request it sees with [answerRequest], blocks all
  * navigation, and injects the skill call once the page has finished loading via [injectCall].
  *
@@ -173,11 +179,11 @@ internal fun answerRequest(assets: AssetManager, skillName: String, url: String)
     val pagePath = JsSkillAllowlist.pageAssetPath(url)
     if (pagePath != null) {
         if (pagePath != "skills/$skillName/index.html") return blocked()
-        val csp = JsSkillAllowlist.contentSecurityPolicy(skillName) ?: return blocked()
+        val headers = JsSkillAllowlist.pageResponseHeaders(skillName) ?: return blocked()
         return try {
             WebResourceResponse(
                 "text/html", "UTF-8", 200, "OK",
-                mapOf("Content-Security-Policy" to csp),
+                headers,
                 assets.open(pagePath),
             )
         } catch (e: IOException) {

@@ -47,14 +47,18 @@ async function fetchSummary(query, exact) {
         "https://en.wikipedia.org/api/rest_v1/page/summary/" + encoded
     );
     if (summaryResp && summaryResp.ok) return await summaryResp.json();
-    if (exact) return "No Wikipedia results found for: " + query;
+    if (exact) {
+        if (summaryResp === null) throw new Error(UNREACHABLE);
+        return "No Wikipedia results found for: " + query;
+    }
 
     // 2. Search for top result, then fetch its summary
     const searchResp = await tryFetch(
         "https://en.wikipedia.org/w/api.php?action=query&list=search" +
         "&srsearch=" + encoded + "&format=json&origin=*&srlimit=1"
     );
-    if (!searchResp || !searchResp.ok) return "Wikipedia search failed for: " + query;
+    if (searchResp === null) throw new Error(UNREACHABLE);
+    if (!searchResp.ok) return "Wikipedia search failed for: " + query;
 
     const searchData = await searchResp.json();
     const results = searchData && searchData.query && searchData.query.search;
@@ -64,13 +68,15 @@ async function fetchSummary(query, exact) {
     const articleResp = await tryFetch(
         "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(topTitle)
     );
-    if (!articleResp || !articleResp.ok) return "Couldn't fetch Wikipedia article for: " + topTitle;
+    if (articleResp === null) throw new Error(UNREACHABLE);
+    if (!articleResp.ok) return "Couldn't fetch Wikipedia article for: " + topTitle;
 
     return await articleResp.json();
 }
 
-// A request that fails outright (blocked, rate-limited without CORS headers, offline) counts as "not OK" (#3062),
-// so the lookup falls through to the next step or a plain failure message instead of throwing.
+// A request that fails outright (blocked, rate-limited without CORS headers, offline) gives null (#3062). The summary
+// step falls through to search; search and article throw, so the caller reports a failure, not "no result".
+const UNREACHABLE = "Wikipedia could not be reached";
 async function tryFetch(url) {
     try {
         return await fetch(url);
