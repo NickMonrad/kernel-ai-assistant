@@ -132,10 +132,19 @@ internal object SaveThat {
     fun isGreeting(message: String): Boolean =
         message.lowercase().replace('’', '\'').split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }.all { it in GREETING }
 
-    fun isShortQuestion(reply: String): Boolean =
-        reply.trim().endsWith("?") && reply.trim().split(SENTENCE).size == 1 && reply.trim().split(Regex("\\s+")).size <= SHORT_QUESTION
+    /**
+     * [reply] only asks: "What should the text say?", also after "Sure!". False when it says something first: "Lima. Anything
+     * else?" or "Nice, do you garden much?".
+     */
+    fun isShortQuestion(reply: String): Boolean {
+        val question = reply.trim().replace(AGREEMENT, "")
+        return question.endsWith("?") && question.split(SENTENCE).size == 1 && !REMARK_FIRST.containsMatchIn(question) &&
+            question.split(Regex("\\s+")).size <= SHORT_QUESTION
+    }
 
     private const val SHORT_QUESTION = 12
+    private val AGREEMENT = Regex("^(?:sure|ok|okay|alright|all right|got it|no problem|of course|certainly)(?: thing)?[,.!]+\\s+", RegexOption.IGNORE_CASE)
+    private val REMARK_FIRST = Regex("^[^,?]+, (?:do|did|are|were|have) you\\b", RegexOption.IGNORE_CASE)
 
     /** [message] when every sentence of it is a clear statement: no question, command or remark. Null when in doubt. */
     fun statement(message: String): String? {

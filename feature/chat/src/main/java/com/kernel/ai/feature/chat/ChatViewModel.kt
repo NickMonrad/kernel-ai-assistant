@@ -774,9 +774,6 @@ class ChatViewModel @Inject constructor(
      */
     private var pendingConfirmationIntent: QuickIntentRouter.MatchedIntent? = null
 
-    /** A field, so that it exists before the first message of this chat: older messages are unknown to it (#3103). */
-    private val slotAnswers = SlotAnswers
-
     /**
      * The mutating-tool gate for the turn in progress: set only for a framed fall-through (ADR 0023, PR 2a). The legacy
      * text tool-call path reads it in [tryExecuteToolCall].
@@ -4084,7 +4081,7 @@ class ChatViewModel @Inject constructor(
             // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
             if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
                 if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) {
-                    slotAnswers.note(userMsgId)
+                    SlotAnswers.note(userMsgId)
                     return@launch
                 }
             }

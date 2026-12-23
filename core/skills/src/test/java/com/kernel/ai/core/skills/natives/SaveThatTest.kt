@@ -142,28 +142,31 @@ class SaveThatTest {
         }
     }
 
-    /** [old] rows are from before the app started. */
-    private fun chat(first: String, reply: String, statement: String, old: Boolean, id: String = "statement"): String? {
-        val now = if (old) 0 else System.currentTimeMillis()
+    /** The chat notes slot answers only while the app runs: with [noted] false it is a question of the model, or a restart. */
+    private fun chat(first: String, reply: String, statement: String, noted: Boolean = false): String? {
+        val id = if (noted) "noted".also(SlotAnswers::note) else "not noted"
         val rows = listOf("user" to first, "assistant" to reply, "user" to statement, "assistant" to "OK.", "user" to "save that")
-            .mapIndexed { i, (role, text) -> row(i, role, text).copy(timestamp = now + i) }
+            .mapIndexed { i, (role, text) -> row(i, role, text) }
         return saved(nothing, *rows.mapIndexed { i, r -> if (i == 2) r.copy(id = id) else r }.toTypedArray())
     }
 
     @Test
     fun `an answer to a slot question is not a statement`() {
-        SlotAnswers.note("answer")
-        assertNull(chat("text mum", "What would you like the message to say?", "I'm running late", old = false, id = "answer"))
-        assertNull(chat("text mum", "What would you like the message to say?", "I'm running late", old = true), "after a restart")
+        val long = "I can text them for you. Tell me the words that you want me to send. What should it say?"
+        assertNull(chat("text mum", long, "I'm running late", noted = true))
+        for (noted in listOf(true, false)) {
+            for (question in listOf("What should the text say?", "Sure! What should the text say?", "Okay, what should the text say?", "For the text, what should it say?")) {
+                assertNull(chat("text mum", question, "I'm running late", noted), "$question noted=$noted")
+            }
+        }
     }
 
     @Test
-    fun `any other question from Jandal does not block the save`() {
-        for (old in listOf(false, true)) {
-            assertEquals("Nick's shoe size is 11", chat("what's the capital of Peru?", "Lima. Anything else I can help with?", "my shoe size is 11", old))
-            assertEquals("Nick's shoe size is 11", chat("kia ora Jandal", "How can I help?", "my shoe size is 11", old))
+    fun `a reply that says something and then asks does not block the save`() {
+        for (reply in listOf("Lima. Anything else I can help with?", "Nice, do you garden much?", "Good one! Do you collect shoes?")) {
+            assertEquals("Nick's shoe size is 11", chat("what's the capital of Peru?", reply, "my shoe size is 11"), reply)
         }
-        assertEquals("Nick's shoe size is 11", chat("I like shoes", "Do you collect them?", "my shoe size is 11", old = false))
+        assertEquals("Nick's shoe size is 11", chat("kia ora Jandal", "How can I help?", "my shoe size is 11"))
     }
 
     @Test

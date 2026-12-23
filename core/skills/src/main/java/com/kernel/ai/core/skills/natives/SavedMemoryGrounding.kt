@@ -70,10 +70,11 @@ class SavedMemoryCheck @Inject constructor(
 
     /**
      * The message at [at] only fills in what Jandal asked: "I'm running late" after "What should the text say?". The chat notes
-     * these ([SlotAnswers]). For a message from before the app started, a reply that is only one short question counts as one.
+     * these ([SlotAnswers]) while the app runs. The model asks such questions too, so a reply that is only one short question
+     * counts as well. The question after a greeting ("Hi! How can I help?") asks for nothing.
      */
     private fun answersQuestion(messages: List<MessageEntity>, at: Int): Boolean {
-        if (SlotAnswers.knows(messages[at].timestamp)) return messages[at].id in SlotAnswers
+        if (messages[at].id in SlotAnswers) return true
         val reply = messages.getOrNull(at - 1)?.takeIf { it.role == "assistant" } ?: return false
         val before = messages.take(at - 1).lastOrNull { it.role == "user" } ?: return false
         return SaveThat.isShortQuestion(reply.content) && !SaveThat.isGreeting(before.content)
