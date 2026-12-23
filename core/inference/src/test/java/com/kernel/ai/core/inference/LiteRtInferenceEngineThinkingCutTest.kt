@@ -643,8 +643,13 @@ class LiteRtInferenceEngineThinkingCutTest {
 
         fun now(): Long = nowMs.get()
 
+        /**
+         * Moves the clock, then waits [WATCHDOG_SETTLE_MS] of real time, about 20 watchdog ticks. A tool that calls this
+         * therefore runs while the watchdog observes the new time, so a missing toolInFlight guard fails the test (#2919).
+         */
         fun advance(ms: Long) {
             nowMs.addAndGet(ms)
+            Thread.sleep(WATCHDOG_SETTLE_MS)
         }
     }
 
@@ -658,5 +663,7 @@ class LiteRtInferenceEngineThinkingCutTest {
          * It is long enough for a cold JVM, where the first pass of a class can take several seconds to load its classes.
          */
         const val AWAIT_MS = 10_000L
+        /** Real time the watchdog gets after each clock step: about 20 ticks at [TICK_MS]. */
+        const val WATCHDOG_SETTLE_MS = 200L
     }
 }
