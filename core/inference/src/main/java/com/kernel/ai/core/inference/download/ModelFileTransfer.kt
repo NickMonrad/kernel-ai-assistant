@@ -1,5 +1,11 @@
 package com.kernel.ai.core.inference.download
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -27,18 +33,18 @@ internal class TransferRequest(
 /** Progress for the UI. [downloadedBytes] includes any resumed prefix. */
 internal class TransferProgress(val downloadedBytes: Long, val bytesPerSecond: Long, val remainingMs: Long)
 
+private const val RANGE_NOT_SATISFIABLE = 416
+
 /**
  * Downloads one model file into place. The worker calls this; tests call it with a fake connection.
  *
  * Order of work: take the per-file lock, tie the partial to its address, transfer, check the length,
  * check the SHA-256, rename into place, then drop the address record.
  */
-private const val RANGE_NOT_SATISFIABLE = 416
-
 internal object ModelFileTransfer {
 
     /**
-     * One lock per final file name, process-wide. Two jobs for the same file (for example a REPLACE while the old job
+     * One lock per final file path, process-wide. Two jobs for the same file (for example a REPLACE while the old job
      * still writes) must not write the same partial at once.
      */
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -52,7 +58,10 @@ internal object ModelFileTransfer {
         open: (String, Map<String, String>) -> HttpURLConnection = { url, headers -> openHttpsDownload(url, headers) },
         onProgress: suspend (TransferProgress) -> Unit = {},
     ) {
-        val mutex = locks.getOrPut(request.outputFile.name) { Mutex() }
+        // Nested files (asr4all/m/..., asr4all/l/...) need their folder; the folder is made here, not by the worker.
+        request.tmpFile.parentFile?.mkdirs()
+        request.outputFile.parentFile?.mkdirs()
+        val mutex = locks.getOrPut(request.outputFile.absolutePath) { Mutex() }
         mutex.withLock {
             transfer(request, open, onProgress, allowRestart = true)
         }
@@ -104,7 +113,8 @@ internal object ModelFileTransfer {
         // The digest is built while the bytes are written, so the file is not read a second time.
         // A resumed prefix is hashed first.
         val digest = request.expectedSha256?.let { MessageDigest.getInstance("SHA-256") }
-        if (digest != null && resumed) digest.feedFile(tmp, resumeFrom)
+        val job = currentCoroutineContext()[Job]
+        if (digest != null && resumed) digest.feedFile(tmp, resumeFrom) { job?.ensureActive() }
 
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         val sizeWindow = ArrayDeque<Long>(5)
@@ -112,35 +122,49 @@ internal object ModelFileTransfer {
         var lastProgressTs = 0L
         var deltaBytes = 0L
 
-        connection.inputStream.use { input ->
-            FileOutputStream(tmp, /* append */ resumed).use { output ->
-                var bytesRead: Int
-                while (input.read(buffer).also { bytesRead = it } != -1) {
-                    currentCoroutineContext().ensureActive()
-                    output.write(buffer, 0, bytesRead)
-                    digest?.update(buffer, 0, bytesRead)
-                    downloaded += bytesRead
-                    deltaBytes += bytesRead
+        // Cancelling the job closes the connection, so a read blocked on the socket ends and the lock is freed.
+        coroutineScope {
+            val watcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            try {
+            connection.inputStream.use { input ->
+                FileOutputStream(tmp, /* append */ resumed).use { output ->
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        currentCoroutineContext().ensureActive()
+                        output.write(buffer, 0, bytesRead)
+                        digest?.update(buffer, 0, bytesRead)
+                        downloaded += bytesRead
+                        deltaBytes += bytesRead
 
-                    val now = System.currentTimeMillis()
-                    if (lastProgressTs == 0L || now - lastProgressTs >= 200) {
-                        var bps = 0L
-                        if (lastProgressTs != 0L) {
-                            if (sizeWindow.size == 5) sizeWindow.removeFirst()
-                            if (latencyWindow.size == 5) latencyWindow.removeFirst()
-                            sizeWindow.addLast(deltaBytes)
-                            latencyWindow.addLast(now - lastProgressTs)
-                            deltaBytes = 0L
-                            val totalMs = latencyWindow.sum()
-                            if (totalMs > 0) bps = sizeWindow.sum() * 1000L / totalMs
+                        val now = System.currentTimeMillis()
+                        if (lastProgressTs == 0L || now - lastProgressTs >= 200) {
+                            var bps = 0L
+                            if (lastProgressTs != 0L) {
+                                if (sizeWindow.size == 5) sizeWindow.removeFirst()
+                                if (latencyWindow.size == 5) latencyWindow.removeFirst()
+                                sizeWindow.addLast(deltaBytes)
+                                latencyWindow.addLast(now - lastProgressTs)
+                                deltaBytes = 0L
+                                val totalMs = latencyWindow.sum()
+                                if (totalMs > 0) bps = sizeWindow.sum() * 1000L / totalMs
+                            }
+                            val remainingMs = if (bps > 0 && request.totalBytes > 0) {
+                                (request.totalBytes - downloaded) * 1000L / bps
+                            } else 0L
+                            onProgress(TransferProgress(downloaded, bps, remainingMs))
+                            lastProgressTs = now
                         }
-                        val remainingMs = if (bps > 0 && request.totalBytes > 0) {
-                            (request.totalBytes - downloaded) * 1000L / bps
-                        } else 0L
-                        onProgress(TransferProgress(downloaded, bps, remainingMs))
-                        lastProgressTs = now
                     }
                 }
+            }
+            } finally {
+                watcher.cancel()
             }
         }
 

@@ -84,7 +84,7 @@ enum class KernelModel(
     ),
 
     // Installed apps check this hash. The asset at model-arctic-embed-m-v1.5-current must never be replaced: a new
-    // model file gets a new tag and an app change (see models/README.md). This replaces the rolling-URL approach of #1559.
+    // model file gets a new tag and an app change (see models/README.md). This replaces the approach in #1559, where a later asset could come from the same URL.
     ARCTIC_EMBED_M_V1_5(
         displayName = "Arctic Embed M v1.5",
         fileName = "arctic-embed-m-v1.5-int8.tflite",

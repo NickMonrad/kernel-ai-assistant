@@ -18,6 +18,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 
@@ -43,7 +44,13 @@ class ModelFileTransferTest {
         displayName = "Gemma 4 E-4B",
     )
 
-    private class Reply(val status: Int, val body: ByteArray, val beforeRead: ((readNumber: Int) -> Unit)? = null)
+    /** [blockUntilClosed]: the read blocks like a stalled socket until the connection is disconnected. */
+    private class Reply(
+        val status: Int,
+        val body: ByteArray,
+        val beforeRead: ((readNumber: Int) -> Unit)? = null,
+        val blockUntilClosed: Boolean = false,
+    )
 
     /** Serves the scripted replies in order and records the headers of every request. */
     private class Script(vararg replies: Reply) {
@@ -57,6 +64,7 @@ class ModelFileTransferTest {
         }
 
         private class Fake(url: URL, private val reply: Reply) : HttpURLConnection(url) {
+            @Volatile var closed = false
             override fun getResponseCode(): Int = reply.status
             override fun getInputStream(): InputStream = object : InputStream() {
                 private val inner = ByteArrayInputStream(reply.body)
@@ -65,11 +73,17 @@ class ModelFileTransferTest {
                 override fun read(b: ByteArray, off: Int, len: Int): Int {
                     reads += 1
                     reply.beforeRead?.invoke(reads)
+                    if (reply.blockUntilClosed) {
+                        while (!closed) Thread.sleep(5)
+                        throw IOException("Socket closed")
+                    }
                     return inner.read(b, off, minOf(len, 4_096))
                 }
             }
             override fun connect() = Unit
-            override fun disconnect() = Unit
+            override fun disconnect() {
+                closed = true
+            }
             override fun usingProxy(): Boolean = false
         }
     }
@@ -155,7 +169,7 @@ class ModelFileTransferTest {
     @Test
     fun `a file changed under the writer fails the length check and is discarded`() {
         // The second read finds the partial deleted by another writer, so the bytes written no longer match the disk.
-        val changed = Script(Reply(200, whole) { readNumber -> if (readNumber == 2) tmp().delete() })
+        val changed = Script(Reply(200, whole, beforeRead = { readNumber -> if (readNumber == 2) tmp().delete() }))
         PartialDownload.begin(tmp(), url)
         val error = assertThrows(IOException::class.java) { install(changed) }
         assertTrue(error.message!!.contains("incomplete"))
@@ -178,10 +192,10 @@ class ModelFileTransferTest {
     fun `a second install for the same file waits for the first and a cancelled first releases the lock`() = runBlocking {
         val firstStarted = java.util.concurrent.CountDownLatch(1)
         var secondOpened = false
-        val first = Script(Reply(200, whole) { _ ->
+        val first = Script(Reply(200, whole, beforeRead = { _ ->
             firstStarted.countDown()
             Thread.sleep(400)
-        })
+        }))
         val second = { u: String, h: Map<String, String> ->
             secondOpened = true
             Script(Reply(200, whole)).open(u, h)
@@ -216,5 +230,48 @@ class ModelFileTransferTest {
         assertEquals("https://example.com/a", source.url)
         assertEquals("ab", source.sha256)
         assertNull(jobSource(catalogue = null, inputUrl = null, inputSha256 = null, inputTotalBytes = 0L))
+    }
+
+    @Test
+    fun `a nested file name in a folder that does not exist installs`() {
+        val nestedOut = File(dir, "asr4all/m/config.json")
+        val nestedTmp = File(dir, "asr4all/m/config.json.tmp")
+        val req = TransferRequest(url, nestedTmp, nestedOut, whole.size.toLong(), wholeSha, "asr4all M config")
+        install(Script(Reply(200, whole)), req)
+        assertTrue(nestedOut.readBytes().contentEquals(whole))
+    }
+
+    @Test
+    fun `cancelling during a blocked read frees the lock so the next install finishes`() = runBlocking {
+        val firstStarted = java.util.concurrent.CountDownLatch(1)
+        val first = Script(Reply(200, whole, beforeRead = { firstStarted.countDown() }, blockUntilClosed = true))
+        var secondDone = false
+        val second = Script(Reply(200, whole))
+        val a = launch(Dispatchers.IO) {
+            try {
+                ModelFileTransfer.install(request(), first.open)
+            } catch (expected: IOException) {
+                // the blocked read is ended by the disconnect
+            }
+        }
+        firstStarted.await()
+        a.cancel()
+        withTimeout(10_000) { a.join() }
+        val b = launch(Dispatchers.IO) {
+            ModelFileTransfer.install(request(), second.open)
+            secondDone = true
+        }
+        withTimeout(10_000) { b.join() }
+        assertTrue(secondDone)
+        assertTrue(out().readBytes().contentEquals(whole))
+    }
+
+    @Test
+    fun `a read timeout is a retryable failure that keeps the partial and its address record`() {
+        val script = Script(Reply(200, whole, beforeRead = { n -> if (n == 2) throw SocketTimeoutException("read timed out") }))
+        assertThrows(IOException::class.java) { install(script) }
+        assertTrue(tmp().exists())
+        assertEquals(url, PartialDownload.sourceFile(tmp()).readText())
+        assertFalse(out().exists())
     }
 }

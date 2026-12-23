@@ -94,7 +94,7 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 |-------|------|------|---------|---------|
 | Gemma-4 E-4B | Reasoning, tool calling | ~3.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
 | Gemma-4 E-2B | Reasoning (8GB devices) | ~2.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
-| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public rolling release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
+| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
 
 > **FunctionGemma-270M deprecated (13 Apr 2026, removed 15 Apr 2026 in #358):** Its 289MB footprint causes lmkd to
 > terminate the process during Gemma-4's GPU kernel compilation peak (~4–5GB transient).

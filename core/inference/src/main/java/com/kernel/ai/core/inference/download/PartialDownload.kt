@@ -43,11 +43,12 @@ object PartialDownload {
 }
 
 /** Feeds the first [bytes] bytes of [file] into this digest. Used to hash a resumed prefix without a second pass. */
-internal fun MessageDigest.feedFile(file: File, bytes: Long) {
+internal fun MessageDigest.feedFile(file: File, bytes: Long, checkCancelled: () -> Unit = {}) {
     file.inputStream().use { input ->
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var remaining = bytes
         while (remaining > 0) {
+            checkCancelled()
             val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
             if (read == -1) break
             update(buffer, 0, read)
