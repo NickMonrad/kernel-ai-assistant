@@ -48,7 +48,8 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.inference.thermal.ThermalGovernor
 import com.kernel.ai.core.inference.thermal.ThermalTier
-import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
+import com.kernel.ai.core.memory.usecase.episodicSweepBlockReason
+import com.kernel.ai.core.memory.usecase.sweepUntilCaughtUp
 import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
@@ -60,6 +61,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -282,14 +284,16 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 generating && !sweeping
             }
             val heatState = combine(batteryState(), thermalGovernor.tier) { battery, tier -> battery to tier }
-            val sweepGate = combine(
+            // The reason the sweep is held, or null when it may run (#3069). A change of reason is logged, so the log shows
+            // why a backlog is waiting. The reason has no numbers and no chat content.
+            val sweepHold = combine(
                 inferenceEngine.isReady,
                 userGenerating,
                 JandalActivityVisibility.foreground.map { !it },
                 EpisodicSweepActivity.chatOpen,
                 heatState,
             ) { ready, busy, background, chatOpen, (battery, thermal) ->
-                episodicSweepAllowed(
+                episodicSweepBlockReason(
                     engineReady = ready,
                     userGenerating = busy,
                     appInBackground = background,
@@ -298,17 +302,22 @@ class KernelAIApplication : Application(), Configuration.Provider {
                     batterySaver = battery.batterySaver,
                     thermalSevere = thermal == ThermalTier.SEVERE || thermal == ThermalTier.CRITICAL,
                 )
+            }.distinctUntilChanged().onEach { reason ->
+                if (reason != null) Log.i("KernelAI", "Episodic sweep held: $reason")
             }
             launchIdleSweep(
                 scope = episodicSweepScope,
-                gate = sweepGate,
+                gate = sweepHold.map { it == null },
                 userActions = EpisodicSweepActivity.userActions,
                 sweep = {
                     episodicSweepRunning.value = true
                     try {
-                        episodicDistillationUseCase.sweepPending(
-                            excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
-                        )
+                        // Batches keep going while the gate is open, so a backlog larger than one batch is not left for good (#3069).
+                        sweepUntilCaughtUp(cap = EpisodicDistillationUseCase.SWEEP_LIMIT) {
+                            episodicDistillationUseCase.sweepPending(
+                                excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
+                            )
+                        }
                     } finally {
                         episodicSweepRunning.value = false
                     }

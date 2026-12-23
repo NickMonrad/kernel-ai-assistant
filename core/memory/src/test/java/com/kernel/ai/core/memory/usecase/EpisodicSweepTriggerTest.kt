@@ -4,6 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -130,5 +131,93 @@ class EpisodicSweepTriggerTest {
         // Thermal status SEVERE (#2324) skips until the phone cools.
         assertFalse(episodicSweepAllowed(true, false, appInBackground = true, chatOpen = false, batteryTempC = 30.0, batterySaver = false, thermalSevere = true))
         assertTrue(episodicSweepAllowed(true, false, appInBackground = true, chatOpen = false, batteryTempC = 30.0, batterySaver = false, thermalSevere = false))
+    }
+
+    @Test
+    fun `a batch that fills its cap is followed by another batch after the idle pause, until a batch comes in under the cap`() = runTest {
+        val batches = ArrayDeque(listOf(3, 3, 2))
+        var calls = 0
+
+        sweepUntilCaughtUp(cap = 3) {
+            calls++
+            batches.removeFirst()
+        }
+
+        assertEquals(3, calls)
+        assertEquals(2 * EPISODIC_SWEEP_IDLE_MS, currentTime)
+    }
+
+    @Test
+    fun `a batch under the cap ends the catch-up with no pause`() = runTest {
+        var calls = 0
+
+        sweepUntilCaughtUp(cap = 3) {
+            calls++
+            1
+        }
+
+        assertEquals(1, calls)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun `a gate held by heat stops the catch-up before its next batch, and the hold has a reason`() = runTest {
+        val gate = MutableStateFlow(true)
+        var batches = 0
+        launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = {
+            sweepUntilCaughtUp(cap = 3) {
+                batches++
+                3
+            }
+        })
+        advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(1, batches)
+
+        // The phone heats up during the pause: the gate closes and the loop is cancelled.
+        gate.value = false
+        runCurrent()
+        advanceTimeBy(10 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+
+        assertEquals(1, batches)
+        assertEquals(
+            "phone is at SEVERE heat or above",
+            episodicSweepBlockReason(
+                engineReady = true, userGenerating = false, appInBackground = true, chatOpen = false,
+                batteryTempC = 30.0, batterySaver = false, thermalSevere = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `block reasons name each hold and are null once every check passes`() {
+        fun reason(
+            ready: Boolean = true,
+            busy: Boolean = false,
+            background: Boolean = true,
+            chatOpen: Boolean = false,
+            tempC: Double? = 30.0,
+            saver: Boolean = false,
+            severe: Boolean = false,
+        ) = episodicSweepBlockReason(ready, busy, background, chatOpen, tempC, saver, severe)
+
+        assertEquals(null, reason())
+        assertEquals("phone is at SEVERE heat or above", reason(severe = true))
+        assertEquals("battery is at or above 42 C", reason(tempC = EPISODIC_SWEEP_MAX_BATTERY_C))
+        assertEquals("Battery Saver is on", reason(saver = true))
+        assertEquals("engine not ready", reason(ready = false))
+        assertEquals("a reply is being generated", reason(busy = true))
+        assertEquals("a chat is open in the foreground", reason(background = false, chatOpen = true))
+        assertEquals(null, reason(background = false, chatOpen = false))
+    }
+
+    @Test
+    fun `the heat skip line holds the chat id and heat level and no chat content`() {
+        val line = summarySkippedForHeatLine("chat-42", "SEVERE")
+
+        assertTrue(line.contains("chat-42"))
+        assertTrue(line.contains("SEVERE"))
+        assertTrue(line.startsWith("Summary skipped for chat chat-42"))
     }
 }

@@ -711,4 +711,60 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
+
+    @Test
+    fun `a chat skipped for heat is summarised by a new process once the phone is cool`() = runTest {
+        // The close at SEVERE heat wrote nothing, so the chat is still a candidate with no lastDistilledAt.
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        // A restart: a new instance has no in-memory failure counts, as in a new process.
+        val restarted = EpisodicDistillationUseCase(
+            messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
+        )
+
+        assertEquals(1, restarted.sweepPending())
+
+        coVerify(exactly = 1) { memoryRepository.storeDistillation(conversationId, any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a backlog larger than one batch is summarised across batches while the gate stays open`() = runTest {
+        val pending = (1..5).map { candidate(id = "conv-$it") }.toMutableList()
+        coEvery { conversationDao.getUndistilledCandidates(any()) } answers { pending.toList() }
+        coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
+            pending.removeAll { it.id == firstArg<String>() }
+            true
+        }
+        coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+
+        sweepUntilCaughtUp(cap = EpisodicDistillationUseCase.SWEEP_LIMIT) { useCase.sweepPending() }
+
+        assertTrue(pending.isEmpty())
+        coVerify(exactly = 5) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a chat whose messages are all forgotten makes no generation call and is not marked`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns emptyList()
+
+        assertEquals(0, useCase.sweepPending())
+
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    @Test
+    fun `the sweep log names the chats waiting at start and why it stopped`() {
+        assertEquals(
+            "Episodic sweep starting: 5 chats waiting for a summary",
+            EpisodicDistillationUseCase.sweepStartedLine(5),
+        )
+        assertEquals(
+            "Episodic sweep ended: 3 runs, 2 chats still waiting, reason: cap of 3 runs reached",
+            EpisodicDistillationUseCase.sweepEndedLine(generated = 3, waiting = 2, reason = "cap of 3 runs reached"),
+        )
+    }
 }

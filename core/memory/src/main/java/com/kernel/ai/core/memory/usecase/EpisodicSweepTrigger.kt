@@ -27,14 +27,35 @@ const val EPISODIC_SWEEP_MAX_BATTERY_C = 42.0
 private const val SWEEP_TAG = "KernelAI"
 
 /**
- * Whether a sweep may start now (#2499). The engine must be ready and not running a user generation. The app must be
- * in the background, or no chat screen may be open. The device must not be hot and Battery Saver must be off. A null
- * [batteryTempC] (unknown) does not block the sweep.
+ * Why a sweep may not start now, or null when it may (#2499, #3069). The engine must be ready and not running a user
+ * generation. The app must be in the background, or no chat screen may be open. The device must not be hot and Battery
+ * Saver must be off. A null [batteryTempC] (unknown) does not block the sweep.
  *
  * [thermalSevere] is true at thermal status SEVERE or above (#2324), and the sweep waits until the phone cools.
  *
  * [userGenerating] must exclude the sweep's own generation, or the sweep would close its own gate and re-arm itself.
+ *
+ * The reason is a fixed phrase with no numbers or content, so the log shows why the catch-up is held.
  */
+fun episodicSweepBlockReason(
+    engineReady: Boolean,
+    userGenerating: Boolean,
+    appInBackground: Boolean,
+    chatOpen: Boolean,
+    batteryTempC: Double?,
+    batterySaver: Boolean,
+    thermalSevere: Boolean = false,
+): String? = when {
+    !engineReady -> "engine not ready"
+    userGenerating -> "a reply is being generated"
+    batterySaver -> "Battery Saver is on"
+    thermalSevere -> "phone is at SEVERE heat or above"
+    batteryTempC != null && batteryTempC >= EPISODIC_SWEEP_MAX_BATTERY_C -> "battery is at or above 42 C"
+    !(appInBackground || !chatOpen) -> "a chat is open in the foreground"
+    else -> null
+}
+
+/** Whether a sweep may start now (#2499). See [episodicSweepBlockReason]. */
 fun episodicSweepAllowed(
     engineReady: Boolean,
     userGenerating: Boolean,
@@ -43,11 +64,36 @@ fun episodicSweepAllowed(
     batteryTempC: Double?,
     batterySaver: Boolean,
     thermalSevere: Boolean = false,
-): Boolean {
-    if (!engineReady || userGenerating || batterySaver || thermalSevere) return false
-    if (batteryTempC != null && batteryTempC >= EPISODIC_SWEEP_MAX_BATTERY_C) return false
-    return appInBackground || !chatOpen
+): Boolean = episodicSweepBlockReason(
+    engineReady = engineReady,
+    userGenerating = userGenerating,
+    appInBackground = appInBackground,
+    chatOpen = chatOpen,
+    batteryTempC = batteryTempC,
+    batterySaver = batterySaver,
+    thermalSevere = thermalSevere,
+) == null
+
+/**
+ * Runs one sweep batch, then another after [pauseMs] of idle, for as long as a batch fills its cap (#3069).
+ *
+ * A sweep ends when its batch is capped, so without this a backlog larger than the cap waits for the gate to close and
+ * reopen. The gate stays open for hours on a cool, idle phone, so the rest of the backlog would wait for good. Closing the
+ * gate or a user action cancels the loop, as it cancels a sweep.
+ *
+ * [batch] returns the number of runs it asked the engine to generate. A batch under [cap] ends the loop.
+ */
+suspend fun sweepUntilCaughtUp(
+    cap: Int,
+    pauseMs: Long = EPISODIC_SWEEP_IDLE_MS,
+    batch: suspend () -> Int,
+) {
+    while (batch() >= cap) delay(pauseMs)
 }
+
+/** Log line for a close that skipped its summary because the phone is hot (#3069). Holds the chat id and heat level only. */
+fun summarySkippedForHeatLine(conversationId: String, heatLevel: String): String =
+    "Summary skipped for chat $conversationId: heat $heatLevel. The catch-up run makes it once the phone cools"
 
 /**
  * Runs [sweep] once [gate] has stayed open for [idleMs] (#2499). Closing the gate cancels a running sweep, because

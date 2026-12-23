@@ -58,6 +58,7 @@ import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
+import com.kernel.ai.core.memory.usecase.summarySkippedForHeatLine
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
@@ -6697,7 +6698,10 @@ class ChatViewModel @Inject constructor(
         }
         liveTurns.clear()
         // Fire-and-forget episodic distillation on conversation close.
-        // #2324: not at SEVERE heat or above. The idle sweep catches up later.
+        // #2324: not at SEVERE heat or above. The idle sweep catches up later. A skip is logged (#3069).
+        if (convId != null && !suppressCloseDistillationForSafeProbe && thermalGovernor.tier.value >= ThermalTier.SEVERE) {
+            Log.i(TAG, summarySkippedForHeatLine(convId, thermalGovernor.tier.value.name))
+        }
         if (convId != null && !suppressCloseDistillationForSafeProbe && thermalGovernor.tier.value < ThermalTier.SEVERE) {
             val lastDistilled = lastDistilledAt
             val hasMealPlannerHistory = runBlocking {

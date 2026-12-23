@@ -154,6 +154,14 @@ Return only standalone memory sentences, one per line, with no bullets or number
             "bluetooth", "do not disturb", "dnd",
         )
 
+        /** Log line when a catch-up run starts with [waiting] chats that still need a summary (#3069). No chat content. */
+        internal fun sweepStartedLine(waiting: Int): String =
+            "Episodic sweep starting: $waiting chats waiting for a summary"
+
+        /** Log line when a catch-up run gives up, with the runs it made, the chats still waiting and why it stopped (#3069). */
+        internal fun sweepEndedLine(generated: Int, waiting: Int, reason: String): String =
+            "Episodic sweep ended: $generated runs, $waiting chats still waiting, reason: $reason"
+
         private val STOP_WORDS = setOf(
             "the", "and", "for", "that", "with", "this", "from", "have", "has",
             "had", "was", "were", "are", "you", "your", "about", "into", "they",
@@ -206,21 +214,34 @@ Return only standalone memory sentences, one per line, with no bullets or number
      */
     suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationIds: Set<String> = emptySet()): Int =
         distilLock.withLock {
+            val candidates = conversationDao.getUndistilledCandidates(MIN_TURNS)
+            Log.i(TAG, sweepStartedLine(candidates.size))
             var generated = 0
-            for (candidate in conversationDao.getUndistilledCandidates(MIN_TURNS)) {
-                if (generated >= limit) break
+            var tried = 0
+            var endReason = "no chats left to try"
+            for (candidate in candidates) {
+                if (generated >= limit) {
+                    endReason = "cap of $limit runs reached"
+                    break
+                }
                 if (candidate.id in excludeConversationIds) continue
                 if ((failedRuns[candidate.id] ?: 0) >= MAX_FAILED_ATTEMPTS) continue
                 if (mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)) continue
+                tried++
                 when (val step = distilOne(candidate.id, candidate.lastDistilledAt)) {
                     is Step.Settled -> if (step.generated) generated++
                     Step.Failed -> {
                         generated++
+                        endReason = "a run failed"
                         break
                     }
-                    Step.Deferred -> break
+                    Step.Deferred -> {
+                        endReason = "engine busy, not ready or refused"
+                        break
+                    }
                 }
             }
+            Log.i(TAG, sweepEndedLine(generated = generated, waiting = candidates.size - tried, reason = endReason))
             generated
         }
 
