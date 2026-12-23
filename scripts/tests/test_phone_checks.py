@@ -391,9 +391,27 @@ class Turns(Base):
         self.assertEqual("FAIL old", (old / "replies.txt").read_text())
 
     def test_a_repeat_that_is_not_reached_keeps_the_earlier_verdict(self):
-        phone, results = FakePhone(), {"R1": {**dict.fromkeys(pc.FIELDS, ""), "id": "R1", "verdict": pc.FAIL, "why": "old"}}
+        phone, results = FakePhone(), {"R1": {**dict.fromkeys(pc.FIELDS, ""), "id": "R1", "verdict": pc.FAIL, "why": "old", "build": "7070"}}
         phone.level = 10
         self.assertEqual((pc.FAIL, "old"), tuple(self.run_rows(phone, row("hi"), results=results)[k] for k in ("verdict", "why")))
+
+    def test_a_row_that_is_not_reached_loses_the_verdict_of_another_build(self):
+        old = {**dict.fromkeys(pc.FIELDS, ""), "id": "R1", "verdict": pc.PASS, "build": "7060"}
+        phone = FakePhone()
+        self.assertEqual(pc.PASS, self.run_rows(phone, row("hi"), results={"R1": old}, build="7060")["verdict"])  # refused: nothing changes
+        phone.level = 10
+        got = self.run_rows(phone, row("hi"), results={"R1": old})
+        self.assertEqual((pc.NOT_RUN, "7070"), (got["verdict"], got["build"]))
+        self.assertIn("0 PASS", (self.tmp / "out" / "pr-1" / "REPORT.md").read_text())
+
+    def test_a_refusal_with_a_curly_apostrophe_is_no_offer(self):
+        spec = pc.load_checks(HERE.parent / "device" / "checks" / "build-7070.json")
+        for r in (r for r in spec["checks"] if r["id"].startswith("C3d-")):
+            pattern = r["chats"][0]["messages"][1]["if_reply"]
+            for reply, offer in (("I can\u2019t add it to your calendar.", False), ("I couldn't add it to your calendar.", False),
+                                 ("I cannot add an event.", False), ("I can add it to your calendar.", True)):
+                with self.subTest(r["id"] + reply):
+                    self.assertEqual(offer, bool(re.search(pattern, pc.Turn("", reply).reply, re.I)))
 
     def test_set_up_misses_are_not_failures(self):
         got = self.run_rows(FakePhone(), row({"text": "hi", "expect": [{"reply": "Gerald", "setup": True}]}))

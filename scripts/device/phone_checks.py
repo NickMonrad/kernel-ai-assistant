@@ -876,9 +876,10 @@ class Runner:
         if hardware != PHONES[self.name]["hardware"]:
             raise StopRun(f"{self.phone.serial} is a {hardware or 'phone that does not answer'}, not the {self.name}")
         self.verified = True
-        self.build = driver.read_app_version(self.phone.sh("dumpsys", "package", PACKAGE))["version_code"] or "none"
-        if wanted_build and self.build != wanted_build:
-            raise StopRun(f"build {self.build} is on the phone, not {wanted_build}")
+        build = driver.read_app_version(self.phone.sh("dumpsys", "package", PACKAGE))["version_code"] or "none"
+        if wanted_build and build != wanted_build:
+            raise StopRun(f"build {build} is on the phone, not {wanted_build}")
+        self.build = build  # only now: a run refused for its phone or build leaves the earlier verdicts alone
         self.cool_enough()
         if self.name == "s23u":  # never set back to 0 on this phone
             self.phone.sh("svc", "power", "stayon", "true")
@@ -987,8 +988,9 @@ def run(runner, rows, results, wanted_build=None, again=()):
             stopped += f"; SETTINGS NOT PUT BACK ({err or 'stopped'}): run the same command again, they are in {runner.state_file}"
         runner.close()
     for row in left:
-        if results.get(row["id"], {}).get("verdict", NOT_RUN) != NOT_RUN:
-            continue  # a repeat that was not reached: the earlier verdict stays
+        earlier = results.get(row["id"], {"verdict": NOT_RUN})
+        if earlier["verdict"] != NOT_RUN and runner.build in ("", earlier["build"]):
+            continue  # a repeat that was not reached: the earlier verdict stays, but not that of another build
         results[row["id"]] = {**dict.fromkeys(FIELDS, ""), "id": row["id"], "prs": " ".join(str(p) for p in row["prs"]),
                               "phone": runner.name, "build": runner.build, "verdict": NOT_RUN, "why": stopped}
     write_results(runner.out, results, runner.spec, runner.name, runner.model)

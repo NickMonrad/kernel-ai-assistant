@@ -82,7 +82,7 @@ python3 scripts/device/phone_checks.py scripts/device/checks/build-7070.json --l
 python3 scripts/device/phone_checks.py scripts/device/checks/build-7070.json --phone s21 --owner <agent-id> --build 7070
 ```
 
-It takes and releases the phone's lock, follows the heat and battery rules, and puts settings and permissions back. Ctrl-C or `kill <pid>` stops it. The same command goes on with the rows that have no verdict for the installed build; `--again <id>` repeats a finished row. Results are in `~/jandal-phone-checks/<file>-<phone>/`: `results.csv`, `pr-<n>/REPORT.md` and `rows/<id>-<try>/` with the replies, log and database of every try. A new try gets the next number, so nothing is overwritten. Never commit them.
+It takes and releases the phone's lock, follows the heat and battery rules, and puts settings and permissions back. A run takes a long time: start it detached (`nohup … > run.log 2>&1 &`) and wait for its pid. A short command time limit kills it in the middle of a long row. Ctrl-C or `kill <pid>` stops it. The same command goes on with the rows that have no verdict for the installed build; `--again <id>` repeats a finished row. Results are in `~/jandal-phone-checks/<file>-<phone>/`: `results.csv`, `pr-<n>/REPORT.md` and `rows/<id>-<try>/` with the replies, log and database of every try. A new try gets the next number, so nothing is overwritten. Never commit them.
 
 Settings go back only on the right phone and while its lock is still ours. If they could not go back, the last line says so and the next run does it.
 
