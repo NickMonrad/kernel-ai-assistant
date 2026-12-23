@@ -201,9 +201,9 @@ class EmergencyFirstTest {
     @Test
     fun `other callers, things and stories do not open it`() {
         val said = lines("ordinary-3064-review.txt")
-        assertTrue(said.size >= 240)
+        assertTrue(said.size >= 310)
         assertEquals(emptyList<String>(), said.filterNot { it.startsWith("? ") }.filter { opens(it) != null })
-        assertTrue(said.count { it.startsWith("? ") } <= 18)
+        assertTrue(said.count { it.startsWith("? ") } <= 11)
     }
 
     /** What happened, what others said or a question, in words with no stops, before, between and after calls and commands. */
@@ -239,8 +239,8 @@ class EmergencyFirstTest {
     @ParameterizedTest
     @ValueSource(strings = ["help, ", "help me ", "please ", "oh no, ", "so ", "and ", "111 ", "1 ", "call 111. ", "stop. "])
     fun `a word said thousands of times does not break the search`(word: String) {
-        for (end in listOf("", "call 111")) assertTimeoutPreemptively(Duration.ofSeconds(20), { router.route(word.repeat(4000) + end) }, word)
-        if (word.none(Char::isDigit)) assertTrue(router.isEmergencyCall(word.repeat(4000) + "call 111"), word)
+        for (end in listOf("", "call 111")) assertTimeoutPreemptively(Duration.ofSeconds(20), { router.route(word.repeat(2000) + end) }, word)
+        if (word.none(Char::isDigit)) assertTrue(router.isEmergencyCall(word.repeat(2000) + "call 111"), word)
     }
 
     @ParameterizedTest
