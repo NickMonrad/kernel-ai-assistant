@@ -205,6 +205,10 @@ def validate_record(record: dict[str, Any] | None, load_errors: list[str]) -> tu
     if is_wake:
         if total != passed + failed and total != len(cases):
             issues.append("summary_total_mismatch")
+    elif suite == "memory_eval_private":
+        # Totals only (#1813): the schema forbids cases, so the counts must add up on their own.
+        if total != passed + failed:
+            issues.append("summary_total_mismatch")
     elif total != len(cases):
         issues.append("summary_total_mismatch")
     if passed + failed > total:

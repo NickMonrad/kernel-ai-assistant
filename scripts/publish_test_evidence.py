@@ -39,6 +39,8 @@ REPO = "NickMonrad/kernel-ai-assistant"
 _DEFAULT_REMOTE_URL: str | None = None
 
 VALID_SOURCES = frozenset({"ci", "on_device"})
+PRIVATE_MEMORY_EVAL_SUITE = "memory_eval_private"
+MEMORY_EVAL_SUITES = frozenset({"memory_eval", PRIVATE_MEMORY_EVAL_SUITE})
 
 # Default target branch name
 DEFAULT_TARGET_BRANCH = "test-results"
@@ -367,6 +369,25 @@ def _evaluate_if(data: dict, if_block: dict) -> bool:
     return True
 
 
+def _memory_eval_errors(data: dict, schema_path: Path) -> list[str]:
+    """Full JSON Schema check for memory evaluation records (#1813).
+
+    The light validator above skips $ref, maxItems and a required extension. A private record must never carry chat text, so
+    these records go through the complete validator, as the dashboard does.
+    """
+    from jsonschema import Draft7Validator
+
+    validator = Draft7Validator(_load_schema(schema_path))
+    return [f"{'.'.join(map(str, e.absolute_path)) or '$'}: {e.message}" for e in validator.iter_errors(data)]
+
+
+def _refuse_files_beside_private_record(files: list[Path], suites: set[str]) -> None:
+    """A private memory record is published alone: a file next to it could hold the owner's chats."""
+    if PRIVATE_MEMORY_EVAL_SUITE in suites and len(files) != 1:
+        print("ERROR: publish a memory_eval_private record alone, with no other files", file=sys.stderr)
+        sys.exit(1)
+
+
 # ── CLI ─────────────────────────────────────────────────────────────────────────
 
 
@@ -573,6 +594,14 @@ def _validate_evidence_file(path: Path, args: argparse.Namespace) -> dict:
     else:
         print(f"WARNING: schema not found at {schema_path}, skipping schema validation")
 
+    if data.get("suite") in MEMORY_EVAL_SUITES:
+        errors = _memory_eval_errors(data, schema_path)
+        if errors:
+            print(f"ERROR: {path} failed memory evaluation validation:", file=sys.stderr)
+            for e in errors:
+                print(f"  [SCHEMA ERROR] {e}", file=sys.stderr)
+            sys.exit(1)
+
     if data.get("suite") == "golden_journeys":
         extension = data.get("golden_journeys")
         journeys = data.get("cases")
@@ -771,10 +800,14 @@ def main() -> None:
         evidence_files = [f for f in files if f.suffix == ".json"]
     data: dict | None = None
     evidence_prs: set[int | None] = set()
+    suites: set[str] = set()
     for evidence_file in evidence_files:
         ev_data = _validate_evidence_file(evidence_file, args)
+        suites.add(str(ev_data.get("suite")))
         evidence_prs.add(ev_data.get("pr") if ev_data else None)
         data = ev_data
+
+    _refuse_files_beside_private_record(files, suites)
 
     # Validate PR number consistency (guard against issue vs PR number confusion)
     _validate_pr_number(

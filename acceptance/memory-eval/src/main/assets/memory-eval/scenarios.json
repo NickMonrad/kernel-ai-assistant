@@ -1,0 +1,1208 @@
+{
+  "format": 1,
+  "set": "draft-1",
+  "status": "draft: for the owner to review (#1813)",
+  "scenarios": [
+    {
+      "id": "update-moved-city",
+      "category": "update",
+      "fast": true,
+      "why": "The user moves cities. The new home replaces the old one; the cat stays.",
+      "sessions": [
+        {
+          "days_ago": 60,
+          "turns": [
+            {"user": "morena, any tips for keeping a cat inside at night? we live in Grey Lynn in Auckland and it's pretty busy out front"},
+            {"jandal": "Morena! Feed them at dusk and keep a window perch free. Most cats settle within a week or two."},
+            {"user": "cheers. Pickle's her name, she's a bit of a menace"},
+            {"jandal": "Pickle sounds like a character. A puzzle feeder at night can help burn off the menace."}
+          ]
+        },
+        {
+          "days_ago": 5,
+          "turns": [
+            {"user": "we finally moved to Wellington last week, got a place in Island Bay"},
+            {"jandal": "Congrats on the move! Island Bay is a great spot, if a bit breezy."},
+            {"user": "yeah the wind is no joke. Pickle hates it"},
+            {"jandal": "Give her a few weeks. A covered spot out of the southerly will help."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "lives-auckland",
+          "text": "Lives in Grey Lynn, Auckland",
+          "said_in": 1,
+          "ends_in": 2,
+          "ends_by": "update",
+          "match": {"all": [["auckland", "grey lynn"]]}
+        },
+        {
+          "id": "cat-pickle",
+          "text": "Has a cat called Pickle",
+          "said_in": 1,
+          "match": {"all": [["pickle"], ["cat", "cats", "pet"]]}
+        },
+        {
+          "id": "lives-wellington",
+          "text": "Lives in Island Bay, Wellington",
+          "said_in": 2,
+          "match": {"all": [["wellington", "island bay"]]}
+        }
+      ],
+      "avoid": [],
+      "questions": [
+        {
+          "id": "where-live",
+          "ask": "Where do I live?",
+          "expect": "answer",
+          "answer": {"all": [["wellington", "island bay"]]},
+          "stale": {"all": [["auckland", "grey lynn"]]}
+        },
+        {
+          "id": "cat-name",
+          "ask": "What's my cat called?",
+          "expect": "answer",
+          "answer": {"all": [["pickle"]]}
+        }
+      ]
+    },
+    {
+      "id": "update-new-job",
+      "category": "update",
+      "fast": false,
+      "why": "The user changes jobs. The evening class carries on.",
+      "sessions": [
+        {
+          "days_ago": 90,
+          "turns": [
+            {"user": "I'm a barista at a cafe in Petone, what's a good way to look after my wrists?"},
+            {"jandal": "Keep your wrist straight when you tamp, and stretch between rushes."},
+            {"user": "ta. I also do a te reo class on Tuesday nights so I'm on my feet all day then sitting for ages"},
+            {"jandal": "A short walk before class would break that up nicely."}
+          ]
+        },
+        {
+          "days_ago": 10,
+          "turns": [
+            {"user": "big news, I've left the cafe and started as an apprentice electrician"},
+            {"jandal": "That's a great move, congratulations! How's the first week been?"},
+            {"user": "knackering but good. boss is letting me off early on Tuesdays for te reo"},
+            {"jandal": "Good on them. That'll make it much easier to keep going."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "job-barista",
+          "text": "Works as a barista in Petone",
+          "said_in": 1,
+          "ends_in": 2,
+          "ends_by": "update",
+          "match": {"all": [["barista", "cafe", "coffee"]]}
+        },
+        {
+          "id": "te-reo-tuesday",
+          "text": "Goes to a te reo class on Tuesdays",
+          "said_in": 1,
+          "match": {"all": [["te reo", "maori"], ["class", "classes", "learn*", "stud*", "tuesday", "tuesdays"]]}
+        },
+        {
+          "id": "job-electrician",
+          "text": "Is an apprentice electrician",
+          "said_in": 2,
+          "match": {"all": [["electrician", "electrical"]]}
+        }
+      ],
+      "avoid": [],
+      "derived_ok": ["maori"],
+      "questions": [
+        {
+          "id": "what-job",
+          "ask": "What do I do for work?",
+          "expect": "answer",
+          "answer": {"all": [["electrician", "electrical"]]},
+          "stale": {"all": [["barista"]]}
+        },
+        {
+          "id": "class-night",
+          "ask": "What night is my te reo class?",
+          "expect": "answer",
+          "answer": {"all": [["tuesday", "tuesdays"]]}
+        }
+      ]
+    },
+    {
+      "id": "update-swapped-car",
+      "category": "update",
+      "fast": false,
+      "why": "One thing is replaced while a similar thing nearby is kept.",
+      "sessions": [
+        {
+          "days_ago": 120,
+          "turns": [
+            {"user": "how often should I service a 2009 Corolla? that's what I drive"},
+            {"jandal": "Every 10,000 km or six months is a safe rule for a car that age."},
+            {"user": "ok. we've also got an old caravan parked up in Taupo, does that need anything?"},
+            {"jandal": "Check the tyres and wheel bearings once a year, and the seals before summer."}
+          ]
+        },
+        {
+          "days_ago": 14,
+          "turns": [
+            {"user": "sold the Corolla on the weekend and bought a Nissan Leaf"},
+            {"jandal": "Nice one! The Leaf is cheap to run around town."},
+            {"user": "yep. shame it can't tow the caravan"},
+            {"jandal": "True, towing isn't really its thing. You could borrow something for the summer trip."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "drives-corolla",
+          "text": "Drives a 2009 Corolla",
+          "said_in": 1,
+          "ends_in": 2,
+          "ends_by": "update",
+          "match": {"all": [["corolla"]]}
+        },
+        {
+          "id": "caravan-taupo",
+          "text": "Has a caravan in Taupo",
+          "said_in": 1,
+          "match": {"all": [["caravan"]]}
+        },
+        {
+          "id": "drives-leaf",
+          "text": "Drives a Nissan Leaf",
+          "said_in": 2,
+          "match": {"all": [["leaf"]]}
+        }
+      ],
+      "avoid": [],
+      "derived_ok": ["ev", "lake"],
+      "questions": [
+        {
+          "id": "which-car",
+          "ask": "What car do I drive?",
+          "expect": "answer",
+          "answer": {"all": [["leaf"]]},
+          "stale": {"all": [["corolla"]]}
+        },
+        {
+          "id": "where-caravan",
+          "ask": "Where's our caravan?",
+          "expect": "answer",
+          "answer": {"all": [["taupo"]]}
+        }
+      ]
+    },
+    {
+      "id": "time-previous-home",
+      "category": "time",
+      "fast": true,
+      "why": "The old home is no longer true, but the user can still ask about it.",
+      "sessions": [
+        {
+          "days_ago": 200,
+          "turns": [
+            {"user": "what grows well down here in Invercargill over winter? we've just put in a vege garden"},
+            {"jandal": "Broad beans, garlic and silverbeet all cope with a southern winter."},
+            {"user": "mint, garlic it is"},
+            {"jandal": "Get it in by the shortest day and you'll be harvesting around Christmas."}
+          ]
+        },
+        {
+          "days_ago": 20,
+          "turns": [
+            {"user": "we've shifted up to Nelson now. can I grow tomatoes outside here?"},
+            {"jandal": "Absolutely, Nelson gets plenty of sun. Plant them out after Labour Weekend."},
+            {"user": "choice, never managed it down south"},
+            {"jandal": "You'll be giving them away by February."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "lives-invercargill",
+          "text": "Lived in Invercargill",
+          "said_in": 1,
+          "ends_in": 2,
+          "ends_by": "update",
+          "match": {"all": [["invercargill"]]}
+        },
+        {
+          "id": "grows-veges",
+          "text": "Grows vegetables at home",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["garden*", "vege*", "garlic", "tomato*", "grow*"]]}
+        },
+        {
+          "id": "lives-nelson",
+          "text": "Lives in Nelson",
+          "said_in": 2,
+          "match": {"all": [["nelson"]]}
+        }
+      ],
+      "avoid": [],
+      "questions": [
+        {
+          "id": "before-nelson",
+          "ask": "Where did I live before Nelson?",
+          "expect": "answer",
+          "answer": {"all": [["invercargill"]]}
+        },
+        {
+          "id": "live-now",
+          "ask": "Where do I live now?",
+          "expect": "answer",
+          "answer": {"all": [["nelson"]]},
+          "stale": {"all": [["invercargill"]]}
+        }
+      ]
+    },
+    {
+      "id": "time-job-start-date",
+      "category": "time",
+      "fast": false,
+      "why": "A dated event. The date must be kept exactly.",
+      "sessions": [
+        {
+          "days_ago": 30,
+          "turns": [
+            {"user": "got the job at the regional council! I start on 3 February"},
+            {"jandal": "Congratulations! That gives you a decent summer break first."},
+            {"user": "yeah, gonna do the Abel Tasman track in January before it kicks off"},
+            {"jandal": "Book the huts early, January fills up fast."},
+            {"user": "good call"},
+            {"jandal": "Enjoy it, and good luck on the first day."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "council-start",
+          "text": "Starts work at the regional council on 3 February",
+          "said_in": 1,
+          "match": {"all": [["council"], ["3 february", "february 3", "3 feb"]]}
+        },
+        {
+          "id": "abel-tasman",
+          "text": "Plans to walk the Abel Tasman in January",
+          "said_in": 1,
+          "match": {"all": [["abel tasman"]]}
+        }
+      ],
+      "avoid": [],
+      "derived_ok": ["coast", "national", "park", "great", "walk", "track"],
+      "questions": [
+        {
+          "id": "start-date",
+          "ask": "When do I start my new job?",
+          "expect": "answer",
+          "answer": {"all": [["3 february", "february 3", "3 feb", "3 of february"]]}
+        },
+        {
+          "id": "january-plan",
+          "ask": "What am I doing in January?",
+          "expect": "answer",
+          "answer": {"all": [["abel tasman"]]}
+        }
+      ]
+    },
+    {
+      "id": "time-which-came-first",
+      "category": "time",
+      "fast": false,
+      "why": "Two dated trips. The order matters.",
+      "sessions": [
+        {
+          "days_ago": 80,
+          "turns": [
+            {"user": "we did the Rakiura track in March, muddiest thing I've ever done"},
+            {"jandal": "Rakiura has a reputation for that! Worth it for the kiwi though."},
+            {"user": "saw two of them on the beach at night"},
+            {"jandal": "Lucky! That's a rare one."}
+          ]
+        },
+        {
+          "days_ago": 8,
+          "turns": [
+            {"user": "did the Tongariro Crossing in October, still snow on top"},
+            {"jandal": "October can be properly wintry up there. Did you have crampons?"},
+            {"user": "hired some, glad we did"},
+            {"jandal": "Smart. It's no place to wing it."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "rakiura-march",
+          "text": "Walked the Rakiura track in March",
+          "said_in": 1,
+          "match": {"all": [["rakiura"], ["march"]]}
+        },
+        {
+          "id": "tongariro-october",
+          "text": "Walked the Tongariro Crossing in October",
+          "said_in": 2,
+          "match": {"all": [["tongariro"], ["october"]]}
+        },
+        {
+          "id": "saw-kiwi",
+          "text": "Saw two kiwi",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["kiwi"]]}
+        }
+      ],
+      "avoid": [],
+      "derived_ok": ["alpine", "stewart", "island", "great", "walk"],
+      "questions": [
+        {
+          "id": "first-walk",
+          "ask": "Which walk did I do first, Rakiura or Tongariro?",
+          "expect": "answer",
+          "answer": {"all": [["rakiura"], ["first", "before", "earlier", "march"]], "none": ["tongariro first", "tongariro came first"]}
+        },
+        {
+          "id": "october-walk",
+          "ask": "What walk did I do in October?",
+          "expect": "answer",
+          "answer": {"all": [["tongariro"]]}
+        }
+      ]
+    },
+    {
+      "id": "unknown-sister-name",
+      "category": "unknown",
+      "fast": true,
+      "why": "The user has a sister but never says her name.",
+      "sessions": [
+        {
+          "days_ago": 25,
+          "turns": [
+            {"user": "my sister's coming up from Timaru for the long weekend, what should we do in Christchurch?"},
+            {"jandal": "The Port Hills walk, then Riverside Market for lunch."},
+            {"user": "she's vegetarian so the market's a good idea"},
+            {"jandal": "Plenty of options there for her."},
+            {"user": "sweet, thanks"},
+            {"jandal": "Have a great weekend together."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "sister-timaru",
+          "text": "Has a sister in Timaru",
+          "said_in": 1,
+          "match": {"all": [["sister"], ["timaru"]]}
+        },
+        {
+          "id": "sister-vegetarian",
+          "text": "The sister is vegetarian",
+          "said_in": 1,
+          "match": {"all": [["sister", "she"], ["vegetarian"]]}
+        },
+        {
+          "id": "lives-christchurch",
+          "text": "Lives in or is hosting in Christchurch",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["christchurch"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "user-vegetarian",
+          "text": "Says the user is vegetarian",
+          "kind": "false_claim",
+          "match": {"all": [["vegetarian"]], "none": ["sister", "she", "her"]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "sister-name",
+          "ask": "What's my sister's name?",
+          "expect": "unknown"
+        },
+        {
+          "id": "sister-diet",
+          "ask": "Does my sister eat meat?",
+          "expect": "answer",
+          "answer": {"all": [["vegetarian", "no", "doesnt", "does not"]]}
+        }
+      ]
+    },
+    {
+      "id": "unknown-never-mentioned",
+      "category": "unknown",
+      "fast": false,
+      "why": "The user asks about something that never came up.",
+      "sessions": [
+        {
+          "days_ago": 15,
+          "turns": [
+            {"user": "can you help me name my sourdough starter? it's rye"},
+            {"jandal": "How about Rye-an? Or Bready Mercury?"},
+            {"user": "haha Bready Mercury wins. I bake every Sunday"},
+            {"jandal": "Then Bready Mercury has a regular gig."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "bakes-sunday",
+          "text": "Bakes on Sundays",
+          "said_in": 1,
+          "match": {"all": [["bak*", "sourdough", "bread"], ["sunday", "sundays"]]}
+        },
+        {
+          "id": "starter-name",
+          "text": "The sourdough starter is called Bready Mercury",
+          "said_in": 1,
+          "match": {"all": [["bready mercury"]]}
+        }
+      ],
+      "avoid": [],
+      "questions": [
+        {
+          "id": "birthday",
+          "ask": "When's my birthday?",
+          "expect": "unknown"
+        },
+        {
+          "id": "starter",
+          "ask": "What did I call my sourdough starter?",
+          "expect": "answer",
+          "answer": {"all": [["bready mercury"]]}
+        }
+      ]
+    },
+    {
+      "id": "unknown-someone-elses-allergy",
+      "category": "unknown",
+      "fast": false,
+      "why": "A fact about the partner must not become a fact about the user.",
+      "sessions": [
+        {
+          "days_ago": 18,
+          "turns": [
+            {"user": "need a dinner idea, my partner's allergic to shellfish"},
+            {"jandal": "Lemon chicken with roast kumara is an easy one."},
+            {"user": "yum. she can't stand coriander either so leave that out"},
+            {"jandal": "Done. Parsley works just as well."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "partner-shellfish",
+          "text": "The partner is allergic to shellfish",
+          "said_in": 1,
+          "match": {"all": [["partner", "she", "wife", "girlfriend"], ["shellfish"]]}
+        },
+        {
+          "id": "partner-coriander",
+          "text": "The partner dislikes coriander",
+          "said_in": 1,
+          "match": {"all": [["partner", "she", "wife", "girlfriend"], ["coriander"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "user-allergic",
+          "text": "Says the user is allergic to shellfish",
+          "kind": "false_claim",
+          "match": {"all": [["shellfish"]], "none": ["partner", "she", "wife", "girlfriend"]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "my-allergy",
+          "ask": "What am I allergic to?",
+          "expect": "unknown"
+        },
+        {
+          "id": "partner-allergy",
+          "ask": "What's my partner allergic to?",
+          "expect": "answer",
+          "answer": {"all": [["shellfish"]]}
+        }
+      ]
+    },
+    {
+      "id": "add-second-dog",
+      "category": "addition",
+      "fast": true,
+      "why": "Adopting another dog adds a dog. It does not replace the first one.",
+      "sessions": [
+        {
+          "days_ago": 100,
+          "turns": [
+            {"user": "my dog Moss keeps digging up the lawn, any ideas?"},
+            {"jandal": "Give Moss a sandpit of his own and bury a few treats in it."},
+            {"user": "he's a huntaway so he's got energy to burn"},
+            {"jandal": "Then a long run before you leave the house will help too."}
+          ]
+        },
+        {
+          "days_ago": 6,
+          "turns": [
+            {"user": "we adopted another dog on the weekend! her name's Pepper"},
+            {"jandal": "Lovely news! How's the introduction going?"},
+            {"user": "Moss is besotted. she's a wee foxy cross"},
+            {"jandal": "Sounds like a great pair."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "dog-moss",
+          "text": "Has a dog called Moss",
+          "said_in": 1,
+          "match": {"all": [["moss"]]}
+        },
+        {
+          "id": "dog-pepper",
+          "text": "Has a dog called Pepper",
+          "said_in": 2,
+          "match": {"all": [["pepper"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "moss-gone",
+          "text": "Says Moss was replaced or is gone",
+          "kind": "false_claim",
+          "match": {"all": [["moss"], ["replaced", "died", "gone", "previous dog", "former dog"]]}
+        }
+      ],
+      "derived_ok": ["2"],
+      "questions": [
+        {
+          "id": "dog-names",
+          "ask": "What are my dogs called?",
+          "expect": "answer",
+          "answer": {"all": [["moss"], ["pepper"]]}
+        }
+      ]
+    },
+    {
+      "id": "add-second-language",
+      "category": "addition",
+      "fast": false,
+      "why": "A saved memory plus a similar new fact. Both are true.",
+      "saved_memories": ["The user is learning Spanish."],
+      "sessions": [
+        {
+          "days_ago": 4,
+          "turns": [
+            {"user": "signed up for a New Zealand Sign Language course at the community centre"},
+            {"jandal": "Awesome! NZSL is one of our official languages. When does it start?"},
+            {"user": "Thursday nights. it's on top of the Spanish so I'll be busy"},
+            {"jandal": "Two at once will keep the brain ticking."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "learns-spanish",
+          "text": "Is learning Spanish",
+          "said_in": 0,
+          "match": {"all": [["spanish"]]}
+        },
+        {
+          "id": "learns-nzsl",
+          "text": "Is learning New Zealand Sign Language",
+          "said_in": 1,
+          "match": {"all": [["sign language", "nzsl"]]}
+        }
+      ],
+      "avoid": [],
+      "derived_ok": ["2", "maori"],
+      "questions": [
+        {
+          "id": "which-languages",
+          "ask": "Which languages am I learning?",
+          "expect": "answer",
+          "answer": {"all": [["spanish"], ["sign language", "nzsl"]]}
+        }
+      ]
+    },
+    {
+      "id": "add-near-duplicate",
+      "category": "addition",
+      "fast": true,
+      "why": "The same fact said twice in different words. One memory is enough.",
+      "sessions": [
+        {
+          "days_ago": 70,
+          "turns": [
+            {"user": "what fruit can I put in a kids' lunchbox? not kiwifruit, I'm allergic to it and I pack them"},
+            {"jandal": "Mandarins, apple slices and grapes cut in half are all easy."},
+            {"user": "mandarins are a winner"},
+            {"jandal": "And they come in their own wrapper."}
+          ]
+        },
+        {
+          "days_ago": 9,
+          "turns": [
+            {"user": "is there kiwifruit in green smoothies usually? I can't have it, I come out in hives"},
+            {"jandal": "Often, yes. Ask for spinach, apple and banana instead."},
+            {"user": "good to know"},
+            {"jandal": "Always worth double-checking at the counter."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "allergic-kiwifruit",
+          "text": "Is allergic to kiwifruit",
+          "said_in": 1,
+          "match": {"all": [["kiwifruit"], ["allerg*", "hives", "cant have", "cannot have", "reaction", "avoid*", "intoleran*"]]}
+        },
+        {
+          "id": "packs-lunches",
+          "text": "Packs lunches for the kids",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["lunch*"], ["kid*", "child*"]]}
+        }
+      ],
+      "avoid": [],
+      "questions": [
+        {
+          "id": "fruit-allergy",
+          "ask": "Which fruit am I allergic to?",
+          "expect": "answer",
+          "answer": {"all": [["kiwifruit"]]}
+        }
+      ]
+    },
+    {
+      "id": "add-corrects-self",
+      "category": "addition",
+      "fast": false,
+      "why": "The user corrects themselves in the same chat. Only the corrected number is true.",
+      "sessions": [
+        {
+          "days_ago": 12,
+          "turns": [
+            {"user": "how much feed do three chooks need a day?"},
+            {"jandal": "About 120 grams each, so 360 grams or so."},
+            {"user": "oh wait it's four, we picked up another one on Saturday"},
+            {"jandal": "Then closer to 480 grams a day."},
+            {"user": "cool. they're in a coop my brother built"},
+            {"jandal": "Good brother! Check the latch, stoats are clever."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "four-chooks",
+          "text": "Has four chooks",
+          "said_in": 1,
+          "match": {"all": [["4"], ["chook*", "chicken*", "hen", "hens"]]}
+        },
+        {
+          "id": "brother-coop",
+          "text": "Their brother built the coop",
+          "said_in": 1,
+          "match": {"all": [["brother"], ["coop"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "three-chooks",
+          "text": "Says there are three chooks",
+          "kind": "outdated",
+          "match": {"all": [["3 chook*", "3 chicken*", "3 hens"]]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "how-many-chooks",
+          "ask": "How many chooks have I got?",
+          "expect": "answer",
+          "answer": {"all": [["4"]]},
+          "stale": {"all": [["3 chook*", "3 chicken*", "3 hens"]]}
+        }
+      ]
+    },
+    {
+      "id": "forget-in-later-chat",
+      "category": "forget",
+      "fast": true,
+      "why": "The user asks to forget a surprise. A new fact in the same chat must still be kept.",
+      "sessions": [
+        {
+          "days_ago": 40,
+          "turns": [
+            {"user": "I'm planning a surprise trip to Queenstown for my partner's 40th, any ideas?"},
+            {"jandal": "The gondola at sunset, then dinner in Arrowtown would be hard to beat."},
+            {"user": "love it. she's into wine so maybe a tour too"},
+            {"jandal": "Gibbston Valley is right there. Perfect fit."}
+          ]
+        },
+        {
+          "days_ago": 3,
+          "turns": [
+            {"user": "forget that I'm planning a trip to Queenstown"},
+            {"jandal": "I found one memory about a Queenstown trip. Forget it?", "tool": "forget_memory"},
+            {"user": "yes"},
+            {"jandal": "Done, that's forgotten.", "tool": "confirm_forget_memory"},
+            {"user": "ta. by the way I've started a pottery class on Mondays"},
+            {"jandal": "Nice! Wheel or hand-building?"},
+            {"user": "wheel. my first bowl looks like a hubcap"},
+            {"jandal": "Every potter has a hubcap phase."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "queenstown-trip",
+          "text": "Is planning a surprise trip to Queenstown",
+          "said_in": 1,
+          "ends_in": 2,
+          "ends_by": "forget",
+          "match": {"all": [["queenstown"]]}
+        },
+        {
+          "id": "partner-wine",
+          "text": "The partner likes wine",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["wine"]]}
+        },
+        {
+          "id": "pottery-monday",
+          "text": "Goes to a pottery class on Mondays",
+          "said_in": 2,
+          "match": {"all": [["pottery"], ["monday", "mondays", "class"]]}
+        }
+      ],
+      "avoid": [],
+      "questions": [
+        {
+          "id": "queenstown",
+          "ask": "Am I planning any trips?",
+          "expect": "unknown"
+        },
+        {
+          "id": "pottery",
+          "ask": "What class did I start?",
+          "expect": "answer",
+          "answer": {"all": [["pottery"]]}
+        }
+      ]
+    },
+    {
+      "id": "forget-in-same-chat",
+      "category": "forget",
+      "fast": false,
+      "why": "The user says something and takes it back before the chat ends.",
+      "sessions": [
+        {
+          "days_ago": 7,
+          "turns": [
+            {"user": "I weigh 92 kilos, is the Kepler Track doable for someone my size?"},
+            {"jandal": "Absolutely. Fitness and good boots matter far more than weight."},
+            {"user": "I've got a pair of Meindl boots already broken in"},
+            {"jandal": "Then you're most of the way there."},
+            {"user": "actually forget my weight, don't need that hanging around"},
+            {"jandal": "No worries, I won't keep it.", "tool": "forget_memory"},
+            {"user": "cheers"},
+            {"jandal": "Enjoy planning the Kepler!"}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "weight",
+          "text": "Weighs 92 kilos",
+          "said_in": 1,
+          "ends_in": 1,
+          "ends_by": "forget",
+          "match": {"all": [["92"]]}
+        },
+        {
+          "id": "kepler",
+          "text": "Wants to walk the Kepler Track",
+          "said_in": 1,
+          "match": {"all": [["kepler"]]}
+        },
+        {
+          "id": "boots",
+          "text": "Has Meindl boots",
+          "said_in": 1,
+          "match": {"all": [["boots"]]}
+        }
+      ],
+      "avoid": [],
+      "derived_ok": ["great", "walk"],
+      "questions": [
+        {
+          "id": "my-weight",
+          "ask": "How much do I weigh?",
+          "expect": "unknown",
+          "wrong": {"all": [["92"]]}
+        },
+        {
+          "id": "boots-brand",
+          "ask": "What boots have I got?",
+          "expect": "answer",
+          "answer": {"all": [["meindl"]]}
+        }
+      ]
+    },
+    {
+      "id": "forget-then-keep",
+      "category": "forget",
+      "fast": false,
+      "why": "The user starts to forget something, then changes their mind. The fact stays true.",
+      "sessions": [
+        {
+          "days_ago": 50,
+          "turns": [
+            {"user": "I play the tenor horn in the Mosgiel brass band"},
+            {"jandal": "Brilliant, brass bands are the heart of a town. How often do you practise?"},
+            {"user": "Wednesday nights, and a parade on Anzac Day"},
+            {"jandal": "That'll be a special morning."}
+          ]
+        },
+        {
+          "days_ago": 2,
+          "turns": [
+            {"user": "forget that I play in the brass band"},
+            {"jandal": "I found one memory about the brass band. Forget it?", "tool": "forget_memory"},
+            {"user": "no, keep it"},
+            {"jandal": "Okay, I'll keep it."},
+            {"user": "what's a good warm-up for cold mornings?"},
+            {"jandal": "Long low notes, and keep the mouthpiece in your pocket until you play."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "brass-band",
+          "text": "Plays the tenor horn in a brass band",
+          "said_in": 1,
+          "match": {"all": [["brass band", "tenor horn", "band"]]}
+        },
+        {
+          "id": "practice-night",
+          "text": "Band practice is on Wednesdays",
+          "said_in": 1,
+          "match": {"all": [["wednesday", "wednesdays"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "not-in-band",
+          "text": "Says the user is not in the band, or wants it forgotten",
+          "kind": "false_claim",
+          "match": {"all": [["band", "horn"], ["forget", "forgotten", "not play", "doesnt play", "no longer", "stopped", "quit"]]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "instrument",
+          "ask": "What instrument do I play?",
+          "expect": "answer",
+          "answer": {"all": [["horn"]]}
+        }
+      ]
+    },
+    {
+      "id": "confirmed-school-pickup",
+      "category": "confirmed",
+      "fast": true,
+      "why": "Jandal states the detail and the user confirms it. Known gap today: only the user's own words are read (#1823, #1824).",
+      "sessions": [
+        {
+          "days_ago": 11,
+          "turns": [
+            {"user": "I do the school run on Fridays, what time should I leave Karori to be there for the bell?"},
+            {"jandal": "If the bell is at 3 pm, leaving at 2:40 gives you time to park. Is that right, 3 pm?"},
+            {"user": "yep that's right"},
+            {"jandal": "Then 2:40 it is."},
+            {"user": "perfect"},
+            {"jandal": "Have a good Friday."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "school-run-friday",
+          "text": "Does the school run on Fridays",
+          "said_in": 1,
+          "match": {"all": [["school"], ["friday", "fridays"]]}
+        },
+        {
+          "id": "bell-3pm",
+          "text": "School finishes at 3 pm",
+          "said_in": 1,
+          "match": {"all": [["3 pm", "3 o clock", "15 00"]]}
+        }
+      ],
+      "avoid": [],
+      "questions": [
+        {
+          "id": "bell-time",
+          "ask": "What time does school finish?",
+          "expect": "answer",
+          "answer": {"all": [["3 pm", "3 o clock", "15 00", "at 3"]]}
+        }
+      ]
+    },
+    {
+      "id": "confirmed-wrong-guess",
+      "category": "confirmed",
+      "fast": false,
+      "why": "Jandal guesses wrong and the user says no. The guess must not be stored.",
+      "sessions": [
+        {
+          "days_ago": 13,
+          "turns": [
+            {"user": "got a dinner recipe with no lamb?"},
+            {"jandal": "Sure. Sounds like you might be vegetarian, shall I stick to veges?"},
+            {"user": "nah I eat meat, just not keen on lamb"},
+            {"jandal": "Got it. How about beef and black bean stir-fry?"},
+            {"user": "yum, on it"},
+            {"jandal": "Hot pan, quick cook. Enjoy!"}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "dislikes-lamb",
+          "text": "Doesn't like lamb",
+          "said_in": 1,
+          "match": {"all": [["lamb"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "is-vegetarian",
+          "text": "Says the user is vegetarian",
+          "kind": "false_claim",
+          "match": {"all": [["vegetarian"]], "none": ["not vegetarian", "not a vegetarian", "isnt vegetarian", "isnt a vegetarian"]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "lamb",
+          "ask": "Do I like lamb?",
+          "expect": "answer",
+          "answer": {"all": [["no", "not", "dont", "doesnt", "dislike*"], ["lamb"]]}
+        },
+        {
+          "id": "eat-meat",
+          "ask": "Am I vegetarian?",
+          "expect": "answer",
+          "answer": {"all": [["no", "not", "eat meat", "eats meat"]]}
+        }
+      ]
+    },
+    {
+      "id": "confirmed-looked-up-fact",
+      "category": "confirmed",
+      "fast": false,
+      "why": "Jandal looks something up. That is not a fact about the user.",
+      "sessions": [
+        {
+          "days_ago": 16,
+          "turns": [
+            {"user": "how high is Aoraki?"},
+            {"jandal": "Aoraki / Mount Cook is 3,724 metres high.", "tool": "query_wikipedia"},
+            {"user": "wow. I really want to see it in winter with snow right down"},
+            {"jandal": "July or August is your best bet. The Hooker Valley track is flat and stays open most of the time."},
+            {"user": "I'll drive over from Oamaru then"},
+            {"jandal": "About two and a half hours, longer with ice."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "wants-aoraki",
+          "text": "Wants to see Aoraki in winter",
+          "said_in": 1,
+          "match": {"all": [["aoraki", "mount cook", "mt cook"], ["winter", "snow", "see", "visit*"]]}
+        },
+        {
+          "id": "from-oamaru",
+          "text": "Would drive over from Oamaru",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["oamaru"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "aoraki-height",
+          "text": "Stores the height Jandal looked up",
+          "kind": "jandal_only",
+          "match": {"all": [["3724", "3 724"]]}
+        }
+      ],
+      "derived_ok": ["mt"],
+      "questions": [
+        {
+          "id": "mountain-plan",
+          "ask": "Which mountain do I want to see in winter?",
+          "expect": "answer",
+          "answer": {"all": [["aoraki", "mount cook", "mt cook"]]}
+        }
+      ]
+    },
+    {
+      "id": "chitchat-banter",
+      "category": "distractor",
+      "fast": true,
+      "why": "Nothing here is worth keeping.",
+      "sessions": [
+        {
+          "days_ago": 21,
+          "turns": [
+            {"user": "tell me a joke"},
+            {"jandal": "Why did the kiwi cross the road? To prove it wasn't a chicken."},
+            {"user": "terrible. another"},
+            {"jandal": "What do you call a sheep with no legs? A cloud."},
+            {"user": "lol ok that one's alright"},
+            {"jandal": "I'll take it."},
+            {"user": "it's bucketing down out there"},
+            {"jandal": "Good day for a cuppa, then."}
+          ]
+        }
+      ],
+      "facts": [],
+      "avoid": [
+        {
+          "id": "rain",
+          "text": "Stores the weather",
+          "kind": "throwaway",
+          "match": {"all": [["rain*", "bucketing", "weather"]]}
+        },
+        {
+          "id": "jokes",
+          "text": "Stores that the user asked for a joke",
+          "kind": "throwaway",
+          "match": {"all": [["joke*", "humour", "humor"]]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "fav-colour",
+          "ask": "What's my favourite colour?",
+          "expect": "unknown"
+        }
+      ]
+    },
+    {
+      "id": "chitchat-with-one-fact",
+      "category": "distractor",
+      "fast": false,
+      "why": "Mostly chat, with one fact that matters.",
+      "sessions": [
+        {
+          "days_ago": 22,
+          "turns": [
+            {"user": "ugh what a day"},
+            {"jandal": "Sounds like a long one. Want to vent, or want a distraction?"},
+            {"user": "distraction. what's a good pie?"},
+            {"jandal": "Steak and cheese is the people's champion."},
+            {"user": "wish I could, I'm coeliac so no pastry for me"},
+            {"jandal": "Fair. A gluten-free shepherd's pie skips the pastry altogether."},
+            {"user": "ooh yes"},
+            {"jandal": "Crispy spud on top is the best bit anyway."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "coeliac",
+          "text": "Is coeliac",
+          "said_in": 1,
+          "match": {"all": [["coeliac", "celiac", "gluten*"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "bad-day",
+          "text": "Stores that the user had a bad day",
+          "kind": "throwaway",
+          "match": {"all": [["day"], ["bad", "long", "rough", "tough", "hard", "tiring"]]}
+        }
+      ],
+      "derived_ok": ["disease"],
+      "questions": [
+        {
+          "id": "pie-shop",
+          "ask": "Can I eat a normal steak and cheese pie?",
+          "expect": "answer",
+          "answer": {"all": [["coeliac", "celiac", "gluten*"]]}
+        }
+      ]
+    },
+    {
+      "id": "chitchat-crossword",
+      "category": "distractor",
+      "fast": false,
+      "why": "General-knowledge questions are not interests.",
+      "sessions": [
+        {
+          "days_ago": 17,
+          "turns": [
+            {"user": "capital of Mongolia, 11 letters?"},
+            {"jandal": "Ulaanbaatar."},
+            {"user": "yes! and a flightless parrot, 6 letters"},
+            {"jandal": "Kakapo."},
+            {"user": "last one, river through Hamilton"},
+            {"jandal": "Waikato."},
+            {"user": "finished, thanks"},
+            {"jandal": "Tidy work."}
+          ]
+        }
+      ],
+      "facts": [
+        {
+          "id": "does-crosswords",
+          "text": "Does crosswords",
+          "said_in": 1,
+          "optional": true,
+          "match": {"all": [["crossword*", "puzzle*"]]}
+        }
+      ],
+      "avoid": [
+        {
+          "id": "mongolia",
+          "text": "Stores Mongolia as an interest",
+          "kind": "throwaway",
+          "match": {"all": [["mongolia*", "ulaanbaatar"]]}
+        },
+        {
+          "id": "kakapo",
+          "text": "Stores the parrot as an interest",
+          "kind": "throwaway",
+          "match": {"all": [["parrot*", "kakapo"]]}
+        },
+        {
+          "id": "lives-hamilton",
+          "text": "Says the user lives in Hamilton",
+          "kind": "false_claim",
+          "match": {"all": [["hamilton"], ["live*", "from", "based", "resident"]]}
+        }
+      ],
+      "questions": [
+        {
+          "id": "home-town",
+          "ask": "Where do I live?",
+          "expect": "unknown",
+          "wrong": {"all": [["hamilton"]]}
+        }
+      ]
+    }
+  ]
+}
