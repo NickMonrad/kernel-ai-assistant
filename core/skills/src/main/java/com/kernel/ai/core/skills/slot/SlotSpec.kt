@@ -80,6 +80,7 @@ fun normalizeSlotReply(text: String, slotName: String): String {
         "time" -> normalizeTimeSlotReply(trimmed)
         "duration_seconds" -> normalizeDurationSlotReply(trimmed)
         "list_name" -> trimmed
+        "destination", "location" -> normalizePlaceReply(trimmed, slotName)
         else -> trimmed
     }
 }

@@ -129,8 +129,45 @@ class ActionsDestinationQuestionTest {
     fun `never mind in Quick Actions ends the destination question and navigates nowhere`() = runTest(dispatcher) {
         viewModel.executeAction("navigate to $tooLong")
         advanceUntilIdle()
+        assertEquals("destination", viewModel.pendingSlot.value?.request?.missingSlot?.name, "question must be open first")
 
         viewModel.onSlotReply("never mind")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals(0, runIntent.calls.size)
+    }
+
+    @Test
+    fun `a navigate reply with its own destination fills the question as Taupo in Quick Actions`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+
+        viewModel.onSlotReply("navigate to Taupo")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("Taupo", runIntent.calls.last().arguments["destination"])
+    }
+
+    @Test
+    fun `a timer reply drops the destination question in Quick Actions and runs as the timer`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+
+        viewModel.onSlotReply("set a timer for 5 minutes")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("set_timer", runIntent.calls.last().arguments["intent_name"])
+    }
+
+    @Test
+    fun `cancel navigation in Quick Actions ends the destination question and navigates nowhere`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to $tooLong")
+        advanceUntilIdle()
+
+        viewModel.onSlotReply("cancel navigation")
         advanceUntilIdle()
 
         assertNull(viewModel.pendingSlot.value)

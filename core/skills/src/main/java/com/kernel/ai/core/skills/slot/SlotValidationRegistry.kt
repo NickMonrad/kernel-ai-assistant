@@ -273,7 +273,8 @@ object AlarmDayValidator : SlotValidator {
 object WeatherLocationValidator : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val trimmed = value.trim()
-        if (trimmed.isBlank()) {
+        // A courtesy word ("no", "ok", "um") answers nothing, as it does for a name (#2979).
+        if (trimmed.isBlank() || COURTESY_REPLY.matches(trimmed)) {
             return SlotValidationResult.invalid("Which city or area would you like the weather for?")
         }
         // Reject single non-letter characters ("?", ".", ",", "1")

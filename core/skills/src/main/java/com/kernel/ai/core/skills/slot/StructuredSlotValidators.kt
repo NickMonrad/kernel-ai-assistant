@@ -22,7 +22,7 @@ private val CLOSING_PUNCTUATION = Regex("""[.?]+$""")
  * Courtesy replies that answer nothing on their own. Only the whole reply counts: "Yes Mum" is a name, and so is "Norman"
  * (it contains "no"). Filler words ("oh", "er", "the") and yes/no words are not names.
  */
-private val COURTESY_REPLY = Regex(
+internal val COURTESY_REPLY = Regex(
     """^(?:yes|yeah|yep|nope|nah|no|ok|okay|um|uh|er|oh|it|the|and|you|her|hi|what|sorry|hello|hi\s+there|thanks|thank\s+you)[.!?]?$""",
     RegexOption.IGNORE_CASE,
 )

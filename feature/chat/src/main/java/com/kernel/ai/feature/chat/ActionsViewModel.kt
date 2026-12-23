@@ -34,7 +34,12 @@ import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.apologisedTimeOfDayQuestion
 import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.completedSlotParams
+import com.kernel.ai.core.skills.slot.isPlaceCancelReply
+import com.kernel.ai.core.skills.slot.isHerePlaceReply
+import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
+import com.kernel.ai.core.skills.slot.placeReplyValue
 import com.kernel.ai.core.skills.slot.nextMissCount
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
 import com.kernel.ai.core.skills.slot.retryApologyPrefix
@@ -1975,16 +1980,32 @@ class ActionsViewModel @Inject constructor(
             executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
             return
         }
+        // #2979: a destination or weather place question takes the reply's own value ("navigate to Taupo" is "Taupo"), a
+        // cancel phrase ends it, and a reply that is another command drops it and runs as that command, as in chat.
+        var placeText = text
+        val isPlace = isPlaceSlot(pending.request.missingSlot.name)
+        if (isPlace && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
+            val route = quickIntentRouter.route(text)
+            if (placeReplyRunsOtherCommand(route, pending.request.intentName)) {
+                Log.d(TAG, "ADB_SLOT_STATE action=dropPlaceQuestion intent=${pending.request.intentName}")
+                setSlotReplyAutoRearmArmed(false, "onSlotReplyDropPlace")
+                clearExpectedSlotPromptSpeech()
+                _pendingSlot.value = null
+                executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+                return
+            }
+            placeReplyValue(route, pending.request.intentName, pending.request.missingSlot.name)?.let { placeText = it }
+        }
         val reminderReply = scheduleSlotReply(
             pending.request.intentName,
             pending.request.missingSlot.name,
-            text,
+            placeText,
             pending.request.existingParams,
-        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text)
+        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, placeText)
             ?.let { ReminderSlotReply(value = null, schedule = it) }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer ("no thanks"
         // answers the tonight yes/no question). A spoken cancel is confirmed aloud, as the sheet's mode allows.
-        if (reminderReply?.schedule.isNullOrEmpty() && isSlotCancelReply(text)) {
+        if (reminderReply?.schedule.isNullOrEmpty() && (isSlotCancelReply(text) || (isPlace && isPlaceCancelReply(text)))) {
             val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
             return
@@ -1999,6 +2020,12 @@ class ActionsViewModel @Inject constructor(
                 apologisedTimeOfDayQuestion(pending.request.missingSlot, pending.request.existingParams),
             )
             if (reask == null) {
+                // #2979: the cap ended the question on a refused value. Ending it here, rather than running the reply, stops
+                // the same refusal from reopening it (as the chat path does).
+                if (isPlace) {
+                    endOpenQuestion(text, SLOT_LEFT_REPLY, pending.inputMode)
+                    return
+                }
                 _pendingSlot.value = null
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
                 return
@@ -2038,11 +2065,16 @@ class ActionsViewModel @Inject constructor(
             completeSlotFill(pending, mergedParams)
             return
         }
+        // #2979: "here" for a weather place is the phone's own place: the weather runs with no place.
+        if (pending.request.missingSlot.name == "location" && isHerePlaceReply(placeText)) {
+            completeSlotFill(pending, pending.request.existingParams)
+            return
+        }
         val normalizedText = reminderSchedule[pending.request.missingSlot.name]
             ?: if (pending.inputMode == InputMode.Voice) {
-                normalizeVoiceSlotReply(reminderReply?.value ?: text, pending.request.missingSlot.name)
+                normalizeVoiceSlotReply(reminderReply?.value ?: placeText, pending.request.missingSlot.name)
             } else {
-                normalizeSlotReply(reminderReply?.value ?: text, pending.request.missingSlot.name)
+                normalizeSlotReply(reminderReply?.value ?: placeText, pending.request.missingSlot.name)
             }
         if (normalizedText.isBlank()) {
             cancelSlotFill()
