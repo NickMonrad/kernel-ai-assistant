@@ -1868,11 +1868,39 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
+    /** Which reply a blank pass shows when the last tool needed access or failed for the user (#3120). The log names the case only. */
+    private enum class BlankToolReplyCase(val logLabel: String) {
+        ACCESS("the access reply"),
+        FAILURE("the failure message"),
+    }
+
+    /**
+     * The reply for a blank pass after a tool ran, when the last tool needed access or failed with a message for the user (#3120).
+     * Access uses the router path's text. Calendar uses the model-route wording, because this path never opens Android's prompt.
+     * Null when neither applies: the caller keeps the general line.
+     */
+    private fun blankReplyForLastTool(toolSet: KernelAIToolSet): Pair<BlankToolReplyCase, String>? {
+        toolSet.lastToolCapabilityRequired()?.let { key ->
+            val text = when (key) {
+                CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> calendarPermissionReply(key, retryOnGrant = false)
+                else -> key.requiredReply()
+            }
+            return BlankToolReplyCase.ACCESS to text
+        }
+        return toolSet.lastToolUserFailureMessage()?.let { BlankToolReplyCase.FAILURE to it }
+    }
+
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
-    private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
+    private fun logBlankFallback(
+        afterToolWithoutRetry: Boolean,
+        toolConfirmationShown: Boolean = false,
+        lastToolCase: BlankToolReplyCase? = null,
+    ) {
         Log.w(
             "KernelAI",
             when {
+                afterToolWithoutRetry && lastToolCase != null ->
+                    "blank_response_guard: 0 tokens after a tool ran — no retry, showing ${lastToolCase.logLabel}"
                 afterToolWithoutRetry && toolConfirmationShown ->
                     "blank_response_guard: 0 tokens after a tool ran — no retry, showing the tool's confirmation"
                 afterToolWithoutRetry -> "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
@@ -5496,19 +5524,26 @@ class ChatViewModel @Inject constructor(
                                     // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
                                     // Read-only tools never reach here, so their instructions are never shown.
                                     val actionConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    // The last tool's access need or failure message (#3120), after an earlier success as with #2473.
+                                    val lastToolReply = if (actionConfirmation == null) blankReplyForLastTool(kernelAIToolSet) else null
                                     // A read tool's visible result (#2595): shown instead of the fallback when the pass is cut after it ran.
-                                    val readResult = if (actionConfirmation == null) {
+                                    val readResult = if (actionConfirmation == null && lastToolReply == null) {
                                         kernelAIToolSet.readToolVisibleResultInTurn()?.takeIf { it.text.isNotBlank() }
                                     } else {
                                         null
                                     }
-                                    val toolConfirmation = actionConfirmation ?: readResult?.text
-                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
+                                    val toolConfirmation = actionConfirmation ?: lastToolReply?.second ?: readResult?.text
+                                    logBlankFallback(
+                                        afterToolWithoutRetry = !blankResponseRetryAttempted,
+                                        toolConfirmationShown = toolConfirmation != null,
+                                        lastToolCase = lastToolReply?.first,
+                                    )
                                     val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
                                         actionConfirmation != null -> kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                        lastToolReply != null -> lastToolReply.second
                                         readResult != null -> readResult.spokenText
                                         else -> fallback
                                     }

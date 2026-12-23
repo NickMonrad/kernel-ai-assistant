@@ -31,6 +31,8 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
@@ -2899,7 +2901,7 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `blank pass after a tool ran shows the fallback without a retry`() = runTest(dispatcher) {
+    fun `blank pass after a tool ran shows the tool's access reply without a retry (#3120)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
@@ -2916,7 +2918,8 @@ class ChatViewModelRetryStateMachineTest {
         // A retry could run the tool a second time (#2419).
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        assertTrue(savedContents.last().contains("lost my train of thought"), savedContents.last())
+        // The unmocked set_alarm needs microphone access here, so its access reply replaces the general line (#3120).
+        assertEquals(CapabilityKey.VoiceInput.requiredReply(), savedContents.last())
     }
 
     @Test
@@ -3207,5 +3210,159 @@ class ChatViewModelRetryStateMachineTest {
 
         assertTrue(savedContents.last().contains("lost my train of thought"), savedContents.last())
         assertFalse(savedContents.last().contains("Saved"), savedContents.last())
+    }
+
+    // -----------------------------------------------------------------------
+    // #3120 — a blank reply after a tool that needed access, or failed with a message, shows that, not the general line
+    // -----------------------------------------------------------------------
+
+    /** The blank-response guard's warning lines. Only the case name is logged, never the user text (#3120). */
+    private fun captureBlankGuardWarnings(): MutableList<String> {
+        val warns = mutableListOf<String>()
+        every { Log.w("KernelAI", capture(warns)) } returns 0
+        return warns
+    }
+
+    @Test
+    fun `blank pass after a calendar access need shows the calendar access reply without a retry (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "set_alarm"))
+        val warns = captureBlankGuardWarnings()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        assertEquals(
+            "I need Calendar read and write access to add events. Allow it when prompted, " +
+                "or turn on Calendar in App info if Android won't ask. Then ask again.",
+            savedContents.last(),
+        )
+        assertTrue(warns.any { it.contains("no retry, showing the access reply") }, warns.toString())
+    }
+
+    @Test
+    fun `blank pass after another access need shows the router's reply for that access (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.ContactLookup, "set_alarm"))
+        val warns = captureBlankGuardWarnings()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertEquals(CapabilityKey.ContactLookup.requiredReply(), savedContents.last())
+        assertTrue(warns.any { it.contains("no retry, showing the access reply") }, warns.toString())
+    }
+
+    @Test
+    fun `blank pass after a failure with a message shows that message without a retry (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.Failure("run_intent", "Could not set the alarm."))
+        val warns = captureBlankGuardWarnings()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertEquals("Could not set the alarm.", savedContents.last())
+        assertTrue(warns.any { it.contains("no retry, showing the failure message") }, warns.toString())
+    }
+
+    @Test
+    fun `blank pass after a failure meant only for the model keeps the general line (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.Failure("run_intent", "Internal miss text.", fallThroughToModel = true))
+        val warns = captureBlankGuardWarnings()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertTrue(savedContents.last().contains("lost my train of thought"), savedContents.last())
+        assertFalse(savedContents.last().contains("Internal miss"), savedContents.last())
+        assertTrue(warns.any { it.contains("no retry, showing fallback") }, warns.toString())
+    }
+
+    @Test
+    fun `voice blank pass after a calendar access need speaks the same reply (#3120)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "set_alarm"))
+        val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<com.kernel.ai.core.voice.VoiceInputEvent>()
+        every { voiceInputController.events } returns voiceEvents
+        every { voiceInputController.notices } returns kotlinx.coroutines.flow.MutableSharedFlow(replay = 1)
+        coEvery { voiceInputController.startListening(any()) } returns
+            com.kernel.ai.core.voice.VoiceInputStartResult.Started(1L)
+        every { voiceInputController.stopListening() } just runs
+        every { voiceOutputController.events } returns kotlinx.coroutines.flow.MutableSharedFlow()
+        coEvery { voiceOutputController.warmUp() } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        coEvery { voiceOutputController.speak(any()) } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "keep Friday afternoon free for me",
+        )
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            realToolSet.loadSkill("run_intent")
+            realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceEvents.emit(
+            com.kernel.ai.core.voice.VoiceInputEvent.Transcript(
+                com.kernel.ai.core.voice.VoiceCaptureMode.Dictation,
+                "keep Friday afternoon free for me",
+                captureSessionId = 1L,
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue(savedContents.last().contains("Calendar read and write access"), savedContents.last())
+        assertFalse(savedContents.last().contains("lost my train of thought"), savedContents.last())
+        coVerify {
+            voiceOutputController.openStreamingSession(
+                match<com.kernel.ai.core.voice.VoiceSpeakRequest> {
+                    it.text.contains("Calendar read and write access") && !it.text.contains("lost my train of thought")
+                },
+            )
+        }
     }
 }
