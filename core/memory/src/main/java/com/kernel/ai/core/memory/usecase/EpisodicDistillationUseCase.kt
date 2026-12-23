@@ -6,6 +6,7 @@ import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.OneShotOutcome
+import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
@@ -99,7 +100,11 @@ class EpisodicDistillationUseCase @Inject constructor(
         private const val TAG = "KernelAI"
         /** Minimum messages (after filtering) before a chat is distilled. */
         const val MIN_TURNS = 4
-        /** Distillations the engine is asked to run per sweep, so a backlog never holds the engine for long (#2499). */
+        /**
+         * Runs per catch-up batch (#2499, #3069). A catch-up runs batches back to back, pausing 20 s of idle between them, until
+         * every eligible chat is tried or the battery run cap is reached. The cap keeps one batch short, so the engine is
+         * not held for a long stretch.
+         */
         const val SWEEP_LIMIT = 3
         /** Failed runs per chat before the sweep skips it until the next app start (#2499). */
         const val MAX_FAILED_ATTEMPTS = 2
@@ -204,48 +209,75 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
     /**
      * Re-distils chats whose distillation never completed, because it was cancelled, deferred or came back blank
-     * (#2499). Such chats keep `lastDistilledAt` unset or older than `updatedAt`, so each sweep retries them, one at a time.
+     * (#2499). Such chats keep `lastDistilledAt` unset or older than `updatedAt`, so the catch-up retries them.
      *
-     * Only runs the engine was asked to generate count against [limit]. The sweep stops at the first chat that was
-     * deferred or failed, so the rest wait for a later window instead of being tried against a busy engine. Skips
-     * [excludeConversationIds] (open chats), meal-planner chats, and chats at [MAX_FAILED_ATTEMPTS] failed runs.
+     * One batch makes at most [limit] runs (#3069). It skips [excludeConversationIds] (open chats), meal-planner chats,
+     * and chats at [MAX_FAILED_ATTEMPTS] failed runs. It also skips [tried] chats, so each chat is tried at most once per
+     * catch-up. A failed chat does not stop the batch, and a deferred one ends it with [CatchUpResult.Deferred].
+     * [runBudget] caps the runs left for the whole catch-up (battery rule); null means no cap.
      *
-     * @return the number of distillations the engine was asked to run.
+     * @param tried chats already tried in this catch-up. The caller keeps the same set across batches and clears it only
+     *   when the gate closes.
      */
-    suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationIds: Set<String> = emptySet()): Int =
-        distilLock.withLock {
-            val candidates = conversationDao.getUndistilledCandidates(MIN_TURNS)
-            Log.i(TAG, sweepStartedLine(candidates.size))
-            var generated = 0
-            var tried = 0
-            var endReason = "no chats left to try"
-            for (candidate in candidates) {
-                if (generated >= limit) {
-                    endReason = "cap of $limit runs reached"
+    suspend fun sweepBatch(
+        limit: Int = SWEEP_LIMIT,
+        excludeConversationIds: Set<String> = emptySet(),
+        tried: MutableSet<String> = mutableSetOf(),
+        runBudget: Int? = null,
+    ): CatchUpBatch = distilLock.withLock {
+        val candidates = eligibleCandidates(excludeConversationIds)
+        CatchUpLog.sink(sweepStartedLine(candidates.size))
+        val batchLimit = if (runBudget == null) limit else minOf(limit, runBudget)
+        var generated = 0
+        var result = CatchUpResult.CaughtUp
+        for (candidate in candidates) {
+            if (candidate.id in tried) continue
+            if (generated >= batchLimit) {
+                result = if (runBudget != null && generated >= runBudget) CatchUpResult.CapReached else CatchUpResult.MoreToDo
+                break
+            }
+            when (val step = distilOne(candidate.id, candidate.lastDistilledAt, candidate.updatedAt)) {
+                is Step.Settled -> {
+                    tried += candidate.id
+                    if (step.generated) generated++
+                }
+                Step.Failed -> {
+                    // The chat is tried and stays waiting for the next catch-up. The batch goes on to the next chat.
+                    tried += candidate.id
+                    generated++
+                }
+                Step.Deferred -> {
+                    // Not tried: the engine could not run it, so the next batch retries it after the idle pause.
+                    result = CatchUpResult.Deferred
                     break
                 }
-                if (candidate.id in excludeConversationIds) continue
-                if ((failedRuns[candidate.id] ?: 0) >= MAX_FAILED_ATTEMPTS) continue
-                if (mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)) continue
-                tried++
-                when (val step = distilOne(candidate.id, candidate.lastDistilledAt)) {
-                    is Step.Settled -> if (step.generated) generated++
-                    Step.Failed -> {
-                        generated++
-                        endReason = "a run failed"
-                        break
-                    }
-                    Step.Deferred -> {
-                        endReason = "engine busy, not ready or refused"
-                        break
-                    }
-                }
             }
-            Log.i(TAG, sweepEndedLine(generated = generated, waiting = candidates.size - tried, reason = endReason))
-            generated
+        }
+        val waiting = eligibleCandidates(excludeConversationIds).size
+        CatchUpLog.sink(sweepEndedLine(generated = generated, waiting = waiting, reason = result.reason(batchLimit, runBudget)))
+        CatchUpBatch(generated = generated, result = result, waiting = waiting)
+    }
+
+    /** Runs of one batch, as [sweepBatch] returns them without the result. Kept for callers that only need the count. */
+    suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationIds: Set<String> = emptySet()): Int =
+        sweepBatch(limit = limit, excludeConversationIds = excludeConversationIds).generated
+
+    /** Chats the catch-up may still summarise: not open, not meal-planner, under the failure limit. */
+    private suspend fun eligibleCandidates(excludeConversationIds: Set<String>): List<ConversationEntity> =
+        conversationDao.getUndistilledCandidates(MIN_TURNS).filter { candidate ->
+            candidate.id !in excludeConversationIds &&
+                (failedRuns[candidate.id] ?: 0) < MAX_FAILED_ATTEMPTS &&
+                !mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)
         }
 
-    private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?): Step {
+    private fun CatchUpResult.reason(batchLimit: Int, runBudget: Int?): String = when (this) {
+        CatchUpResult.CaughtUp -> "every chat was tried"
+        CatchUpResult.MoreToDo -> "batch limit of $batchLimit runs reached"
+        CatchUpResult.Deferred -> "engine busy, not ready or refused"
+        CatchUpResult.CapReached -> "run cap of ${runBudget ?: 0} for this catch-up reached"
+    }
+
+    private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
         try {
             // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
             val forgetEpochAtRead = memoryRepository.forgetEpoch()
@@ -257,6 +289,9 @@ Return only standalone memory sentences, one per line, with no bullets or number
                     messageDao.getModelFacingByConversation(conversationId)
                 }
                 ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
+            // The chat counts as distilled up to the newest moment it holds (#3069). With a clock behind a chat's own
+            // timestamps, `now` alone would leave the chat waiting, so the sweep would summarise it again and again.
+            val distilledAt = maxOf(System.currentTimeMillis(), updatedAt ?: 0L, messages.maxOfOrNull { it.timestamp } ?: 0L)
 
             if (messages.size < MIN_TURNS) {
                 // Not marked: these messages must stay in the window until the chat has enough of them.
@@ -272,7 +307,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
             if (nonEphemeral.size < MIN_TURNS) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
-                markAttempted(conversationId)
+                markAttempted(conversationId, distilledAt)
                 return Step.Settled(generated = false)
             }
 
@@ -282,7 +317,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             val userTurns = nonEphemeral.filter { it.role == "user" }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
-                markAttempted(conversationId)
+                markAttempted(conversationId, distilledAt)
                 return Step.Settled(generated = false)
             }
 
@@ -314,7 +349,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
-                markAttempted(conversationId)
+                markAttempted(conversationId, distilledAt)
                 return Step.Settled(generated = true)
             }
 
@@ -333,7 +368,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
             if (sentences.isEmpty()) {
                 Log.w(TAG, "Episodic distillation: no sentences parsed for $conversationId")
-                markAttempted(conversationId)
+                markAttempted(conversationId, distilledAt)
                 return Step.Settled(generated = true)
             }
 
@@ -345,7 +380,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 sourceMessageIds = messages.map { it.id },
                 forgetEpochAtRead = forgetEpochAtRead,
                 memories = memories,
-                distilledAtMs = System.currentTimeMillis(),
+                distilledAtMs = distilledAt,
             )
             if (!stored) {
                 Log.i(TAG, "Episodic distillation discarded for $conversationId: a forget ran during the run")
@@ -584,8 +619,8 @@ $notes
      * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or
      * unparseable output reaches here. Busy, not-ready, timed-out and cancelled runs stay eligible.
      */
-    private suspend fun markAttempted(conversationId: String) {
-        conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
+    private suspend fun markAttempted(conversationId: String, distilledAt: Long) {
+        conversationDao.updateLastDistilledAt(conversationId, distilledAt)
     }
 
     private fun recordFailure(conversationId: String) {

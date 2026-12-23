@@ -38,7 +38,7 @@ class UndistilledCandidatesAndroidTest {
     }
 
     @Test
-    fun `a chat skipped for heat stays a candidate, a deleted or fully forgotten chat does not, and a distilled chat does not`() = runBlocking {
+    fun skippedChatStaysCandidateWhileDeletedForgottenAndDistilledChatsDoNot() = runBlocking {
         val conversations = database.conversationDao()
         val messages = database.messageDao()
 

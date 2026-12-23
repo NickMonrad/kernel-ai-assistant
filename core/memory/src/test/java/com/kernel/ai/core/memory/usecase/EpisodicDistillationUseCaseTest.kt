@@ -259,15 +259,15 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
-    fun `timed-out run counts as a failed attempt and the sweep stops after it`() = runTest {
+    fun `timed-out run counts as a failed attempt and the sweep goes on to the next chat`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns
             listOf(candidate("conv-1"), candidate("conv-2"))
         coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript()
         stubEngine(OneShotOutcome.TimedOut)
 
-        assertEquals(1, useCase.sweepPending())
+        assertEquals(2, useCase.sweepPending())
 
-        coVerify(exactly = 1) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 2) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
@@ -330,7 +330,7 @@ class EpisodicDistillationUseCaseTest {
     fun `sweep asks the DAO only for chats with enough messages in the same window`() = runTest {
         useCase.sweepPending()
 
-        coVerify(exactly = 1) { conversationDao.getUndistilledCandidates(EpisodicDistillationUseCase.MIN_TURNS) }
+        coVerify(atLeast = 1) { conversationDao.getUndistilledCandidates(EpisodicDistillationUseCase.MIN_TURNS) }
     }
 
     @Test
@@ -728,21 +728,142 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = 1) { memoryRepository.storeDistillation(conversationId, any(), any(), any(), any()) }
     }
 
-    @Test
-    fun `a backlog larger than one batch is summarised across batches while the gate stays open`() = runTest {
-        val pending = (1..5).map { candidate(id = "conv-$it") }.toMutableList()
+    /** Pending chats the fake DAO returns; a stored distillation removes its chat, as the real update does. */
+    private fun stubPendingChats(pending: MutableList<ConversationEntity>) {
         coEvery { conversationDao.getUndistilledCandidates(any()) } answers { pending.toList() }
         coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
             pending.removeAll { it.id == firstArg<String>() }
             true
         }
         coEvery { messageDao.getModelFacingByConversation(any()) } returns mixedTranscript()
+    }
+
+    private suspend fun captureCatchUpLog(block: suspend () -> Unit): List<String> {
+        val lines = mutableListOf<String>()
+        val previous = CatchUpLog.sink
+        CatchUpLog.sink = { lines += it }
+        try {
+            block()
+        } finally {
+            CatchUpLog.sink = previous
+        }
+        return lines
+    }
+
+    @Test
+    fun `a backlog larger than one batch is summarised across batches while the gate stays open`() = runTest {
+        val pending = (1..5).map { candidate(id = "conv-$it") }.toMutableList()
+        stubPendingChats(pending)
         stubEngine(OneShotOutcome.Completed(storedSentence))
 
-        sweepUntilCaughtUp(cap = EpisodicDistillationUseCase.SWEEP_LIMIT) { useCase.sweepPending() }
+        sweepUntilCaughtUp(maxRuns = { null }, running = {}) { budget ->
+            useCase.sweepBatch(tried = mutableSetOf(), runBudget = budget)
+        }
 
         assertTrue(pending.isEmpty())
         coVerify(exactly = 5) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a failed chat does not end the batch, and the next chat is still summarised`() = runTest {
+        val pending = mutableListOf(candidate("conv-1"), candidate("conv-2"))
+        stubPendingChats(pending)
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } returnsMany
+            listOf(OneShotOutcome.TimedOut, OneShotOutcome.Completed(storedSentence))
+
+        val batch = useCase.sweepBatch(tried = mutableSetOf())
+
+        assertEquals(2, batch.generated)
+        assertEquals(CatchUpResult.CaughtUp, batch.result)
+        coVerify(exactly = 1) { memoryRepository.storeDistillation("conv-2", any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a chat is tried at most once per catch-up, even when it failed`() = runTest {
+        val pending = mutableListOf(candidate("conv-1"))
+        stubPendingChats(pending)
+        stubEngine(OneShotOutcome.TimedOut)
+        val tried = mutableSetOf<String>()
+
+        useCase.sweepBatch(tried = tried)
+        val second = useCase.sweepBatch(tried = tried)
+
+        assertEquals(0, second.generated)
+        assertEquals(CatchUpResult.CaughtUp, second.result)
+        coVerify(exactly = 1) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a deferred chat is not tried, so the next batch in the same catch-up runs it`() = runTest {
+        val pending = mutableListOf(candidate("conv-1"))
+        stubPendingChats(pending)
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } returnsMany
+            listOf(OneShotOutcome.Busy, OneShotOutcome.Completed(storedSentence))
+        val tried = mutableSetOf<String>()
+
+        assertEquals(CatchUpResult.Deferred, useCase.sweepBatch(tried = tried).result)
+        val second = useCase.sweepBatch(tried = tried)
+
+        assertEquals(1, second.generated)
+        assertTrue(pending.isEmpty())
+    }
+
+    @Test
+    fun `waiting counts failed chats still waiting and leaves out meal-planner chats`() = runTest {
+        val pending = mutableListOf(candidate("conv-1"), candidate("conv-2"), candidate("meal-1"))
+        stubPendingChats(pending)
+        coEvery { mealPlanSessionRepository.hasAnySessionForConversation("meal-1") } returns true
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } returnsMany
+            listOf(OneShotOutcome.TimedOut, OneShotOutcome.Completed(storedSentence))
+
+        val lines = captureCatchUpLog { useCase.sweepBatch(tried = mutableSetOf()) }
+
+        assertEquals("Episodic sweep starting: 2 chats waiting for a summary", lines.first())
+        assertEquals("Episodic sweep ended: 2 runs, 1 chats still waiting, reason: every chat was tried", lines.last())
+    }
+
+    @Test
+    fun `a future-dated chat is marked distilled up to its newest moment, so it is not summarised again`() = runTest {
+        val future = System.currentTimeMillis() + 10L * 24 * 60 * 60 * 1000
+        val pending = mutableListOf(ConversationEntity(id = conversationId, title = null, createdAt = 1L, updatedAt = future, lastDistilledAt = null))
+        stubPendingChats(pending)
+        val stamp = slot<Long>()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+
+        useCase.sweepBatch(tried = mutableSetOf())
+
+        coVerify { memoryRepository.storeDistillation(conversationId, any(), any(), any(), capture(stamp)) }
+        assertTrue(stamp.captured >= future)
+    }
+
+    @Test
+    fun `a future-dated chat with a blank summary is marked distilled up to its newest moment too`() = runTest {
+        val future = System.currentTimeMillis() + 10L * 24 * 60 * 60 * 1000
+        val pending = mutableListOf(ConversationEntity(id = conversationId, title = null, createdAt = 1L, updatedAt = future, lastDistilledAt = null))
+        stubPendingChats(pending)
+        val stamp = slot<Long>()
+        stubEngine(OneShotOutcome.Completed(""))
+
+        useCase.sweepBatch(tried = mutableSetOf())
+
+        coVerify { conversationDao.updateLastDistilledAt(conversationId, capture(stamp)) }
+        assertTrue(stamp.captured >= future)
+    }
+
+    @Test
+    fun `an unplugged catch-up stops at the battery run cap, and the rest waits for the next catch-up`() = runTest {
+        val pending = (1..20).map { candidate(id = "conv-$it") }.toMutableList()
+        stubPendingChats(pending)
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        val tried = mutableSetOf<String>()
+
+        val total = sweepUntilCaughtUp(maxRuns = { 12 }, running = {}) { budget ->
+            useCase.sweepBatch(tried = tried, runBudget = budget)
+        }
+
+        assertEquals(12, total)
+        assertEquals(8, pending.size)
+        coVerify(exactly = 12) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
     }
 
     @Test

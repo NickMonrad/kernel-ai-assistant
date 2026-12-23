@@ -57,7 +57,7 @@ class EpisodicSweepTriggerTest {
     }
 
     @Test
-    fun `a user action cancels a running sweep at once and the sweep waits for the gate to reopen`() = runTest {
+    fun `a user action cancels a running sweep, and with the gate still open the interrupted catch-up starts again after the idle pause`() = runTest {
         val gate = MutableStateFlow(false)
         val actions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var started = 0
@@ -75,18 +75,29 @@ class EpisodicSweepTriggerTest {
 
         actions.tryEmit(Unit)
         runCurrent()
-        advanceTimeBy(120_000)
-        runCurrent()
-        assertEquals(0, finished)
         assertEquals(1, started)
-
-        gate.value = false
-        runCurrent()
-        gate.value = true
-        runCurrent()
         advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
         runCurrent()
         assertEquals(2, started)
+        assertEquals(0, finished)
+    }
+
+    @Test
+    fun `a user action after a finished catch-up does not run it again`() = runTest {
+        val gate = MutableStateFlow(false)
+        val actions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var started = 0
+        launchIdleSweep(backgroundScope, gate, actions, sweep = { started++ })
+
+        gate.value = true
+        advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(1, started)
+
+        actions.tryEmit(Unit)
+        advanceTimeBy(10 * EPISODIC_SWEEP_IDLE_MS)
+        runCurrent()
+        assertEquals(1, started)
     }
 
     @Test
@@ -134,26 +145,85 @@ class EpisodicSweepTriggerTest {
     }
 
     @Test
-    fun `a batch that fills its cap is followed by another batch after the idle pause, until a batch comes in under the cap`() = runTest {
-        val batches = ArrayDeque(listOf(3, 3, 2))
+    fun `a batch that does not finish is followed by another after the idle pause, until the catch-up is caught up`() = runTest {
+        val results = ArrayDeque(listOf(CatchUpBatch(3, CatchUpResult.MoreToDo, 2), CatchUpBatch(2, CatchUpResult.CaughtUp, 0)))
         var calls = 0
 
-        sweepUntilCaughtUp(cap = 3) {
+        val total = sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
             calls++
-            batches.removeFirst()
+            results.removeFirst()
         }
 
-        assertEquals(3, calls)
-        assertEquals(2 * EPISODIC_SWEEP_IDLE_MS, currentTime)
+        assertEquals(2, calls)
+        assertEquals(5, total)
+        assertEquals(EPISODIC_SWEEP_IDLE_MS, currentTime)
     }
 
     @Test
-    fun `a batch under the cap ends the catch-up with no pause`() = runTest {
+    fun `a deferred batch is retried after the idle pause and is not taken as a finished catch-up`() = runTest {
+        val results = ArrayDeque(listOf(CatchUpBatch(0, CatchUpResult.Deferred, 4), CatchUpBatch(1, CatchUpResult.CaughtUp, 0)))
         var calls = 0
 
-        sweepUntilCaughtUp(cap = 3) {
+        val total = sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
             calls++
-            1
+            results.removeFirst()
+        }
+
+        assertEquals(2, calls)
+        assertEquals(1, total)
+        assertEquals(EPISODIC_SWEEP_IDLE_MS, currentTime)
+    }
+
+    @Test
+    fun `the sweep's own running flag is true only inside a batch, so the idle pauses do not count as its generation`() = runTest {
+        val results = ArrayDeque(listOf(CatchUpBatch(3, CatchUpResult.MoreToDo, 1), CatchUpBatch(1, CatchUpResult.CaughtUp, 0)))
+        val flags = mutableListOf<Boolean>()
+
+        sweepUntilCaughtUp(maxRuns = { null }, running = { flags += it }) { results.removeFirst() }
+
+        assertEquals(listOf(true, false, true, false), flags)
+    }
+
+    @Test
+    fun `an unplugged phone's run cap ends the catch-up and logs where the rest waits`() = runTest {
+        val lines = mutableListOf<String>()
+        val previous = CatchUpLog.sink
+        CatchUpLog.sink = { lines += it }
+        try {
+            var remaining = 20
+            val total = sweepUntilCaughtUp(maxRuns = { 12 }, running = {}) { budget ->
+                val generated = minOf(3, budget!!, remaining)
+                remaining -= generated
+                CatchUpBatch(generated, if (budget - generated == 0) CatchUpResult.CapReached else CatchUpResult.MoreToDo, remaining)
+            }
+
+            assertEquals(12, total)
+            assertEquals(listOf("Episodic sweep stopped at the battery cap of 12 runs: 8 chats wait for the next catch-up"), lines)
+        } finally {
+            CatchUpLog.sink = previous
+        }
+    }
+
+    @Test
+    fun `a charging phone has no run cap, so the catch-up runs until every chat is tried`() = runTest {
+        var remaining = 20
+        val total = sweepUntilCaughtUp(maxRuns = { null }, running = {}) { budget ->
+            assertEquals(null, budget)
+            val generated = minOf(3, remaining)
+            remaining -= generated
+            CatchUpBatch(generated, if (remaining == 0) CatchUpResult.CaughtUp else CatchUpResult.MoreToDo, remaining)
+        }
+
+        assertEquals(20, total)
+    }
+
+    @Test
+    fun `a batch under its limit that ends with caught up stops the loop with no pause`() = runTest {
+        var calls = 0
+
+        sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
+            calls++
+            CatchUpBatch(1, CatchUpResult.CaughtUp, 0)
         }
 
         assertEquals(1, calls)
@@ -165,9 +235,9 @@ class EpisodicSweepTriggerTest {
         val gate = MutableStateFlow(true)
         var batches = 0
         launchIdleSweep(backgroundScope, gate, MutableSharedFlow(), sweep = {
-            sweepUntilCaughtUp(cap = 3) {
+            sweepUntilCaughtUp(maxRuns = { null }, running = {}) {
                 batches++
-                3
+                CatchUpBatch(3, CatchUpResult.MoreToDo, 9)
             }
         })
         advanceTimeBy(EPISODIC_SWEEP_IDLE_MS)

@@ -50,6 +50,7 @@ import com.kernel.ai.core.inference.thermal.ThermalGovernor
 import com.kernel.ai.core.inference.thermal.ThermalTier
 import com.kernel.ai.core.memory.usecase.episodicSweepBlockReason
 import com.kernel.ai.core.memory.usecase.sweepUntilCaughtUp
+import com.kernel.ai.core.memory.usecase.EPISODIC_SWEEP_UNPLUGGED_RUNS
 import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -111,8 +113,11 @@ class KernelAIApplication : Application(), Configuration.Provider {
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)
 
-    /** Battery temperature in °C (null when unknown) and whether Battery Saver is on (#2499). */
-    private data class BatteryState(val tempC: Double?, val batterySaver: Boolean)
+    /** Chats the current catch-up has tried, so each is tried once per catch-up (#3069). Cleared when the sweep gate closes. */
+    private val catchUpTried: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+
+    /** Battery temperature in °C (null when unknown), whether Battery Saver is on, and whether the phone is charging (#2499, #3069). */
+    private data class BatteryState(val tempC: Double?, val batterySaver: Boolean, val charging: Boolean)
 
     /** Emits on battery and power-save changes. Reads the temperature from the sticky battery intent each time. */
     private fun batteryState(): Flow<BatteryState> = callbackFlow {
@@ -120,7 +125,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
             val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val tenthsC = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
             val saver = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
-            return BatteryState(tempC = tenthsC.takeIf { it >= 0 }?.div(10.0), batterySaver = saver)
+            val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            return BatteryState(tempC = tenthsC.takeIf { it >= 0 }?.div(10.0), batterySaver = saver, charging = charging)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -303,23 +309,28 @@ class KernelAIApplication : Application(), Configuration.Provider {
                     thermalSevere = thermal == ThermalTier.SEVERE || thermal == ThermalTier.CRITICAL,
                 )
             }.distinctUntilChanged().onEach { reason ->
-                if (reason != null) Log.i("KernelAI", "Episodic sweep held: $reason")
+                if (reason != null) {
+                    Log.i("KernelAI", "Episodic sweep held: $reason")
+                    // The gate closed, so the next open starts a new catch-up that may try every chat again (#3069).
+                    catchUpTried.clear()
+                }
             }
             launchIdleSweep(
                 scope = episodicSweepScope,
                 gate = sweepHold.map { it == null },
                 userActions = EpisodicSweepActivity.userActions,
                 sweep = {
-                    episodicSweepRunning.value = true
-                    try {
-                        // Batches keep going while the gate is open, so a backlog larger than one batch is not left for good (#3069).
-                        sweepUntilCaughtUp(cap = EpisodicDistillationUseCase.SWEEP_LIMIT) {
-                            episodicDistillationUseCase.sweepPending(
-                                excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
-                            )
-                        }
-                    } finally {
-                        episodicSweepRunning.value = false
+                    // Batches run back to back until the catch-up is finished, with the idle pause between them (#3069).
+                    // The battery cap applies only while unplugged. episodicSweepRunning is true only inside a batch.
+                    sweepUntilCaughtUp(
+                        maxRuns = { if (batteryState().first().charging) null else EPISODIC_SWEEP_UNPLUGGED_RUNS },
+                        running = { episodicSweepRunning.value = it },
+                    ) { runBudget ->
+                        episodicDistillationUseCase.sweepBatch(
+                            excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
+                            tried = catchUpTried,
+                            runBudget = runBudget,
+                        )
                     }
                 },
             )
