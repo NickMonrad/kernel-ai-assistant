@@ -353,13 +353,16 @@ fun bareAlarmTimeSchedule(
     // #3003 review: a reply is read only when the whole of it is a clock phrase. Anything else is refused, not stored, so the
     // filler asks again or cancels (see refusesAlarmTimeReply).
     if (!isWholeClockAnswer(trimmed)) return null
+    val reading = clockReadingOf(trimmed)
+    wordClockSchedule(reading)?.let { return it }
     // Filler words are not a label: only "called X" or "for the X" names the alarm ("make it 8pm" has none).
     val labelled = LABEL_CLAUSE_RE.containsMatchIn(trimmed)
-    val worked = alarmTimeParams(message, now).filterKeys { it != "label" || labelled }
+    val worked = alarmTimeParams(reading, now).filterKeys { it != "label" || labelled }
     if (worked.containsKey(BARE_TIME_PARAM)) return worked
     // A time already worked out ("1900 hours", "20 o'clock", "half 5 pm") is kept when the reply itself is not a clock that
     // resolveTime reads, so the alarm is set and not "Couldn't parse time" (#2998). A reply resolveTime reads keeps its path.
-    return worked.takeIf { it.containsKey("time") && resolveTime(normalizeSlotReply(message, "time")) == null }
+    if (!worked.containsKey("time") || resolveTime(normalizeSlotReply(message, "time")) != null) return null
+    return tonightDay(reading, worked)
 }
 
 /**
@@ -373,7 +376,7 @@ fun refusesAlarmTimeReply(intentName: String, missingSlot: String, message: Stri
     if (!NUMBER_IN_REPLY.containsMatchIn(message)) return false
     val spoken = normalizeSpokenClock(message.trim())
     if (RouterFrames.refusesTimeAnswer(spoken) || relativeClockAnswer(spoken, now) != null) return false
-    return !isWholeClockAnswer(message.trim().trimEnd('.', '!', '?'))
+    return !isWholeClockAnswer(message)
 }
 
 /** A digit or a number word (one to twelve, twenty to fifty, hundred): a reply that gives a time or a count. */
@@ -390,26 +393,79 @@ private val CANCEL_LED_REPLY = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-private const val WHOLE_DAY = "(?:today|tonight|tomorrow|this\\s+(?:morning|afternoon|evening|arvo)|" +
-    "tomorrow\\s+(?:morning|afternoon|evening|night)|(?:on\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
-private const val WHOLE_HOUR = "(?:\\d{1,2}|\\d{4}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midday|midnight)"
-private const val WHOLE_CLOCK = "(?:(?:half|quarter)\\s+(?:past\\s+|to\\s+)?$WHOLE_HOUR|$WHOLE_HOUR(?::\\d{2})?)" +
-    "(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|o'clock|hours|hrs))*"
+private const val WEEKDAY = "(?:mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)"
+private const val DAY_PART = "(?:in\\s+the\\s+(?:morning|afternoon|evening|arvo)|at\\s+night|morning|afternoon|evening|arvo|night)"
+private const val DAY_WORD = "(?:today|tonight|tomorrow(?:\\s+$DAY_PART)?|(?:this|next)\\s+$WEEKDAY|$WEEKDAY(?:\\s+$DAY_PART)?|" +
+    "this\\s+(?:morning|afternoon|evening|arvo)|on\\s+$WEEKDAY)"
+private const val NUM_HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+private const val NUM_UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)"
+private const val NUM_MINUTE = "(?:oh\\s+$NUM_UNIT|ten|fifteen|twenty(?:\\s+$NUM_UNIT)?|thirty|forty(?:\\s+five)?|fifty|five)"
+private const val HOUR = "(?:\\d{1,2}|$NUM_HOUR)"
+private const val CLOCK = "(?:(?:a\\s+)?(?:half|quarter)\\s+(?:past|to)\\s+$HOUR|(?:$NUM_MINUTE|\\d{1,2})\\s+(?:past|to)\\s+$HOUR|" +
+    "$HOUR(?:[:.\\s]+(?:\\d{2}|$NUM_MINUTE))?|\\d{4}|noon|midday|midnight)(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?|am|pm|o'clock|hours|hrs|ish))*"
+private const val LEAD = "(?:(?:yes|yeah|ok|okay|um|uh|please|let's say|i'd like|set it for|set (?:an? )?alarm for|" +
+    "set (?:an? )?alarm at|wake me up at|wake me at|at about|about|at|for|by|around|make it|sure)[ ,]+)*"
+private const val ENDING = "(?:,?\\s*(?:please|thank you|thanks|sharp))*"
+private const val LABEL = "(?:,?\\s+(?:called|for)\\s+[a-z][a-z ]*)?"
 
 /**
- * #3003 review: the whole reply is a clock phrase: an optional lead-in, an optional day word, one clock with optional am or pm,
- * "o'clock" or "hours", an optional day word or "please", and an optional "called X" or "for the X" label. Nothing else
- * (a count, "not", a date, "every", "yesterday", a phone number) is a clock answer. ICU-safe syntax (#1968).
+ * #3003 review: the whole reply is a clock phrase, read on its normalised form (see [clockReadingOf]). An optional lead-in
+ * (yes, ok, um, please, let's say, I'd like, set it for, at about, for), an optional day word, one clock (digits with
+ * optional minutes, a.m./p.m., "7ish", "5 past 7", "a quarter to 8", noon, midday, midnight), an optional day word or day part
+ * after it, optional please or thanks, and an optional label. Nothing else ("8pm on the 3rd", "every friday", "not 8", "8 or 9",
+ * "20 percent") is a clock. ICU-safe syntax (#1968).
  */
 private val WHOLE_CLOCK_ANSWER = Regex(
-    "^(?:(?:at|for|by|around|about|make\\s+it|um|uh)\\s+)?(?:$WHOLE_DAY\\s+(?:at\\s+)?)?$WHOLE_CLOCK" +
-        "(?:\\s+$WHOLE_DAY)?(?:\\s+(?:please|thanks))?(?:\\s+(?:called|for\\s+the)\\s+[a-z][a-z ]*)?\\s*$",
+    "^$LEAD(?:$DAY_WORD,?\\s+(?:at\\s+)?)?$CLOCK(?:,?\\s*(?:$DAY_WORD|$DAY_PART))?$ENDING$LABEL\\s*$",
     RegexOption.IGNORE_CASE,
 )
 
 private val LABEL_CLAUSE_RE = Regex("""\b(?:called|for\s+the)\s+[a-z]""", RegexOption.IGNORE_CASE)
 
-internal fun isWholeClockAnswer(message: String): Boolean = WHOLE_CLOCK_ANSWER.matches(message.trim())
+/** The reply as the clock reader sees it: normalised spoken clock, lower case, no final punctuation. */
+internal fun clockReadingOf(message: String): String =
+    normalizeSpokenClock(normalizeSlotReply(message.trim(), "time")).trim().lowercase().trimEnd('.', '!', '?').trim()
+
+/**
+ * The grammar is matched on the spoken form of the whole reply, before [normalizeSlotReply] strips a restated command: that
+ * strip would turn "set a timer for 20" into "20", which is not a clock answer for an alarm.
+ */
+internal fun isWholeClockAnswer(message: String): Boolean =
+    WHOLE_CLOCK_ANSWER.matches(normalizeSpokenClock(message.trim()).lowercase().trimEnd('.', '!', '?').trim())
+
+private val NOON_WORD = Regex("""\b(?:noon|midday)\b""", RegexOption.IGNORE_CASE)
+private val MIDNIGHT_WORD = Regex("""\bmidnight\b""", RegexOption.IGNORE_CASE)
+private val TONIGHT_WORD = Regex("""\btonight\b""", RegexOption.IGNORE_CASE)
+private val AM_WORD = Regex("""(?<![a-z])(?:a\.?m\.?|am)(?![a-z])""", RegexOption.IGNORE_CASE)
+
+/**
+ * "noon tomorrow", "tomorrow at noon", "midnight tonight", "midnight tomorrow": noon is 12:00, midnight is 00:00. Midnight
+ * tonight is the end of tonight, so 00:00 tomorrow. Null when the reply has no noon or midnight.
+ */
+private fun wordClockSchedule(reading: String): Map<String, String>? {
+    val noon = NOON_WORD.containsMatchIn(reading)
+    if (!noon && !MIDNIGHT_WORD.containsMatchIn(reading)) return null
+    val tonight = TONIGHT_WORD.containsMatchIn(reading)
+    val tomorrow = reading.contains("tomorrow")
+    if (!tonight && !tomorrow) return null
+    return when {
+        noon && tomorrow -> mapOf("hours" to "12", "minutes" to "0", "time" to "12:00", "day" to "tomorrow")
+        noon -> mapOf("hours" to "12", "minutes" to "0", "time" to "12:00", "day" to "today", "day_cue" to "tonight")
+        tonight -> mapOf("hours" to "0", "minutes" to "0", "time" to "00:00", "day" to "tomorrow")
+        else -> mapOf("hours" to "0", "minutes" to "0", "time" to "00:00", "day" to "tomorrow")
+    }
+}
+
+/**
+ * "tonight" with an am time (or 12:30am) means the coming night: tomorrow. "tonight" with a pm or 24-hour time is tonight, so it
+ * carries day "today" and day cue "tonight", and set_alarm refuses it once it has passed (#3003 review). A time with a day
+ * already set is left as it is.
+ */
+private fun tonightDay(reading: String, params: Map<String, String>): Map<String, String> {
+    if (!TONIGHT_WORD.containsMatchIn(reading) || !params.containsKey("time") || params.containsKey("day")) return params
+    return if (AM_WORD.containsMatchIn(reading)) params + ("day" to "tomorrow")
+    else params + mapOf("day" to "today", DAY_CUE_PARAM to "tonight")
+}
 
 /**
  * The am/pm question again after a reply that was not an answer: "Sorry, I didn't catch that. Morning or evening?"

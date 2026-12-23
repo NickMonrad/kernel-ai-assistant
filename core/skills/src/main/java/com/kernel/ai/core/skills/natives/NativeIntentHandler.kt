@@ -556,12 +556,13 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val zone = ZoneId.systemDefault()
-        val now = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
+        // #3003 review: the handler clock, so a test can put the time at 23:30. Production uses the system clock.
+        val now = clock.instant().atZone(zone)
         val targetDate = alarmDateFor(resolvedDate, resolvedTime, now)
         // #3003 review: "20 tonight" at a time already past is refused, not stored for an hour that has gone (the same
         // reply add_reminder gives for "tonight").
         if (params[DAY_CUE_PARAM] == "tonight" && (resolvedDate == null || resolvedDate == now.toLocalDate()) &&
-            now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().toEpochMilli() <= System.currentTimeMillis()
+            !now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().isAfter(now.toInstant())
         ) {
             return SkillResult.Failure("run_intent", passedTonightMessage(resolvedTime))
         }
