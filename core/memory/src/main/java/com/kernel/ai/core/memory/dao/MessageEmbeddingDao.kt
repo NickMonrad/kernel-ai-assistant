@@ -28,6 +28,10 @@ interface MessageEmbeddingDao {
     @Query("SELECT * FROM message_embeddings WHERE rowId IN (:rowIds) AND conversationId = :conversationId")
     suspend fun getByRowIdsForConversation(rowIds: List<Long>, conversationId: String): List<MessageEmbeddingEntity>
 
+    /** Every embedding row of one conversation (#2875: the candidate set for same-chat retrieval). */
+    @Query("SELECT * FROM message_embeddings WHERE conversationId = :conversationId ORDER BY rowId")
+    suspend fun getForConversation(conversationId: String): List<MessageEmbeddingEntity>
+
     /**
      * Inserts the embedding row only while the message is still model-facing (#2939). The check and the insert share one
      * transaction, so a forget that commits first leaves nothing behind. Null when the message is marked or missing.

@@ -708,7 +708,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         assertTrue(engineReady.value)
         coVerify(exactly = 0) { userProfileRepository.get() }
         coVerify(exactly = 0) { conversationRepository.getMessagesOnce(any()) }
-        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) {
             mealPlanSessionRepository.hasActiveSessionForConversation(any())
         }
@@ -1151,10 +1151,10 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         coVerify(atLeast = 1) {
-            ragRepository.getRelevantContext(query = FramedTurnGate.handOffText(framedFallThrough), conversationId = any(), maxTokens = any())
+            ragRepository.getRelevantContext(query = FramedTurnGate.handOffText(framedFallThrough), conversationId = any(), excludeMessageIds = any(), maxTokens = any())
         }
         coVerify(exactly = 0) {
-            ragRepository.getRelevantContext(query = framedInput, conversationId = any(), maxTokens = any())
+            ragRepository.getRelevantContext(query = framedInput, conversationId = any(), excludeMessageIds = any(), maxTokens = any())
         }
     }
 

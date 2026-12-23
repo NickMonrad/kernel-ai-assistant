@@ -22,6 +22,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE forget_state IS NULL ORDER BY timestamp ASC")
     suspend fun getAllForEmbedding(): List<MessageEntity>
 
+    /** The chat's messages in order, with what the forget flow needs to find exchanges (#2875, #2939). Forgotten ones included. */
+    @Query("SELECT id, role, forget_state AS forgetState FROM messages WHERE conversationId = :conversationId ORDER BY timestamp ASC, rowid ASC")
+    suspend fun chatMarkers(conversationId: String): List<MessageMarker>
+
     /** Ids of the chat's forgotten or forget-command messages: a distillation checks its sources against these (#2939). */
     @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND forget_state IS NOT NULL")
     suspend fun forgottenIdsInConversation(conversationId: String): List<String>
@@ -64,3 +68,6 @@ interface MessageDao {
     @Query("UPDATE messages SET engine_content = :engineContent WHERE id = :id")
     suspend fun updateEngineContent(id: String, engineContent: String?)
 }
+
+/** A message's id, role and forget state, for finding forgotten exchanges (#2939). */
+data class MessageMarker(val id: String, val role: String, val forgetState: String?)
