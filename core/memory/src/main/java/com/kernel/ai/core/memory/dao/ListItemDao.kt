@@ -72,6 +72,10 @@ interface ListItemDao {
     @Query("SELECT li.* FROM list_items li INNER JOIN lists l ON li.listId = l.id WHERE li.lifecycle = 'ACTIVE' AND l.lifecycle = 'ACTIVE' AND li.notificationTime IS NOT NULL AND li.checked = 0")
     suspend fun getAllActiveWithNotification(): List<ListItemEntity>
 
+    /** Every row with a reminder time, done and deleted rows included, so a shown-reminder key is kept only while its row is still at that time (#2209). */
+    @Query("SELECT * FROM list_items WHERE notificationTime IS NOT NULL")
+    suspend fun getAllWithNotificationTime(): List<ListItemEntity>
+
     /** Legacy physical-delete helpers are retained for tests/maintenance; sync paths tombstone. */
     @Query("DELETE FROM list_items WHERE listId = :listId AND checked = 1")
     suspend fun deleteChecked(listId: Long)

@@ -82,7 +82,7 @@ Current S23U screenshots from a debug build, using synthetic data; these are not
 
 ## Models and downloads
 
-Model files are **not committed to this repository**. Models download without a Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public rolling GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
+Model files are **not committed to this repository**. Models download without a Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
 
 See [`models/README.md`](models/README.md) for the current model file reference, approximate sizes, ADB setup notes, and device-specific guidance.
 
@@ -90,9 +90,9 @@ Key launch-relevant examples:
 
 | Model / asset | Approx. size | Notes |
 |---------------|--------------|-------|
-| Gemma-4 E-2B LiteRT-LM | ~2.4 GB | Required launch-compatible chat model tier |
-| Gemma-4 E-4B LiteRT-LM | ~3.4 GB | Optional flagship-tier chat model |
-| Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public rolling release |
+| Gemma-4 E-2B LiteRT-LM | ~2.5 GB | Required launch-compatible chat model tier |
+| Gemma-4 E-4B LiteRT-LM | ~3.5 GB | Optional flagship-tier chat model |
+| Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public release |
 | Sherpa STT models | ~72-220 MB each | Downloaded per selected STT engine |
 | Sherpa Piper/VITS voice packs | ~64-116 MB each | Downloaded per selected voice; Semaine launch decision tracked in #1258 |
 

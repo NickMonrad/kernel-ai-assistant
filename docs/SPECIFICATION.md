@@ -92,9 +92,9 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 
 | Model | Role | Size | Backend | Loading |
 |-------|------|------|---------|---------|
-| Gemma-4 E-4B | Reasoning, tool calling | ~3.7GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
-| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.6GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
-| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public rolling release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
+| Gemma-4 E-4B | Reasoning, tool calling | ~3.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
+| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
+| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
 
 > **FunctionGemma-270M deprecated (13 Apr 2026, removed 15 Apr 2026 in #358):** Its 289MB footprint causes lmkd to
 > terminate the process during Gemma-4's GPU kernel compilation peak (~4–5GB transient).
@@ -113,7 +113,7 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 | Embeddings | Arctic Embed M v1.5 (768-dim) | Arctic Embed M v1.5 (768-dim; 256-dim Matryoshka deferred to #429) |
 | GPU backend | OpenCL (Adreno 740) | OpenCL |
 | Context window | 4,000 tokens | 2,000 tokens |
-| Model file size | ~3.7GB (E4B) | ~2.6GB (E2B) |
+| Model file size | ~3.5GB (E4B) | ~2.5GB (E2B) |
 
 > **Token alignment guard:** Exact powers of 2 (4096, 8192) are avoided for `maxNumTokens`.
 > `safeTokenCount()` nudges values down by ~2.4% (e.g. 4096→4000) to prevent a LiteRT GPU
@@ -215,7 +215,7 @@ All sections are conditionally included — omitted entirely if no results meet 
   1. **Orphan pass** — deletes episodic memories whose conversation no longer exists, with their vectors. The daily archive clean-up runs this pass too.
   2. **TTL pass** — deletes episodic memories where both `createdAt` and `lastAccessedAt` are older than 30 days. Accessing a memory resets `lastAccessedAt`, keeping it alive past the 30-day TTL.
   3. **LRU overflow pass** — if count still exceeds 500 after TTL pass, evicts the least-recently-accessed entries (ordered by `lastAccessedAt ASC`). `lastAccessedAt` is updated on every RAG retrieval, so frequently recalled memories survive overflow eviction.
-  - Core memories: no TTL, capped at 200 entries, evicted by `createdAt` order (core memories are considered permanent).
+  - Core memories: no TTL and no automatic eviction. Nothing prunes them; only the user deletes them (#2940, #1828 covers any future soft-limit prompt).
 - **Deleting a chat:** deleting a chat, or auto-deleting an archived chat past retention, removes its episodic memory rows in the same Room transaction as the chat. Their vectors live in a separate database, so they are removed after that commit, not in the same transaction; a failed vector delete leaves a stray vector, which is never recalled; nothing sweeps those yet (#2940). Core memories are kept, including core memories saved from the chat. Archiving or restoring a chat deletes nothing. Recall reads only episodic rows whose conversation still exists (#2941).
 
 #### 3.3.1 Core Memory Schema

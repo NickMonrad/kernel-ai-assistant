@@ -86,6 +86,9 @@ interface EpisodicMemoryDao {
         return rowId
     }
 
+    @Query("SELECT rowId FROM episodic_memories WHERE vectorized = 0")
+    suspend fun getUnvectorizedRowIds(): List<Long>
+
     @Query("SELECT * FROM episodic_memories WHERE vectorized = 0")
     suspend fun getUnvectorized(): List<EpisodicMemoryEntity>
 
@@ -146,4 +149,30 @@ interface EpisodicMemoryDao {
         if (rowIds.isNotEmpty()) deleteOrphans()
         return rowIds
     }
+
+    /** True when at least one episodic row has a vector (#2940: tells a lost index from a fresh one). */
+    @Query("SELECT EXISTS(SELECT 1 FROM episodic_memories WHERE vectorized = 1)")
+    suspend fun hasVectorized(): Boolean
+
+    @Query("UPDATE episodic_memories SET vectorized = 0")
+    suspend fun markAllUnvectorized()
+
+    /** Every rowId in the table, whether or not it has a vector (#2940 integrity check). */
+    @Query("SELECT rowId FROM episodic_memories")
+    suspend fun getAllRowIds(): List<Long>
+
+    /** rowIds of the rows Room says have a vector (#2940 integrity check). */
+    @Query("SELECT rowId FROM episodic_memories WHERE vectorized = 1")
+    suspend fun getVectorizedRowIds(): List<Long>
+
+    @Query("UPDATE episodic_memories SET vectorized = 0 WHERE rowId IN (:rowIds)")
+    suspend fun markUnvectorizedByRowIds(rowIds: List<Long>)
+
+    /** Marks the row vectorized only if its text is still the text the vector was made from (#2940). Returns rows updated. */
+    @Query("UPDATE episodic_memories SET vectorized = 1 WHERE rowId = :rowId AND content = :content")
+    suspend fun markVectorizedIfContent(rowId: Long, content: String): Int
+
+    /** The row's current text, or null when the row is gone (#2940). */
+    @Query("SELECT content FROM episodic_memories WHERE rowId = :rowId")
+    suspend fun getContentByRowId(rowId: Long): String?
 }

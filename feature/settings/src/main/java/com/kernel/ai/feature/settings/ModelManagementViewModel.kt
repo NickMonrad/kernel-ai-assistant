@@ -12,6 +12,7 @@ import com.kernel.ai.core.inference.download.DownloadSource
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.download.PartialDownload
 import com.kernel.ai.core.inference.download.localFile
 import com.kernel.ai.core.inference.prefs.ModelPreferences
 import com.kernel.ai.core.inference.prefs.DownloadNetworkPreferences
@@ -308,7 +309,7 @@ class ModelManagementViewModel @Inject constructor(
         viewModelScope.launch(ioDispatcher) {
             model.localFile(context).delete()
             val tmpFile = java.io.File(model.localFile(context).absolutePath + ".tmp")
-            if (tmpFile.exists()) tmpFile.delete()
+            PartialDownload.discard(tmpFile)
             // Remove stale WorkManager metadata so restart cannot reassert Downloaded
             modelDownloadManager.pruneCompletedWork(model)
             // Persist suppression for non-required models so they don't auto-queue on restart

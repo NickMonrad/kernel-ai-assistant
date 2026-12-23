@@ -634,7 +634,7 @@ class ChatViewModelRecoveryTest {
                 "assistant",
                 match { it.contains("Allow it when prompted") },
                 any(),
-                any(),
+                any(), any()
             )
         }
         coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }

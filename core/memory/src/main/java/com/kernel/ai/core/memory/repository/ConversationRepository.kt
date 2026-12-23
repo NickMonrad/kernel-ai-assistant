@@ -72,7 +72,9 @@ class ConversationRepository @Inject constructor(
         content: String,
         thinkingText: String? = null,
         toolCallJson: String? = null,
-    ): String = insertMessage(UUID.randomUUID().toString(), conversationId, role, content, thinkingText, toolCallJson)
+        /** The id the chat shows for this message, so the store and the screen agree (#2939). */
+        messageId: String = UUID.randomUUID().toString(),
+    ): String = insertMessage(messageId, conversationId, role, content, thinkingText, toolCallJson)
 
     private suspend fun insertMessage(
         id: String,
@@ -97,6 +99,28 @@ class ConversationRepository @Inject constructor(
         conversationDao.touchUpdatedAt(conversationId, now)
         return id
     }
+
+    /**
+     * Marks messages as forget commands (#2939), when the forget flow handled their turn. Their embedding rows go in the
+     * same transaction, so a message indexed before it was marked loses its row. Its vector is dropped after the commit.
+     */
+    suspend fun markForgetCommand(messageIds: List<String>) = withContext(NonCancellable) {
+        val ids = messageIds.distinct()
+        if (ids.isEmpty()) return@withContext
+        val rowIds = db.withTransaction {
+            val rows = embeddingDao.getRowIdsForMessages(ids)
+            embeddingDao.deleteForMessages(ids)
+            messageDao.markForgetState(ids, ForgetState.COMMAND)
+            rows
+        }
+        ForgetState.changed()
+        rowIds.forEach { rowId ->
+            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
+        }
+    }
+
+    /** See [ForgetState.version]: changes when any chat's forget marks change in this process (#2939). */
+    fun forgetMarkVersion(): Long = ForgetState.version()
 
     /**
      * Saves a user message under [userMsgId] and marks its reply in flight, in one transaction (#2389). The caller

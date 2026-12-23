@@ -34,6 +34,9 @@ class MemoryRepositoryImplTest {
     private val kiwiMemoryDao: KiwiMemoryDao = mockk()
     private val vectorStore: VectorStore = mockk()
     private val indexMigration: EmbeddingIndexMigration = mockk()
+    private val db: com.kernel.ai.core.memory.KernelDatabase = mockk()
+    private val messageDao: com.kernel.ai.core.memory.dao.MessageDao = mockk()
+    private val messageEmbeddingDao: com.kernel.ai.core.memory.dao.MessageEmbeddingDao = mockk()
 
     private lateinit var repository: MemoryRepositoryImpl
 
@@ -42,7 +45,9 @@ class MemoryRepositoryImplTest {
         coEvery { indexMigration.ensureCurrent() } returns true
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
         coEvery { episodicDao.getRowIdById(any()) } returns 1L
-        repository = MemoryRepositoryImpl(episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore)
+        repository = MemoryRepositoryImpl(
+            episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore, db, messageDao, messageEmbeddingDao,
+        )
     }
 
     /**
@@ -295,7 +300,8 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `prune — orphan Room rows are removed while the index is not current, without vector deletes`() = runTest {
+    fun `prune — orphan vectors are deleted even while the index is not current`() = runTest {
+        // Regression for #2940 review B5: a vector outlives its row unless the delete is always attempted.
         coEvery { indexMigration.ensureCurrent() } returns false
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(31L)
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
@@ -306,7 +312,7 @@ class MemoryRepositoryImplTest {
         repository.prune()
 
         coVerify(exactly = 1) { episodicDao.deleteOrphansReturningRowIds() }
-        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 31L) }
     }
 
     @Test
@@ -346,14 +352,25 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `deleteCoreMemory — skips vec delete while index is not current`() = runTest {
+    fun `deleteCoreMemory — still deletes the vector while the index is not current`() = runTest {
+        // Regression for #2940 review B5: a rebuild running at delete time must not leave the vector of deleted text.
         coEvery { indexMigration.ensureCurrent() } returns false
         coEvery { coreDao.getRowIdAndDelete("core-1") } returns 9L
 
         repository.deleteCoreMemory("core-1")
 
         coVerify(exactly = 1) { coreDao.getRowIdAndDelete("core-1") }
-        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 9L) }
+    }
+
+    @Test
+    fun `deleteEpisodicMemory — still deletes the vector while the index is not current`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { episodicDao.getRowIdAndDelete("episode-1") } returns 17L
+
+        repository.deleteEpisodicMemory("episode-1")
+
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 17L) }
     }
 
     @Test
@@ -380,6 +397,30 @@ class MemoryRepositoryImplTest {
     }
 
     // ─────────────────────────────── clearEpisodicMemories ───────────────────────────
+
+    @Test
+    fun `clearEpisodicMemories — deletes every vector while the index is not current`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { episodicDao.getRowIdsOlderThan(Long.MAX_VALUE) } returns listOf(1L, 2L)
+        coEvery { episodicDao.deleteOlderThan(Long.MAX_VALUE) } just Runs
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.clearEpisodicMemories()
+
+        verify(exactly = 2) { vectorStore.delete("episodic_memories_vec", any()) }
+    }
+
+    @Test
+    fun `clearEpisodicMemories — one failing vector delete does not stop the rest`() = runTest {
+        coEvery { episodicDao.getRowIdsOlderThan(Long.MAX_VALUE) } returns listOf(1L, 2L)
+        coEvery { episodicDao.deleteOlderThan(Long.MAX_VALUE) } just Runs
+        every { vectorStore.delete("episodic_memories_vec", 1L) } throws RuntimeException("vec gone")
+        every { vectorStore.delete("episodic_memories_vec", 2L) } just Runs
+
+        repository.clearEpisodicMemories()
+
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 2L) }
+    }
 
     @Test
     fun `clearEpisodicMemories — fetches rowIds then deletes Room rows and vec entries`() = runTest {
@@ -448,35 +489,40 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `prune — deletes excess core memories beyond 200 limit`() = runTest {
+    fun `prune — a 201st core memory deletes nothing`() = runTest {
+        // Regression for #2940: core memories the user saved were evicted above 200.
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
         coEvery { episodicDao.deleteOlderThan(any()) } just Runs
         coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 250   // 50 over the 200 limit
-        coEvery { coreDao.getOldestRowIdsAndDelete(50) } returns listOf(3L, 4L, 5L)
-        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { coreDao.count() } returns 201
 
         repository.prune()
-
-        coVerify(exactly = 1) { coreDao.getOldestRowIdsAndDelete(50) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 3L) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 4L) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 5L) }
+        verify(exactly = 0) { vectorStore.delete("core_memories_vec", any()) }
     }
 
     @Test
-    fun `prune — a failing core vec delete does not throw out of prune`() = runTest {
+    fun `prune — 500 core memories delete nothing and keep their vectors`() = runTest {
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
         coEvery { episodicDao.deleteOlderThan(any()) } just Runs
         coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 201   // 1 over the 200 limit
-        coEvery { coreDao.getOldestRowIdsAndDelete(1) } returns listOf(7L, 8L)
-        every { vectorStore.delete("core_memories_vec", 7L) } throws RuntimeException("vec gone")
-        every { vectorStore.delete("core_memories_vec", 8L) } just Runs
+        coEvery { coreDao.count() } returns 500
 
         repository.prune()
+        verify(exactly = 0) { vectorStore.delete("core_memories_vec", any()) }
+    }
 
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 8L) }
+    @Test
+    fun `saving a core memory above 200 keeps every row`() = runTest {
+        coEvery { coreDao.insert(any()) } returns 201L
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        coEvery { coreDao.markVectorized(any()) } just Runs
+        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
+        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
+        coEvery { episodicDao.count() } returns 0
+        coEvery { coreDao.count() } returns 201
+
+        repository.addCoreMemory("content", "user", floatArrayOf(0.1f), "", "", "", "", 1, "{}")
     }
 
     @Test
@@ -489,7 +535,6 @@ class MemoryRepositoryImplTest {
         repository.prune()
 
         coVerify(exactly = 0) { episodicDao.getOldestRowIdsByLRU(any()) }
-        coVerify(exactly = 0) { coreDao.getOldestRowIdsAndDelete(any()) }
         verify(exactly = 0) { vectorStore.delete(any(), any()) }
     }
 

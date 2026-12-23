@@ -220,7 +220,7 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         assistantContents.clear()
         assistantToolCalls.clear()
         coEvery {
-            conversationRepository.addMessage(any(), "assistant", capture(assistantContents), any(), captureNullable(assistantToolCalls))
+            conversationRepository.addMessage(any(), "assistant", capture(assistantContents), any(), captureNullable(assistantToolCalls), any())
         } returns "assistant-msg"
         every { skillRegistry.get(any()) } answers { skills.firstOrNull { it.name == firstArg<String>() } }
         if (modelReply) {
