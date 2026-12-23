@@ -18,9 +18,16 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestamp DESC, rowid DESC LIMIT 1")
     suspend fun getLatestByConversation(conversationId: String): MessageEntity?
-    /** Messages the model may see or index: not forgotten and not a forget command (#2939). */
-    @Query("SELECT * FROM messages WHERE forget_state IS NULL ORDER BY timestamp ASC")
+    /** Messages the semantic index may hold: not forgotten, not a forget command (#2939) and not left out by chat (#2988). */
+    @Query("SELECT * FROM messages WHERE forget_state IS NULL AND index_excluded = 0 ORDER BY timestamp ASC")
     suspend fun getAllForEmbedding(): List<MessageEntity>
+
+    /** Every message the model may see, including those chat did not index: a forget must reach them too (#2939, #2988). */
+    @Query("SELECT * FROM messages WHERE forget_state IS NULL ORDER BY timestamp ASC")
+    suspend fun getAllModelFacing(): List<MessageEntity>
+
+    @Query("UPDATE messages SET index_excluded = 1 WHERE id IN (:ids)")
+    suspend fun markIndexExcluded(ids: List<String>)
 
     /** The chat's messages in order, with what the forget flow needs to find exchanges (#2875, #2939). Forgotten ones included. */
     @Query("SELECT id, role, forget_state AS forgetState FROM messages WHERE conversationId = :conversationId ORDER BY timestamp ASC, rowid ASC")

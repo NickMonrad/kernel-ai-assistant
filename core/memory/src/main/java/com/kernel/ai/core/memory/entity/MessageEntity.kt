@@ -36,4 +36,9 @@ data class MessageEntity(
      * engine's count when the turn ran (#2880). Null when it is not known. The replay then estimates it from the text.
      */
     @ColumnInfo(name = "exchange_tokens") val exchangeTokens: Int? = null,
+    /**
+     * #2988: true when chat decided not to index this message (#614), so no rebuild or repair indexes it either. False when
+     * it is indexed, when no decision was reached, and for messages saved before this column.
+     */
+    @ColumnInfo(name = "index_excluded", defaultValue = "0") val indexExcluded: Boolean = false,
 )

@@ -87,7 +87,7 @@ class RagSameChatRetrievalTest {
         coEvery { embeddingDao.getForConversation(any()) } answers {
             entities.filter { it.conversationId == firstArg<String>() }
         }
-        coEvery { embeddingDao.messageForgetStateById(any()) } answers {
+        coEvery { embeddingDao.indexBlockById(any()) } answers {
             messages[firstArg<String>()]?.forgetState ?: ""
         }
         coEvery { messageDao.getModelFacingByIds(any()) } answers {

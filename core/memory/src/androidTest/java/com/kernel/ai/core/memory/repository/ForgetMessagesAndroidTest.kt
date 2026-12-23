@@ -165,6 +165,21 @@ class ForgetMessagesAndroidTest {
         assertNotNull(rowId)
     }
 
+    /** #2988: left out of every index read and its row dropped, but still seen by the model and by forget matching. */
+    @Test
+    fun aMessageLeftOutByChatIsNeverIndexed() = runBlocking {
+        val id = conversations.addMessage("chat", "assistant", "Torch is on.")
+        val keep = conversations.addMessage("chat", "user", "I like tea.")
+        database.messageEmbeddingDao().insert(MessageEmbeddingEntity(messageId = id, conversationId = "chat"))
+
+        conversations.excludeFromIndex(listOf(id))
+
+        assertNull(database.messageEmbeddingDao().getRowIdForMessage(id))
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = id, conversationId = "chat")))
+        assertEquals(listOf(keep), database.messageDao().getAllForEmbedding().map { it.id })
+        assertEquals(setOf(id, keep), database.messageDao().getAllModelFacing().map { it.id }.toSet())
+    }
+
     @Test
     fun factsWithForgetInThemStayReplayableIndexedAndDistillable() = runBlocking {
         val phrases = listOf("Don't forget I'm allergic to nuts", "I always forget my keys", "never forget Mum's birthday is 5 May")

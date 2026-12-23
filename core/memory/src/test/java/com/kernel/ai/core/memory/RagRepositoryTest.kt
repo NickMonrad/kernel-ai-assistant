@@ -75,7 +75,7 @@ class RagRepositoryTest {
         coEvery { embeddingEngine.embedDocument(any()) } returns vector
         every { vectorStore.createTable(any(), any()) } just Runs
         coEvery { embeddingDao.insertIfModelFacing(any()) } returns 1L
-        coEvery { embeddingDao.messageForgetStateById(any()) } returns ""
+        coEvery { embeddingDao.indexBlockById(any()) } returns ""
         every { vectorStore.upsert(any(), any(), any()) } just Runs
 
         ragRepository.indexMessage("prime-msg", "prime-conv", "priming content")

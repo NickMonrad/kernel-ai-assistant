@@ -114,7 +114,7 @@ import java.time.ZoneId
         FavouriteShortcutEntity::class,
         RecentShortcutEntity::class,
     ],
-    version = 64,
+    version = 65,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
@@ -1099,6 +1099,13 @@ abstract class KernelDatabase : RoomDatabase() {
         val MIGRATION_63_64 = object : Migration(63, 64) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `messages` ADD COLUMN `exchange_tokens` INTEGER DEFAULT NULL")
+            }
+        }
+
+        /** #2988: chat's decision not to index a message. Existing rows keep 0, so nothing that is searchable today is lost. */
+        val MIGRATION_64_65 = object : Migration(64, 65) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `index_excluded` INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

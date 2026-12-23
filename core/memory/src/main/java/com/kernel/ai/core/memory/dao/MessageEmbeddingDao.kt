@@ -33,19 +33,24 @@ interface MessageEmbeddingDao {
     suspend fun getForConversation(conversationId: String): List<MessageEmbeddingEntity>
 
     /**
-     * Inserts the embedding row only while the message is still model-facing (#2939). The check and the insert share one
-     * transaction, so a forget that commits first leaves nothing behind. Null when the message is marked or missing.
+     * Inserts the embedding row only while the message may be indexed: not forgotten (#2939) and not left out by chat
+     * (#2988). The check and the insert share one transaction, so a mark that commits first leaves nothing behind. Null when
+     * the message is marked or missing.
      */
     @Transaction
     suspend fun insertIfModelFacing(entity: MessageEmbeddingEntity): Long? {
-        val state = messageForgetStateById(entity.messageId) ?: return null
-        if (state.isNotEmpty()) return null
+        val block = indexBlockById(entity.messageId) ?: return null
+        if (block.isNotEmpty()) return null
         val rowId = insert(entity)
         return rowId.takeIf { it > 0L }
     }
 
-    @Query("SELECT CASE WHEN forget_state IS NULL THEN '' ELSE forget_state END FROM messages WHERE id = :messageId")
-    suspend fun messageForgetStateById(messageId: String): String?
+    /** Why the message may not be indexed: its forget state, or "excluded" (#2988). Empty when it may be; null when it is missing. */
+    @Query(
+        "SELECT CASE WHEN forget_state IS NOT NULL THEN forget_state WHEN index_excluded = 1 THEN 'excluded' ELSE '' END " +
+            "FROM messages WHERE id = :messageId",
+    )
+    suspend fun indexBlockById(messageId: String): String?
 
     /** rowIds of the embeddings of [messageIds] (used when those messages are forgotten, #2939). */
     @Query("SELECT rowId FROM message_embeddings WHERE messageId IN (:messageIds)")

@@ -922,6 +922,22 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     return actionPhrases.any { lower.contains(it) }
 }
 
+/** A forget request at the start of a clause, after an optional polite lead. */
+private val FORGET_REQUEST = Regex(
+    """(?:^|[.,;!?\n])\s*(?:(?:please|jandal|can you|i want you to)[, ]+)*""" +
+        """(?:forget(?![\w-])|(?:delete|remove|erase|wipe) (?:what i told you|what i said|the memory)\b)""",
+)
+private val SAVE_WORD = Regex("""\b(?:remember|save|note)\b""")
+
+/**
+ * True when [userText] asks Jandal to forget something it was told (#2988). Narrow on purpose: a wrong match leaves the
+ * message out of the index for good, while a missed request is indexed only by a full rebuild and a later forget finds it.
+ */
+internal fun asksToForget(userText: String): Boolean {
+    val text = userText.lowercase()
+    return !SAVE_WORD.containsMatchIn(text) && FORGET_REQUEST.containsMatchIn(text)
+}
+
 /** A change to the user's data that a reply claims was made (#2864). Each kind has its own honest reply. */
 internal enum class UnexecutedDataChange(val honestReply: String) {
     FORGET("I haven't changed anything yet. Want me to forget that?"),

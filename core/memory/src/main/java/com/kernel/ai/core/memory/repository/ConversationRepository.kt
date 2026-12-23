@@ -123,16 +123,30 @@ class ConversationRepository @Inject constructor(
     private suspend fun mark(messageIds: List<String>, state: String) = withContext(NonCancellable) {
         val ids = messageIds.distinct()
         if (ids.isEmpty()) return@withContext
-        val rowIds = db.withTransaction {
-            val rows = embeddingDao.getRowIdsForMessages(ids)
-            embeddingDao.deleteForMessages(ids)
-            messageDao.markForgetState(ids, state)
-            rows
-        }
+        val rowIds = markAndDropRows(ids) { messageDao.markForgetState(ids, state) }
         ForgetState.changed()
-        rowIds.forEach { rowId ->
-            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
-        }
+        dropVectors(rowIds)
+    }
+
+    /**
+     * Records that chat decided not to index [messageIds] (#2988), so a rebuild or a repair does not index them. A rebuild
+     * may have indexed one between its save and this call, so its index row and vector go too.
+     */
+    suspend fun excludeFromIndex(messageIds: List<String>) = withContext(NonCancellable) {
+        if (messageIds.isEmpty()) return@withContext
+        dropVectors(markAndDropRows(messageIds) { messageDao.markIndexExcluded(messageIds) })
+    }
+
+    /** Runs [mark] and deletes the messages' index rows in one transaction. Returns those rows, for [dropVectors]. */
+    private suspend fun markAndDropRows(ids: List<String>, mark: suspend () -> Unit): List<Long> = db.withTransaction {
+        val rows = embeddingDao.getRowIdsForMessages(ids)
+        embeddingDao.deleteForMessages(ids)
+        mark()
+        rows
+    }
+
+    private fun dropVectors(rowIds: List<Long>) = rowIds.forEach { rowId ->
+        runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
     }
 
     /** See [ForgetState.version]: changes when any chat's forget marks change in this process (#2939). */

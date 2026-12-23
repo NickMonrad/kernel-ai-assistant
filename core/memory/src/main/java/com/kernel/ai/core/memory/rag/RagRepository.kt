@@ -129,7 +129,7 @@ class RagRepository @Inject constructor(
         // leaves no row, and the check below drops a vector written before it.
         val rowId = embeddingDao.insertIfModelFacing(entity) ?: return@withContext
         vectorStore.upsert(TABLE, rowId, vector)
-        if (embeddingDao.messageForgetStateById(messageId)?.isNotEmpty() != false) {
+        if (embeddingDao.indexBlockById(messageId)?.isNotEmpty() != false) {
             runCatching { vectorStore.delete(TABLE, rowId) }
             return@withContext
         }
