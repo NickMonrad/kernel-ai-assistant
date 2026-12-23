@@ -86,6 +86,7 @@ Fields: `label`, `manufacturer`, `model`, `soc`, `tier`, `android_api`, `executi
 | `summary` | object | yes | Pass/fail counts. See §4.3. |
 | `cases` | array | yes | Per-case results. See §4.4. |
 | `wake_reliability` | object | no | Acoustic wake-word reliability extension. Required for `suite == "wake_word_acoustic_reliability"`; see §4.5. |
+| `memory_eval` | object | no | Memory evaluation extension. Required for the two memory suites; see §4.7. |
 | `artifact_refs` | array of strings | no | Run-level paths relative to the evidence record. |
 
 ### 4.1 `device` object
@@ -320,6 +321,19 @@ malformed `1.1` records invalid; they must not infer missing release or matrix f
 
 The full field-level contract is the `wake_word_acoustic_reliability` branch in
 [`scripts/testdata/test_evidence.schema.json`](../../scripts/testdata/test_evidence.schema.json).
+
+### 4.7 Memory evaluation (`suite: "memory_eval"` and `"memory_eval_private"`)
+
+Two `schema_version: "1.0"` suites, always `source: "on_device"`, with a required `memory_eval` object of counts, rates and
+timings ([`memory-eval.md`](memory-eval.md)). A rate is null when there was nothing to measure. `device.android_api` is what the
+phone reported, so it may differ from `devices.yaml`.
+
+- `memory_eval`: the committed fictional scenarios. `memory_eval.mode` is `scenarios`. Each case has `name`, `category`,
+  `passed`, `failure_category` and `failures`, and none of the tool-call fields. The publisher refuses a scenario set or
+  scenario name that is not in the committed file.
+- `memory_eval_private`: the owner's own chats, as totals only. `memory_eval.mode` is `totals_only`, `scenario_set` is null, and
+  `cases` and `artifact_refs` must be empty. `summary` counts the queries, so `summary.total == len(cases)` (§7.1) does not
+  apply. `branch`, `run_id`, `model` and `release` must fit fixed patterns. The publisher refuses a record that has other files beside it.
 
 ## 5. Failure categories
 

@@ -109,6 +109,10 @@ jobs:
         run: |
           python3 -m py_compile scripts/device/long_chat_thinking_driver.py
           python3 -m unittest scripts.tests.test_long_chat_recall
+      - name: Memory evaluation tests (#1813)
+        run: |
+          python3 scripts/memory_eval.py doc --check
+          python3 -m unittest scripts.tests.test_memory_eval
 
       - name: Unit-test module coverage (#2706)
         run: python3 scripts/check_unit_test_modules.py
@@ -197,7 +201,7 @@ jobs:
         # --continue (#2706): one failing module no longer hides the others' failures. Every module with src/test is
         # listed; scripts/check_unit_test_modules.py fails the job if one is missing.
         # #2983: bash scripts/retry_gradle_on_429.sh retries a 429 from Maven Central after a wait; a real test failure is not retried.
-        run: bash scripts/retry_gradle_on_429.sh ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+        run: bash scripts/retry_gradle_on_429.sh ./gradlew --continue :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :core:datetime:testDebugUnitTest :core:model-availability:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:convert:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest :acceptance:memory-eval:testDebugUnitTest
 
       - name: Count downloaded jars during unit tests (#2983)
         if: always()

@@ -9,6 +9,196 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\)[^\\u0000]+$"
+    },
+    "memoryRate": {
+      "description": "Null when there was nothing to measure.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "memoryCategory": {
+      "type": "string",
+      "enum": [
+        "update",
+        "time",
+        "unknown",
+        "addition",
+        "forget",
+        "confirmed",
+        "distractor"
+      ]
+    },
+    "memoryExtraction": {
+      "type": "object",
+      "required": [
+        "written",
+        "supported",
+        "made_up",
+        "unwanted",
+        "not_from_user",
+        "extra",
+        "duplicates",
+        "facts_expected",
+        "facts_stored",
+        "held_facts",
+        "false_replacements",
+        "replaced_facts",
+        "stale_kept",
+        "history_kept",
+        "forget_requests",
+        "forgotten_restored",
+        "error_points",
+        "precision",
+        "recall",
+        "false_replacement_rate",
+        "made_up_rate"
+      ],
+      "properties": {
+        "written": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "made_up": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unwanted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_from_user": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "extra": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicates": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "facts_expected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "facts_stored": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "held_facts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "false_replacements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "replaced_facts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stale_kept": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "history_kept": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "forget_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "forgotten_restored": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error_points": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "precision": {
+          "$ref": "#/definitions/memoryRate"
+        },
+        "recall": {
+          "$ref": "#/definitions/memoryRate"
+        },
+        "false_replacement_rate": {
+          "$ref": "#/definitions/memoryRate"
+        },
+        "made_up_rate": {
+          "$ref": "#/definitions/memoryRate"
+        }
+      },
+      "additionalProperties": false
+    },
+    "memoryRecall": {
+      "type": "object",
+      "required": [
+        "questions",
+        "answerable",
+        "correct",
+        "missed",
+        "updated",
+        "stale",
+        "unknowable",
+        "correctly_unknown",
+        "correct_rate",
+        "stale_rate",
+        "correctly_unknown_rate"
+      ],
+      "properties": {
+        "questions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "answerable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correct": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stale": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknowable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correctly_unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correct_rate": {
+          "$ref": "#/definitions/memoryRate"
+        },
+        "stale_rate": {
+          "$ref": "#/definitions/memoryRate"
+        },
+        "correctly_unknown_rate": {
+          "$ref": "#/definitions/memoryRate"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
@@ -220,6 +410,102 @@
             "wake_reliability"
           ]
         }
+      }
+    },
+    {
+      "description": "Memory evaluation on the committed fictional scenarios.",
+      "if": {
+        "properties": {
+          "suite": {
+            "const": "memory_eval"
+          }
+        },
+        "required": [
+          "suite"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "const": "on_device"
+          },
+          "memory_eval": {
+            "properties": {
+              "mode": {
+                "const": "scenarios"
+              }
+            }
+          }
+        },
+        "required": [
+          "memory_eval"
+        ]
+      }
+    },
+    {
+      "description": "Memory evaluation on the owner's private chats: totals only. No cases and no attached files.",
+      "if": {
+        "properties": {
+          "suite": {
+            "const": "memory_eval_private"
+          }
+        },
+        "required": [
+          "suite"
+        ]
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "const": "on_device"
+          },
+          "branch": {
+            "maxLength": 80,
+            "pattern": "^(dev|main|(feat|fix|refactor|docs|test|chore|ci)/[0-9A-Za-z._-]+)$"
+          },
+          "run_id": {
+            "pattern": "^on_device-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}([.][0-9]+)?Z-(s23-ultra|s21-exynos)$"
+          },
+          "release": {
+            "type": "null"
+          },
+          "model": {
+            "properties": {
+              "name": {
+                "pattern": "^Gemma[- ]4 E-?[24]B$"
+              },
+              "runtime": {
+                "const": "LiteRT-LM"
+              },
+              "backend": {
+                "enum": [
+                  "NPU",
+                  "GPU",
+                  "CPU"
+                ]
+              }
+            }
+          },
+          "cases": {
+            "maxItems": 0
+          },
+          "artifact_refs": {
+            "maxItems": 0
+          },
+          "memory_eval": {
+            "properties": {
+              "mode": {
+                "const": "totals_only"
+              },
+              "scenario_set": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        "required": [
+          "memory_eval"
+        ]
       }
     }
   ],
@@ -1127,6 +1413,56 @@
               }
             },
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "One memory evaluation scenario. Fictional scenarios only.",
+            "required": [
+              "name",
+              "category",
+              "passed",
+              "failure_category",
+              "failures"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "category": {
+                "$ref": "#/definitions/memoryCategory"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "failure_category": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "harness_error",
+                      "false_replacement",
+                      "made_up",
+                      "forgotten_restored",
+                      "not_from_user",
+                      "stale_kept",
+                      "unwanted",
+                      "not_stored",
+                      "wrong_answer"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failures": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
           }
         ]
       }
@@ -1512,6 +1848,112 @@
         },
         "completion": {
           "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "memory_eval": {
+      "description": "Memory evaluation numbers (#1813). Holds no chat text, so the private real-chat set can use it.",
+      "type": "object",
+      "required": [
+        "context_tokens",
+        "peak_rss_kb",
+        "max_thermal_status",
+        "scored",
+        "chats_distilled",
+        "chat_ms_median",
+        "chat_ms_max",
+        "mode",
+        "scenario_set",
+        "prompt_versions",
+        "complete",
+        "extraction",
+        "recall",
+        "by_category"
+      ],
+      "properties": {
+        "context_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "peak_rss_kb": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_thermal_status": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scored": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chats_distilled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chat_ms_median": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chat_ms_max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "scenarios",
+            "totals_only"
+          ]
+        },
+        "scenario_set": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt_versions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{12}$"
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "extraction": {
+          "$ref": "#/definitions/memoryExtraction"
+        },
+        "recall": {
+          "$ref": "#/definitions/memoryRecall"
+        },
+        "by_category": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/definitions/memoryCategory"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "extraction",
+              "recall"
+            ],
+            "properties": {
+              "extraction": {
+                "$ref": "#/definitions/memoryExtraction"
+              },
+              "recall": {
+                "$ref": "#/definitions/memoryRecall"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The engine runs inside Jandal's own foreground services, so those two permissions stay. Everything else goes. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <!-- No network: a run cannot send chats anywhere or start a download. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <!-- node="replace" drops every component the libraries add, such as WorkManager's startup provider. -->
+    <application
+        android:name=".MemoryEvalApplication"
+        android:allowBackup="false"
+        android:label="Jandal memory check"
+        android:largeHeap="true"
+        tools:node="replace">
+        <!-- GPU inference, as in the main app. -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+
+        <!-- Kept on screen during a run, so the phone gives the engine the same priority as an open chat. -->
+        <activity
+            android:name=".MemoryEvalActivity"
+            android:exported="false" />
+
+        <service
+            android:name="com.kernel.ai.core.inference.InferenceLoadingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Load the on-device model for a memory evaluation run" />
+        </service>
+        <service
+            android:name="com.kernel.ai.core.inference.InferenceGenerationService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Generate on-device output for a memory evaluation run" />
+        </service>
+    </application>
+</manifest>
