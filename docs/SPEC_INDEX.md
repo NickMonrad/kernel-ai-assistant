@@ -103,7 +103,7 @@ Roadmap documents track delivery state and sequencing. They do not replace autho
 
 | Path | Scope |
 |---|---|
-| `docs/ROADMAP.md` | Product roadmap, phases, status, and sequencing. |
+| `docs/ROADMAP.md` | Product roadmap: themed builds, their order, later ideas and what is done. |
 | GitHub issues | Work tracking, priority, acceptance criteria, discussion, and follow-up decisions. |
 
 ---

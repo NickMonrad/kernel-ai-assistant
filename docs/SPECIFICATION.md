@@ -1629,13 +1629,5 @@ for the larger planned coverage matrix.
 
 ## 10. Roadmap Summary
 
-| Phase | Description | Status |
-|-------|-------------|--------|
-| 1 | Core LiteRT-LM chat + GPU/NPU + GPU alignment fixes + OOM protection | ✅ Complete |
-| 2 | sqlite-vec cosine RAG + Arctic Embed M v1.5 + episodic distillation + memory UI | ✅ Complete |
-| 3 | Resident Agent Architecture: QIR + native SDK tool calling, rich tool results, voice (asr4all offline Auto route, Android native, Sherpa SenseVoice / Whisper tiny.en / Paraformer, offline VAD, transcription normalisation, Whisper wake verification), weather/list/date/media skills, important dates, world clock, multi-day forecast, colloquial weather routing, multi-turn slot-fill, memory search quality, and broader multi-turn support | 🔄 In Progress |
-| 4 | Dreaming Engine (overnight distillation) + Semantic Cache + Self-Healing Identity | ⬜ Planned |
-| 5 | Chicory Wasm Runtime + GitHub Skill Store | ⬜ Planned |
-| 6 | 8GB device optimisation (dynamic weight loading, E2B auto-select) | ⬜ Planned |
-
-See [`ROADMAP.md`](./ROADMAP.md) for full task-level detail.
+Work is planned as themed builds, each with a GitHub milestone. See [`ROADMAP.md`](./ROADMAP.md) for the build plan,
+what comes later and what the earlier phases delivered.
