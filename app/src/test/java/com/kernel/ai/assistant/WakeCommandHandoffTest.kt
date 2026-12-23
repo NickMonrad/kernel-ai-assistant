@@ -886,7 +886,11 @@ class WakeCommandHandoffTest {
     // ── #3057: how a capture ended, as the daily summary counts it ───────────
 
     /** Runs one handoff. Each entry is the error for one attempt; attempt n uses capture id n. */
-    private suspend fun TestScope.captureOutcomeFor(errorFor: List<(Long) -> VoiceInputEvent.Error>): WakeCaptureOutcome {
+    private suspend fun TestScope.captureOutcomeFor(
+        errorFor: List<(Long) -> VoiceInputEvent>,
+        cancelled: Boolean = false,
+        permitted: () -> Boolean = { true },
+    ): WakeCaptureOutcome {
         val order = mutableListOf<String>()
         val detector = OrderingDetector(order)
         val controller = RecordingController(
@@ -905,6 +909,8 @@ class WakeCommandHandoffTest {
                 journal = journal(mutableListOf()),
                 routeTranscript = { true },
                 onSessionTerminal = {},
+                isCancelled = { cancelled },
+                capturePermitted = permitted,
                 onCaptureEnded = { _, outcome -> outcomes += outcome },
             )
         }
@@ -952,6 +958,57 @@ class WakeCommandHandoffTest {
             listOf(
                 { id -> VoiceInputEvent.Error(VoiceCaptureMode.AlertCommand, "recognition failed", captureSessionId = id) },
                 { id -> VoiceInputEvent.Error(VoiceCaptureMode.AlertCommand, "recognition failed", captureSessionId = id) },
+            ),
+        )
+        assertEquals(WakeCaptureOutcome.OTHER, outcome)
+    }
+
+    @Test
+    fun `stopped without a result after the user cancelled the overlay ends as other`() = runTest {
+        val outcome = captureOutcomeFor(
+            listOf(
+                { id -> VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id) },
+                { id -> VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id) },
+            ),
+            cancelled = true,
+        )
+        assertEquals(WakeCaptureOutcome.OTHER, outcome)
+    }
+
+    @Test
+    fun `stopped without a result and not cancelled ends as no speech`() = runTest {
+        val outcome = captureOutcomeFor(
+            listOf(
+                { id -> VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id) },
+                { id -> VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id) },
+            ),
+        )
+        assertEquals(WakeCaptureOutcome.NO_SPEECH, outcome)
+    }
+
+    @Test
+    fun `stopped without a result because the mic was taken mid-capture ends as other`() = runTest {
+        // Camera or another app takes the mic while the capture is live: it is no longer permitted when it ends.
+        var permitted = true
+        val outcome = captureOutcomeFor(
+            listOf(
+                { id ->
+                    permitted = false
+                    VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id)
+                },
+            ),
+            permitted = { permitted },
+        )
+        assertEquals(WakeCaptureOutcome.OTHER, outcome)
+    }
+
+    @Test
+    fun `a controller stop that was cancelled by the controller ends as other`() = runTest {
+        // A ListeningStopped with cancelled = true means the capture was superseded or its engine released.
+        val outcome = captureOutcomeFor(
+            listOf(
+                { id -> VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id, cancelled = true) },
+                { id -> VoiceInputEvent.ListeningStopped(VoiceCaptureMode.AlertCommand, captureSessionId = id, cancelled = true) },
             ),
         )
         assertEquals(WakeCaptureOutcome.OTHER, outcome)

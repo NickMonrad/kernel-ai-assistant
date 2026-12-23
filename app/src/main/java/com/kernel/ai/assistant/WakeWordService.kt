@@ -398,7 +398,8 @@ internal suspend fun runWakeAttempt(
                 WakeAttemptOutcome.NoTranscript(
                     "stt_stopped_without_result",
                     skipRetry = voiceInputController.latestNoticeFor(captureSessionId) != null,
-                    silence = true,
+                    // #3057: a stop the controller made itself (cancelled) is not user silence.
+                    silence = (terminalEvent as? VoiceInputEvent.ListeningStopped)?.cancelled != true,
                 )
             }
         } catch (e: WakeAttemptCollectionException) {
@@ -474,8 +475,13 @@ internal suspend fun runWakeCaptureSession(
     return WakeSessionCaptureResult(transcript, cancellationCategory, silence)
 }
 /** How a wake capture ended, for the daily summary (#3057): speech, real silence, or any other end. */
-internal fun wakeCaptureOutcome(transcript: String?, silence: Boolean): WakeCaptureOutcome = when {
+internal fun wakeCaptureOutcome(
+    transcript: String?,
+    silence: Boolean,
+    interrupted: Boolean = false,
+): WakeCaptureOutcome = when {
     transcript != null -> WakeCaptureOutcome.SPEECH
+    interrupted -> WakeCaptureOutcome.OTHER
     silence -> WakeCaptureOutcome.NO_SPEECH
     else -> WakeCaptureOutcome.OTHER
 }
@@ -601,8 +607,10 @@ internal suspend fun runWakeCommandHandoff(
         cancellationCategory = "session_failed"
         Log.e(TAG, "WakeWordService: wake session failed", e)
     } finally {
-        // #3057: how this capture ended, for the daily Hey Jandal summary.
-        onCaptureEnded(generationId, wakeCaptureOutcome(heard, silence))
+        // #3057: how this capture ended, for the daily Hey Jandal summary. A user cancel
+        // or a lost mic (camera or another app) is interruption, not a false wake.
+        val interrupted = isCancelled() || !capturePermitted()
+        onCaptureEnded(generationId, wakeCaptureOutcome(heard, silence, interrupted))
         finalizeWakeSession(sessionJournal, completed, cancellationCategory)
         onSessionTerminal()
     }
