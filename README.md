@@ -90,8 +90,8 @@ Key launch-relevant examples:
 
 | Model / asset | Approx. size | Notes |
 |---------------|--------------|-------|
-| Gemma-4 E-2B LiteRT-LM | ~2.4 GB | Required launch-compatible chat model tier |
-| Gemma-4 E-4B LiteRT-LM | ~3.4 GB | Optional flagship-tier chat model |
+| Gemma-4 E-2B LiteRT-LM | ~2.5 GB | Required launch-compatible chat model tier |
+| Gemma-4 E-4B LiteRT-LM | ~3.5 GB | Optional flagship-tier chat model |
 | Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public rolling release |
 | Sherpa STT models | ~72-220 MB each | Downloaded per selected STT engine |
 | Sherpa Piper/VITS voice packs | ~64-116 MB each | Downloaded per selected voice; Semaine launch decision tracked in #1258 |

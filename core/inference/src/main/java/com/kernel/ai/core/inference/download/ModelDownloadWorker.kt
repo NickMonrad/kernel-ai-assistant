@@ -123,8 +123,9 @@ class ModelDownloadWorker(
         displayName: String,
         expectedSha256: String? = null,
     ) {
-        // Resume from partial download if tmp file exists
-        val resumeFrom = tmpFile.length()
+        // Resume only a partial started from this same address. A partial from another address (e.g. the old
+        // resolve/main file) is discarded, so its bytes are never joined to this file (see PartialDownload).
+        val resumeFrom = PartialDownload.begin(tmpFile, url)
         val headers = buildMap {
             if (resumeFrom > 0) {
                 Log.i(TAG, "Resuming from byte $resumeFrom for $displayName")
@@ -148,6 +149,11 @@ class ModelDownloadWorker(
         val startedAt = if (resumed) resumeFrom else 0L
         var downloadedBytes = startedAt
 
+        // The pinned digest is built while the bytes are written, so a big file is not read a second time.
+        // A resumed prefix is hashed first. A full (200) response rewrites the file, so the digest starts empty.
+        val digest = expectedSha256?.let { MessageDigest.getInstance("SHA-256") }
+        if (digest != null && resumed) digest.feedFile(tmpFile, resumeFrom)
+
         // Sliding window for rate calculation (last 5 intervals of ~200ms each)
         val sizeWindow = ArrayDeque<Long>(5)
         val latencyWindow = ArrayDeque<Long>(5)
@@ -161,6 +167,7 @@ class ModelDownloadWorker(
                 var bytesRead: Int
                 while (input.read(buffer).also { bytesRead = it } != -1) {
                     output.write(buffer, 0, bytesRead)
+                    digest?.update(buffer, 0, bytesRead)
                     downloadedBytes += bytesRead
                     deltaBytes += bytesRead
 
@@ -200,33 +207,24 @@ class ModelDownloadWorker(
         }
 
 
-        // Verify the pinned digest before the file becomes visible under its final name.
-        if (expectedSha256 != null) {
-            val actual = sha256Hex(tmpFile)
+        // Verify the pinned digest before the file becomes visible under its final name. A wrong file is deleted
+        // so the next attempt starts clean; the user is told and can download again.
+        if (digest != null && expectedSha256 != null) {
+            val actual = digest.digest().toHex()
             if (!actual.equals(expectedSha256, ignoreCase = true)) {
-                tmpFile.delete()
-                throw IOException("SHA-256 mismatch for ${outputFile.name}")
+                PartialDownload.discard(tmpFile)
+                throw IOException(
+                    "The ${outputFile.name} download did not match the expected file, so it was deleted. Try the download again.",
+                )
             }
         }
 
         // Rename tmp → final file atomically
+        PartialDownload.finish(tmpFile)
         if (outputFile.exists()) outputFile.delete()
         if (!tmpFile.renameTo(outputFile)) {
             throw IOException("Failed to rename temp file to ${outputFile.name}")
         }
-    }
-
-    private fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private suspend fun trySetForeground(info: ForegroundInfo) {

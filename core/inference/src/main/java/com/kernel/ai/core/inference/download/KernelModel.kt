@@ -62,23 +62,25 @@ enum class KernelModel(
     GEMMA_4_E2B(
         displayName = "Gemma 4 E-2B",
         fileName = "gemma-4-E2B-it.litertlm",
-        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
-        approxSizeBytes = 2_583_085_056L,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm",
+        approxSizeBytes = 2_481_831_936L,
         isRequired = true,
         preferredForTier = null,
         isGated = false,
         licenceUrl = null,
+        sha256 = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
     ),
 
     GEMMA_4_E4B(
         displayName = "Gemma 4 E-4B",
         fileName = "gemma-4-E4B-it.litertlm",
-        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
-        approxSizeBytes = 3_654_467_584L,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm",
+        approxSizeBytes = 3_486_040_064L,
         isRequired = false,
         preferredForTier = HardwareTier.FLAGSHIP,
         isGated = false,
         licenceUrl = null,
+        sha256 = "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d",
     ),
 
     ARCTIC_EMBED_M_V1_5(
@@ -89,6 +91,7 @@ enum class KernelModel(
         isRequired = true,
         preferredForTier = null,
         isGated = false,
+        sha256 = "17c2211fbd759e769b3030837d8259a86a2f7603a0f64222fde14474e4c3054d",
     ),
 
     ARCTIC_EMBED_V1_5_VOCAB(
@@ -99,6 +102,7 @@ enum class KernelModel(
         isRequired = true,
         preferredForTier = null,
         isGated = false,
+        sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
     ),
 
     MINI_LM(
@@ -122,7 +126,8 @@ enum class KernelModel(
     SHERPA_SENSEVOICE_MODEL(
         displayName = "Sherpa SenseVoice Model",
         fileName = "sherpa-sensevoice-model.int8.onnx",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx",
+        sha256 = "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
         approxSizeBytes = 239_233_841L,
         isRequired = false,
         preferredForTier = null,
@@ -153,7 +158,8 @@ enum class KernelModel(
     SHERPA_WHISPER_TINY_EN_ENCODER(
         displayName = "Sherpa Whisper tiny.en Encoder",
         fileName = "sherpa-whisper-tiny.en-encoder.int8.onnx",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/main/tiny.en-encoder.int8.onnx",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-encoder.int8.onnx",
+        sha256 = "0ce578b827c94a961aacb8fa14b02f096504b337e5c94be37c36238cbe3e8bc6",
         approxSizeBytes = 12_937_772L,
         isRequired = false,
         preferredForTier = null,
@@ -164,7 +170,8 @@ enum class KernelModel(
     SHERPA_WHISPER_TINY_EN_DECODER(
         displayName = "Sherpa Whisper tiny.en Decoder",
         fileName = "sherpa-whisper-tiny.en-decoder.int8.onnx",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/main/tiny.en-decoder.int8.onnx",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-decoder.int8.onnx",
+        sha256 = "06c0e6ff6348d427e51839219d1c886c18cfdf411e629e33f5e1679bff9c1527",
         approxSizeBytes = 89_853_865L,
         isRequired = false,
         preferredForTier = null,
@@ -193,7 +200,8 @@ enum class KernelModel(
     SHERPA_PARAFORMER_ENCODER(
         displayName = "Sherpa Paraformer Encoder",
         fileName = "sherpa-paraformer-encoder.int8.onnx",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/main/encoder.int8.onnx",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/8e40c43232a1c5c66c82111efc5820d3accca11b/encoder.int8.onnx",
+        sha256 = "81a70226a8934e6ed92aa1d4fc486b428b5398e2f2619ed4897b7294cab90e9a",
         approxSizeBytes = 165_462_184L,
         isRequired = false,
         preferredForTier = null,
@@ -204,7 +212,8 @@ enum class KernelModel(
     SHERPA_PARAFORMER_DECODER(
         displayName = "Sherpa Paraformer Decoder",
         fileName = "sherpa-paraformer-decoder.int8.onnx",
-        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/main/decoder.int8.onnx",
+        downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/8e40c43232a1c5c66c82111efc5820d3accca11b/decoder.int8.onnx",
+        sha256 = "f3cca9f77bb9d93c8fcbfb63ae617b6b1ee96818df3aa3b151c40658fe38594f",
         approxSizeBytes = 71_664_561L,
         isRequired = false,
         preferredForTier = null,
@@ -346,8 +355,9 @@ enum class KernelModel(
     INFLECT_MICRO_DURATION(
         displayName = "Inflect Micro duration graph",
         fileName = "duration.onnx",
-        downloadUrl = "https://huggingface.co/owensong/Inflect-Micro-v2-ONNX/resolve/main/onnx/duration.onnx",
-        approxSizeBytes = 7_700_000L,
+        downloadUrl = "https://huggingface.co/owensong/Inflect-Micro-v2-ONNX/resolve/91b1ab6432323064ec0e8e9704d92fcecd24855f/onnx/duration.onnx",
+        sha256 = "b728ca2564b9e5b7d6cf5e446f65e02a6fe2f1880ba281466fec93a667dd2388",
+        approxSizeBytes = 7_322_687L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -358,8 +368,9 @@ enum class KernelModel(
     INFLECT_MICRO_DECODE(
         displayName = "Inflect Micro decode graph",
         fileName = "decode.onnx",
-        downloadUrl = "https://huggingface.co/owensong/Inflect-Micro-v2-ONNX/resolve/main/onnx/decode.onnx",
-        approxSizeBytes = 32_000_000L,
+        downloadUrl = "https://huggingface.co/owensong/Inflect-Micro-v2-ONNX/resolve/91b1ab6432323064ec0e8e9704d92fcecd24855f/onnx/decode.onnx",
+        sha256 = "7940923add86f76e7fa78d910b0632ca1779f8cc9a2ca2b49236381a9ca77183",
+        approxSizeBytes = 30_427_790L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,

@@ -68,8 +68,8 @@ For manual setup without a host machine:
 
 | File | Approx. size | Required | Source |
 |------|--------------|----------|--------|
-| `gemma-4-E2B-it.litertlm` | ~2.4 GB | Yes, launch-compatible tier | [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) |
-| `gemma-4-E4B-it.litertlm` | ~3.4 GB | Optional flagship tier | [litert-community/gemma-4-E4B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) |
+| `gemma-4-E2B-it.litertlm` | 2,481,831,936 bytes | Yes, launch-compatible tier | [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) at revision `c6a1202a829ddd234650c1adaebfa7215c935c8b` (sha256 `3bbd6af6…`) |
+| `gemma-4-E4B-it.litertlm` | 3,486,040,064 bytes | Optional flagship tier | [litert-community/gemma-4-E4B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) at revision `b36a48015f01c40eb6f973fc4dd3b7e67d1f734e` (sha256 `5fe10535…`) |
 | `mobile_actions_q8_ekv1024.litertlm` | ~289 MB | Optional / experimental | [litert-community/functiongemma-270m-ft-mobile-actions](https://huggingface.co/litert-community/functiongemma-270m-ft-mobile-actions) |
 
 ### Arctic Embed M v1.5 (`.tflite` + `vocab.txt`)

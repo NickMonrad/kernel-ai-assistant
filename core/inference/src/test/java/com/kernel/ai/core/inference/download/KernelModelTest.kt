@@ -48,4 +48,81 @@ class KernelModelTest {
         }
         assertFalse(KernelModel.ARCTIC_EMBED_M_V1_5.showsTermsOfUseLink)
     }
+
+    @Test
+    fun `no model download uses resolve main or lacks a sha256, except the reviewed exceptions`() {
+        val problems = KernelModel.entries
+            .filter { it.downloadUrl.isNotBlank() }
+            .mapNotNull { model ->
+                val exception = UNPINNED_DOWNLOADS[model]
+                when {
+                    exception != null -> null
+                    model.downloadUrl.contains("/resolve/main/") ->
+                        "${model.name} uses resolve/main"
+                    model.sha256.isNullOrBlank() -> "${model.name} has no sha256"
+                    else -> null
+                }
+            }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test
+    fun `every unpinned exception is still a download that needs one`() {
+        UNPINNED_DOWNLOADS.forEach { (model, reason) ->
+            assertTrue(reason.isNotBlank(), "${model.name} needs a reason")
+            assertTrue(model.downloadUrl.contains("/resolve/main/"), "${model.name} no longer uses resolve/main")
+            assertTrue(model.sha256 == null, "${model.name} now has a sha256: remove it from the exception list")
+        }
+    }
+
+    @Test
+    fun `every pinned download has a sha256 and a sized revision`() {
+        KernelModel.entries
+            .filter { it.downloadUrl.isNotBlank() && it.sha256 != null }
+            .forEach { model ->
+                assertTrue(Regex("^[0-9a-f]{64}$").matches(model.sha256!!), "${model.name} sha256 is not 64 lowercase hex")
+                assertFalse(model.downloadUrl.contains("/resolve/main/"), "${model.name} is pinned but uses main")
+                assertTrue(model.approxSizeBytes > 0L, model.name)
+            }
+    }
+
+    @Test
+    fun `Gemma downloads are the files tested on phones`() {
+        val e2b = KernelModel.GEMMA_4_E2B
+        assertEquals(
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm",
+            e2b.downloadUrl,
+        )
+        assertEquals(2_481_831_936L, e2b.approxSizeBytes)
+        assertEquals("3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415", e2b.sha256)
+
+        val e4b = KernelModel.GEMMA_4_E4B
+        assertEquals(
+            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e/gemma-4-E4B-it.litertlm",
+            e4b.downloadUrl,
+        )
+        assertEquals(3_486_040_064L, e4b.approxSizeBytes)
+        assertEquals("5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d", e4b.sha256)
+    }
+
+    @Test
+    fun `file names are unchanged by the pin so existing installs are still found`() {
+        assertEquals("gemma-4-E2B-it.litertlm", KernelModel.GEMMA_4_E2B.fileName)
+        assertEquals("gemma-4-E4B-it.litertlm", KernelModel.GEMMA_4_E4B.fileName)
+    }
+
+    private companion object {
+        /**
+         * Downloads that stay on `resolve/main` with no checksum, because the Hub gives none (the file is a
+         * plain git blob, not LFS) or the file needs a login. Each one must name its reason.
+         */
+        val UNPINNED_DOWNLOADS: Map<KernelModel, String> = mapOf(
+            KernelModel.SHERPA_SENSEVOICE_TOKENS to
+                "tokens.txt is a plain git file: the Hub gives no sha256 for it (checked 23 Dec 2026)",
+            KernelModel.SHERPA_WHISPER_TINY_EN_TOKENS to
+                "tokens.txt is a plain git file: the Hub gives no sha256 for it (checked 23 Dec 2026)",
+            KernelModel.SHERPA_PARAFORMER_TOKENS to
+                "tokens.txt is a plain git file: the Hub gives no sha256 for it (checked 23 Dec 2026)",
+        )
+    }
 }
