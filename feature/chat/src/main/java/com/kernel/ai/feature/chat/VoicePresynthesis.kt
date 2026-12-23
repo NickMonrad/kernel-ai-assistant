@@ -93,7 +93,7 @@ internal class VoicePresynthesis(
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
         if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
-            unexecutedDataChange(text, userAskedForDataChange, savedMemory) != null
+            unexecutedDataChange(text, userAskedForDataChange, savedMemory) != null || withoutSaveDenials(text, savedMemory) != text
         ) {
             disableForTurn()
             return

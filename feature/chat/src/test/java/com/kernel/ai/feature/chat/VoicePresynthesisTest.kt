@@ -279,5 +279,6 @@ class VoicePresynthesisTest {
         assertTrue(!streams(claim, saved = false))
         assertTrue(!streams("I've saved your reminder for you now, so please stay still and keep as warm as you can.", saved = true))
         assertTrue(!streams("I've turned on the heater for you now, so please stay still and keep warm.", saved = true))
+        assertTrue(!streams("It's not in the saved memory anymore. Please stay still and keep as warm as you can for now.", saved = true))
     }
 }
