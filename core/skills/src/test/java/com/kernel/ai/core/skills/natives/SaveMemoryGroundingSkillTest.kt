@@ -95,7 +95,7 @@ class SaveMemoryGroundingSkillTest {
         toolSet.resetTurnState()
         assertFalse(toolSet.saveHandledInTurn())
         toolSet.saveMemory("Corin sleeps on the sofa")
-        assertTrue(toolSet.saveFailedInTurn() && toolSet.saveHandledInTurn())
+        assertTrue(toolSet.saveFailedInTurn() && toolSet.saveHandledInTurn() && !toolSet.actionWithoutSaveInTurn())
         toolSet.resetTurnState()
         toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = setOf("save_memory"), readOnly = false))
         assertTrue(toolSet.saveHandledInTurn())
@@ -111,13 +111,13 @@ class SaveMemoryGroundingSkillTest {
                 toolSet.resetTurnState()
                 toolSet.runIntent(intent, "{}")
                 toolSet.getSystemInfo()
-                assertTrue(toolSet.saveHandledInTurn(), intent)
+                assertTrue(toolSet.saveHandledInTurn() && toolSet.actionWithoutSaveInTurn() && intent in toolSet.actionRequestsInTurn(), intent)
             }
             // A lookup keeps nothing.
             for (lookup in listOf("get_time", "get_battery")) {
                 toolSet.resetTurnState()
                 toolSet.runIntent(lookup, "{}")
-                assertFalse(toolSet.saveHandledInTurn(), lookup)
+                assertFalse(toolSet.saveHandledInTurn() || toolSet.actionWithoutSaveInTurn(), lookup)
             }
         }
         // The router ran a part of the message.

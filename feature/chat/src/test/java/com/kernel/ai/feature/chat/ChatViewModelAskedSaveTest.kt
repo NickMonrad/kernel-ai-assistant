@@ -199,6 +199,46 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "My uncle needs a hotel / Jandal: Which town? / he wants a ground floor room, keep that in mind" to "Nick's uncle wants a ground floor room",
         "Bruno is painting the fence. He's scared of ladders, remember that." to "Bruno is scared of ladders",
         "my daughter's school finishes at three, keep that in mind" to "Nick's daughter's school finishes at three",
+        "The school fair is on 14 March, keep that in mind" to "The school fair is on 14 March",
+        "The bins go out on Tuesday, remember that" to "The bins go out on Tuesday",
+        "The spare key is under the blue pot, keep that in mind" to "The spare key is under the blue pot",
+        "The dentist moved to Queen Street, make a note of it" to "The dentist moved to Queen Street",
+        "The heater in the lounge is broken. Don't forget that." to "The heater in the lounge is broken",
+        "nuts are bad for dogs, keep that in mind" to "Nuts are bad for dogs",
+        "the dog is deaf, keep that in mind" to "The dog is deaf",
+        // A thing with a subject of its own: first run of a new set
+        "the bins go out on Tuesday, keep that in mind" to "The bins go out on Tuesday",
+        "bin day is Tuesday, remember that" to "Bin day is Tuesday",
+        "The Wi-Fi is called Tui Nest, keep that in mind" to "The Wi-Fi is called Tui Nest",
+        "recycling goes out every second Wednesday, don't forget that" to "Recycling goes out every second Wednesday",
+        "the back door sticks in winter, remember that" to "The back door sticks in winter",
+        "The hot water runs out after ten minutes. Keep that in mind." to "The hot water runs out after ten minutes",
+        "the pharmacy shuts at five on Saturdays, make a note of that" to "The pharmacy shuts at five on Saturdays",
+        "Remember that the smoke alarm needs a new battery" to "The smoke alarm needs a new battery",
+        "Keep in mind the oven runs hot" to "The oven runs hot",
+        "rent is due on the first of the month, remember that" to "Rent is due on the first of the month",
+        "swimming lessons start in February, keep that in mind" to "Swimming lessons start in February",
+        "this house has a leak in the roof, keep that in mind" to "The house has a leak in the roof",
+        "The doctor said no caffeine after lunch, remember that" to "The doctor said no caffeine after lunch",
+        "the neighbour is a night nurse, keep that in mind" to "The neighbour is a night nurse",
+        "The boss hates phone calls before nine, keep that in mind" to "The boss hates phone calls before nine",
+        "the dog can't eat grapes, please remember that" to "The dog can't eat grapes",
+        "The number 7 bus stops running at eleven, bear that in mind" to "The number 7 bus stops running at eleven",
+        "the car needs premium petrol, note that down" to "The car needs premium petrol",
+        "The fuse box is behind the coats, don't forget" to "The fuse box is behind the coats",
+        "school pickup is at quarter past three, keep that in mind" to "School pickup is at quarter past three",
+        "the freezer door doesn't close properly, remember that" to "The freezer door doesn't close properly",
+        "Can you remember that the lawn mower is at the repair shop?" to "The lawn mower is at the repair shop",
+        "the ferry to Picton leaves at half past eight, keep that in mind" to "The ferry to Picton leaves at half past eight",
+        "Don't forget the heat pump filter was cleaned in June" to "The heat pump filter was cleaned in June",
+        "the kids have sport on Thursdays, keep that in mind" to "The kids have sport on Thursdays",
+        "The library books are due back on Friday. Remember that please." to "The library books are due back on Friday",
+        "garage sale signs go up on Saturday, remember that" to "Garage sale signs go up on Saturday",
+        "the guest room has no heater, so please keep that in mind" to "The guest room has no heater",
+        "the vege garden gets no sun after two, keep that in mind" to "The vege garden gets no sun after two",
+        "The landlord wants notice in writing, remember that" to "The landlord wants notice in writing",
+        "dinner on Sundays is always at six, keep that in mind" to "Dinner on Sundays is always at six",
+        "the washing machine makes a grinding noise, note that" to "The washing machine makes a grinding noise",
     )
 
     /** Asked, but not clear: nothing is saved and Jandal says so. */
@@ -235,12 +275,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Any plans for Easter? / Jandal: A picnic? / she's away, keep that in mind",
         "Can I bring Hester? / Jandal: Sure, if your brother agrees. Bruno loves company. / he's grumpy, keep that in mind",
         // No name, "I" or "my" as the subject
-        "The school fair is on 14 March, keep that in mind",
-        "The bins go out on Tuesday, remember that",
-        "The spare key is under the blue pot, keep that in mind",
         "There's a tap behind the shed, remember that",
-        "The dentist moved to Queen Street, make a note of it",
-        "The heater in the lounge is broken. Don't forget that.",
         "my car won't start / Jandal: Check the battery first. / it takes diesel, keep that in mind",
         "Can you help me plan a party for Rosalind? / Jandal: Of course. When is it? / her birthday is on 3 June, remember that",
         "What do I get Rosalind for Christmas? / Jandal: Something for the garden? / they're into pottery, keep that in mind",
@@ -275,7 +310,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "How is my car? / Jandal: I can't tell. / it needs oil, remember that",
         "Hester has a new bike / Jandal: Nice. / it's red, keep that in mind",
         "Rosalind and Corin are coming / Jandal: Fun. / they're vegan, keep that in mind",
-        "nuts are bad for dogs, keep that in mind",
         "too much salt, keep that in mind",
         "his phone is broken, keep that in mind",
         "someone is allergic to nuts, keep that in mind",
@@ -301,7 +335,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Hester is coming. He's vegan too, Bruno I mean, remember that.",
         "she's off work and so is Corin, remember that",
         "we saw them there, remember that",
-        "the dog is deaf, keep that in mind",
         "that one is mine, remember that",
         // A third set
         "Hester told Rosalind the news / Jandal: How did it go? / she cried, remember that",
@@ -323,6 +356,32 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "My sister's cat is staying / Jandal: Cute. / she's shy, keep that in mind",
         "Corin's sister called / Jandal: What about? / she moved to Gore, remember that",
         "My mate from work is coming, and his wife / Jandal: OK. / she's vegan, remember that",
+        // A thing, but with a person, a joke or no clear subject: first run of a new set
+        "the spare key is with Wendeline, keep that in mind",
+        "the blue car is Rosalind's, remember that",
+        "The party is for Hester, don't forget that",
+        "the bowls belong to Philippa, keep that in mind",
+        "the bus picks up the kids at eight and my sister at nine, remember that",
+        "the red one is mine, keep that in mind",
+        "the other thing is broken, remember that",
+        "this one is better, keep that in mind",
+        "this recipe is great, remember that",
+        "the last answer was wrong, keep that in mind",
+        "the moon is made of cheese lol, remember that",
+        "the cat is my boss haha, keep that in mind",
+        "the fridge, keep that in mind",
+        "the key under the mat, remember that",
+        "the neighbour said she's away, remember that",
+        "the shop closes when they want, keep that in mind",
+        "the cake was made by Corin, remember that",
+        "the meeting is with the boss, keep that in mind",
+        "The bins go out on Tuesday / Jandal: Got it. / keep that in mind",
+        "tomorrow is bin day, keep that in mind",
+        "sounds good, remember that",
+        "the ladder is next to it, remember that",
+        "the heater was fixed by the electrician, keep that in mind",
+        "the desk was a present from my uncle, keep that in mind",
+        "too many cooks are bad, remember that",
     )
 
     /** Not a request to keep a fact: nothing is saved and the reply stays. */
@@ -418,6 +477,19 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Do you think I'd remember that my key is there?",
         "Can I store my bike in the lounge?",
         "Sing the one that goes remember I will always love you",
+        // A thing, but no fact to keep: first run of a new set
+        "Are the bins out on Tuesday?",
+        "the bins go out on Tuesday",
+        "Do you remember when the bins go out?",
+        "Imagine the floor is lava, remember that",
+        "Pretend the house is a castle, keep that in mind",
+        "What if the bus is late, will you remember that?",
+        "Remember the Night is a lovely old film",
+        "The sign says remember the gate is shut",
+        "Text Hester don't forget the gate is locked",
+        "Write a story that goes remember the house was empty",
+        "I can never remember that the shop shuts at five",
+        "Store the paint in the shed",
     )
 
     private fun <T> check(name: String, cases: List<T>, problem: (T) -> String?) {
@@ -482,6 +554,33 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         assertEquals(SAVE_NOT_CLEAR, replyTo("she's allergic to nuts, keep that in mind") { loaded(generations == 1) })
         // The model loads them again and never answers.
         assertFalse("Saved" in replyTo(nuts) { loaded(true) })
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `beside another action the user hears that the fact is not saved`() = runTest(dispatcher) {
+        every { kernelAIToolSet.saveHandledInTurn() } returns true
+        every { kernelAIToolSet.actionWithoutSaveInTurn() } returns true
+        every { kernelAIToolSet.actionRanInTurn() } returns true
+        every { kernelAIToolSet.wasToolCalled() } returns true
+        every { kernelAIToolSet.terminalToolCalledInCurrentAttempt() } returns true
+        every { kernelAIToolSet.terminalToolName() } returns "run_intent"
+        every { kernelAIToolSet.terminalToolRequest() } returns "{}"
+        every { kernelAIToolSet.terminalToolDetail() } returns null
+        every { kernelAIToolSet.terminalToolPresentation() } returns null
+        every { kernelAIToolSet.terminalToolSpokenSummary() } returns null
+        every { kernelAIToolSet.terminalToolSucceeded() } returns true
+        every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"set_alarm","parameters":{"time":"07:00"}}"""
+        fun line(fact: String) = SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\"")
+        val alarm = "Set an alarm for seven and remember that I'm vegan"
+        assertEquals("${line("I'm vegan")}\n\nYour alarm is set for 7.", replyTo(alarm, "Your alarm is set for 7. I'll remember that you're vegan."))
+        assertEquals("${line("The bins go out on Tuesday")}\n\nAlarm set.", replyTo("Set an alarm for seven. The bins go out on Tuesday, keep that in mind.", "Alarm set."))
+        assertEquals("Alarm set.", replyTo("Set an alarm for seven", "Alarm set."))
+        // The words went into the action.
+        every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"create_note","parameters":{"text":"bins go out on Tuesday"}}"""
+        assertEquals("Note added.", replyTo("The bins go out on Tuesday, make a note of that", "Note added."))
+        every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"send_sms","parameters":{"contact":"Corin","message":"don't forget I'm late"}}"""
+        assertEquals("Message ready.", replyTo("Text Corin don't forget I'm late", "Message ready."))
         assertTrue(saved.isEmpty())
     }
 

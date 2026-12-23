@@ -20,6 +20,9 @@ internal object AskedFact {
         data object Before : Reading
         data class Fact(val text: String) : Reading
 
+        /** A fact about a thing: "The bins go out on Tuesday". [from] is where the words after its subject start. */
+        data class Thing(val text: String, val from: Int) : Reading
+
         /** A fact about "she" or "he". [rest] is the message without it. */
         data class About(val text: String, val rest: String) : Reading
     }
@@ -70,12 +73,12 @@ internal object AskedFact {
             ask.target == Target.OPEN -> when {
                 // "Remember the soup you made?" and "Remember Me is a great song" ask for nothing.
                 TITLE.containsMatchIn(after) && (after.first() in "MO" || after.substringAfter(' ').first().isUpperCase() || !OWN.containsMatchIn(after)) -> Reading.NotAsked
-                !isFact(after) && ('?' in sentences[at] || NOT_A_STATEMENT.containsMatchIn(after)) -> Reading.NotAsked
+                fact(after, others) == Reading.Unclear && ('?' in sentences[at] || NOT_A_STATEMENT.containsMatchIn(after)) -> Reading.NotAsked
                 else -> fact(after, others + before)
             }
             before.isNotEmpty() -> fact(before, others + after)
             at > 0 -> fact(clean(sentences[at - 1]), sentences.filterIndexed { i, _ -> i != at - 1 && i != at } + after)
-            isFact(after) -> fact(after, others)
+            fact(after, others) != Reading.Unclear -> fact(after, others)
             else -> Reading.Before
         }
     }
@@ -87,7 +90,7 @@ internal object AskedFact {
     fun own(statement: String): Reading = fact(clean(statement), emptyList()).takeIf { it is Reading.Fact } ?: Reading.Unclear
 
     private fun fact(text: String, rest: List<String>): Reading = when {
-        !isFact(text) -> Reading.Unclear
+        !isFact(text) -> thing(text) ?: Reading.Unclear
         PRONOUN.containsMatchIn(text) -> Reading.About(text, rest.joinToString("\n"))
         // The name goes in for "I" later, but not for "I've".
         else -> Reading.Fact(I_SHORT.replace(text) { if (it.value.endsWith("e", ignoreCase = true)) "I have" else "I will" }.replaceFirstChar(Char::uppercase))
@@ -141,6 +144,37 @@ internal object AskedFact {
             first == "my" || first == "our" -> (2..MAX_SUBJECT).any { isVerbAt(it) && words[it - 1] !in setOf("and", "or", "with", "for", "of", "to") }
             else -> nameEnd(raw).let { end -> end > 0 && (isVerbFrom(end) || (raw[end - 1].endsWith("'s") && (end + 1..end + 3).any(::isVerbAt))) }
         }
+    }
+
+    // What a thing does, without a final "s": "goes", "closes".
+    private val THING_VERBS = setOf(
+        "close", "open", "leave", "run", "start", "finish", "end", "need", "take", "cost", "work", "go", "come", "stick", "leak", "belong", "live", "turn", "keep", "get", "make", "say", "stop", "shut", "smell", "sound", "hold", "use",
+        "expire", "arrive", "depart", "move", "sit", "stay", "fit", "hang", "face", "flood", "jam", "squeak", "meet", "sleep", "want", "hate", "like", "love", "prefer", "eat", "bite", "bark", "said", "broke", "went", "came", "got", "left",
+    )
+    private val BE = setOf("is", "isn't", "are", "aren't", "was", "wasn't", "were", "has", "hasn't", "have", "haven't", "had", "can", "can't", "will", "won't", "does", "doesn't", "do", "don't", "didn't", "must", "should", "shouldn't")
+
+    /** Subjects that only the chat can explain: "the other one is mine", "this recipe is great". */
+    private val POINTS = setOf(
+        "one", "ones", "other", "others", "same", "thing", "things", "stuff", "rest", "first", "last", "latter", "former", "above", "answer", "recipe", "song", "film", "movie", "video", "article", "photo", "picture", "chat",
+        "conversation", "message", "idea", "point", "problem", "question", "too", "another", "both", "which", "whichever", "whoever", "whatever", "most", "many", "more", "less", "few", "yours", "even", "however", "unfortunately", "saying",
+    )
+
+    /** "The bins go out on Tuesday" and "bin day is Tuesday" have a subject and a verb. "The red one is mine" does not say what it is. */
+    private fun thing(text: String): Reading.Thing? {
+        if (NOT_A_STATEMENT.containsMatchIn(text) || TITLE.containsMatchIn(text)) return null
+        val raw = words(text)
+        val words = raw.map { it.lowercase() }
+        val isLed = words.firstOrNull() in setOf("the", "this", "our")
+        val head = if (isLed) 1 else 0
+        val verb = (head + 1..head + MAX_SUBJECT).firstOrNull { i ->
+            i < words.size - 1 && (words[i] in BE || words[i] in THING_VERBS || words[i].removeSuffix("s") in THING_VERBS || words[i].removeSuffix("es") in THING_VERBS || (words[i].length > 4 && words[i].endsWith("ed")))
+        } ?: return null
+        val subject = words.subList(head, verb)
+        val isSubject = subject.none { it in POINTS } && !(words[0] == "this" && subject.last() in TIMES) && subject.first().let { it !in SavedMemoryText.SMALL && it !in SavedMemoryText.DATES && it !in NOT_A_NAME } && (isLed || subject.size <= 3)
+        if (!isSubject || pointsElsewhere(raw.drop(head), words.drop(head))) return null
+        // The save tool takes "this" for something in the chat.
+        val whole = if (words[0] == "this") "The" + text.drop(4) else text.replaceFirstChar(Char::uppercase)
+        return Reading.Thing(whole, SavedMemoryText.words(raw.take(verb).joinToString(" ")).size)
     }
 
     /** The number of words in the name or names that [raw] starts with: "Rosalind", "Rosalind Reid", "Rosalind and Corin". */

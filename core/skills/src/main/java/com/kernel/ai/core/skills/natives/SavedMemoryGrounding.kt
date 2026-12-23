@@ -78,17 +78,19 @@ class SavedMemoryCheck @Inject constructor(
         val last = messages.indexOfLast { it.role == "user" }
         val before = messages.take(maxOf(last, 0))
         val at = before.indexOfLast { it.role == "user" && it.forgetState == null }
+        val own = SavedMemoryText.words(userName.orEmpty()).map { it.norm }.toSet()
+        val lookUp: suspend (String) -> AskedFact.Known? = { person ->
+            val older = memoryRepository.getAllCoreMemories().filter { it.category == "user" }.map { it.content } +
+                memoryRepository.observeEpisodicMemories().first().map { it.content }
+            NamedPerson.inMemories(person, older, own) ?: AskedFact.Known(null).takeIf { isContact(person) }
+        }
         return when (val reading = AskedFact.read(message)) {
+            is AskedFact.Reading.Thing -> if (NamedPerson.isIn(reading.text, reading.from, own, lookUp)) AskedFact.Reading.Unclear else AskedFact.Reading.Fact(reading.text)
             is AskedFact.Reading.Before -> statementBeforeSaveThat(conversationId)?.let(AskedFact::own) ?: AskedFact.Reading.Unclear
             is AskedFact.Reading.About -> {
-                val own = SavedMemoryText.words(userName.orEmpty()).map { it.norm }.toSet()
                 val said = listOfNotNull(before.getOrNull(at)?.content, reading.rest).joinToString("\n")
                 val answer = before.drop(at + 1).filter { it.role == "assistant" }.joinToString("\n") { it.content }
-                val name = NamedPerson.only(reading.text.take(3).trim(' ', '\'').lowercase(), said, answer, own) { person ->
-                    val older = memoryRepository.getAllCoreMemories().filter { it.category == "user" }.map { it.content } +
-                        memoryRepository.observeEpisodicMemories().first().map { it.content }
-                    NamedPerson.inMemories(person, older, own) ?: AskedFact.Known(null).takeIf { isContact(person) }
-                }
+                val name = NamedPerson.only(reading.text.take(3).trim(' ', '\'').lowercase(), said, answer, own, lookUp)
                 name?.let { AskedFact.Reading.Fact(AskedFact.withName(reading.text, it)) } ?: AskedFact.Reading.Unclear
             }
             else -> reading

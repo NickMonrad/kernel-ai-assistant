@@ -1865,6 +1865,13 @@ class ChatViewModel @Inject constructor(
      * is told that it is not. The model's own words about a save go. The same object when there is nothing to do.
      */
     private suspend fun withAskedSave(reply: String, message: String, convId: String, blankRetried: Boolean): String {
+        if (LockedActionGate.turnHoldText() == null && kernelAIToolSet.actionWithoutSaveInTurn() && !looksLikeUnambiguousToolCall(reply)) {
+            val report = askedSaveReport
+                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn()) ?: return reply
+            askedSaveReport = report
+            // A blank reply gets the action's own confirmation later, with the report.
+            return if (reply.isBlank()) reply else replyAfterUnsaved(reply, report)
+        }
         askedSaveReport?.let { return withSaveOutcome(reply, it, saved = it != SAVE_NOT_CLEAR) }
         // These passes are followed by another one, in which the model may still save.
         val isRepeated = (reply.isBlank() && !blankRetried) || looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply) ||

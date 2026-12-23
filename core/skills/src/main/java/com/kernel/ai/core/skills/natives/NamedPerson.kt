@@ -54,6 +54,24 @@ internal class NamedPerson private constructor(
             return (one.name?.let { written(it, said) } ?: one.phrase).takeIf { fits }
         }
 
+        private val PETS = setOf("dog", "cat")
+        private val PERSON_NEXT = setOf("with", "for", "by", "see", "ask", "tell", "gave", "told", "call", "belongs", "belong")
+
+        /** True when a fact about a thing names a person other than the user. Its own subject may be "the doctor"; [from] is the word after it. */
+        suspend fun isIn(fact: String, from: Int, own: Set<String>, lookUp: suspend (String) -> AskedFact.Known?): Boolean {
+            val words = SavedMemoryText.words(fact)
+            return words.indices.any { i ->
+                val relation = SavedMemoryText.relation(words[i].norm)
+                when {
+                    relation != null -> i > from && relation.family !in PETS
+                    // "The neighbour is a night nurse" names one person.
+                    words[i].norm in ROLES -> i > from && !(words.getOrNull(from + 1)?.norm in setOf("a", "an") && (from + 2 until i).none { words[it].norm in SavedMemoryText.SMALL })
+                    i == 0 || nameEnd(words, i, own) == i -> false
+                    else -> words[i].possessive || words[i - 1].norm in PERSON_NEXT || (words[i - 1].norm == "to" && words.getOrNull(i - 2)?.norm in PERSON_NEXT) || lookUp(words[i].raw.removeSuffix("'s")) != null
+                }
+            }
+        }
+
         /** Who [name] is in the saved memories: "Nick's sister is called Ana", "Ana is allergic to nuts". Null when they name no such person. */
         fun inMemories(name: String, memories: List<String>, own: Set<String>): AskedFact.Known? = memories.firstNotNullOfOrNull { memory ->
             val plain = SavedMemoryText.words(name).joinToString(" ") { it.raw }

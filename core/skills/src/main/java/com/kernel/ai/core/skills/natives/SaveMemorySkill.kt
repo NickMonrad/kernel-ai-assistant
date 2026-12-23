@@ -149,6 +149,22 @@ bulk_add_to_list (two or more items) for that instead.
         }
     }
 
+    /**
+     * What the user is told when an action ran and the fact they also asked to keep was not saved (#3135). Null when there is no such
+     * fact, or when its words are in [actionText]: then they are the text of the note or the message.
+     */
+    fun notSavedBesideAction(message: String, actionText: String): String? {
+        val fact = when (val reading = AskedFact.read(message)) {
+            is AskedFact.Reading.Fact -> reading.text
+            is AskedFact.Reading.Thing -> reading.text
+            is AskedFact.Reading.About -> reading.text
+            else -> return null
+        }
+        fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()
+        val words = stems(fact)
+        return if ((words intersect stems(actionText)).size * 2 > words.size) null else SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\"")
+    }
+
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
             ?: return SkillResult.Failure(name, "Missing 'content' argument")
