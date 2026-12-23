@@ -1074,6 +1074,188 @@ class ChatTextUtilsTest {
         fun `a question for a tool stays a tool query (#3059)`(query: String) {
             assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
         }
+
+        @ParameterizedTest(name = "Spoken save command: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "um save that",
+                "oh save that",
+                "righto save that",
+                "alright save that",
+                "perfect save that",
+                "thank you save that",
+                "sweet as save that",
+                "can u save my gate code",
+                "could ya save my gate code",
+                "pls save my gate code",
+                "the gate code is 4417 save that please",
+                "you should save that",
+                "I said save that",
+                "why don't you save my gate code",
+                "I need my gate code saved",
+                "I wanna save this recipe",
+                "what's my shoe size save it",
+                "where did I park save that",
+            ],
+        )
+        fun `a save command after a filler or at the end of a sentence is a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Not a save command: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "don't save that",
+                "do not save that",
+                "never save this",
+                "did you save that",
+                "have you stored it",
+                "why did you save that",
+                "how do I save it",
+                "how to store it",
+                "should I save it or spend it",
+                "where do I store it",
+            ],
+        )
+        fun `save after a negation or in a question about it is not a command (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Command at the end: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "what's my address navigate to it",
+                "what's my mum's number call her",
+                "who's my dentist call them",
+                "what's my favourite song play it",
+                "what's my wifi password save it to my notes",
+                "where is my dentist and give me directions to it",
+            ],
+        )
+        fun `a command at the end of a question needs no comma (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Not a question: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "what I need is for you to call Mum",
+                "so what I want you to do is call my mum",
+                "which reminds me I need to call Mum",
+                "which means I need you to turn off my wifi",
+                "what we need is some music play Lorde",
+                "what a day play my chill playlist",
+                "why don't we play some of my music",
+                "how about you turn on my torch",
+                "what's up jandal turn on my torch",
+                "how are you turn on my torch",
+            ],
+        )
+        fun `a what or which sentence without a question's word order is not a question (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Phone data: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "what percentage is my battery",
+                "what's my phone battery at",
+                "what’s my phone battery at",
+                "what’s my battery at",
+                "when will my battery run out",
+                "what times are my alarms",
+                "is my battery low",
+                "which apps use my battery",
+                "are we running low on battery",
+                "could you remind me what we have planned today",
+                "what’s on my calendar",
+            ],
+        )
+        fun `a question about the phone's battery or app data is a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Not phone data: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "what battery does my smoke alarm take",
+                "how long did my last battery last",
+                "which battery goes in my kitchen timer",
+                "what's my battery type for the drill",
+                "is my drill battery in the garage",
+            ],
+        )
+        fun `a question about another battery, alarm or timer is not a tool query (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Add to a target: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "add toothpaste to the shopping",
+                "put eggs on the list",
+                "can you put lunch in my calendar",
+                "um add today's date to the note",
+                "please put togs on our packing list",
+                "add tomorrow's dentist appointment",
+            ],
+        )
+        fun `add or put with a target is a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @ParameterizedTest(name = "Bare add: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "add toothpaste",
+                "add toilet paper",
+                "can you add tomatoes",
+                "Add some detail to your explanation",
+            ],
+        )
+        fun `a bare add is left to the router's list items (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Own question: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "kia ora where is my drill battery",
+                "um where did I put in the spare key",
+                "at what time does my train leave",
+                "in which cupboard do I store my drill battery",
+                "can you please tell me what time my bus leaves",
+                "I need to know what time my bus leaves",
+                "I can't remember where I put my drill battery",
+                "remind me where my passport is",
+                "could you remind me what my locker code is",
+                "is my kayak stored in the shed",
+                "did my son play footy last year",
+                "did we put in the insurance claim",
+                "does my dog call out at night",
+            ],
+        )
+        fun `own questions are found after a filler, asked indirectly or as yes or no (#3059)`(query: String) {
+            assertFalse(looksLikeToolQuery(query), "Expected false for '$query'")
+        }
+
+        @ParameterizedTest(name = "Reminder: \"{0}\"")
+        @ValueSource(
+            strings = [
+                "remind me what my mum wants when I get home",
+                "remind me to call my mum",
+                "remind me when I get to work",
+            ],
+        )
+        fun `a reminder with a time or a condition is a tool query (#3059)`(query: String) {
+            assertTrue(looksLikeToolQuery(query), "Expected true for '$query'")
+        }
+
+        @Test
+        fun `a long run of fillers does not overflow the stack (#3059)`() {
+            assertFalse(looksLikeToolQuery("so ".repeat(5_000) + "where is my kayak"))
+            assertTrue(looksLikeToolQuery("um ok ".repeat(5_000) + "save that"))
+        }
     }
 
     @Nested
