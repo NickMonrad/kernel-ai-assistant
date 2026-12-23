@@ -63,6 +63,7 @@ import com.kernel.ai.core.voice.WakeWordPreferences
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.download.PartialDownload
 import com.kernel.ai.core.inference.download.localFile
 import com.kernel.ai.core.inference.terms.TERMS_NOT_ACCEPTED_MESSAGE
 import com.kernel.ai.core.inference.terms.TermsAcceptancePreferences
@@ -815,8 +816,7 @@ class VoiceViewModel @Inject constructor(
                 }
                 val file = model.localFile(context)
                 file.delete()
-                val tmp = java.io.File(file.absolutePath + ".tmp")
-                if (tmp.exists()) tmp.delete()
+                PartialDownload.discard(java.io.File(file.absolutePath + ".tmp"))
                 modelDownloadManager.pruneCompletedWork(model)
                 modelDownloadManager.refreshState(model)
             }
@@ -853,8 +853,7 @@ class VoiceViewModel @Inject constructor(
         models.forEach { model ->
             val file = model.localFile(context)
             file.delete()
-            val tmp = java.io.File(file.absolutePath + ".tmp")
-            if (tmp.exists()) tmp.delete()
+            PartialDownload.discard(java.io.File(file.absolutePath + ".tmp"))
             modelDownloadManager.refreshState(model)
         }
     }
