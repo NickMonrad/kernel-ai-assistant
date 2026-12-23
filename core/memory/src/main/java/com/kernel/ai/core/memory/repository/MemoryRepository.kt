@@ -77,4 +77,46 @@ interface MemoryRepository {
     fun observeAllKiwiMemories(): Flow<List<KiwiMemoryEntity>>
     /** Return all kiwi memories as a snapshot list. */
     suspend fun getAllKiwiMemories(): List<KiwiMemoryEntity>
+
+    /**
+     * Messages the forget intent may match: not forgotten and not forget commands (#2939). [excludeMessageId] is the
+     * request being handled; it is left out by id.
+     */
+    suspend fun messagesForForgetMatching(excludeMessageId: String?): List<ForgetMessageSource>
+
+    /** Counts forgets run in this process. A distillation that read before a forget does not store (#2939). */
+    fun forgetEpoch(): Long
+
+    /**
+     * A forget question was asked. Counted like a forget, so a distillation that read before the question does not
+     * store the fact while the user is still deciding (#2939).
+     */
+    fun forgetAsked()
+
+    /**
+     * Stores distilled [memories] and stamps the chat, in one transaction, unless a forget ran since [forgetEpochAtRead] or
+     * marked one of [sourceMessageIds]. Returns false, with nothing stored, when either holds. Vectors are written after
+     * the commit.
+     */
+    suspend fun storeDistillation(
+        conversationId: String,
+        sourceMessageIds: List<String>,
+        forgetEpochAtRead: Long,
+        memories: List<Pair<String, FloatArray>>,
+        distilledAtMs: Long,
+    ): Boolean
+
+    /**
+     * Forgets the given core and episodic memories and marks [messageIds] as forgotten, in one Room transaction, so a
+     * crash cannot leave a memory deleted while its message stays searchable (#2939). Vectors go after the commit.
+     */
+    suspend fun forgetMemoriesAndMessages(coreIds: List<String>, episodicIds: List<String>, messageIds: List<String>)
 }
+
+/** A chat message the forget intent can match, with the text it states (#2939). */
+data class ForgetMessageSource(
+    val id: String,
+    val conversationId: String,
+    val role: String,
+    val content: String,
+)

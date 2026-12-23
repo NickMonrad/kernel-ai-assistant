@@ -25,10 +25,12 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.natives.ForgetAsk
 import com.kernel.ai.core.skills.natives.ForgetMemoryCandidate
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.ForgetPlan
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -178,9 +180,10 @@ class ChatViewModelLockedActionTest {
             intentCalls += call.arguments
             return when (call.arguments["intent_name"]) {
                 "forget_memory" -> {
-                    val matches = ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories)
-                    forgetPending.offer(matches)
-                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
+                    val matches = ForgetMemoryMatcher.coreMatches(call.arguments["query"].orEmpty(), memories, setOf("nick"))
+                    val ask = ForgetAsk(ForgetPlan(call.arguments["query"].orEmpty(), memories = matches))
+                    forgetPending.offer(ask)
+                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(ask))
                 }
                 "confirm_forget_memory" -> {
                     val ids = call.arguments[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").filter { it.isNotEmpty() }
@@ -188,9 +191,14 @@ class ChatViewModelLockedActionTest {
                         ForgetMemoryPending.Hold.Expired -> SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
                         ForgetMemoryPending.Hold.None -> SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
                         is ForgetMemoryPending.Hold.Held -> {
-                            val chosen = ForgetMemoryMatcher.selection(hold.candidates, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
+                            val choice = call.arguments[ForgetMemoryPending.PARAM_CHOICE]
+                            val chosen = if (choice == null) {
+                                hold.ask.offered.takeUnless { hold.ask.mustChoose }
+                            } else {
+                                ForgetMemoryMatcher.selection(hold.ask.offered, choice)
+                            }
                             if (chosen == null) {
-                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.candidates))
+                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.ask))
                             } else {
                                 forgetPending.clear()
                                 deletedIds += chosen.map { it.id }
@@ -252,7 +260,7 @@ class ChatViewModelLockedActionTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -849,7 +857,7 @@ class ChatViewModelLockedActionTest {
             assertTrue(text.contains(LockedActionReplies.CANCELLED), text)
             assertTrue(prompts.isEmpty(), "a held no must not reach the model")
             assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
-            coVerify { conversationRepository.addMessage("conv-hold", "assistant", LockedActionReplies.CANCELLED, any(), any()) }
+            coVerify { conversationRepository.addMessage("conv-hold", "assistant", LockedActionReplies.CANCELLED, any(), any(), any()) }
         }
 
     @Test

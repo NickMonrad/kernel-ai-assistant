@@ -66,9 +66,10 @@ class EmbeddingIndexMigration @Inject constructor(
             for (message in messageDao.getAllForEmbedding()) {
                 if (message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) continue
                 val vector = requireEmbedding(message.content)
-                val rowId = messageEmbeddingDao.insert(
+                // The guarded insert: a message forgotten during the rebuild gets no row (#2939).
+                val rowId = messageEmbeddingDao.insertIfModelFacing(
                     MessageEmbeddingEntity(messageId = message.id, conversationId = message.conversationId),
-                )
+                ) ?: continue
                 check(rowId > 0L) { "Could not recreate message embedding metadata for ${message.id}" }
                 vectorStore.upsert(MESSAGE_TABLE, rowId, vector)
             }

@@ -34,6 +34,9 @@ class MemoryRepositoryImplTest {
     private val kiwiMemoryDao: KiwiMemoryDao = mockk()
     private val vectorStore: VectorStore = mockk()
     private val indexMigration: EmbeddingIndexMigration = mockk()
+    private val db: com.kernel.ai.core.memory.KernelDatabase = mockk()
+    private val messageDao: com.kernel.ai.core.memory.dao.MessageDao = mockk()
+    private val messageEmbeddingDao: com.kernel.ai.core.memory.dao.MessageEmbeddingDao = mockk()
 
     private lateinit var repository: MemoryRepositoryImpl
 
@@ -42,7 +45,9 @@ class MemoryRepositoryImplTest {
         coEvery { indexMigration.ensureCurrent() } returns true
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
         coEvery { episodicDao.getRowIdById(any()) } returns 1L
-        repository = MemoryRepositoryImpl(episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore)
+        repository = MemoryRepositoryImpl(
+            episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore, db, messageDao, messageEmbeddingDao,
+        )
     }
 
     /**

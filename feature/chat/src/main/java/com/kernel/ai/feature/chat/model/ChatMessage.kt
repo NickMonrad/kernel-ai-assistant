@@ -18,6 +18,8 @@ data class ChatMessage(
      * hand-off text and note here, not the full message (ADR 0023, PR 2a). Not persisted: a restored chat replays [content].
      */
     val engineContent: String? = null,
+    /** #2939: the stored forget state ("forgotten", "command") or null. A marked message stays visible but is not replayed. */
+    val forgetState: String? = null,
 ) {
     enum class Role { USER, ASSISTANT }
 }

@@ -202,7 +202,7 @@ abstract class ChatViewModelTestFixture {
             ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { conversationRepository.observeConversationById(any()) } answers {
             val id = firstArg<String>()

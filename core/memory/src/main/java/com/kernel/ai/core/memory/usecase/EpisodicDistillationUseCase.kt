@@ -226,12 +226,14 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?): Step {
         try {
+            // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
+            val forgetEpochAtRead = memoryRepository.forgetEpoch()
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
                 if (lastDistilledAt != null) {
-                    messageDao.getByConversationSince(conversationId, lastDistilledAt)
+                    messageDao.getModelFacingByConversationSince(conversationId, lastDistilledAt)
                 } else {
-                    messageDao.getByConversation(conversationId)
+                    messageDao.getModelFacingByConversation(conversationId)
                 }
                 ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
 
@@ -314,12 +316,20 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 return Step.Settled(generated = true)
             }
 
-            sentences.forEach { sentence ->
-                val vector = embeddingEngine.embedDocument(sentence)
-                memoryRepository.addEpisodicMemory(conversationId, sentence, vector)
+            val memories = sentences.map { it to embeddingEngine.embedDocument(it) }
+            // One transaction in the repository: a forget that marked a source message, or ran since the read, discards the
+            // whole run and the chat stays eligible for a later sweep (#2939). A discarded run still used the engine.
+            val stored = memoryRepository.storeDistillation(
+                conversationId = conversationId,
+                sourceMessageIds = messages.map { it.id },
+                forgetEpochAtRead = forgetEpochAtRead,
+                memories = memories,
+                distilledAtMs = System.currentTimeMillis(),
+            )
+            if (!stored) {
+                Log.i(TAG, "Episodic distillation discarded for $conversationId: a forget ran during the run")
+                return Step.Settled(generated = true)
             }
-
-            conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
             Log.i(TAG, "Episodic distillation complete for $conversationId: ${sentences.size} memories stored")
             return Step.Settled(generated = true)
         } catch (e: CancellationException) {

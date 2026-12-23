@@ -73,7 +73,8 @@ class RagRepositoryTest {
         coEvery { embeddingDao.getRowIdForMessage(any()) } returns null
         coEvery { embeddingEngine.embedDocument(any()) } returns vector
         every { vectorStore.createTable(any(), any()) } just Runs
-        coEvery { embeddingDao.insert(any()) } returns 1L
+        coEvery { embeddingDao.insertIfModelFacing(any()) } returns 1L
+        coEvery { embeddingDao.messageForgetStateById(any()) } returns ""
         every { vectorStore.upsert(any(), any(), any()) } just Runs
 
         ragRepository.indexMessage("prime-msg", "prime-conv", "priming content")
@@ -225,7 +226,7 @@ class RagRepositoryTest {
         )
         every { vectorStore.search(any(), any(), any()) } returns listOf(VectorSearchResult(rowId = 1L, distance = 0.1f))
         coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } returns listOf(embeddingEntity)
-        coEvery { messageDao.getByIds(any()) } returns listOf(messageEntity)
+        coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(messageEntity)
 
         val result = ragRepository.getRelevantContext("tell me about preferences", conversationId = "conv-1")
 
@@ -286,7 +287,7 @@ class RagRepositoryTest {
                 MessageEmbeddingEntity(rowId = 10L, messageId = "msg-a", conversationId = "conv-1"),
                 MessageEmbeddingEntity(rowId = 40L, messageId = "msg-c", conversationId = "conv-1"),
             )
-            coEvery { messageDao.getByIds(any()) } returns listOf(
+            coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(
                 MessageEntity(id = "msg-a", conversationId = "conv-1", role = "user", content = "Short note about the shed.",
                     thinkingText = null, timestamp = 1L),
                 MessageEntity(id = "msg-c", conversationId = "conv-1", role = "assistant", content = "Long SECRETBODY " + "x".repeat(400),
@@ -363,7 +364,7 @@ class RagRepositoryTest {
             thinkingText = null,
             timestamp = System.currentTimeMillis(),
         )
-        coEvery { messageDao.getByIds(any()) } returns listOf(conv1Message)
+        coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(conv1Message)
 
         val result = ragRepository.getRelevantContext("some query", conversationId = "conv-1")
 
@@ -395,7 +396,7 @@ class RagRepositoryTest {
         )
         every { vectorStore.search(any(), any(), any()) } returns listOf(VectorSearchResult(rowId = 2L, distance = 0.15f))
         coEvery { embeddingDao.getByRowIdsForConversation(any(), any()) } returns listOf(embeddingEntity)
-        coEvery { messageDao.getByIds(any()) } returns listOf(messageEntity)
+        coEvery { messageDao.getModelFacingByIds(any()) } returns listOf(messageEntity)
 
         // Must not throw
         val result = ragRepository.getRelevantContext("what did the user say earlier", conversationId = "conv-2")
