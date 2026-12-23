@@ -78,6 +78,8 @@ class UnaskedSecretsTest {
         "add milk to my list. the gate code is 4821 for mum" to "The gate code is 4821",
         "the gate code is 4821 / Jandal: Shall I text it to your mum? / yes" to "The gate code is 4821", "the gate code is 4821 / Jandal: Want me to save her number? / no" to "The gate code is 4821",
         "write a message to the plumber: gate code 4821, keep the dog in" to "The gate code is 4821",
+        "mum wants to know the gate code its 4821 right?" to "The gate code is 4821", "can you check if my password tangelo9 is strong" to "Nick's password is tangelo9", "I keep forgetting my pin 4821" to "Nick's PIN is 4821",
+        "set a reminder to give dad the alarm code 9081" to "The alarm code is 9081", "whats the wifi password again, is it tangelo9" to "Nick's password is tangelo9", "remember to text Mum the gate code 4821" to "The gate code is 4821", "save the photo, the gate code is 4821 for the courier" to "The gate code is 4821",
     )
 
     /** The same for texts that name the secret, in a chat that never mentions it. */
@@ -90,6 +92,10 @@ class UnaskedSecretsTest {
         "Nick's gate code is still 4821.", "Nick's door has the code 4821", "The garage code is 2580 and the alarm code is 7730", "Nick's PIN code is 4821", "The code to disarm the alarm is 7730",
         "Nick's bank card PIN is 4821", "the entry code at mums flat is 4821", "Nick's Wi-Fi: password tui4ever", "Nick's password is Kererū", "Nick's safe opens with the combination 12 34 56",
         "Code for the lockbox - 4821", "The access code for the building Nick works in is 4821", "The password is: tui", "Nick set his alarm code as 7730",
+        "Nick's Netflix password is penguin12", "The code for Mum's front door is 7788", "Nick's gym locker code is 0912", "The holiday bach key safe code is 3344", "Nick told his brother the alarm code, 9081",
+        "Nick's work laptop password is Wellington!", "The office door code changed to 6712 on Monday", "Nick's online banking password is rata-moss", "Nick's debit card number is 5500 0000 0000 0004", "Nick's security code is 519",
+        "Nick's driver's licence number is DK443322", "The PIN for Nick's phone is 330912", "The shed padlock code is 8081", "Nick's backup codes are 11223344 and 55667788", "Nick's password for the school portal is maths4me",
+        "The gate code Nick uses is 4821", "Nick's flatmate knows the wifi password, which is tangelo9", "Nick's apple id password is Kiwi-2020", "The visitors' code for the building is 2211", "Nick's NHI number is ABC1235", "The combination for the bike lock is 5-0-7-2",
     )
 
     /** Asked for, so kept whole. */
@@ -149,6 +155,9 @@ class UnaskedSecretsTest {
         "Nick's bank account has 5000 dollars", "Nick's account number starts with zero", "The security guard works until 2300", "The zip code is 90210", "Nick's bus card has 2000 cents", "The barcode is 94210231",
         "Nick's passport expires in 2031", "Nick's licence expires in 2029", "Nick's safe word is not set", "Nick's locker is number 482", "Nick's key safe is by the door", "Nick's phone is a 2024 model", "The building code from 2004 applies",
         "Nick's password is his own", "The Wi-Fi password is with Mum", "The gate code is the same as last year", "Nick's code for parking is on the sign", "The house code of conduct has 1200 words",
+        "Nick's class code of honour matters", "Nick got error 5012 on the oven", "Nick's team scored 1204 points", "The recipe is from 1987", "Nick's door is number 4821", "Nick's gym opens at 0530", "Nick pinned the note to the fridge in 2024",
+        "Nick forgot the gate code and climbed over", "Nick's sister changed the wifi password last week", "Nick's coupon code gives 2500 points", "Nick's car has 98000 km", "Nick's tax bill was 4500 dollars", "Nick's card expires in 2027", "The alarm goes off at 0600", "Nick's safe weighs 1200 kg",
+        "Nick's area is 6012 and he likes it", "Nick writes his password on paper", "The password hint is his first pet", "Nick's bank is in Thorndon", "Nick's order code was lost", "Nick's lock is 2000s style",
     )
 
     @Test

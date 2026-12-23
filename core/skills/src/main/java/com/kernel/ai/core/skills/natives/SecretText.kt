@@ -45,17 +45,17 @@ internal object SecretText {
     private val PIN_THINGS = setOf("badge", "enamel", "lapel", "map", "safety", "bobby", "rolling", "bowling", "hair", "drawing", "firing", "push", "hat", "tie", "gpio")
 
     private val FOR_WHOM = setOf("me", "us", "later", "now", "next")
-    private val HEADS = setOf("code", "codes", "combination", "combinations", "combo")
+    private val NEW_CLAUSE = setOf("and", "but", "or", "when", "while", "because", "if")
     private val PREPOSITIONS = setOf("for", "to", "of", "on", "at", "in", "into")
     private val LINKS = setOf(
         "is", "are", "was", "=", "it's", "its", "that's", "now", "set", "changed", "to", "be", "still", "just", "currently", "actually", "again", "number",
-        "numbers", "as", "will", "being", "called", "here's", "it", "ok", "so", "remains", "equals", "reads", "recently", "of", "code", "codes",
+        "numbers", "as", "will", "being", "called", "here's", "it", "ok", "so", "remains", "equals", "reads", "recently", "of", "code", "codes", "which",
     )
     private val LINKS_BACK = setOf("is", "was", "as", "for", "=", "that's", "thats", "it's", "its", "being", "are")
     private val OPENS = setOf("opens", "unlocks", "disarms")
     private val OPEN_WITH = setOf("open", "opens", "opened", "unlock", "unlocks", "unlocked", "disarm", "disarms", "disarmed")
     private val TYPE_IN = setOf("punch", "key", "type", "tap")
-    private val POINTS = setOf("it's", "its", "it", "that's", "thats", "here's")
+    private val POINTS = setOf("it's", "its", "it", "that's", "thats", "here's", "which")
     private val UNITS = setOf(
         "digit", "digits", "character", "characters", "letters", "numbers", "symbols", "lines", "times", "minute", "minutes", "seconds", "hours", "day", "days", "weeks",
         "months", "years", "metres", "meters", "km", "people", "dollars", "percent", "bytes", "bits", "words", "different", "of",
@@ -177,10 +177,10 @@ internal object SecretText {
             valueAt(tokens, i, noun.kind, links)?.let { (text, range) -> Secret(text, range, noun.range.first, range.last) }
 
         var i = noun.range.last + 1
-        // "The password for work is", "the code for the building I work in is". Not "changed my PIN to 4821".
+        // "The password for work is", "the gate code we use is". Not "changed my PIN to 4821".
         val next = tokens.getOrNull(i)
-        val hasPlace = noun.kind == Kind.CODE && tokens[noun.range.last].word !in HEADS && next?.word !in LINKS
-        if (next != null && !tokens[i - 1].breaks && (hasPlace || next.word in PREPOSITIONS) && tokens.getOrNull(i + 1)?.let(::isNumber) != true && !isNumber(next)) {
+        val hasClause = noun.kind != Kind.PASSWORD && next?.word !in LINKS && next?.word !in NEW_CLAUSE
+        if (next != null && !tokens[i - 1].breaks && (hasClause || next.word in PREPOSITIONS) && tokens.getOrNull(i + 1)?.let(::isNumber) != true && !isNumber(next)) {
             var link = i + 1
             while (link < tokens.size && link < i + PLACE_WORDS && tokens[link].sentence == sentence && !isVerb(tokens[link]) && !tokens[link].breaks) link++
             if (tokens.getOrNull(link)?.sentence == sentence) i = if (isVerb(tokens[link])) link else link + 1

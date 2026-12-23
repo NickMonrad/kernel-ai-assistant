@@ -112,7 +112,8 @@ object UnaskedSecrets {
         val lead = whole.filter { it <= secret.value.last }
         val pieces = plain(message, lead).split(PIECE).filter { it.isNotBlank() }
         val ask = pieces.indices.lastOrNull { SaveRequest.isAsked(pieces[it], null) } ?: -1
-        if (ask >= 0 && pieces.drop(ask).none { SENDS.containsMatchIn(it) }) {
+        // "Save the photo" does not ask for the code after it.
+        if (ask >= 0 && !(SAVES.containsMatchIn(pieces[ask]) && !POINTS.containsMatchIn(pieces[ask])) && pieces.drop(ask).none { SENDS.containsMatchIn(it) }) {
             if (KEEPS.containsMatchIn(pieces[ask])) return true
             // "Put my PIN 4821 in the text to Mum" keeps nothing.
             if (plain(message, whole).split(PIECE).any(SaveRequest::isSaveThat)) return true
@@ -175,6 +176,8 @@ object UnaskedSecrets {
     private val ONLY_REMEMBER = Regex("\\s*(?:please )?(?:remember|memori[sz]e|(?:don't|dont) forget)(?: please)?\\s*")
     private val ABOUT_IT = Regex("^\\s*(?:it|that|this)\\b")
     private val KEEPS = Regex("\\b(?:remember|save|store|note|memori[sz]e|forget|write down)\\b")
+    private val SAVES = Regex("\\b(?:save|store)\\b")
+    private val POINTS = Regex("\\b(?:that|this|it|these|those)\\b")
     private val SENDS = Regex("^(?:(?:please|can|could|will|would|you|just)\\s+)*(?:text|send|tell|message|email|call|ring|give|share|forward|let|read)\\b")
     private val NOT_WANTED = Regex(
         "(?<!\\bi )\\b(?:don't|dont|do not|no need to|needn't|shouldn't)\\s+(?:you\\s+)?(?:(?:need|have) to\\s+|ever\\s+)?(?:remember|save|store|note|keep|memori[sz]e|write)\\b",
