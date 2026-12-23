@@ -37,6 +37,9 @@ class EmergencyCallTest {
             "triple 11", "+64 9 111 2222", "+64 111 2345", "+6421111222", "0064 21 111 222", "+64 9 111", "eleven", "hundred and eleven eggs",
             "fire engine museum", "the paramedic course", "emergency plumbers", "the emergency number for the vet", "the police or the council", "Bloody Mary",
             "Emergency Vet", "the emergency vet", "police sergeant Hemi", "voicemail", "Polly", "ambulances",
+            // #3126: a person or another thing named after a service.
+            "Ambo Dave", "ambo dave please", "ambo dave's mobile", "Paramedic Pete", "Firefighter Jo", "Copper Mike", "the ambulance service desk", "the police vetting service",
+            "ambulance membership", "St John shop", "the police if he comes back", "the police back", "the police on 105 please",
         ],
     )
     fun `another number or name is not an emergency`(contact: String) = assertNull(EmergencyCall.target(contact))
@@ -52,6 +55,9 @@ class EmergencyCallTest {
             "a fire truck now|a fire truck", "the firefighters|the firefighters", "the fire fighters!|the fire fighters", "the firemen|the firemen",
             "paramedics|paramedics", "the police or an ambulance|the police", "an ambulance and the police|an ambulance", "emergency|emergency",
             "NZ emergency|NZ emergency", "the bloody police|the police",
+            // #3126: only the service is kept, whatever follows it.
+            "an ambulance dad's collapsed|an ambulance", "the ambos he fell|the ambos", "the firies|the firies", "ambulence at 5 Main Street|ambulence",
+            "the police station is on fire|the police", "ambo dave's collapsed|ambo", "an ambo dave|an ambo", "the police if you can|the police",
         ],
     )
     fun `a service is kept as it was said`(contact: String, service: String) = assertEquals(service, EmergencyCall.target(contact))

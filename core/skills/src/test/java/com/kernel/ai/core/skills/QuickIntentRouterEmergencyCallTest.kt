@@ -410,6 +410,30 @@ class QuickIntentRouterEmergencyCallTest {
         }
     }
 
+    /** #3126: words after the service, spellings, short names and recogniser mistakes. */
+    @ParameterizedTest
+    @MethodSource("callsWithMoreWords")
+    fun `a service with more words after it is an emergency call`(phrase: String) =
+        assertTrue(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+
+    /** #3126: other things and people that are named after a service. */
+    @ParameterizedTest
+    @MethodSource("otherThings")
+    fun `another thing or person named after a service is not an emergency call`(phrase: String) =
+        assertFalse(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+
+    @ParameterizedTest
+    @ValueSource(strings = [" ", "a", "a ", "station ", "or the ", "'s ", "on 1"])
+    fun `a very long text after a service is read quickly`(filler: String) {
+        for (start in listOf("call an ambulance ", "call ambo dave ", "I need the police ")) {
+            val text = start + filler.repeat(40_000 / filler.length) + "!"
+            assertTimeoutPreemptively(Duration.ofSeconds(5), { router.isEmergencyCall(text) }, start)
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { EmergencyCall.serviceIn(text.substringAfter("call ")) }, start)
+            // The whole router is already slow on this one, so only the rule for the service is timed.
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { EmergencyCall.serviceIn(start.substringAfter("call ") + "please ".repeat(6_000) + "!") }, start)
+        }
+    }
+
     companion object {
         private fun lines(name: String) = QuickIntentRouterEmergencyCallTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines().filterNot { it.startsWith("#") }
 
@@ -427,5 +451,11 @@ class QuickIntentRouterEmergencyCallTest {
 
         @JvmStatic
         fun calls() = lines("calls.txt")
+
+        @JvmStatic
+        fun callsWithMoreWords() = lines("calls-3126.txt")
+
+        @JvmStatic
+        fun otherThings() = lines("ordinary-3126.txt")
     }
 }
