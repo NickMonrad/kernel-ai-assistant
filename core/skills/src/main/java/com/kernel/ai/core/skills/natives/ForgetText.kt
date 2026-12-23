@@ -115,7 +115,11 @@ internal class ForgetText(val text: String) {
             if (word.key != NAME) return@any false
             val before = said.getOrNull(n - 1)?.value?.stem
             val next = words.getOrNull(at + 1)?.raw
+            // "Remember that my name is", "Hi, my name is": the word before "name" is not always its owner, "my" is.
+            val owner = words.take(at).lastOrNull { it.stem !in NAME_KINDS }?.raw
             val isUser = when {
+                word.stem == NAME && owner in setOf("my", "your") -> true
+                word.stem == "called" && owner in setOf("im", "am", "youre") -> true
                 before != null -> before in IDENTITY || before in userName || before in ForgetSummaryMatcher.GENERIC
                 word.stem == "call" -> next in ME_OR_YOU
                 word.stem == NAME -> words.getOrNull(at - 1)?.raw !in OTHER_PEOPLE
