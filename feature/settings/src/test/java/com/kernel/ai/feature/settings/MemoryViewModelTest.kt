@@ -317,7 +317,7 @@ class MemoryViewModelTest {
     @Test
     fun `the delete text says what happens to the chat messages and that it is final`() {
         assertEquals(
-            "This memory will be permanently removed. Jandal also stops using the chat messages it finds about this, " +
+            "This memory will be permanently removed. Jandal also stops using the chat messages linked to this, " +
                 "along with anything else they say. Those messages stay visible in the chat. This cannot be undone.",
             deleteMemoryText("This memory"),
         )

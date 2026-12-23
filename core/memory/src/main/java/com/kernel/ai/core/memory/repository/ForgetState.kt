@@ -46,6 +46,9 @@ object ForgetState {
      */
     fun forgotSince(count: Long): Boolean = running.get() > 0 || forgets.get() != count
 
+    /** A confirmed forget runs now. What it has read is not to be added to: no chat summary is stored meanwhile (#3116). */
+    fun isForgetting(): Boolean = running.get() > 0
+
     /** Called inside the forget's transaction. */
     internal fun forgetRan() {
         forgets.incrementAndGet()

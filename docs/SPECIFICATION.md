@@ -309,7 +309,8 @@ The Settings → Core Memories screen provides:
 - **CRUD operations:** Individual core memories can be viewed, edited, and deleted. New memories can be added manually.
 - **Delete and chat messages (#3116):** A delete on the Memory screen ends in the same transaction as "forget X": the chat messages
   linked to the memory, or that state all of it, are marked as forgotten. They stay visible in the chat but are no longer
-  summarised, searched or replayed. For an episodic memory only the messages of its run that share its fact are marked.
+  summarised, searched or replayed. For an episodic memory only the messages that state all of it
+  are marked. The match is strict: a message that is not plainly the same statement is left alone.
 - **Category filtering:** Memories are grouped and filterable by category (`user` vs `agent_identity`).
 - **Memory stats:** The screen shows total counts for core memories and episodic memories.
 

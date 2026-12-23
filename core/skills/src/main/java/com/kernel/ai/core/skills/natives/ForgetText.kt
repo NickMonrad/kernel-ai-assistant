@@ -225,8 +225,8 @@ internal class ForgetText(val text: String) {
 
     /**
      * As [says], for a delete that shows no message before it hides it (#3116): when in doubt, no. Every word of [fact]
-     * that says something must be here, in any verb of having, doing or liking, and the fact must have two such words, or
-     * one rare word about the user ("User is diabetic"). Questions, wishes and someone else's fact never count.
+     * that says something must be here, laid out as a plain statement (see [isPlainlySaid]), and the fact must have two such
+     * words, or one rare word about the user ("User is diabetic"). Questions, wishes and someone else's fact never count.
      */
     fun saysAllOf(fact: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
         val all = fact.on(fact.basis) - userName
@@ -235,8 +235,87 @@ internal class ForgetText(val text: String) {
         // "Find me a vegetarian lasagne": one word that only describes the next one says nothing about the user.
         if (all.size == 1 && words.indices.none { i -> isPlainlyLast(i, all.single()) }) return false
         if (asksInGeneral(userName) || isOnlyWished(fact) || (fact.isAboutI(userName) && isAboutMyOther(fact))) return false
-        return says(fact, byUser, userName, covered = false)
+        return isPlainlySaid(fact, byUser, userName) && says(fact, byUser, userName, covered = false)
     }
+
+    /**
+     * [fact] stands here from its subject to its last word with nothing between that could change it, and nothing after it
+     * that it only describes. So "I live an hour from Karori", "I live on Karori Road", "I like to have soup on hand" and
+     * "I have a car to sell" do not say "I live in Karori", "I like soup" and "I have a car": any word that is neither in
+     * the fact nor in [PLAIN] ends the match.
+     */
+    private fun isPlainlySaid(fact: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
+        if (words.any { it.raw in UNSURE }) return false
+        val isAboutI = fact.isAboutI(userName)
+        val possessives = if (byUser) MY_OR_OUR else setOf("your")
+        val subjects = if (byUser) SUBJECTS else setOf("you", "youre", "youve")
+        val needed = fact.toldBy(userName)
+        fun isNeeded(w: Word) = !w.isStop && needed.any { it == w.key || sameWord(it, w.stem) }
+        fun isUser(w: Word) = w.stem in IDENTITY || w.stem in userName
+        // "Tama owes Nick money" does not start with the user, so "I owe Tama money" is the other way round.
+        if (isAboutI && fact.words.firstOrNull { it.raw in SPEAKER || it.raw in MY_OR_OUR || isUser(it) || (!it.isStop && it.stem in needed) }?.stem in needed) return false
+        val order = fact.words.map { it.stem }.filter { it in RELATIVES }.distinct()
+        if (words.map { it.stem }.filter { it in order }.distinct() != order) return false
+        return words.indices.any { i ->
+            val w = words[i]
+            val lead = words.take(i).filter { it.part == w.part }
+            when {
+                lead.lastOrNull()?.raw in ASKING -> false
+                w.raw in possessives || (isUser(w) && w.stem in owners) -> staysPlain(i, fact, ::isNeeded, isAboutI, isPossessive = true)
+                w.raw in subjects || isUser(w) -> staysPlain(i, fact, ::isNeeded, isAboutI, isPossessive = false)
+                isAboutI || !isNeeded(w) -> false
+                // "Tane plays the cello", "my brother Tane plays": it starts with the person or thing itself.
+                else -> lead.withIndex().none { (at, l) ->
+                    val isTheirKind = at == lead.lastIndex && l.stem !in owners && w.stem in fact.person?.names.orEmpty()
+                    l.raw in SPEAKER || l.raw in LISTENER || l.raw in OTHER_PEOPLE || (isOther(l) && !isTheirKind)
+                } && staysPlain(i - 1, fact, ::isNeeded, isAboutI = false, isPossessive = true)
+            }
+        }
+    }
+
+    /** Reads on from the subject at [from] until all of [fact] was said; false at the first word that may change it. */
+    private fun staysPlain(from: Int, fact: ForgetText, isNeeded: (Word) -> Boolean, isAboutI: Boolean, isPossessive: Boolean): Boolean {
+        val isReaction = fact.relation === REACTS
+        val factHas = fact.words.any { it.raw in HAVING }
+        // "My asthma" says "I have asthma", but "my kayak" does not say "I want a kayak".
+        if (isPossessive && isAboutI && !factHas && fact.relation.isEmpty()) return false
+        val verbs = fact.words.filter { v -> !v.isStop && fact.relation.any { sameWord(it, v.stem) } }
+        fun saysRelation(w: Word) = !w.isStop && when {
+            isReaction || fact.relation === LIKES || fact.relation === HATES -> fact.relation.any { sameWord(it, w.stem) }
+            // "Lived" may be over.
+            else -> verbs.any { v -> sameWord(v.stem, w.stem) && (w.raw == v.raw || !w.raw.endsWith("ed")) }
+        }
+        val told = fact.toldBy(emptySet())
+        val said = HashSet<String>()
+        var hasRelation = verbs.isEmpty()
+        // "I owe Tama money" next to "Tama owes me money": only "I have" leads to a fact about someone else.
+        var hasOwner = isPossessive || (isAboutI && (!factHas || isReaction))
+        for (i in from + 1 until words.size) {
+            val w = words[i]
+            val isNew = isNeeded(w)
+            val isRelation = saysRelation(w)
+            val isOfFact = fact.words.any { it.raw == w.raw || (!w.isStop && it.stem == w.stem) }
+            if (i > 0 && i > from + 1 && w.part != words[i - 1].part && !isNew && !isOfFact) return false
+            val isHaving = w.raw in HAVING && (w.raw != "had" || isOfFact) && (factHas || isReaction || !isAboutI)
+            val isAllowed = isNew || isRelation || isOfFact || isHaving || w.raw in PLAIN || (w.raw in NEGATION && fact.hasNegation) ||
+                (isReaction && w.raw in SEVERITY)
+            if (!isAllowed) return false
+            if (isHaving || (w.raw == "called" && !isAboutI)) hasOwner = true
+            if (isNew && !hasOwner) return false
+            if (isNew) told.filterTo(said) { it == w.key || sameWord(it, w.stem) }
+            if (isRelation) hasRelation = true
+            if (!hasRelation || !told.all { it in said || !needsWord(it, isNeeded) }) continue
+            val next = words.getOrNull(i + 1) ?: return !text.trimEnd().endsWith('?')
+            val isGoingOn = isNeeded(next) || saysRelation(next)
+            if (isGoingOn && next.part == w.part) continue
+            // "Karori Road", "asthma nurse", "soup spoons": the fact's last word only describes the next one.
+            return next.part != w.part || next.raw in AFTER_FACT || (isPossessive && (verbs.isEmpty() || isReaction) && next.raw in STATE_VERBS)
+        }
+        return false
+    }
+
+    /** The user's own name in [fact] is not a word that must be found. */
+    private fun needsWord(word: String, isNeeded: (Word) -> Boolean): Boolean = isNeeded(Word(word, 0))
 
     /** The words a text must have to state the whole of this fact: all but the user's name and general verbs, if there are others. */
     fun toldBy(userName: Set<String>): Set<String> =
@@ -708,6 +787,16 @@ internal class ForgetText(val text: String) {
         private val WISHING = setOf("would", "could", "might", "should", "may", "id", "youd", "want", "wanted", "used", "wish", "hope", "love", "looking", "thinking", "can")
         private val WANTING = setOf("want", "wanted", "wish", "used", "hope")
         private val COMMANDS = setOf("play", "take", "learn", "practise", "use", "start", "drive", "eat", "make", "get", "keep", "leave", "study")
+        /** Words between a subject and what is said of it that change nothing (#3116). */
+        private val PLAIN = setOf(
+            "a", "an", "the", "am", "is", "are", "be", "been", "im", "ive", "weve", "youre", "youve", "really", "still", "now", "also", "always",
+            "currently", "just", "actually", "definitely", "very", "both", "here", "called", "named", "name",
+        )
+        private val SEVERITY = setOf("severe", "severely", "bad", "badly", "serious", "seriously", "mild", "mildly", "deathly", "highly")
+
+        /** May follow a fact that is complete: "I live in Karori with my sister". */
+        private val AFTER_FACT = setOf("with", "now", "too", "as", "since", "these", "who", "which", "here", "again")
+        private val UNSURE = setOf("if", "unless", "whether")
         private val MIGHT = setOf("could", "might", "may", "should", "would")
         private val WHENEVER = setOf("when", "whenever", "once", "before")
         private val PERSONAL = setOf("remember", "forget", "hope", "sorry", "glad", "great", "how", "sound", "sounds", "know", "saved", "noted", "note")

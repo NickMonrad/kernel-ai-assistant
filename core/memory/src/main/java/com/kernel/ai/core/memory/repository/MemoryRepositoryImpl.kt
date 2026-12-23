@@ -347,11 +347,12 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     /** After the commit. A failure leaves only a vector with no row, which is never recalled and which the next check drops. */
-    private fun deleteVectors(rows: DeletedRows) {
+    private suspend fun deleteVectors(rows: DeletedRows, messageRows: List<Long> = emptyList()) = withContext(Dispatchers.IO) {
         fun drop(table: String, rowId: Long) = runCatching { vectorStore.delete(table, rowId) }
             .onFailure { Log.w(TAG, "vec delete failed table=$table rowId=$rowId: ${it.message}") }
         rows.core.forEach { drop(CORE_VEC_TABLE, it) }
         rows.episodic.forEach { drop(EPISODIC_VEC_TABLE, it) }
+        messageRows.forEach { drop(EmbeddingIndexMigration.MESSAGE_TABLE, it) }
     }
 
     override suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray?) {
@@ -449,7 +450,7 @@ class MemoryRepositoryImpl @Inject constructor(
         val now = System.currentTimeMillis()
         val written: List<Triple<String, Long?, FloatArray>> = withContext(Dispatchers.IO) {
             db.withTransaction {
-                if (forgetEpochCounter.get() != forgetEpochAtRead) return@withTransaction null
+                if (forgetEpochCounter.get() != forgetEpochAtRead || ForgetState.isForgetting()) return@withTransaction null
                 val forgotten = messageDao.forgottenIdsInConversation(conversationId).toSet()
                 if (sourceMessageIds.any { it in forgotten }) return@withTransaction null
                 val sources = memorySources(sourceMessageIds)
@@ -517,10 +518,7 @@ class MemoryRepositoryImpl @Inject constructor(
             rows
         }
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
-        deleteVectors(deleted)
-        messageRows.forEach { rowId ->
-            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
-        }
+        deleteVectors(deleted, messageRows)
         if (ids.isNotEmpty()) ForgetState.changed()
         Log.i(TAG, "Forgot ${deleted.core.size} core and ${deleted.episodic.size} episodic memories, ${ids.size} messages")
     }

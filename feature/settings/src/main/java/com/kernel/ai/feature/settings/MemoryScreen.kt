@@ -643,7 +643,7 @@ fun MemoryScreen(
 
 /** What a delete does, true whether or not a chat message is found (#3116). [what] is "This memory" or the like. */
 internal fun deleteMemoryText(what: String): String =
-    "$what will be permanently removed. Jandal also stops using the chat messages it finds about this, along with anything " +
+    "$what will be permanently removed. Jandal also stops using the chat messages linked to this, along with anything " +
         "else they say. Those messages stay visible in the chat. This cannot be undone."
 
 @Composable

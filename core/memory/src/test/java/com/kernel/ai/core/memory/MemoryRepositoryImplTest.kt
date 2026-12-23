@@ -1,6 +1,7 @@
 package com.kernel.ai.core.memory
 
 import com.kernel.ai.core.memory.repository.ForgetMemorySource
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.KiwiMemoryDao
@@ -681,6 +682,33 @@ class MemoryRepositoryImplTest {
         verify(exactly = 1) { vectorStore.delete("core_memories_vec", 1L) }
         verify(exactly = 1) { vectorStore.delete("core_memories_vec", 2L) }
         verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 3L) }
+    }
+
+    @Test
+    fun `a forget drops its vectors off the thread it was called on`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("c") } returns 1L
+        coEvery { episodicDao.getRowIdAndDelete("e") } returns 2L
+        coEvery { messageEmbeddingDao.getRowIdsForMessages(listOf("m")) } returns listOf(3L)
+        coEvery { messageEmbeddingDao.deleteForMessages(any()) } just Runs
+        coEvery { messageDao.markForgetState(any(), any()) } returns 1
+        val threads = java.util.Collections.synchronizedMap(mutableMapOf<Long, Thread>())
+        every { vectorStore.delete(any(), any()) } answers { threads[secondArg()] = Thread.currentThread() }
+        val caller = Thread.currentThread()
+
+        repository.forgetMemoriesAndMessages(listOf("c"), listOf("e"), listOf("m"))
+
+        assertEquals(setOf(1L, 2L, 3L), threads.keys)
+        assertEquals(emptyList<Thread>(), threads.values.filter { it === caller })
+    }
+
+    @Test
+    fun `no chat summary is stored while a forget runs`() = runTest {
+        val stored = ForgetState.whileForgetting {
+            repository.storeDistillation("chat", listOf("m1"), repository.forgetEpoch(), listOf("The user likes tea." to floatArrayOf(0.1f)), 42L)
+        }
+
+        assertEquals(false, stored)
+        coVerify(exactly = 0) { episodicDao.insertIfConversationLive(any()) }
     }
 
     @Test

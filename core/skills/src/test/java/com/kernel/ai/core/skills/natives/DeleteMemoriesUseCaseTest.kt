@@ -109,6 +109,77 @@ class DeleteMemoriesUseCaseTest {
     }
 
     @Test
+    fun `the fact must be the plain point of the sentence`() {
+        listOf(
+            // A distance, a direction, or the place as part of another name.
+            "User lives in Whanganui" to "I live an hour from Whanganui and my gate code is 5520",
+            "User lives in Whanganui" to "I live just north of Whanganui",
+            "User lives in Whanganui" to "I live near Whanganui, by the river",
+            "User lives in Whanganui" to "I live on Whanganui Road, number 12",
+            "User lives in Whanganui" to "I live in the Whanganui Street flats",
+            "User lives in Whanganui" to "I live opposite Whanganui High School",
+            "User lives in Whanganui" to "I lived in Whanganui as a student",
+            "User lives in Whanganui" to "I live with a guy from Whanganui",
+            "User lives in Whanganui" to "Do I live in Whanganui or not?",
+            "User lives in Whanganui" to "I live in Whanganui if the job comes through",
+            "User works in Karori" to "I work two streets from Karori Mall",
+            "User works in Karori" to "I work for the Karori Bakery",
+            "User works in Karori" to "I work on a Karori bus",
+            // To do something, not the thing.
+            "User likes soup" to "I like to have soup on hand for when Dad visits on Mondays",
+            "User likes soup" to "I like making soup for the neighbours",
+            "User likes soup" to "I like soup spoons with a flat edge",
+            "User likes soup" to "I have soup in the freezer",
+            "User likes soup" to "My favourite soup is tomato",
+            "User has a kayak" to "I have to pick up a kayak on Friday",
+            "User has a kayak" to "I have a kayak lesson at 3",
+            "User has a kayak" to "I have a friend with a kayak",
+            "User wants a kayak" to "My kayak is in the shed",
+            "User is a beekeeper" to "I have a beekeeper coming at 9",
+            "User has asthma" to "My asthma nurse is on 555 0100",
+            // Who does what to whom.
+            "Tama owes Nick money" to "I owe Tama money",
+            "Nick's boss's wife is Ana" to "My wife's boss is Ana",
+            "User's dog is called Biscuit" to "My neighbour's dog is called Biscuit",
+        ).filter { (memory, said) -> takenByOld(memory, said).isNotEmpty() }.let { assertEquals(emptyList<Any>(), it, "wrong") }
+    }
+
+    @Test
+    fun `a plain statement still goes, also in Jandal's words`() {
+        listOf(
+            "User lives in Whanganui" to "I live in Whanganui",
+            "User lives in Whanganui" to "I still live in Whanganui with my sister",
+            "User lives in Whanganui" to "We live in Whanganui, near the river",
+            "User likes soup" to "I really like soup",
+            "User works in Karori" to "I work in Karori as a nurse",
+            "User has a kayak" to "I've got a kayak",
+            "Nick is allergic to peanuts" to "I have a severe peanut allergy",
+            "User's dog is called Biscuit" to "I have a dog called Biscuit",
+            "Nick's boss's wife is Ana" to "My boss's wife is Ana",
+        ).filter { (memory, said) -> takenByOld(memory, said).isEmpty() }.let { assertEquals(emptyList<Any>(), it, "missed") }
+
+        val replies = listOf(
+            jandal("r1", "Since you live in Whanganui, take the river road."),
+            jandal("r2", "You live an hour from Whanganui, so leave early."),
+            jandal("r3", "Your best bet is Whanganui Hospital."),
+        )
+        assertEquals(setOf("r1"), marked(core("User lives in Whanganui"), stored = replies))
+    }
+
+    @Test
+    fun `a summary takes no message that only shares a word with it`() {
+        val stored = listOf(
+            user("m1", "My garden gate code is 5520"),
+            user("m2", "Biscuit has the vet on Tuesday at 4"),
+            user("m3", "I live an hour from Whanganui and my gate code is 5520"),
+        )
+        val links = arrayOf("m1", "m2", "m3")
+        listOf("The user is interested in gardening.", "The user has a dog named Biscuit.", "The user lives in Whanganui.").forEach {
+            assertEquals(emptySet<String>(), marked(summary(it, *links), stored = stored), it)
+        }
+    }
+
+    @Test
     fun `a statement that does not name whom it is about is not matched`() {
         assertEquals(
             listOf("My brother Tane plays the cello"),
@@ -138,6 +209,10 @@ class DeleteMemoriesUseCaseTest {
     private val repository = mockk<MemoryRepository>(relaxed = true)
     private val profile = mockk<UserProfileRepository>(relaxed = true) { coEvery { getName() } returns "Nick" }
     private val useCase = DeleteMemoriesUseCase(repository, profile)
+
+    init {
+        every { repository.observeEpisodicMemories() } returns flowOf(emptyList())
+    }
 
     @Test
     fun `the delete is one forget of the memories and their messages, and replies saved meanwhile count as missed`() = runBlocking {
@@ -190,6 +265,24 @@ class DeleteMemoriesUseCaseTest {
         )
         useCase.deleteAllEpisodic()
         coVerify(exactly = 1) { repository.forgetMemoriesAndMessages(emptyList(), listOf("x", "y"), emptyList()) }
+    }
+
+    @Test
+    fun `a summary stored since the question goes too when it says the same, and nothing else does`() = runBlocking {
+        fun row(id: String, text: String, at: Long) = EpisodicMemoryEntity(id = id, conversationId = "chat", content = text, createdAt = at)
+        val later = System.currentTimeMillis() + 60_000
+        every { repository.observeEpisodicMemories() } returns flowOf(
+            listOf(
+                row("new", "The user lives in Karori.", later), row("other", "The user is learning the cello.", later),
+                row("near", "The user lives near Karori.", later), row("old", "The user lives in Karori.", 0L),
+            ),
+        )
+        coEvery { repository.memoriesToForget(listOf("a"), any()) } returns listOf(core("Nick lives in Karori", id = "a"))
+
+        useCase.asked()
+        useCase.delete(coreIds = listOf("a"))
+
+        coVerify(exactly = 1) { repository.forgetMemoriesAndMessages(listOf("a"), listOf("new"), emptyList()) }
     }
 
     @Test
