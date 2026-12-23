@@ -287,7 +287,7 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 5 | "call Dad on speaker" | with mode modifier |
 | 6 | "can you call John Smith for me" | polite + full name |
 | 7 | "ring my wife" | relationship reference |
-| 8 | "call 111" | emergency number (NZ) |
+| 8 | "call 111" | emergency number (NZ); router unit test only, never on a phone (#3031) |
 
 ---
 
