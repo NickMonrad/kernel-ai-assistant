@@ -113,8 +113,11 @@ bulk_add_to_list (two or more items) for that instead.
     }
 
     /** The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103). */
-    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String =
-        SaveThat.factIn(modelContent, userName) ?: savedMemoryCheck.statementBeforeSaveThat(conversationId).orEmpty()
+    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String {
+        val reading = SaveThat.read(modelContent, userName)
+        if (!reading.mayUseStatement) return reading.text
+        return savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text
+    }
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]

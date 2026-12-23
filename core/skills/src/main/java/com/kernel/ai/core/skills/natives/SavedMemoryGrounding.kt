@@ -62,7 +62,19 @@ class SavedMemoryCheck @Inject constructor(
         if (last < 1 || !SaveRequest.isSaveThat(messages[last].content)) return null
         val earlier = messages.take(last)
         if (earlier.any { it.role == "assistant" && OutsideContent.isMarked(it.toolCallJson) }) return null
-        return earlier.lastOrNull { it.role == "user" }?.takeIf { it.forgetState == null }?.let { SaveThat.statement(it.content) }
+        val at = earlier.indexOfLast { it.role == "user" }
+        if (at < 0 || earlier[at].forgetState != null || answersQuestion(earlier, at)) return null
+        return SaveThat.statement(earlier[at].content)
+    }
+
+    /**
+     * The message at [at] may only fill in what Jandal asked: "I'm running late" after "What should the text say?". The question
+     * after a greeting ("Hi! How can I help?") asks for nothing.
+     */
+    private fun answersQuestion(messages: List<MessageEntity>, at: Int): Boolean {
+        val reply = messages.getOrNull(at - 1)?.takeIf { it.role == "assistant" && '?' in it.content } ?: return false
+        val before = messages.take(messages.indexOf(reply)).lastOrNull { it.role == "user" } ?: return false
+        return !SaveThat.isGreeting(before.content)
     }
 
     private companion object {

@@ -91,10 +91,10 @@ class SaveThatTest {
         listOf(
             "User wants to save that the bins are by the side gate" to "The bins are by the side gate",
             "The user would like me to remember that the bins are by the side gate." to "The bins are by the side gate",
-            "Nick wants to remember the bins are by the side gate" to "The bins are by the side gate",
+            "Nick wants to remember that the bins are by the side gate" to "The bins are by the side gate",
             "Nick asked me to save the fact that Nick is allergic to nuts." to "Nick is allergic to nuts",
             "The user is asking to store information regarding the bins being by the side gate" to "The bins are by the side gate",
-            "The user wants to save their locker code is 4471" to "Nick's locker code is 4471",
+            "The user wants to save the fact that their locker code is 4471" to "Nick's locker code is 4471",
             "The user has asked to remember that they are allergic to nuts" to "Nick is allergic to nuts",
             "The user wants to save the following information: Nick's gumboots are size 9" to "Nick's gumboots are size 9",
             "The user wants to save that the bins are by the side gate to memory." to "The bins are by the side gate",
@@ -115,6 +115,47 @@ class SaveThatTest {
         ).forEach { (statement, content, fact) -> assertEquals(fact, after(statement, content), content) }
         for (request in listOf("save that", "Yes, remember that please", "ok save this", "keep that in mind", "save that info")) {
             assertEquals("the ladder is behind the shed", after("the ladder is behind the shed", "User wants to save the previous exchange.", request), request)
+        }
+    }
+
+    @Test
+    fun `a topic the statement does not share is not replaced by the statement`() {
+        val yellow = "my tomato leaves are yellow"
+        for (content in listOf(
+            "The user wants to save information about Epsom salts", "The user wants to save information about Epsom salts for tomato plants",
+            "User wants to save information about their dog", "User wants to save the previous exchange about Epsom salts", "The user wants to save the recipe",
+        )) assertNull(after(yellow, content), content)
+        assertEquals("Nick's tomato leaves are yellow", after(yellow, "User wants to save information about their tomato leaves"))
+        assertEquals("Nick's tomato leaves are yellow", after(yellow, "User wants to save the previous exchange about yellow leaves"))
+    }
+
+    @Test
+    fun `a real want or thing keeps its words`() {
+        val album = "Nick wants to record an album and his studio is in Napier"
+        assertEquals(album, after("I want to record an album and my studio is in Napier", album))
+        assertEquals("Current job is at the port", after("my current job is at the port", "Current job is at the port"))
+        // The older guard asks about these (#3112). They must not be cut up.
+        for (want in listOf("Nick wants to save money because the rent is going up", "Nick wants to save that money for the kids", "Nick wants to store the boat that is in the garage")) {
+            assertNull(after(want.replace("Nick wants", "I want"), want), want)
+            assertEquals(want, SaveThat.read(want, "Nick").text)
+        }
+    }
+
+    @Test
+    fun `an answer to Jandal's question is not a statement`() {
+        fun chat(first: String, question: String) =
+            saved(nothing, row(0, "user", first), row(1, "assistant", question), row(2, "user", "I'm running late"), row(3, "assistant", "Opening the message."), row(4, "user", "save that"))
+        assertNull(chat("text mum", "What would you like the message to say?"))
+        assertNull(chat("mum", "What should I say? You can type it."))
+        assertEquals("Nick is running late", chat("kia ora Jandal", "Kia ora! How can I help?"))
+    }
+
+    @Test
+    fun `a text about the request only is never saved`() {
+        val contents = listOf("The user said: righto save that", "Save that information", "User confirmed they want this saved to memory.", "User prefers to save things.")
+        for (content in contents) {
+            assertNull(after("where is the ladder?", content), content)
+            assertEquals("the ladder is behind the shed", after("the ladder is behind the shed", content), content)
         }
     }
 

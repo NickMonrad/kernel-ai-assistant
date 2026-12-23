@@ -4,55 +4,97 @@ import com.kernel.ai.core.skills.RouterClauses
 
 /**
  * "Save that" after a statement (#3103). A small model often writes about the request ("The user wants to save the information
- * that the green tarp is in the garage") instead of the fact. [factIn] finds the fact in it. When there is none, the
- * user's own words before "save that" are the fact, if [statement] can read them as one. [SavedMemoryCheck] still decides on the result.
+ * that the green tarp is in the garage") instead of the fact. [read] finds the fact in it. When there is none, the user's own
+ * words before "save that" are the fact, if [statement] can read them as one. [SavedMemoryCheck] still decides on the result.
  */
 internal object SaveThat {
+
+    /**
+     * What the model's text says. [text] is what to save as it stands; empty means that Jandal must ask. With [mayUseStatement]
+     * the user's statement is better, but only one about [topic] when the text names a topic.
+     */
+    class Reading(val text: String, val mayUseStatement: Boolean = false, private val topic: String = "") {
+        /** Most of the topic's words are in [statement]. "Epsom salts" is not in "my tomato leaves are yellow". */
+        fun fits(statement: String): Boolean {
+            val wanted = strong(topic)
+            val said = strong(statement)
+            return wanted.isEmpty() || wanted.count { w -> said.any { SavedMemoryText.sameStem(it, w) } } * 3 >= wanted.size * 2
+        }
+
+        private fun strong(text: String) = SavedMemoryText.words(text).map { it.norm }
+            .filter { it !in SavedMemoryText.SMALL && it !in REQUEST_WORDS }.map(SavedMemoryText::stem).distinct()
+    }
 
     // Checked on the phone's ICU engine too: SavedMemoryGroundingDeviceTest.
     private const val REQUEST =
         "(?:'s| is| has| have)? (?:wants?|wanted|asked|asking|requested|requesting|would like|wishes)(?: (?:me|you|us|jandal|the assistant))? to " +
-            "(?:remember|save|store|record|note|memori[sz]e|keep in mind)(?: down)?\\b"
+            "(?:remember|save|store|note|memori[sz]e|keep in mind)(?: down)?\\b"
     private val ABOUT = setOf("about", "regarding", "on", "of")
-    private val OBJECT = Regex(
-        "^\\s*(?:(?:(?:the|this|some|a|an|following|important|personal)\\s+){0,3}(?:information|info|facts?|details?|note|statement|memory|preference)\\b)?" +
-            "\\s*(?:(that|about|regarding|on|of)\\b)?\\s*:?\\s*",
+
+    /** What the user wants saved, when that is information and not a real thing: "the information that", "a fact about", "that". */
+    private val INFORMATION = Regex(
+        "^\\s+(?:(?:(?:the|this|some|a|an|following|important|personal)\\s+){0,3}(information|info|facts?|details?|note|statement)\\b)?" +
+            "\\s*(?:(that|about|regarding|on|of)\\b|(:))?\\s*",
         RegexOption.IGNORE_CASE,
     )
     private val TAIL = Regex("(?: (?:to|in) (?:(?:their|the|my|your) )?(?:long-term )?memory| for (?:later|the future|future reference))?[.!\"']*$", RegexOption.IGNORE_CASE)
+
+    /** "the previous exchange", "the last message about the tarp". Not "Current job is at the port". */
     private val POINTS_BACK = Regex(
-        "^(?:(?:the|this|that|their|our)\\s+)?(?:previous|last|above|current|earlier|prior|entire|whole)\\b" +
-            "|^(?:this|that|it|these|those|them)\\b|\\b(?:this|that|it|these|those|them) is important\\b",
+        "^(?:(?:the|this|that|their|our)\\s+)?(?:previous|last|above|current|earlier|prior|entire|whole)\\s+" +
+            "(?:exchange|conversation|chat|message|statement|sentence|information|info|fact|question|answer|reply|discussion|thing|part|text)s?" +
+            "(?:\\s+(?:about|regarding|on)\\s+(.+))?$",
         RegexOption.IGNORE_CASE,
     )
+    private val UNRESOLVED = Regex("^(?:this|that|it|these|those|them)\\b|\\b(?:this|that|it|these|those|them) is important\\b", RegexOption.IGNORE_CASE)
     private val HAS_VERB = Regex("\\s(?:is|are|was|were|has|have|had|isn't|aren't|can't|doesn't|don't)\\b|'s (?:in|on|at|a|an|the|not)\\b", RegexOption.IGNORE_CASE)
-    private val RELATIVE = Regex("\\s(?:that|who|which)\\b", RegexOption.IGNORE_CASE)
     private val BEING = Regex("(\\S+)\\s+being\\s+", RegexOption.IGNORE_CASE)
-    private val LABEL_WORDS =
-        setOf("the", "a", "this", "that", "it", "what", "they", "i", "user", "user's", "just", "said", "conversation", "exchange", "message", "chat", "information", "info", "fact", "statement", "something")
 
-    /** The fact in the model's [content] without words about the request, or null when it names none. */
-    fun factIn(content: String, userName: String?): String? {
+    /** Words about the request itself. A text of only these holds nothing to save: "User confirmed they want this saved to memory." */
+    private val REQUEST_WORDS = setOf(
+        "the", "a", "this", "that", "it", "these", "those", "what", "they", "them", "their", "i", "me", "you", "user", "user's", "just", "said", "says", "to", "in", "for", "is", "be",
+        "want", "wants", "wanted", "asked", "confirmed", "prefers", "likes", "would", "like", "save", "saved", "saving", "remember", "remembered", "store", "stored",
+        "memory", "later", "important", "conversation", "exchange", "message", "chat", "information", "info", "fact", "statement", "something", "thing", "things",
+    )
+
+    /** Reads the model's [content]. A text that is not about the request is kept as it is. */
+    fun read(content: String, userName: String?): Reading {
         val text = content.trim().trim('"').replace('’', '\'').trim()
-        val names = listOfNotNull("the user", "user", "they", userName?.trim()?.takeIf { it.isNotEmpty() }?.let(Regex::escape))
-        val lead = Regex("^(?:${names.joinToString("|")})$REQUEST", RegexOption.IGNORE_CASE).find(text)
-            ?: return content.takeUnless { namesNothing(text) }
+        val name = userName?.trim()?.takeIf { it.isNotEmpty() }
+        val user = "(?:the user|user|they${name?.let { "|" + Regex.escape(it) }.orEmpty()})"
+        pointsBack(text, user)?.let { return it }
+        val lead = Regex("^$user$REQUEST", RegexOption.IGNORE_CASE).find(text) ?: return Reading(content)
         val rest = text.substring(lead.range.last + 1)
-        val start = OBJECT.find(rest)
-        val link = start?.groupValues?.get(1)?.lowercase().orEmpty()
-        val fact = rest.substring(start?.value?.length ?: 0).replace(TAIL, "").trim().trim('"', '\'').trim()
-        if (namesNothing(fact)) return null
-        val sentence = when {
-            link in ABOUT -> asSentence(fact)
-            link == "that" || HAS_VERB.containsMatchIn(fact.substring(0, RELATIVE.find(fact)?.range?.first ?: fact.length)) -> fact
+        val what = INFORMATION.find(rest) ?: return Reading("", mayUseStatement = true)
+        val (noun, link, colon) = what.destructured
+        val body = rest.substring(what.value.length).replace(TAIL, "").trim().trim('"', '\'').trim()
+        pointsBack(body, user)?.let { return it }
+        val fact = when {
+            link.lowercase() in ABOUT -> asSentence(body).takeIf { noun.isNotEmpty() || link.lowercase() == "about" }
+            noun.isNotEmpty() && (link.isNotEmpty() || colon.isNotEmpty()) -> body
+            // "to remember that the gate is open", not "to save that money for a car".
+            link.isNotEmpty() -> body.takeIf(::isClause)
             else -> null
         }
-        return sentence?.let { ofTheUser(it, userName) }?.replaceFirstChar(Char::uppercase)
+        if (fact != null) return Reading(ofTheUser(fact, name).replaceFirstChar(Char::uppercase))
+        // "Nick wants to save money because the rent is going up" is about money: the text stays whole.
+        val isInformation = noun.isNotEmpty() || link.lowercase() in ABOUT
+        return Reading(if (isInformation) "" else content, mayUseStatement = true, topic = body)
     }
 
-    private fun namesNothing(text: String): Boolean {
-        if (text.isBlank() || POINTS_BACK.containsMatchIn(text)) return true
-        return text.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }.all { it in LABEL_WORDS }
+    private fun pointsBack(text: String, user: String): Reading? {
+        val said = text.replace(Regex("^$user (?:just )?said:?\\s+", RegexOption.IGNORE_CASE), "").trimEnd('.', '!').trim()
+        POINTS_BACK.find(said)?.let { return Reading("", mayUseStatement = true, topic = it.groupValues[1]) }
+        val words = said.replace(Regex("^$user\\b", RegexOption.IGNORE_CASE), "").lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+        val isEmpty = UNRESOLVED.containsMatchIn(said) || SaveRequest.isSaveThat(said) || words.all { it in REQUEST_WORDS }
+        return if (isEmpty) Reading("", mayUseStatement = true) else null
+    }
+
+    /** Has a verb after its subject. */
+    private fun isClause(text: String): Boolean {
+        if (HAS_VERB.containsMatchIn(text)) return true
+        val words = SavedMemoryText.words(text).map { it.norm }
+        return listOf(1, 2).any { it < words.size - 1 && words[it - 1] !in SavedMemoryText.SMALL && SavedMemoryText.looksLikeVerb(words[it]) }
     }
 
     /** "the spare key being in the blue box" is "the spare key is in the blue box". Without a verb it is only a label. */
@@ -85,6 +127,11 @@ internal object SaveThat {
     )
     private val THERES = Regex("^there's\\b", RegexOption.IGNORE_CASE)
     private val ASKS_JANDAL = Regex("\\b(?:you|please|should|could)\\b", RegexOption.IGNORE_CASE)
+
+    private val GREETING = setOf("hi", "hey", "hello", "yo", "howdy", "gidday", "g'day", "kia", "ora", "good", "morning", "afternoon", "evening", "jandal", "there", "mate")
+
+    fun isGreeting(message: String): Boolean =
+        message.lowercase().replace('’', '\'').split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }.all { it in GREETING }
 
     /** [message] when every sentence of it is a clear statement: no question, command or remark. Null when in doubt. */
     fun statement(message: String): String? {

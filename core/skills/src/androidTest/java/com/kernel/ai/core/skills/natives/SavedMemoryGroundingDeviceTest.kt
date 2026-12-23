@@ -23,9 +23,9 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals(true, SaveRequest.isAsked("I don't eat meat, keep that in mind. What can I cook?", null))
         assertEquals(
             "The green tarp is in the garage",
-            SaveThat.factIn("The user wants to save the information that the green tarp is in the garage.", "Nick"),
+            SaveThat.read("The user wants to save the information that the green tarp is in the garage.", "Nick").text,
         )
-        assertEquals("The spare key is in the blue box", SaveThat.factIn("The user wants to save information about the spare key being in the blue box.", "Nick"))
+        assertEquals("The spare key is in the blue box", SaveThat.read("The user wants to save information about the spare key being in the blue box.", "Nick").text)
         assertEquals("the green tarp is in the garage", SaveThat.statement("btw the green tarp is in the garage"))
         assertEquals(true, SaveRequest.isSaveThat("righto save that"))
         assertEquals("You live in Nelson. Is that right?", SaveRequest.confirmed("yes", "Hi. You live in Nelson. Is that right?")?.text)
