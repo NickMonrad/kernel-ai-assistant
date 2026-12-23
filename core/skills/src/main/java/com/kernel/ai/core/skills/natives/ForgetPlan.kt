@@ -225,13 +225,17 @@ object ForgetPlanner {
         )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
 
-        val found = ForgetMessageMatcher.matchingMessages(asked, stored.messages, name.stems)
         val facts = memories.map { ForgetText(name.shorten(it.text)) }
+        val found = ForgetMessageMatcher.matchingMessages(asked, stored.messages, name.stems, facts.map { it.text })
         val messageOwners = found.associate { m ->
             fun likeness(i: Int) = m.sentenceTokens.maxOfOrNull { ForgetText.similarity(it - name.stems, facts[i].content - name.stems) } ?: 0.0
             val stated = owners(memories) { i -> likeness(i).takeIf { ForgetMessageMatcher.statingFact(listOf(m), facts[i].text).isNotEmpty() } }
             // It states the request but too little of any memory, as a short message does next to a long one.
-            m.id to stated.ifEmpty { if (empty.statesFact) owners(memories, ::likeness) else stated }
+            m.id to stated.ifEmpty {
+                // A reply that says it in other words, or only uses the name, still belongs to a memory it states (#3050).
+                owners(memories) { i -> likeness(i).takeIf { i in m.statedMemories } }
+                    .ifEmpty { if (empty.statesFact) owners(memories, ::likeness) else stated }
+            }
         }
         // A request that states a fact takes every message it found; otherwise only those that state a memory.
         val messages = found.filter { memories.isEmpty() || messageOwners.getValue(it.id).isNotEmpty() }

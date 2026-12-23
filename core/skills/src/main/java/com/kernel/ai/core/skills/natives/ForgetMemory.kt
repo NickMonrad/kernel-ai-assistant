@@ -207,9 +207,16 @@ object ForgetMemoryMatcher {
         candidates: List<ForgetMemoryCandidate>,
         commonMinDocuments: Int = 0,
     ): List<ForgetMemoryCandidate> {
-        val asked = ForgetText(query)
+        return allMatches(ForgetText(query), candidates.map { it to ForgetText(it.text) }, commonMinDocuments)
+    }
+
+    /** The same for texts that are already split into words. */
+    internal fun allMatches(
+        asked: ForgetText,
+        memories: List<Pair<ForgetMemoryCandidate, ForgetText>>,
+        commonMinDocuments: Int = 0,
+    ): List<ForgetMemoryCandidate> {
         val basis = asked.basis
-        val memories = candidates.map { it to ForgetText(it.text) }
         val queryWords = asked.on(basis) - commonWords(memories.map { it.second.on(basis) }, commonMinDocuments)
         return memories.mapNotNull { (candidate, text) -> score(candidate, asked, text, queryWords, text.on(basis)) }
             .sortedWith(BEST_FIRST)
@@ -283,9 +290,9 @@ object ForgetMemoryMatcher {
         userName: Set<String>,
     ): List<ForgetMemoryCandidate> {
         if (asked.isAboutMyName(userName)) {
-            val value = asked.bare - userName
+            val value = asked.askedName - userName
             return memories.filter { (_, m) ->
-                m.givesUserName(userName + asked.bare) && m.content.containsAll(value) &&
+                m.givesUserName(userName + asked.askedName) && m.content.containsAll(value) &&
                     asked.negates(userName) { it in value } == m.negates(userName) { it in value }
             }.map { it.first }
         }
@@ -350,12 +357,16 @@ data class ForgetMessageCandidate(
     val sentence: String = "",
     /** It says more than what is being forgotten, or is about someone else, so it is always quoted (#2954). */
     val saysMore: Boolean = false,
+    /** The saved memories, by their place in the plan, that a sentence states or whose name it uses (#3050). */
+    val statedMemories: Set<Int> = emptySet(),
 )
 
 /**
  * Finds the chat messages that state a forgotten fact (#2939). A message counts when one of its sentences passes the
  * memory matcher's rules, applied to the whole corpus of sentences, so words shared by most messages are ignored.
  * A message that states a saved memory's fact shares at least half of that memory's words in one sentence.
+ * The user's messages and Jandal's replies are both read, in every chat, whatever the question before a reply was; what
+ * a reply must say on top of the words is in [ForgetText.says] (#3050).
  * Lexical only: it works without the embedding model. Forget requests are not candidates: they are marked "command" in
  * the store. Known limits: paraphrases, pronouns, facts split across messages.
  */
@@ -368,52 +379,87 @@ object ForgetMessageMatcher {
     /** The sentences of [content], trimmed, without empty ones. */
     fun sentences(content: String): List<String> = ForgetMemoryMatcher.sentenceParts(content)
 
-    /** Messages with a sentence that matches [query]. Empty for a blank or all-common query. Sentences are split once. */
+    /**
+     * Messages with a sentence that matches [query], or that states one of [memories], the saved memories that go with it.
+     * Sentences are split once.
+     */
     fun matchingMessages(
         query: String,
         messages: List<ForgetMessageSource>,
         userName: Set<String> = emptySet(),
+        memories: List<String> = emptyList(),
     ): List<ForgetMessageCandidate> {
         // The forget request itself is excluded by the caller (NativeIntentHandler.planForget).
         val eligible = messages.filter { it.content.isNotBlank() }
-        val split = eligible.map { sentences(it.content) }
-        val quotes = LinkedHashMap<Int, String>()
+        val split = eligible.map { m -> sentences(m.content).map(::ForgetText) }
+        val quotes = LinkedHashMap<Int, ForgetText>()
+        val stating = HashMap<Int, MutableSet<Int>>()
         val asked = ForgetText(query)
+        fun byUser(i: Int) = eligible[i].role == "user"
         if (asked.isAboutMyName(userName)) {
             // Jandal uses the name in many replies. Only a sentence that gives the name states it (#2954).
-            val name = asked.bare.ifEmpty { userName }
+            val name = asked.askedName.ifEmpty { userName }
             split.forEachIndexed { i, ss ->
-                ss.firstOrNull { s ->
-                    val t = ForgetText(s)
-                    t.hasNegation == asked.hasNegation &&
-                        (t.givesUserName(name, name) || (eligible[i].role == "user" && t.introduces(name)))
+                ss.firstOrNull { t ->
+                    asked.hasNegation == t.negatesNear { it in name } &&
+                        (t.givesUserName(name, name) || t.introduces(name, byUser(i)))
                 }?.let { quotes[i] = it }
             }
         } else {
             val corpus = split.flatMapIndexed { i, ss ->
-                ss.mapIndexed { j, sentence -> ForgetMemoryCandidate(id = "$i|$j", text = sentence, isCore = false) }
+                ss.mapIndexed { j, sentence -> ForgetMemoryCandidate(id = "$i|$j", text = sentence.text, isCore = false) to sentence }
             }
             // allMatches is best first, so the first sentence hit for a message is its best one: the one quoted.
-            ForgetMemoryMatcher.allMatches(query, corpus, commonMinDocuments = COMMON_MIN_SENTENCES).forEach { hit ->
+            val covered = HashSet<ForgetText>()
+            ForgetMemoryMatcher.allMatches(asked, corpus, commonMinDocuments = COMMON_MIN_SENTENCES).forEach { hit ->
                 val (i, j) = hit.id.split('|').map { it.toInt() }
-                quotes.putIfAbsent(i, split[i][j])
+                val sentence = split[i][j]
+                covered += sentence
+                if (sentence.says(asked, byUser(i), userName, covered = true)) quotes.putIfAbsent(i, sentence)
+            }
+            // A longer sentence, other word forms, or only the name of the pet or person (#3050).
+            val facts = listOf(asked) + memories.map(::ForgetText)
+            val ambiguous = facts.filter { f -> f.givenName.isNotEmpty() && split.any { ss -> ss.any { it.namesAnother(f) } } }.toSet()
+            split.forEachIndexed { i, ss ->
+                facts.forEachIndexed { f, fact ->
+                    val said = ss.firstOrNull { t ->
+                        (t !in covered && t.says(fact, byUser(i), userName, covered = false)) ||
+                            (!byUser(i) && fact !in ambiguous && t.usesName(fact.givenName))
+                    } ?: return@forEachIndexed
+                    quotes.putIfAbsent(i, said)
+                    if (f > 0) stating.getOrPut(i) { HashSet() } += f - 1
+                }
             }
         }
+        val wanted = (memories + query).flatMapTo(HashSet()) { ForgetText(it).content }
         return eligible.indices.filter { quotes.containsKey(it) }.map { i ->
             ForgetMessageCandidate(
                 id = eligible[i].id,
                 conversationId = eligible[i].conversationId,
-                sentenceTokens = split[i].map { ForgetMemoryMatcher.tokens(it).toSet() }.filter { it.isNotEmpty() },
-                quote = shorten(quotes.getValue(i)),
+                sentenceTokens = split[i].map { it.tokens.toSet() }.filter { it.isNotEmpty() },
+                quote = quoteOf(quotes.getValue(i).text, wanted),
                 text = eligible[i].content,
-                sentence = quotes.getValue(i),
+                sentence = quotes.getValue(i).text,
+                statedMemories = stating[i].orEmpty(),
             )
         }
     }
 
-    private fun shorten(sentence: String): String = if (sentence.length <= QUOTE_MAX) sentence else sentence.take(QUOTE_MAX - 1).trimEnd() + "…"
+    /** [sentence] for a question. When the fact stands past the part that fits, the quote starts at its clause (#3050). */
+    private fun quoteOf(sentence: String, wanted: Set<String>): String {
+        if (sentence.length <= QUOTE_MAX) return sentence
+        fun saidIn(text: String) = ForgetText(text).tokens.count { w -> wanted.any { ForgetText.sameWord(it, w) } }
+        val from = CLAUSE_START.findAll(sentence).map { it.range.last + 1 }.filter { it < sentence.length }
+            .maxByOrNull { saidIn(sentence.substring(it).take(QUOTE_MAX - 1)) } ?: return shorten(sentence)
+        val later = sentence.substring(from)
+        return if (saidIn(later.take(QUOTE_MAX - 1)) > saidIn(sentence.take(QUOTE_MAX - 1))) "…" + shorten(later, QUOTE_MAX - 1) else shorten(sentence)
+    }
+
+    private fun shorten(sentence: String, max: Int = QUOTE_MAX): String =
+        if (sentence.length <= max) sentence else sentence.take(max - 1).trimEnd() + "…"
 
     private const val QUOTE_MAX = 60
+    private val CLAUSE_START = Regex("[,:;]\\s+|\\s+(?=(?:because|since|that|so)\\s)")
 
     /** The held messages that state [memoryText]'s fact. */
     fun statingFact(messages: List<ForgetMessageCandidate>, memoryText: String): List<ForgetMessageCandidate> {
