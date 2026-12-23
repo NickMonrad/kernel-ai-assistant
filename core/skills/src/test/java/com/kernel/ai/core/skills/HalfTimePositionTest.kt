@@ -34,14 +34,14 @@ class HalfTimePositionTest {
         }
     }
 
+    /** #2999 round 3: a trailing "at half 5" after the item is not rewritten (#3035). The own time wins when there is one. */
     @Test
-    fun `a trailing time in a reminder is read, and the own time wins`() {
-        assertEquals("remind me to feed the cat at 5:30", ReminderHalfHour.asClock("remind me to feed the cat at half 5"))
+    fun `a trailing half after the item is not rewritten, and the own time wins`() {
+        assertEquals("remind me to feed the cat at half 5", ReminderHalfHour.asClock("remind me to feed the cat at half 5"))
         assertEquals(
-            "remind me at 3pm to ring mum at 5:30",
+            "remind me at 3pm to ring mum at half 5",
             ReminderHalfHour.asClock("remind me at 3pm to ring mum at half 5"),
         )
-        assertEquals("17:30", timedParams("remind me to feed the cat at half 5")?.get("time"))
         assertEquals("15:00", timedParams("remind me at 3pm to ring mum at half 5")?.get("time"))
         assertEquals(
             "ring mum at half 5",

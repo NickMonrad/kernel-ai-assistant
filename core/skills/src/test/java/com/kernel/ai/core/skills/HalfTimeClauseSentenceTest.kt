@@ -29,7 +29,6 @@ class HalfTimeClauseSentenceTest {
     private val timedFrames = listOf(
         "remind me at {X} to feed the cat",
         "remind me tomorrow at {X} to feed the cat",
-        "remind me to feed the cat at {X}",
         "set an alarm at {X}",
         "wake me at {X} tomorrow",
         "remind me by {X} to pay the bill",

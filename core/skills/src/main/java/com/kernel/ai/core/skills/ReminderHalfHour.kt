@@ -4,8 +4,9 @@ package com.kernel.ai.core.skills
  * #2999: "half N" in the time position of a reminder or alarm sentence reads as "N:30", the same as "N:30" does. The time
  * position is the one right after the reminder lead: "remind me at half 5", "remind me tomorrow at half 5", "set reminder
  * for half 5", "remind me on friday half 5", "remind me half 5 tonight". Only that one "half N" is rewritten. A "half N" later
- * in the sentence ("remind me at 3 to ring at half 5", "ring at half 5 about the bus") keeps its words, and so does any
- * sentence that is not a reminder or an alarm (a message, a list item, an amount, a timer, a note).
+ * in the sentence ("remind me to feed the cat at half 5", "remind me at 3 to ring at half 5") keeps its words and asks for the
+ * time (a trailing time after the item is not read: the item shape cannot be told apart from the event in it, #3035). Any
+ * sentence that is not a reminder or an alarm (a message, a list item, an amount, a timer, a note) keeps its words too.
  *
  * The lead words before the reminder lead ("please", "can you", "hey") are removed with the router's own lead stripping,
  * and put back on the rewritten sentence. The rewrite only changes the text the router reads: the caller keeps the user's
@@ -34,15 +35,6 @@ internal object ReminderHalfHour {
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * "remind me to feed the cat at half 5": the time comes last, after the item. Only the last "at / by / until / around half N"
-     * of a reminder sentence is read as the time; the user's own sentence wins when it already has a time ([route]).
-     */
-    private val TRAILING_TIME = Regex(
-        """^($LEAD\b.*\s)(at|by|until|around)\s+half\s+$HOUR(\s*[.!?]*)$""",
-        RegexOption.IGNORE_CASE,
-    )
-
     private val LEAD_RE = Regex("""^$LEAD\b""", RegexOption.IGNORE_CASE)
 
     private val NUMBER_WORDS = mapOf(
@@ -61,37 +53,19 @@ internal object ReminderHalfHour {
      * [input] with the one time-position "half N" rewritten as "N:30"; [input] unchanged when it is not a reminder or alarm
      * sentence, or has no "half N" right after the lead.
      */
-    fun asClock(input: String, trailing: Boolean = true): String {
+    fun asClock(input: String): String {
         val trimmed = input.trim()
         // The router's lead stripping ("please", "can you", "hey", the app name) comes off first; the lead words are put back.
         val body = RouterLeads.strip(trimmed).text
         if (body.isEmpty() || !trimmed.endsWith(body)) return input
         if (!LEAD_RE.containsMatchIn(body)) return input
         val prefix = trimmed.substring(0, trimmed.length - body.length)
-        val rewritten = rewriteTimePosition(body, trailing) ?: return input
+        val rewritten = rewriteTimePosition(body) ?: return input
         return prefix + rewritten
     }
 
-    /** A message (tell, text, say, email, message, let ... know) or a booking ("for tomorrow") is not a reminder's time. */
-    private val MESSAGE_ITEM_RE = Regex("""\b(?:tell|text|say|says|saying|email|message)\b|\blet\b.*\bknow\b""", RegexOption.IGNORE_CASE)
-    private val BOOKING_ITEM_RE = Regex("""\bfor\s+(?:today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s*$""", RegexOption.IGNORE_CASE)
-
-    /** A word that cannot end the item before the time: "the bus is at half 6" stops on "is" and is not a reminder time. */
-    private val HANGING_WORDS = setOf(
-        "is", "are", "was", "were", "be", "for", "and", "or", "to", "the", "a", "an", "of", "with", "on", "about",
-        "that", "when", "if", "will", "at", "by", "until", "around", "from", "than",
-    )
-
-    /** [item] is the reminder text before the trailing "at / by half N": it must not be a message, a booking or stop hanging. */
-    private fun isTrailingTime(item: String): Boolean {
-        val text = item.trim()
-        if (MESSAGE_ITEM_RE.containsMatchIn(text) || BOOKING_ITEM_RE.containsMatchIn(text)) return false
-        val last = text.substringAfterLast(' ').lowercase()
-        return last !in HANGING_WORDS
-    }
-
     /** [body] with its time-position "half N" rewritten, or null when there is none. */
-    private fun rewriteTimePosition(body: String, trailing: Boolean): String? {
+    private fun rewriteTimePosition(body: String): String? {
         AFTER_LEAD_PREFIX.find(body)?.let { m ->
             val hour = hourOf(m.groupValues[2]) ?: return null
             return "${m.groupValues[1]}$hour:30" + body.substring(m.range.last + 1)
@@ -103,13 +77,6 @@ internal object ReminderHalfHour {
         AFTER_LEAD_DAY_PART.find(body)?.let { m ->
             val hour = hourOf(m.groupValues[2]) ?: return null
             return "${m.groupValues[1]}$hour:30 ${m.groupValues[3]}" + body.substring(m.range.last + 1)
-        }
-        if (!trailing) return null
-        TRAILING_TIME.find(body)?.let { m ->
-            // Round 2: not the reminder time when the item passes on a message, is a booking, or stops on a hanging word.
-            if (!isTrailingTime(m.groupValues[1])) return null
-            val hour = hourOf(m.groupValues[3]) ?: return null
-            return "${m.groupValues[1]}${m.groupValues[2]} $hour:30${m.groupValues[4]}"
         }
         return null
     }

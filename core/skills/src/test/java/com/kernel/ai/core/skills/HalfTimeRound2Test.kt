@@ -6,8 +6,8 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 
 /**
- * #2999 coordinator round 2: a trailing "at / by half N" is the reminder time only when it is the time. It is not the time
- * when the item passes on a message or is a booking, or when the item stops on a hanging word.
+ * #2999 coordinator round 2: a trailing "at / by half N" is not the reminder time when the item passes on a message or is a
+ * booking, or stops on a hanging word. Round 3 removed the trailing form from this PR (see [HalfTimeRound3Test]).
  */
 class HalfTimeRound2Test {
 
@@ -33,14 +33,6 @@ class HalfTimeRound2Test {
         for (sentence in sentences) {
             assertEquals(sentence, ReminderHalfHour.asClock(sentence), "not rewritten: $sentence")
         }
-    }
-
-    @Test
-    fun `a trailing half in a reminder is the time`() {
-        assertEquals("17:30", timedParams("remind me to feed the cat at half 5")?.get("time"))
-        assertEquals("17:30", timedParams("remind me to call mum tomorrow at half 5")?.get("time"))
-        assertEquals("tomorrow", timedParams("remind me to call mum tomorrow at half 5")?.get("day"))
-        assertEquals("19:30", timedParams("remind me to put the bins out by half 7")?.get("time"))
     }
 
     @Test
