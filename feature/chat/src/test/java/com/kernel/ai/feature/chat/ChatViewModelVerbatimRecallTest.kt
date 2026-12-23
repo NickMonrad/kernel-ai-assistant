@@ -246,7 +246,7 @@ class ChatViewModelVerbatimRecallTest {
     }
 
     private fun memories(vararg contents: String) {
-        coEvery { ragRepository.getAllUserCoreMemories(limit = 200) } returns contents.map {
+        coEvery { ragRepository.getAllUserCoreMemories(limit = Int.MAX_VALUE) } returns contents.map {
             MemorySearchResult(id = it.hashCode().toString(), content = it, source = "core", score = 1f)
         }
     }
