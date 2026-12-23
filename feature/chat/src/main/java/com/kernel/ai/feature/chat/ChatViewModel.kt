@@ -4727,6 +4727,11 @@ class ChatViewModel @Inject constructor(
                 0
             }
             // The user prompt is built from optional sections. The pre-send check below rebuilds it with sections dropped (#2410).
+            // #3055: the greeting says "use the user's name" only when a name is saved and personal reads are allowed.
+            val nameKnownForTurn = JandalPersona.nameKnownForTurn(
+                name = runCatching { userProfileRepository.getName() }.getOrNull(),
+                personalReadsAllowed = LockedActionGate.personalReadsAllowed(),
+            )
             fun composePrompt(
                 ragText: String,
                 anaphoraText: String,
@@ -4749,7 +4754,7 @@ class ChatViewModel @Inject constructor(
                 // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
                 // Suppressed entirely for tool queries to keep the prompt focused.
                 if (!isToolQuery) {
-                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode)}]\n\n")
+                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn)}]\n\n")
                     append("[System: ${nonToolTurnInstruction()}]\n\n")
                 }
                 append((turnGate?.handOffText ?: text))
