@@ -4,6 +4,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -269,5 +270,33 @@ class QuickIntentRouterEmergencyCallTest {
 
         @JvmStatic
         fun calls() = lines("calls.txt")
+    }
+
+    /** #3056: Quick Actions runs only this part, so it must be the emergency call and nothing else. */
+    @ParameterizedTest
+    @CsvSource(
+        value = [
+            "turn on the lights and call 111,111", "turn on the torch and call 1:11,111", "call 111 and text mum,111",
+            "stop the music and call an ambulance,an ambulance", "turn on the torch and ring triple 1,111",
+        ],
+    )
+    fun `a joined request names its emergency call`(phrase: String, contact: String) {
+        val call = when (val routed = router.route(phrase)) {
+            is RouteResult.Clauses -> routed.emergencyCall
+            else -> routed as? RouteResult.RegexMatch
+        }
+        assertEquals("make_call" to mapOf("contact" to contact), call?.intent?.let { it.intentName to it.params }, phrase)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "add call 111 to my list and turn on the torch", "turn on the torch and call Mum", "don't call 111 and turn on the torch",
+            "turn on the torch and call 09 111 2222", "turn on the torch and remind me to call 111",
+        ],
+    )
+    fun `a joined request with no emergency call names none`(phrase: String) {
+        assertNull((router.route(phrase) as? RouteResult.Clauses)?.emergencyCall, phrase)
+        assertFalse(router.isEmergencyCall(phrase), phrase)
     }
 }
