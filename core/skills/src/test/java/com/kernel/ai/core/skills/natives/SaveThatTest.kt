@@ -4,6 +4,7 @@ import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -36,6 +37,7 @@ class SaveThatTest {
         },
     )
     private val stored = mutableListOf<String>()
+    private val origins = mutableListOf<String>()
 
     @BeforeEach
     fun setUp() {
@@ -50,7 +52,7 @@ class SaveThatTest {
         coEvery { messages.modelFacingTextsWith(any(), any(), any()) } returns emptyList()
         every { memory.observeEpisodicMemories() } returns flowOf(emptyList())
         coEvery { memory.getAllCoreMemories() } returns emptyList()
-        coEvery { memory.addCoreMemory(content = capture(stored), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) } returns "id"
+        coEvery { memory.addCoreMemory(content = capture(stored), source = any(), embeddingVector = any(), origin = capture(origins), sourceMessageIds = any(), statesFact = any()) } returns "id"
         every { registry.get("save_memory") } returns
             SaveMemorySkill(memory, embeddings, profile, mockk(relaxed = true), SavedMemoryCheck(messages, memory, profile))
     }
@@ -65,6 +67,7 @@ class SaveThatTest {
     /** What is stored when the model sends [content] in a chat of [rows], or null when nothing is. */
     private fun saved(content: String, vararg rows: MessageEntity): String? {
         stored.clear()
+        origins.clear()
         coEvery { messages.getByConversation("chat") } returns rows.toList()
         coEvery { messages.getModelFacingByConversation("chat") } returns rows.filter { it.forgetState == null }
         toolSet.resetTurnState()
@@ -117,6 +120,23 @@ class SaveThatTest {
         for (request in listOf("save that", "Yes, remember that please", "ok save this", "keep that in mind", "save that info")) {
             assertEquals("the ladder is behind the shed", after("the ladder is behind the shed", "User wants to save the previous exchange.", request), request)
         }
+    }
+
+    @Test
+    fun `only the user's own statement is stored as stated by the user`() {
+        after("my gumboots are size 9", "User wants to save this information.")
+        assertEquals(listOf(MemoryOrigin.USER_STATED), origins)
+        // The model's own words, also when they hold the same fact.
+        for (content in listOf("The user wants to save that the bins are by the side gate", "the bins are by the side gate")) {
+            after("the bins are by the side gate", content)
+            assertEquals(listOf(MemoryOrigin.MODEL_EXTRACTED), origins, content)
+        }
+        // Jandal's reply, confirmed by the user, is not the user's statement.
+        saved(
+            "The bins go out on Friday",
+            row(0, "user", "which day do the bins go out"), row(1, "assistant", "The bins go out on Friday."), row(2, "user", "save that"),
+        )
+        assertEquals(listOf(MemoryOrigin.MODEL_EXTRACTED), origins)
     }
 
     @Test

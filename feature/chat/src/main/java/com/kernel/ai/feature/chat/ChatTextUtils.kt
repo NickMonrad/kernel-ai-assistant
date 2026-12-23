@@ -883,6 +883,56 @@ internal fun nonToolTurnInstruction(): String =
         "when no action or external information is requested. If the user asks you to perform a supported " +
         "device action, use the appropriate tool."
 
+/** Claims with their own finite verb: "I've added", "the torch is on". Only a condition right before them makes them no claim. */
+private val FINITE_CLAIM = Regex(
+    "i've saved|i have saved|i've noted|i've added|i have added|i've created|i've set|i've turned|i have turned|" +
+        "i've flicked|i have flicked|i've lit|i have lit|got it, i've|" +
+        "i've put that in the diary|i have put that in the diary|i've put it in your calendar|i have put it in your calendar|" +
+        // Torch/light state claims
+        "the light's on|the light's off|lights are on|lights are off|torch is on|torch is off|flashlight is on|flashlight is off",
+)
+
+/** Claims without a finite verb of their own: the nearest verb before them in the clause says whether it was done. */
+private val PARTICIPLE_CLAIM = Regex(
+    "saved that|saved to memory|saved to your memory|memory saved|noted that|added to your|added that to|added it to|item added|" +
+        "created your|list created|created a new|alarm set|timer set|turned on|turned off|toggled|" +
+        "flicked it on|flicked it off|switched on|switched off|done!|all done",
+)
+
+/** "Set" and "put" are the same word in "I set an alarm" and "I can set an alarm", so these count only with a past subject. */
+private const val BASE_ACTION = "(?:set an alarm|put that in your calendar|put it on your calendar)"
+private const val DONE_ADVERB = "(?:just|now|also|already|then|successfully)"
+private const val PAST_VERB = "(?:was able to|(?!need)\\w+ed|put|went|took|made|got|found|wrote|did)"
+private const val NEW_SUBJECT = "(?:can|could|would|should|might|may|must|shall|will|cannot|you|if)\\b"
+
+/** "I", but not in "shall I" or "if I". */
+private const val I_DID = "(?<!\\b(?:shall|should|can|could|may|would|did|do|if|when|once|before|after|until) )\\bi(?:'ve| have)?"
+private val BASE_CLAIM = Regex(
+    "$I_DID(?: $DONE_ADVERB){0,3}(?: (?:was able|managed) to)? $BASE_ACTION|" +
+        // "I looked at your day and set an alarm", not "I can note it and set an alarm"
+        "$I_DID(?: $DONE_ADVERB)? $PAST_VERB(?: (?!$NEW_SUBJECT)[^\\s;:.!?]+){0,15} and(?: $DONE_ADVERB)? $BASE_ACTION|" +
+        "\\b(?:done|got it|sorted)[,.! ]+(?:$DONE_ADVERB )?$BASE_ACTION|" +
+        // The whole reply: "Okay, set an alarm for 7 AM."
+        "^(?:(?:okay|ok|sure|alright|right|great)[,.! ]+)?$BASE_ACTION[^.!?\\n]*[.!]?$",
+)
+
+private const val CONDITION = "\\b(?:if|once|when|whenever|until|unless|whether|before|as soon as|after(?! \\w+ing\\b)|make sure|ensure|check)\\b"
+private val CONDITION_BEFORE = Regex(CONDITION)
+private val CONDITION_RIGHT_BEFORE = Regex("$CONDITION(?: (?!you )\\S+){0,3} ?$")
+
+/** The verb that governs a participle. Group 1: it was done ("it's added"). Otherwise it was not ("I can have it added"). */
+private val GOVERNING_VERB = Regex(
+    "((?:was|were) able to(?: have| get)?|managed to(?: have| get)?|can(?: now)? (?:confirm|see|say|tell you)|" +
+        "\\b(?:is|are|was|were|has|i have)\\b|(?:'s|'re|'ve)\\b|(?<!could |should |would |might )have been\\b)|" +
+        "\\b(?:can|could|would|should|might|may|must|shall|cannot|want|let me|let's|to (?:be|have|get|see|keep)|not|never|nothing)\\b|'d\\b|n't\\b",
+)
+private val ASKS_WHETHER = Regex("^(?:is|are|was|were|has|have|did|do|does)\\b")
+private val OFFER_BEFORE = Regex("\\bif you(?:'d| would)? (?:like|want|tell|give|share)\\b|\\blet me know\\b|\\btell me\\b|\\bjust say\\b|\\bsay the word\\b")
+private val ACKNOWLEDGED_OFFER = Regex("^[,.! ]*(?:i can|i could|i'd|if you|just|let me know|(?:would|do|shall|should|want|can|could)\\b[^.!\\n]*\\?)")
+
+/** A new clause: punctuation, or a joining word before a new subject. */
+private val NEW_CLAUSE = Regex("[,;:\u2014\u2013()]| - |\\b(?:and|but|so|because)(?= (?:i|it|the|your|that)\\b)")
+
 /**
  * Returns true if [response] looks like the model confirmed a tool action without
  * actually calling any tool — the classic Gemma-4 hallucination pattern.
@@ -891,35 +941,38 @@ internal fun nonToolTurnInstruction(): String =
  * "I've saved that", "Added milk to your list", "Done!", "Memory saved" etc.
  * Only checked when no tool was actually called to avoid false positives.
  *
+ * The words around a phrase decide whether it is a claim (#3139): an offer ("I can set an alarm"), a condition ("once it's
+ * added to your calendar") or advice ("make sure it is turned on") is not. Each phrase is read in its own clause, so a claim
+ * beside an offer is still found.
+ *
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
  */
 internal fun looksLikeToolConfirmation(response: String): Boolean {
-    val lower = response.lowercase()
-    val actionPhrases = listOf(
-        "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
-        "memory saved", "noted that", "i'll remember", "i've noted",
-        "added to your", "added that to", "added it to",
-        "i've added", "i have added", "item added",
-        "created your", "i've created", "list created", "created a new",
-        "set an alarm", "alarm set", "timer set", "i've set",
-        "turned on", "turned off", "toggled",
-        // Catch "I've turned X on/off" where object sits between "turned" and "on/off"
-        "i've turned", "i have turned",
-        // Kiwi/casual action verbs — "I've flicked the flashlight on", "flicked it on"
-        "i've flicked", "i have flicked", "flicked it on", "flicked it off",
-        "switched on", "switched off",
-        // Calendar/diary hallucinations — specific phrases only, not generic "put that in"
-        "i've put that in the diary", "i have put that in the diary",
-        "i've put it in your calendar", "i have put it in your calendar",
-        "put that in your calendar", "put it on your calendar",
-        // Torch/light state claims — "the light's on", "flashlight is on", etc.
-        "the light's on", "the light's off", "lights are on", "lights are off",
-        "torch is on", "torch is off", "flashlight is on", "flashlight is off",
-        "i've lit", "i have lit",
-        "done!", "all done", "got it, i've", "sure thing",
-    )
-    return actionPhrases.any { lower.contains(it) }
+    val text = response.lowercase().replace('\u2019', '\'').replace(Regex("[*_`]"), "").trim()
+    if (BASE_CLAIM.containsMatchIn(text)) return true
+    if (Regex("sure thing").findAll(text).any { !ACKNOWLEDGED_OFFER.containsMatchIn(text.substring(it.range.last + 1)) }) return true
+    return text.split(SENTENCE_BOUNDARY).any { sentence ->
+        FINITE_CLAIM.findAll(sentence).any { !CONDITION_RIGHT_BEFORE.containsMatchIn(clauseBefore(sentence, it)) } ||
+            PARTICIPLE_CLAIM.findAll(sentence).any { saysDone(clauseBefore(sentence, it), sentence.trim()) } ||
+            Regex("i'll remember").findAll(sentence).any { !OFFER_BEFORE.containsMatchIn(sentence.substring(0, it.range.first)) }
+    }
+}
+
+private val GOES_ON = Regex("^ *(?:or|and) (?:have|get)\\b")
+
+/** The words of the clause before [phrase], or of the sentence when the clause only goes on: "I can save it, or have it added". */
+private fun clauseBefore(sentence: String, phrase: MatchResult): String {
+    val before = sentence.substring(0, phrase.range.first)
+    val clause = NEW_CLAUSE.findAll(before).lastOrNull()?.let { before.substring(it.range.last + 1) } ?: before
+    return (if (GOES_ON.containsMatchIn(clause)) before else clause).trimStart()
+}
+
+private fun saysDone(before: String, sentence: String): Boolean {
+    if (CONDITION_BEFORE.containsMatchIn(before)) return false
+    if (sentence.endsWith("?") && ASKS_WHETHER.containsMatchIn(before)) return false
+    val verb = GOVERNING_VERB.findAll(before).lastOrNull() ?: return true
+    return verb.groupValues[1].isNotEmpty()
 }
 
 /** A forget request at the start of a clause, after an optional polite lead. */

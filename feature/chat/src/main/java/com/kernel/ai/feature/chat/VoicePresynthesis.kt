@@ -88,9 +88,9 @@ internal class VoicePresynthesis(
         scannedLength = text.length
         val chunks = streamedSpeechChunks(text)
         if (chunks.isEmpty()) return
-        // The final reply runs the same checks before it is spoken. The raw-call and confirmation checks match substrings,
-        // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
-        // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
+        // The final reply runs the same checks before it is spoken. The raw-call check matches
+        // substrings, so a match in this prefix also matches the whole reply. The confirmation and data-change claims are
+        // matched per sentence, so a later sentence can still reject the turn: the reply is then spoken unstreamed.
         if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text) ||
             unexecutedDataChange(text, userAskedForDataChange, forgetAsked) != null
         ) {

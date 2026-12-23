@@ -107,6 +107,16 @@ class ChatViewModelReplayTokensTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a turn with a refused save stores nothing`() = runTest(dispatcher) {
+        val vm = start(2600, 2760)
+        advanceUntilIdle()
+        ask(vm, "Tell me about the sea")
+        every { kernelAIToolSet.saveFailedInTurn() } returns true
+        ask(vm, "Tell me about the hills")
+        assertEquals(emptyList<Pair<String, Int>>(), saved)
+    }
+
+    @Test
     fun `a restored chat is replayed at its stored counts`() = runTest(dispatcher) {
         fun history(tokens: Int?) = List(20) { i ->
             MessageEntity(

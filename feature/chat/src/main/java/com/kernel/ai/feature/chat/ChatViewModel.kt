@@ -6244,7 +6244,9 @@ class ChatViewModel @Inject constructor(
                                         },
                                     )
                                     // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
-                                    calendarRefusalFallback() ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
+                                    // A save that was refused too stays in the reply (#3133).
+                                    calendarRefusalFallback()?.let { withSaveReport(fullContent, it) }
+                                        ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {
                                     when {
                                         currentPrompt !== prompt && rawToolCallRetryAttempted ->
@@ -6253,7 +6255,7 @@ class ChatViewModel @Inject constructor(
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
                                     // #3053: a refused calendar create whose reply claims the change is replaced by the honest reply.
-                                    calendarRefusalReply(fullContent) ?: replyWithoutUnexecutedChange(
+                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: replyWithoutUnexecutedChange(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
@@ -6314,8 +6316,8 @@ class ChatViewModel @Inject constructor(
                                         contextWindowManager.conservativeTokenEstimate(displayContent) +
                                         contextWindowManager.conservativeTokenEstimate(thinking ?: ""),
                                 )
-                                // A replaced reply (displayContent differs), a retry or a tool call: the growth is not this exchange's.
-                                if (savedAssistantMsgId != null && displayContent == fullContent && currentPrompt === prompt && !kernelAIToolSet.wasToolCalled()) {
+                                // A replaced reply (displayContent differs), a retry, a tool call or a refused save: the growth is not this exchange's.
+                                if (savedAssistantMsgId != null && displayContent == fullContent && currentPrompt === prompt && !toolTouchedReply()) {
                                     storeExchangeTokens(assistantMsgId, prompt, turnGate?.handOffText ?: text, displayContent, thinking)
                                 }
                                 turnsSinceReset++

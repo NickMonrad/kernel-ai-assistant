@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
@@ -181,6 +182,32 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     fun `a blank reply after a refused save the user asked for shows the refusal`() = runTest(dispatcher) {
         modelRepliesAfterRefusedSave("")
         assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("Remember that she sleeps on the sofa").first)
+    }
+
+    private fun calendarCreateRefused() {
+        every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
+        every { kernelAIToolSet.calendarTopicThisTurn() } returns true
+    }
+
+    @Test
+    fun `a refused save stays in the reply when a calendar event is refused too`() = runTest(dispatcher) {
+        // The first reply takes the calendar reply's path, the second the confirmation guard's.
+        for (claim in listOf("The visit has been booked in the diary.", "I've added the visit to your calendar.")) {
+            modelRepliesAfterRefusedSave(claim, ::calendarCreateRefused)
+            assertEquals("$SAVE_NOT_SUPPORTED\n\n${CalendarEventRequest.FALLBACK_REPLY}", storedReplyTo("Remember that she has a visit on Tuesday").first, claim)
+        }
+    }
+
+    @Test
+    fun `an offer after a refused calendar event is shown, and a claim beside an offer is not`() = runTest(dispatcher) {
+        val offer = "You should set a reminder or add it to your calendar for Tuesday at 3 PM. If you'd like me to set an alarm or " +
+            "block out that time for you, just let me know, and I can take care of it!"
+        val question = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
+        every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
+        modelReplies(offer)
+        assertEquals(offer, storedReplyTo(question).first)
+        modelReplies("I've added it to your calendar. If you'd like me to set an alarm too, just let me know!")
+        assertTrue(storedReplyTo(question).first.startsWith("I wasn't able to complete that action"))
     }
 
     private fun searchRan() {

@@ -19,7 +19,10 @@ import javax.inject.Singleton
 
 private const val TAG = "KernelAI"
 
-/** Whose words a save_memory text is (#1828): the model writes its own, every other route passes on the user's. */
+/**
+ * Whose words a save_memory text is (#1828): the model writes its own, every other route passes on the user's. "Save that" can
+ * store the user's own statement on the model's route too; [SaveMemorySkill] knows when it does (#3133).
+ */
 internal fun savedMemoryOrigin(route: IntentRoute): String =
     if (route == IntentRoute.LLM_TOOL) MemoryOrigin.MODEL_EXTRACTED else MemoryOrigin.USER_STATED
 
@@ -111,18 +114,20 @@ bulk_add_to_list (two or more items) for that instead.
      */
     suspend fun refuses(modelContent: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
         val userName = userProfileRepository.getName()
-        val content = factToSave(modelContent, conversationId, userName)
+        val content = factToSave(modelContent, conversationId, userName).text
         clarificationPromptForSaveMemory(content, userName) == null &&
             dictatedListIntent(listRouter, content, userName) == null &&
             savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
     }
 
     /** The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103). */
-    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String {
+    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): Fact {
         val reading = SaveThat.read(modelContent, userName)
-        if (!reading.mayUseStatement) return reading.text
-        return savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text
+        val statement = if (reading.mayUseStatement) savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) else null
+        return if (statement != null) Fact(statement, isUsersStatement = true) else Fact(reading.text, isUsersStatement = false)
     }
+
+    private class Fact(val text: String, val isUsersStatement: Boolean)
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
@@ -130,7 +135,8 @@ bulk_add_to_list (two or more items) for that instead.
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()
-                val rawContent = if (call.route == IntentRoute.LLM_TOOL) factToSave(givenContent, call.conversationId, userName) else givenContent
+                val fact = if (call.route == IntentRoute.LLM_TOOL) factToSave(givenContent, call.conversationId, userName) else null
+                val rawContent = fact?.text ?: givenContent
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }
@@ -166,7 +172,7 @@ bulk_add_to_list (two or more items) for that instead.
                     content = content,
                     source = "agent",
                     embeddingVector = vector ?: floatArrayOf(),
-                    origin = savedMemoryOrigin(call.route),
+                    origin = if (fact?.isUsersStatement == true) MemoryOrigin.USER_STATED else savedMemoryOrigin(call.route),
                     sourceMessageIds = call.sourceMessageIds,
                     statesFact = sourceCheck(call.route, content, userName),
                 )
