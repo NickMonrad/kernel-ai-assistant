@@ -21,7 +21,7 @@ internal object ReminderHalfHour {
 
     /** "remind me at half 5", "remind me tomorrow by half five", "set reminder for half 5", "wake me up at half 6". */
     private val AFTER_LEAD_PREFIX = Regex(
-        """^($LEAD\s+(?:$DAY\s+)?(?:at|by|until|around|for)\s+)half\s+$HOUR\b""",
+        """^($LEAD\s+(?:(?:on\s+)?$DAY\s+)?(?:at|by|until|around|for)\s+)half\s+$HOUR\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -72,6 +72,24 @@ internal object ReminderHalfHour {
         return prefix + rewritten
     }
 
+    /** A message (tell, text, say, email, message, let ... know) or a booking ("for tomorrow") is not a reminder's time. */
+    private val MESSAGE_ITEM_RE = Regex("""\b(?:tell|text|say|says|saying|email|message)\b|\blet\b.*\bknow\b""", RegexOption.IGNORE_CASE)
+    private val BOOKING_ITEM_RE = Regex("""\bfor\s+(?:today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s*$""", RegexOption.IGNORE_CASE)
+
+    /** A word that cannot end the item before the time: "the bus is at half 6" stops on "is" and is not a reminder time. */
+    private val HANGING_WORDS = setOf(
+        "is", "are", "was", "were", "be", "for", "and", "or", "to", "the", "a", "an", "of", "with", "on", "about",
+        "that", "when", "if", "will", "at", "by", "until", "around", "from", "than",
+    )
+
+    /** [item] is the reminder text before the trailing "at / by half N": it must not be a message, a booking or stop hanging. */
+    private fun isTrailingTime(item: String): Boolean {
+        val text = item.trim()
+        if (MESSAGE_ITEM_RE.containsMatchIn(text) || BOOKING_ITEM_RE.containsMatchIn(text)) return false
+        val last = text.substringAfterLast(' ').lowercase()
+        return last !in HANGING_WORDS
+    }
+
     /** [body] with its time-position "half N" rewritten, or null when there is none. */
     private fun rewriteTimePosition(body: String, trailing: Boolean): String? {
         AFTER_LEAD_PREFIX.find(body)?.let { m ->
@@ -88,6 +106,8 @@ internal object ReminderHalfHour {
         }
         if (!trailing) return null
         TRAILING_TIME.find(body)?.let { m ->
+            // Round 2: not the reminder time when the item passes on a message, is a booking, or stops on a hanging word.
+            if (!isTrailingTime(m.groupValues[1])) return null
             val hour = hourOf(m.groupValues[3]) ?: return null
             return "${m.groupValues[1]}${m.groupValues[2]} $hour:30${m.groupValues[4]}"
         }
