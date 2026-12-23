@@ -6,6 +6,8 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -50,6 +52,35 @@ class RouterEmergencyCallDeviceTest {
             "I forgot to call 111", "there's no need to call 111", "I don't need an ambulance", "I need the police report", "do we need an ambulance",
             "if it gets worse call 111", "remind me to call 111", "Translate this: Help! Call an ambulance!", "he yelled call the police",
         ).forEach { assertFalse(it, router.isEmergencyCall(it)) }
+    }
+
+    @Test
+    fun dictatedMessagesKeepTheirWords() {
+        for (lead in listOf("", "Please ", "Hey Jandal ", "Can you ")) {
+            for (text in listOf("text Sam he fell. I need an ambulance.", "text Mum I'm hurt. I need the police.", "send a message to Sam saying we've crashed. We need the police.")) {
+                val result = router.route(lead + text)
+                val intent = (result as? RouteResult.RegexMatch)?.intent
+                assertEquals(lead + text, "send_sms", intent?.intentName)
+                assertTrue(lead + text, Regex("I need|We need").containsMatchIn(intent?.params?.get("message").orEmpty()))
+            }
+            assertFalse(router.isEmergencyCall(lead + "email Sam the car crashed. We need the police."))
+        }
+    }
+
+    @Test
+    fun aNeedWithNoPunctuation() {
+        listOf("dad fell i need an ambulance", "he isn't breathing i need an ambulance").forEach { assertEquals(it, "an ambulance", contactOf(it)) }
+        assertEquals("the police", contactOf("help me please i need the police now"))
+        listOf("do you think I need an ambulance", "I'm not sure if I need an ambulance", "in the game I need the police").forEach { assertFalse(it, router.isEmergencyCall(it)) }
+    }
+
+    @Test
+    fun theWholeMessageIsACryForHelp() {
+        listOf("Emergency!", "It's an emergency", "Emergency call", "Send help", "Call for help").forEach { assertEquals(it, "emergency services", contactOf(it)) }
+        listOf("111", "111 now", "one one one", "triple one", "If you can hear me, call 111").forEach { assertEquals(it, "111", contactOf(it)) }
+        listOf("Emergency plumber", "What is an emergency", "111 times 5", "111 Queen Street").forEach { assertNull(it, contactOf(it)) }
+        assertFalse(router.isEmergencyCall("If you can hear me, call Mum"))
+        listOf("111", "emergency").forEach { assertFalse(it, router.isEmergencyCall(it, answerTo = "contact")) }
     }
 
     @Test

@@ -6113,6 +6113,9 @@ class QuickIntentRouter(
      * before the call would stop the turn there.
      */
     private fun emergencyCallFirst(input: String, routed: RouteResult): RouteResult {
+        EmergencyCall.wholeRequest(input)?.let {
+            return RouteResult.RegexMatch(MatchedIntent(intentName = "make_call", params = mapOf("contact" to it), source = "regex"))
+        }
         val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent
         val target = when {
             routed is RouteResult.Clauses && routed.clauses.size > 1 -> {
@@ -6151,7 +6154,7 @@ class QuickIntentRouter(
         setOf(FallThroughFrame.Negation, FallThroughFrame.Question, FallThroughFrame.Conditional, FallThroughFrame.Message)
 
     private val OWN_FACT_RE = Regex("""^\s*(?:my|our)\b""", RegexOption.IGNORE_CASE)
-    private val CALL_WORD_RE = Regex("""\b(?:call|ring|dial|phone)\b""", RegexOption.IGNORE_CASE)
+    private val CALL_WORD_RE = Regex("""\b(?:call|ring|dial|phone|need|get|send)\b""", RegexOption.IGNORE_CASE)
 
     /**
      * #2831: a slot value the user spoke loses its trailing sentence punctuation ("mum." is "mum"). Only a value that appears

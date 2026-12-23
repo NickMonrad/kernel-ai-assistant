@@ -4,12 +4,14 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.Duration
 
 /** #3031: a request to call an emergency number reaches make_call with only that number, whatever is said around it. */
 class QuickIntentRouterEmergencyCallTest {
@@ -166,9 +168,98 @@ class QuickIntentRouterEmergencyCallTest {
         }
     }
 
+    private fun intentOf(phrase: String) = when (val result = router.route(phrase)) {
+        is RouteResult.RegexMatch -> result.intent
+        is RouteResult.NeedsSlot -> result.intent
+        else -> null
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = ["111", "pasta", "call Mum", "7pm", "yes", ""])
-    fun `an ordinary answer is not an emergency call`(answer: String) = assertFalse(router.isEmergencyCall(answer, answerTo = "contact"))
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Text Sam he fell. I need an ambulance.|Sam|he fell. I need an ambulance",
+            "Text Mum I'm hurt. I need the police.|Mum|I'm hurt. I need the police",
+            "Text Mum he fell. Send an ambulance.|Mum|he fell. Send an ambulance",
+            "Send a message to Sam saying we've crashed. We need the police.|Sam|we've crashed. We need the police",
+            "Please text Sam he fell. I need an ambulance.|Sam|he fell. I need an ambulance",
+            "Hey Jandal text Sam he fell. I need an ambulance.|Sam|he fell. I need an ambulance",
+            "Can you text Sam he fell. I need an ambulance.|Sam|he fell. I need an ambulance",
+            "Hey Jandal, can you please text Mum I'm hurt. I need the police.|Mum|I'm hurt. I need the police",
+        ],
+    )
+    fun `a dictated text keeps the whole message`(phrase: String, contact: String, message: String) {
+        assertEquals("send_sms" to mapOf("contact" to contact, "message" to message), intentOf(phrase)?.let { it.intentName to it.params }, phrase)
+    }
+
+    /** The router leaves this wording to the model, with every word. It must not become a call. */
+    @ParameterizedTest
+    @ValueSource(strings = ["", "Please ", "Hey Jandal, ", "Can you "])
+    fun `a dictated email is not an emergency call`(lead: String) {
+        val phrase = "${lead}email Sam the car crashed. We need the police."
+        val result = router.route(phrase)
+        assertTrue(result is RouteResult.FallThrough && result.input.endsWith("the car crashed. We need the police."), "$phrase -> $result")
+        assertFalse(router.isEmergencyCall(phrase), phrase)
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = ["'call ','!'", "'call ',' '", "'call 111','!'", "'call 111',' '", "'call 111 ','.'"])
+    fun `a very long answer is read quickly`(start: String, filler: String) {
+        val answer = start + filler.repeat(4000) + "x"
+        // As dictated text it is not only a call. As the answer to "who?", "call 111 ..." still is one.
+        for ((slot, call) in listOf("message" to false, "item" to false, "contact" to ("111" in start))) {
+            assertTimeoutPreemptively(Duration.ofSeconds(2)) { assertEquals(call, router.isEmergencyCall(answer, answerTo = slot), slot) }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "dad fell i need an ambulance|an ambulance", "he isn't breathing i need an ambulance|an ambulance", "help me please i need the police now|the police",
+            "we've crashed we need an ambulance|an ambulance", "he hit me I think I need an ambulance|an ambulance",
+        ],
+    )
+    fun `a need at the end is enough with no punctuation`(phrase: String, contact: String) = assertCalls(contact, phrase)
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "do you think I need an ambulance", "I'm not sure if I need an ambulance", "in the game I need the police", "I don't know if we need the police",
+            "she asked if I need an ambulance", "how do I know if I need an ambulance", "I don't think I need an ambulance", "Dave thinks we need the police",
+        ],
+    )
+    fun `a doubt or a game is not a need`(phrase: String) = assertFalse(router.isEmergencyCall(phrase), "$phrase -> ${router.route(phrase)}")
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Emergency!|emergency services", "It's an emergency|emergency services", "this is an emergency|emergency services", "Emergency call|emergency services",
+            "Send help|emergency services", "Call for help|emergency services", "Help! Send help now|emergency services",
+            "111|111", "111 now|111", "one one one|111", "triple one|111", "triple 1|111", "1:11|111",
+            "If you can hear me, call 111|111", "if anyone can hear me call an ambulance|an ambulance",
+        ],
+    )
+    fun `the whole message can be a cry for help or the bare number`(phrase: String, contact: String) = assertCalls(contact, phrase)
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Emergency plumber", "What is an emergency", "111 times 5", "111 Queen Street", "If you can hear me, call Mum", "If you can hear me say yes",
+            "Send help desk an email", "Call for help desk hours", "Add 111", "911",
+        ],
+    )
+    fun `other words with an emergency or a number are not a call`(phrase: String) {
+        val contact = intentOf(phrase)?.takeIf { it.intentName == "make_call" }?.params?.get("contact")
+        assertTrue(contact == null || EmergencyCall.target(contact) == null, "$phrase -> ${router.route(phrase)}")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "one one one", "triple one", "emergency", "Emergency!", "pasta", "call Mum", "7pm", "yes", ""])
+    fun `an ordinary answer is not an emergency call`(answer: String) {
+        for (slot in listOf("contact", "item", "message", "time", "list_name")) assertFalse(router.isEmergencyCall(answer, answerTo = slot), slot)
+    }
 
     companion object {
         private fun lines(name: String) = QuickIntentRouterEmergencyCallTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines()

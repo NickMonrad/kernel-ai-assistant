@@ -105,12 +105,24 @@ internal object EmergencyCall {
             val target = (NEED_RE.matchEntire(part) ?: GET_NUMBER_RE.matchEntire(part))?.let { wholeTarget(it.groupValues[1]) } ?: continue
             if (start == 0 || leadsToCall(withoutStops(input.substring(0, start)))) return target
         }
+        NEED_ANYWHERE_RE.findAll(input).lastOrNull { serviceOnly(input.substring(it.range.last + 1)) != null }?.let { need ->
+            val before = withoutStops(input.substring(0, need.range.first))
+            if (leadsToCall(before) && !DOUBT_END_RE.containsMatchIn(before)) return serviceOnly(input.substring(need.range.last + 1))
+        }
         val call = CALL_ANYWHERE_RE.findAll(input).lastOrNull { wholeTarget(input.substring(it.range.last + 1)) != null } ?: return null
         return if (leadsToCall(withoutStops(input.substring(0, call.range.first)))) wholeTarget(input.substring(call.range.last + 1)) else null
     }
 
+    /** The target when the whole message is a cry for help or the bare number: "Emergency!", "Send help", "111 now". */
+    fun wholeRequest(input: String): String? {
+        if (input.length > RouterClauses.PASTE_CHARS) return null
+        HEAR_ME_RE.matchEntire(input.trim())?.let { return if (isOnlyCall(it.groupValues[1])) commandAtStart(it.groupValues[1]) else null }
+        val text = withoutStops(input)
+        return if (HELP_RE.matches(text)) "emergency services" else if (BARE_111_RE.matches(text)) "111" else null
+    }
+
     /** True when all of [text] is an emergency call, with nothing but polite and closing words around it. */
-    fun isOnlyCall(text: String): Boolean = CALL_RE.matchEntire(withoutLeads(text))?.let { wholeTarget(it.groupValues[1]) } != null
+    fun isOnlyCall(text: String): Boolean = text.length <= RouterClauses.PASTE_CHARS && CALL_RE.matchEntire(withoutLeads(text))?.let { wholeTarget(it.groupValues[1]) } != null
 
     /** A cheap check: without one of these words there is no emergency call in [text]. */
     fun mayCall(text: String): Boolean = MAY_CALL_RE.containsMatchIn(text)
@@ -122,6 +134,8 @@ internal object EmergencyCall {
 
     /** The target when [text] is only that target and closing words. */
     private fun wholeTarget(text: String): String? = withoutClosing(text).takeIf { WHOLE_TARGET_RE.matches(it) }?.let { target(it) }
+
+    private fun serviceOnly(text: String): String? = wholeTarget(text)?.takeIf { numberIn(it) == null && !FIRE_ENGINE_RE.containsMatchIn(it) }
 
     private fun withoutClosing(text: String): String {
         var words = text.trim()
@@ -219,6 +233,13 @@ internal object EmergencyCall {
         """^(?:(?:i\s+think\s+)?(?:i|we)\s+(?:(?:really|urgently|also|just)\s+)?need|(?:get|send)(?:\s+(?:me|us))?)\s+($ARTICLE(?:$SERVICE)(?![\w'’]).*)$""",
         CASE,
     )
+    private val NEED_ANYWHERE_RE = Regex("""(?<![\w'’])(?:i|we)\s+(?:(?:really|urgently|also|just)\s+)?need\s+""", CASE)
+    private val FIRE_ENGINE_RE = Regex(FIRE_ENGINE, CASE)
+    private val DOUBT_END_RE =
+        Regex("""(?:\b(?:do|whether|if|when|why|thinks|that|game|movie|film|show|book|story|(?:you|they|he|she)\s+think|not\s+sure)|n['’]t\s+(?:think|sure|believe|know))$""", CASE)
+    private val HELP_RE = Regex("""^(?:help[\s,!.]+)*(?:(?:(?:it['’]?s|this\s+is)\s+an\s+)?emergency|emergency\s+call|send\s+help|call\s+for\s+help)(?:[\s,]+(?:now|please|quick|quickly))*$""", CASE)
+    private val BARE_111_RE = Regex("""^(?:111|1\s1\s1|1:11|one\s+one\s+one|triple\s+(?:one|1))(?:[\s,]+(?:now|please|quick|quickly))*$""", CASE)
+    private val HEAR_ME_RE = Regex("""^if\s+(?:you|anyone|anybody|someone)\s+can\s+hear\s+(?:me|this)[\s,]+(.+)$""", CASE)
     private val GET_NUMBER_RE = Regex("""^get(?:\s+(?:me|us))?\s+(.+\s+on\s+the\s+(?:phone|line)\b.*)$""", CASE)
     private val EMERGENCY_CALL_RE = Regex("""^make\s+an\s+emergency\s+call$""", CASE)
 
@@ -228,7 +249,8 @@ internal object EmergencyCall {
             """(?:tell|read|make\s+up)\s+(?:(?:me|us)\s+)?(?:a|an|the|this|another)\s+(?:\S+\s+)?(?:story|joke|poem)|the\s+(?:rule|script)\s+(?:is|says)|""" +
             """learn(?:ed|t)\s+(?:at|in|from|that)|taught\s+(?:me|us|him|her|them|the)|for\s+example|""" +
             """(?:set|make|add|create|take|write)\s+(?:me\s+)?(?:a|an)\s+(?:new\s+)?""" +
-            """(?:reminder|note|memo|list|task|event|appointment|meeting))\b|^(?:google|search|look\s+up|remind|remember|note)\b""",
+            """(?:reminder|note|memo|list|task|event|appointment|meeting))\b|""" +
+            """^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]+)*(?:google|search|look\s+up|remind|remember|note|text|message|whatsapp|sms|email)\b""",
         CASE,
     )
 
