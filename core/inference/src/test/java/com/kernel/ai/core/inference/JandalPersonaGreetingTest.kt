@@ -64,7 +64,7 @@ class JandalPersonaGreetingTest {
 
     @Test
     fun `name known when a non-blank name is saved and personal reads are allowed`() {
-        assertTrue(JandalPersona.nameKnownForTurn("Nick", personalReadsAllowed = true))
+        assertTrue(JandalPersona.nameKnownForTurn("Wren", personalReadsAllowed = true))
     }
 
     @Test
@@ -80,7 +80,7 @@ class JandalPersonaGreetingTest {
 
     @Test
     fun `name not known when personal reads are not allowed this turn`() {
-        assertFalse(JandalPersona.nameKnownForTurn("Nick", personalReadsAllowed = false))
+        assertFalse(JandalPersona.nameKnownForTurn("Wren", personalReadsAllowed = false))
         assertFalse(JandalPersona.nameKnownForTurn(null, personalReadsAllowed = false))
     }
 
