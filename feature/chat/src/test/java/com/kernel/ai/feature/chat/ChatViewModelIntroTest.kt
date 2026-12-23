@@ -232,6 +232,7 @@ class ChatViewModelIntroTest {
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = PlaceQuestionOffers(),
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     private fun TestScope.send(vm: ChatViewModel, text: String) {

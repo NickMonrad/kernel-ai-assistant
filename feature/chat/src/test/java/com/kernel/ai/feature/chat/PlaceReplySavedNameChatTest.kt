@@ -102,4 +102,34 @@ class PlaceReplySavedNameChatTest : ChatViewModelTestFixture() {
         assertTrue(mum.any { it.contains("make_call") }, "call mum runs as a command: $mum")
         assertNull(slotFillerManager.pendingRequestFor(convId))
     }
+
+    @Test
+    fun `#2979 round 6 - chat, a locked phone gives a saved and an unsaved name the same answer, and never looks up`() = runTest(dispatcher) {
+        useRealValidators()
+        every { skillRegistry.get(any()) } answers { recorder(firstArg()) }
+        var lookups = 0
+        val counting = SavedNameCheck { lookups++; it in savedContacts }
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { true }, optIn = { false })
+        try {
+            advanceUntilIdle()
+            val saved = replyWith("call Nicola", counting)
+            slotFillerManager.dropQuestion(convId)
+            val unsaved = replyWith("call Zelda", counting)
+            assertEquals(saved.second, unsaved.second, "open question: saved and unsaved match")
+            assertEquals(saved.first.map { it.substringBefore(" dest=") }, unsaved.first.map { it.substringBefore(" dest=") },
+                "the same commands run for a saved and an unsaved name")
+            assertEquals(0, lookups, "the saved-name check is never asked while locked")
+        } finally {
+            com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
+
+    @Test
+    fun `#2979 round 6 - chat, a bare navigate answer asks again and runs nothing`() = runTest(dispatcher) {
+        useRealValidators()
+        every { skillRegistry.get(any()) } answers { recorder(firstArg()) }
+        val (ran, open) = replyWith("navigate", SavedNameCheck { false })
+        assertTrue(open, "the destination question is asked again")
+        assertFalse(ran.any { it.startsWith("navigate_to") }, "nothing navigates: $ran")
+    }
 }

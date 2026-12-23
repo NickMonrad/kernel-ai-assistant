@@ -110,4 +110,50 @@ class ContactSavedNameCheckTest {
         coEvery { alias.getByAlias(any()) } returns null
         assertFalse(runBlocking { ContactSavedNameCheck(broken, alias).isSavedName("Nicola") })
     }
+
+    @Test
+    fun `a nickname is saved even without the contacts permission, as the handler finds it`() = runBlocking {
+        val context = mockk<Context>()
+        every { context.checkSelfPermission(Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_DENIED
+        val alias = mockk<ContactAliasRepository>()
+        coEvery { alias.getByAlias(any()) } returns mockk(relaxed = true)
+        assertTrue(ContactSavedNameCheck(context, alias).isSavedName("Bub"))
+    }
+
+    @Test
+    fun `a two-word first name with a macron is saved, macrons ignored`() = runBlocking {
+        assertTrue(check(names = listOf("Mārama Tait")).isSavedName("Marama"))
+        assertTrue(check(names = listOf("Mārama Tait")).isSavedName("mārama"))
+    }
+
+    @Test
+    fun `a four-word contact name is saved in whole, and a first word of it is not`() {
+        val four = check(names = listOf("Mary Ann Jane Smith"))
+        assertTrue(runs("call Mary Ann Jane Smith", four), "the whole four-word name runs")
+        assertFalse(runs("call Mary", four), "a known limit: a three-word or longer contact's first name stays the place")
+    }
+
+    @Test
+    fun `the lookup runs off the calling thread`() = runBlocking {
+        var lookupThread: Thread? = null
+        val context = mockk<Context>()
+        every { context.checkSelfPermission(Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        val resolver = mockk<ContentResolver>()
+        every { context.contentResolver } returns resolver
+        every { resolver.query(any(), any(), any(), any(), any()) } answers {
+            lookupThread = Thread.currentThread()
+            cursorOf(listOf("Sam"))
+        }
+        val alias = mockk<ContactAliasRepository>()
+        coEvery { alias.getByAlias(any()) } returns null
+        ContactSavedNameCheck(context, alias).isSavedName("Sam")
+        assertFalse(lookupThread == null || lookupThread === Thread.currentThread(), "the contact query leaves the caller's thread")
+    }
+
+    @Test
+    fun `a place word is not a saved first name, and a two-word name with a place word is not saved as a whole`() = runBlocking {
+        val saved = check(names = listOf("Hill Tarbet"))
+        assertFalse(saved.isSavedName("Hill"), "place word as first name")
+        assertTrue(saved.isSavedName("Hill Tarbet"), "the whole contact name is still saved")
+    }
 }

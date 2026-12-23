@@ -293,6 +293,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */

@@ -4215,6 +4215,7 @@ class ChatViewModelVoiceTest {
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
     thermalGovernor = heatGovernorForDrain,
+        savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
 )
 
     private val heatStatus = MutableStateFlow(0)

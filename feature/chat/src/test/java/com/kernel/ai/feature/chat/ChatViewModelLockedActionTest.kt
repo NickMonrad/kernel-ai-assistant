@@ -357,6 +357,7 @@ class ChatViewModelLockedActionTest {
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
         forgetMemoryPending = forgetPending,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */

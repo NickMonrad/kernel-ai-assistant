@@ -297,6 +297,7 @@ class ChatViewModelRetryStateMachineTest {
         startListeningCuePlayer = startListeningCuePlayer,
         mealPlanSessionRepository = mealPlanSessionRepository,
         mealPlannerCoordinator = mealPlannerCoordinator,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     // -----------------------------------------------------------------------

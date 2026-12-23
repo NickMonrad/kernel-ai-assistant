@@ -145,6 +145,7 @@ class ActionsPlaceDidYouMeanTest {
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         placeDidYouMeanSuggester = suggester,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     @AfterEach

@@ -35,10 +35,11 @@ class ContactSavedNameCheck @Inject constructor(
         val wanted = normaliseName(name)
         if (wanted.isEmpty()) return@withContext false
         try {
+            // Nicknames come from the app's own table, which the handler reads without the permission.
+            if (aliasRepository.getByAlias(name) != null) return@withContext true
             if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                 return@withContext false
             }
-            if (aliasRepository.getByAlias(name) != null) return@withContext true
             displayNames().map(::normaliseName).any { contact ->
                 contact == wanted || isFirstNameOfTwoWordContact(contact, wanted)
             }

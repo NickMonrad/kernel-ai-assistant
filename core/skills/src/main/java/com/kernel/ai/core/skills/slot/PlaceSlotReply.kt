@@ -1,6 +1,9 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RouterLeads
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.natives.SavedNameCheck
 import java.text.Normalizer
 
@@ -41,7 +44,7 @@ private val PLACE_WORDS = setOf(
     "restaurant", "station", "school", "centre", "center", "mall", "park", "home", "work", "place", "terrace", "tce",
     "crescent", "highway", "hwy", "reserve", "falls", "lake", "river", "marae", "hospital", "airport", "wharf", "grove",
     "court", "parade", "quay", "cove", "valley", "ridge", "bridge", "hotel", "motel", "marina", "plaza", "square",
-    "pub", "tavern", "bakery", "winery", "museum", "cemetery",
+    "pub", "tavern", "bakery", "winery", "museum", "cemetery", "garden", "domain",
 )
 
 /** True when the last word of [text] is a place word, singular or plural. */
@@ -132,7 +135,7 @@ fun placeReplyRunsOtherCommandWithoutLookup(
     val matched = matchedIntent(route) ?: return false
     val intent = matched.intentName
     if (intent == pendingIntent && intent != "get_weather") return false
-    return isCommandShape(intent, withoutClosingPolite(reply), matched.params["contact"])
+    return isCommandShape(intent, commandText(reply), matched.params["contact"])
 }
 
 /**
@@ -151,17 +154,43 @@ suspend fun placeReplyRunsOtherCommand(
     if (!isPlaceSlot(slotName)) return false
     val matched = matchedIntent(route) ?: return false
     if (matched.intentName == pendingIntent || matched.intentName !in CONTACT_INTENTS) return false
-    if (!startsWithCallVerb(withoutClosingPolite(reply))) return false
+    val text = commandText(reply)
+    if (!startsWithContactVerb(text)) return false
+    // A locked phone answers every call, text or email the same way, so it never asks the contact list (no lookup).
+    if (LockedActionGate.isLockedNow()) return true
     val contact = matched.params["contact"]?.trim()?.takeIf { it.isNotEmpty() } ?: return false
     val words = contact.split(Regex("\\s+"))
-    for (count in 1..minOf(3, words.size)) {
+    // A part of the contact before a place word ("Phone Nelson Street") does not count, unless a preposition joins them.
+    val partialIsPlace = placeEndsWithoutPreposition(text)
+    // The first one to three words, then the whole text for a name of four or more words.
+    val counts = (1..minOf(3, words.size)).toList() + (if (words.size >= 4) listOf(words.size) else emptyList())
+    for (count in counts) {
+        if (count < words.size && partialIsPlace) continue
         if (savedNames.isSavedName(words.take(count).joinToString(" "))) return true
     }
     return false
 }
 
+/** The reply as the shape rules read it: the router's lead ("please", "hey", "can you") and a closing "please" removed. */
+private fun commandText(reply: String): String = withoutClosingPolite(RouterLeads.strip(reply.trim()).text)
+
+/** True for a reply that starts with a call, text or email verb: "call", "ring", "text", "email", "give X a call", "send a text to". */
+fun startsWithContactVerb(text: String): Boolean {
+    val t = text.trim()
+    return CALL_VERB.containsMatchIn(t) || GIVE_A_CALL.containsMatchIn(t) || SEND_TO.containsMatchIn(t)
+}
+
+private val GIVE_A_CALL = Regex("""^give\s+.+\s+a\s+(?:call|ring)\b""", RegexOption.IGNORE_CASE)
+private val SEND_TO = Regex("""^send\s+(?:a\s+|an\s+)?(?:text|message|sms|email|mail)\s+to\b""", RegexOption.IGNORE_CASE)
+
+/** A phone number as a contact: digits, spaces and plus signs, with at least three digits ("call 021 555 0199"). */
+private fun isNumberContact(contact: String): Boolean =
+    NUMBER_CONTACT.matches(contact.trim()) && contact.count { it.isDigit() } >= 3
+
+private val NUMBER_CONTACT = Regex("""\+?[\d\s]+""")
+
 /** True for a reply that starts with a call, text or email verb. Only such replies ask the contact list. */
-fun startsWithCallVerb(text: String): Boolean = CALL_VERB.containsMatchIn(text.trim())
+fun startsWithCallVerb(text: String): Boolean = startsWithContactVerb(text)
 
 /** True when [word] is one of the shared place words (home and work included). */
 fun isPlaceWord(word: String): Boolean = normaliseName(word) in PLACE_WORDS.map(::normaliseName)
@@ -179,10 +208,14 @@ private fun matchedIntent(route: QuickIntentRouter.RouteResult): QuickIntentRout
 
 private fun isCommandShape(intent: String, text: String, contact: String?): Boolean = when (intent) {
     "make_call", "send_sms", "send_email" ->
-        (startsWithCallVerb(text) && contact != null && (isThe(contact) || normaliseName(contact) in SELF_PLACES || isFamilyTarget(contact))) ||
+        (startsWithContactVerb(text) && contact != null &&
+            (isThe(contact) || normaliseName(contact) in SELF_PLACES || isNumberContact(contact) ||
+                (isFamilyTarget(contact) && !placeEndsWithoutPreposition(text)))) ||
             EMERGENCY.containsMatchIn(text)
     "smart_home_on", "smart_home_off", "toggle_flashlight_on", "toggle_flashlight_off" -> TURN_SHAPE.containsMatchIn(text)
-    "set_timer", "set_alarm", "add_reminder", "get_weather", "get_time", "add_to_list", "create_list", "get_list_items",
+    // An alarm or reminder may end in a place word: "wake me up at 7 for work", "remind me to call mum when I get home".
+    "set_alarm", "add_reminder" -> COMMAND_LEAD.containsMatchIn(text)
+    "set_timer", "get_weather", "get_time", "add_to_list", "create_list", "get_list_items",
     "get_timer_remaining" -> COMMAND_LEAD.containsMatchIn(text) && !endsInPlaceWord(text)
     "cancel_timer", "cancel_timer_named", "cancel_alarm" -> CANCEL_LEAD.containsMatchIn(text)
     "save_memory", "create_note" ->
@@ -205,15 +238,14 @@ private fun isThe(contact: String): Boolean {
 /** A family word as the first word of the contact, after "my"/"the": "mum", "my mum", "mum at work", "Mummy". */
 private fun isFamilyTarget(contact: String): Boolean {
     val words = normaliseName(contact).removePrefix("my ").removePrefix("the ").split(' ')
-    return words.first() in FAMILY_WORDS
+    return words.first() in ContactLookupRecovery.RELATIONSHIP_WORDS
 }
 
-private val FAMILY_WORDS = setOf(
-    "mum", "mom", "mummy", "dad", "daddy", "nan", "nana", "nanna", "gran", "grandma", "granddad", "grandad", "grandpa",
-    "pop", "wife", "husband", "partner", "boss", "ma", "pa",
-)
-
-/** Words that begin a business name, not a first name. Only the first word of a two-word contact is ever tested. */
+/**
+ * Words that begin a business name, not a first name. A two-word contact such as "Shop Manager" or "Warehouse Pete" would
+ * otherwise make its first word a saved first name, so "Phone Shop" would dial the shop manager. This list is why such
+ * a first word is not a saved name; the list is reviewed with each new business word a tester reports.
+ */
 private val BUSINESS_WORDS = setOf(
     "shop", "store", "warehouse", "manager", "repairs", "repair", "plumbing", "fencing", "pizza", "travel", "world",
     "office", "clinic", "service", "services", "supplies", "hardware", "bakery", "cafe", "school", "gym", "garage",
@@ -232,11 +264,11 @@ private val EMERGENCY = Regex(
 
 /** A command verb or a question word at the start of a timer, alarm, reminder, weather, time or list reply. */
 private val COMMAND_LEAD = Regex(
-    """^(?:set|add|remind|wake|create|make|cancel|what|what's|whats|how|how's|hows|when|when's|whens|is|tell|give|check|get)\b""",
+    """^(?:set|add|remind|wake|create|make|cancel|stop|start|what|what's|whats|how|how's|hows|when|when's|whens|is|tell|give|check|get)\b""",
     RegexOption.IGNORE_CASE,
 )
 
-private val CANCEL_LEAD = Regex("""^(?:delete|cancel|remove)\b""", RegexOption.IGNORE_CASE)
+private val CANCEL_LEAD = Regex("""^(?:delete|cancel|remove|stop)\b""", RegexOption.IGNORE_CASE)
 
 /** Smart home and torch: "turn/switch/shut" with "the" or "my", or with a device; or a device with "on" or "off" last. */
 private val TURN_SHAPE = Regex(
@@ -254,6 +286,9 @@ private val SAVE_THAT = Regex("""^(?:remember\s+that\b|note\s+to\s+self\b)""", R
 
 /** A save or note that starts "remember" or "note"; it runs only with more than three words. */
 private val SAVE_LEAD = Regex("""^(?:remember|note)\b""", RegexOption.IGNORE_CASE)
+
+/** A reply that ends in a place word with no preposition before it: "Phone Nelson Street", "Ring Pa Road". */
+private fun placeEndsWithoutPreposition(text: String): Boolean = endsInPlaceWord(text) && !PREPOSITION.containsMatchIn(" $text ")
 
 /** A preposition with a place word at the end: "Remember Me at Takapuna Beach" stays the place. */
 private fun preposesPlace(text: String): Boolean = PREPOSITION.containsMatchIn(" $text ") && endsInPlaceWord(text)

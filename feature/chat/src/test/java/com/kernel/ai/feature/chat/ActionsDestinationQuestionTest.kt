@@ -314,4 +314,43 @@ class ActionsDestinationQuestionTest {
         assertEquals("navigate_to", runIntent.calls.last().arguments["intent_name"])
         assertEquals("call Nicola", runIntent.calls.last().arguments["destination"])
     }
+
+    @Test
+    fun `#2979 round 6 - in Quick Actions, locked, a saved and an unsaved name give the same answer and no lookup runs`() = runTest(dispatcher) {
+        var lookups = 0
+        val counting = com.kernel.ai.core.skills.natives.SavedNameCheck { lookups++; it == "Nicola" }
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { true }, optIn = { false })
+        try {
+            viewModel = ActionsViewModel(
+                quickIntentRouter = quickIntentRouter,
+                slotValidationRegistry = SlotValidationRegistry(),
+                skillRegistry = skillRegistry,
+                quickActionDao = quickActionDao,
+                speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
+                voiceInputController = voiceInputController,
+                voiceOutputController = voiceOutputController,
+                voiceOutputPreferences = voiceOutputPreferences,
+                startListeningCuePlayer = startListeningCuePlayer,
+                voiceInputPreferences = voiceInputPreferences,
+                kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = counting,
+            )
+            viewModel.executeAction("navigate to $tooLong")
+            advanceUntilIdle()
+            viewModel.onSlotReply("call Nicola")
+            advanceUntilIdle()
+            val savedCalls = runIntent.calls.map { it.arguments["intent_name"] }
+            val savedOpen = viewModel.pendingSlot.value != null
+            runIntent.calls.clear()
+            viewModel.executeAction("navigate to $tooLong")
+            advanceUntilIdle()
+            viewModel.onSlotReply("call Zelda")
+            advanceUntilIdle()
+            assertEquals(savedOpen, viewModel.pendingSlot.value != null, "saved and unsaved: the question is open or closed alike")
+            assertEquals(savedCalls, runIntent.calls.map { it.arguments["intent_name"] }, "the same intents run")
+            assertEquals(0, lookups, "the saved-name check is never asked while locked")
+        } finally {
+            com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
 }

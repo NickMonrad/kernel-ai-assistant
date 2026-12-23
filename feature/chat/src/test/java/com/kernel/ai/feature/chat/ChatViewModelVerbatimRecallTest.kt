@@ -226,6 +226,7 @@ class ChatViewModelVerbatimRecallTest {
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
         forgetMemoryPending = forgetPending,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     private fun TestScope.say(vm: ChatViewModel, text: String) {

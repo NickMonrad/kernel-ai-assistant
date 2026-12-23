@@ -137,6 +137,7 @@ class ActionsViewModelLockedActionTest {
             startListeningCuePlayer = mockk<StartListeningCuePlayer>(relaxed = true),
             voiceInputPreferences = mockk(relaxed = true),
             kokoroBackgroundWarmUp = mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 

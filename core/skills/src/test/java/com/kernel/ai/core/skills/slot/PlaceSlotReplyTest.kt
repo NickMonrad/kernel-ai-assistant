@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.natives.SavedNameCheck
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -212,5 +213,83 @@ class PlaceSlotReplyTest {
     @Test
     fun `a joined request fills the question as the place`() {
         assertFalse(runsOther("turn on the torch and set a timer for 5 minutes"))
+    }
+
+    // ── Round 6 (Opus round 4): leads, locked gate, numbers, timers, partial matches ───────────
+
+    @Test
+    fun `a polite or chatty lead before a command still runs the command`() {
+        for (reply in listOf("please call mum", "hey call mum", "can you call mum", "please turn off the lights",
+            "can you set a timer for 5 minutes")) {
+            assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
+        }
+    }
+
+    @Test
+    fun `give a call, and send a text to, a family word run`() {
+        for (reply in listOf("give mum a call", "send a text to mum")) {
+            assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
+        }
+    }
+
+    @Test
+    fun `a call to a number of digits, spaces and plus signs runs`() {
+        assertTrue(runsOther("call 021 555 0199"), "digits run (${router.route("call 021 555 0199")::class.simpleName})")
+        assertTrue(runsOther("call +64 21 555 0199"), "plus number runs")
+    }
+
+    @Test
+    fun `stop or start a timer or alarm runs`() {
+        for (reply in listOf("stop the timer", "stop the alarm", "start a timer")) {
+            assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
+        }
+    }
+
+    @Test
+    fun `an alarm or reminder ending in a place word still runs`() {
+        for (reply in listOf("wake me up at 7 for work", "remind me to call mum when I get home")) {
+            assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
+        }
+    }
+
+    @Test
+    fun `a locked phone does not look up contacts, and a call, text or email verb is a command`() {
+        var lookups = 0
+        val counting = SavedNameCheck { lookups++; false }
+        LockedActionGate.install(locked = { true }, optIn = { false })
+        try {
+            assertTrue(runsOther("call Zelda", contacts = counting), "a locked call runs as a command")
+            assertTrue(runsOther("call Nicola", contacts = counting), "a locked call to a saved name runs too")
+            assertEquals(0, lookups, "the saved-name check is never asked while locked")
+        } finally {
+            LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
+
+    @Test
+    fun `a call that only partly matches a saved name, before a place word, stays the place`() {
+        val contacts = savedNames("Nelson", "Victoria", "Hamilton")
+        for (reply in listOf("Phone Victoria Street", "Ring Nelson Street", "Call Hamilton Gardens")) {
+            assertFalse(runsOther(reply, contacts = contacts), "'$reply' stays the place")
+        }
+    }
+
+    @Test
+    fun `a call to the whole saved name before a preposition is still a call`() {
+        assertTrue(runsOther("call Nelson at work", contacts = savedNames("Nelson")), "a family-less call with a preposition runs")
+    }
+
+    @Test
+    fun `a joined reply that adds a no-don't clause runs no command`() {
+        // Until #3022 lands, this reply is read as a place, never as a call: no command runs from the joined text.
+        assertFalse(runsOther("call mum, no don't"), "a joined call is not a command here")
+    }
+
+    @Test
+    fun `a delete, cancel or remove lead, and remember that or note to self, run their command`() {
+        for (reply in listOf("delete all my alarms", "cancel the timer", "remember that I parked on level 3",
+            "note to self buy bread")) {
+            assertTrue(runsOther(reply), "'$reply' runs (${router.route(reply)::class.simpleName})")
+        }
     }
 }

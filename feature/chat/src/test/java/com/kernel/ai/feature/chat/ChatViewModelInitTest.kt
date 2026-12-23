@@ -337,6 +337,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -400,6 +401,7 @@ class ChatViewModelInitTest {
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
           greetingMatchGate = greetingMatchGate,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -444,6 +446,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -488,6 +491,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -539,6 +543,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -599,6 +604,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -686,6 +692,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -751,6 +758,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -833,6 +841,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -903,6 +912,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -971,6 +981,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -1029,6 +1040,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -1103,6 +1115,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -2083,6 +2096,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         advanceUntilIdle()
@@ -2197,6 +2211,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         advanceUntilIdle()
 
@@ -2258,6 +2273,7 @@ class ChatViewModelInitTest {
           startListeningCuePlayer = startListeningCuePlayer,
           mealPlanSessionRepository = mealPlanSessionRepository,
           mealPlannerCoordinator = mealPlannerCoordinator,
+              savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         advanceUntilIdle()
 
@@ -2313,6 +2329,7 @@ class ChatViewModelInitTest {
         startListeningCuePlayer = startListeningCuePlayer,
         mealPlanSessionRepository = mealPlanSessionRepository,
         mealPlannerCoordinator = mealPlannerCoordinator,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /**
@@ -3462,6 +3479,7 @@ class ChatViewModelInitTest {
       startListeningCuePlayer = startListeningCuePlayer,
       mealPlanSessionRepository = mealPlanSessionRepository,
       mealPlannerCoordinator = mealPlannerCoordinator,
+          savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     private fun invokeOnCleared(viewModel: ChatViewModel) {
