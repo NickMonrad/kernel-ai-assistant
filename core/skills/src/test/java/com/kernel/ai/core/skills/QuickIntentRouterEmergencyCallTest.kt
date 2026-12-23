@@ -92,7 +92,7 @@ class QuickIntentRouterEmergencyCallTest {
         strings = [
             "remind me to call 111 about the bill", "remind me tomorrow, call 111 about the bill", "add call 111 to my list", "add call the police to my list",
             "remember to call 111", "don't call 111", "Don't call an ambulance.", "should I call 111?", "if I fall call 111",
-            "If there's a fire, call 111.", "In an emergency, call 111.", "what is 111", "what is 111 plus 5", "text Mum, call 111",
+            "If there's a fire, call 111.", "In an emergency, call 111.", "what is 111", "what is 111 plus 5", "text Mum to call 111",
             "note that the police called", "remember that in a fire you call 111", "when did the police call", "make a note: call 111",
             // Told, quoted or written, not asked for.
             "Translate this: Help! Call an ambulance!", "Write a story. It starts, call 111!", "The sign read, call 111.", "She was like, call the police.",
@@ -172,8 +172,8 @@ class QuickIntentRouterEmergencyCallTest {
     fun `the call or the need at the end is enough`(phrase: String, contact: String) = assertCalls(contact, phrase)
 
     @Test
-    fun `a long text is not read for a call at its end`() {
-        assertFalse(router.isEmergencyCall("we walked along the beach and talked about the weather ".repeat(4) + "call 111"))
+    fun `a long text is read for a call at its end`() {
+        assertTrue(router.isEmergencyCall("we walked along the beach and talked about the weather ".repeat(4) + "call 111"))
     }
 
     @ParameterizedTest

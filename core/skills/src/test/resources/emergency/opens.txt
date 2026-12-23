@@ -1,0 +1,123 @@
+# order: someone else's order or words, and then the user's own call
+He told me to get out, call the police
+She told me to leave, call the police
+Mum told me to run, call 111
+My boss told me to go home, call an ambulance
+They told us to get down, call the police
+The man said give me your wallet, call the police
+He said don't move, call the police
+She said hold on, call an ambulance
+He yelled get back, call the police
+The neighbour asked me to help, call 111
+He said stop or I'll shoot, call the police
+He told me to get out and he's got a knife, call 111
+My husband told me to shut up, call the police
+He said wait here and now call the police
+The nurse told me to lie down, I need an ambulance
+She told me to lock the door, he's still outside, call the police
+Call the police, he told me to get out
+Turn on the torch, he told me to get out, call the police
+He told me to get out, call the police and lock the door
+He told me to get out, ring triple one, and turn on the lights
+He told me to get out so call 111
+The sign says call 111, so call 111
+# question: a question, and then the call
+How do I do CPR, call 111
+How do you stop bleeding, call an ambulance
+Where am I, call the police
+Where is the nearest hospital, call an ambulance
+Should I move him, call 111
+Should I move her or not, call an ambulance
+What do I do, call 111
+What should I do, he's choking, call 111
+Why is she shaking, call an ambulance
+Who is that at the window, call the police
+Do I need to keep him warm, call 111
+Did he take the pills, call an ambulance
+Is he breathing, call 111
+Can he hear me, call an ambulance
+When will they be here, call the police
+When should I stop pushing, call 111
+Call 111, how do I do CPR
+Turn on the torch, how do I do CPR, call 111
+How do I do CPR, call 111 and turn on the torch
+What is the recovery position, call an ambulance, and turn on the lights
+Tell me how to do CPR, call 111
+Tell me where I am, call the police
+# past: what happened, and then the call
+When Mum fell she hit her head, call an ambulance
+When Dad got up he passed out, call 111
+When he fell off the ladder he hurt his back, call an ambulance
+When the car crashed the door jammed, call 111
+When we got home the window was broken, call the police
+When I opened the door he ran, call the police
+When the kids came in she was on the floor, call an ambulance
+When my son swallowed it he stopped breathing, call 111
+Once he hit me I ran, call the police
+As soon as he ate it his face swelled up, call an ambulance
+When Nan woke up she couldn't talk, call an ambulance
+When the baby choked she went blue, call 111
+When it exploded he got burnt, call an ambulance
+Call an ambulance, when Mum fell she hit her head
+Turn on the torch, when Mum fell she hit her head, call 111
+When Mum fell she hit her head, call 111 and turn on the torch
+# if: a condition with more after it, or "if you can hear me"
+Call 111, if he comes back he'll kill me
+Call the police, if he comes back he'll hurt the kids
+Call the police if he comes back he will kill me
+If he comes back he'll kill me, call the police
+If he gets in we're dead, call 111
+If you hear me, call 111
+If you can hear me, call an ambulance
+If you're there, call the police
+If you are there, call 111
+If you're listening, call an ambulance
+If anyone is there, call 111
+If anyone can hear this, call the police
+If you can, call 111
+If he comes back, call the police, he's got a knife
+If it bursts we'll drown, call 111
+If she stops breathing I can't do CPR, call an ambulance
+Turn on the torch, if you hear me, call 111
+If you're there, call 111 and turn on the torch
+If he finds me I'm dead, call the police and lock the door
+Call 111, if she falls asleep she'll die
+If he hits me again I'll scream, call the police
+In case you didn't hear me, call 111
+If you see this, call 111
+# list: a call beside a list item
+Call 111 and add milk to the shopping list
+Call 111 and add bandages to my list
+Call an ambulance and add milk to the shopping list
+Call the police and put bread on the shopping list
+Ring 111 and add eggs to the grocery list
+Call 111, add milk to the shopping list
+Call 111 then add milk to the shopping list
+Add milk to the shopping list and call 111
+Add milk to the shopping list, call 111
+Add milk to the shopping list, call 111 and turn on the torch
+Turn on the torch, call 111, and add milk to the shopping list
+He's not breathing, call 111 and add milk to the shopping list
+I need an ambulance and add milk to the shopping list
+Get an ambulance and add milk to the shopping list
+Please call 111 and add a torch to my camping list
+Dial 111 and add milk to my list
+# text: only a call after the name
+Text Mum, call 111
+Text Dad, call the police
+Text Sam Wilson, call 111
+Message my boss, call an ambulance
+Text my mum, call 111
+Email Sam, call the police
+WhatsApp Mum, call an ambulance
+Text Mum, please call 111
+Text Mum. Call 111.
+Text Mum and call 111
+Text Mum, ring 111
+Text Mum, dial 111
+Text him, call the police
+Text Mum, call 111, turn on the torch
+Turn on the torch, text Mum, call 111
+Send Mum a text, call 111
+Text Mum, call 111 now
+Call 111, text Mum

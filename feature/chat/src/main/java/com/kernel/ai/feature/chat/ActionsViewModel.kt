@@ -1816,7 +1816,9 @@ class ActionsViewModel @Inject constructor(
         replayOfPlaceQuestion: Boolean,
         holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
     ) {
-        val normalizedQuery = if (inputMode == InputMode.Voice) normalizeVoiceCommand(query) else query.trim()
+        // #3064: normalising can turn a call for help into another command ("call 111 and add milk to the shopping list" into a list item).
+        val normalizedQuery =
+            if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
         if (normalizedQuery.isBlank()) {
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return

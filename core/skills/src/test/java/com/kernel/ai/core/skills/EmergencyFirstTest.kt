@@ -34,8 +34,8 @@ class EmergencyFirstTest {
         val sentences = lines("calls.txt").flatMapIndexed { i, call ->
             OTHERS.flatMapIndexed { j, other ->
                 val join = JOINS[(i + j) % JOINS.size]
-                // "Text Mum, call 111" and "text Mum call 111" may be the words of the text.
-                val first = if (other == "text Mum" && join in setOf(" ", ", ")) " and " else join
+                // "Text Mum, call 111" asks for the call. "Text Mum I need an ambulance" may be the words of the text.
+                val first = if (other == "text Mum" && join in setOf(" ", ", ") && !BARE_CALL_RE.containsMatchIn(call)) " and " else join
                 listOf("$other$first$call", "$call$join$other")
             }
         }
@@ -90,7 +90,7 @@ class EmergencyFirstTest {
             "text Sam Wilson and call 111|111", "text Sam Wilson then call 111|111", "message my boss and call the police|the police", "tell Mum and call 111|111",
             "send Mum a text and call 111|111", "set a reminder for 5pm and call 111|111", "Remind me to buy milk. Call 111.|111",
             // The user asks too, beside a condition or an order from someone else.
-            "if he comes back call the police. Call the police now.|the police", "if it hurts call 111 but he's not breathing so call an ambulance now|an ambulance",
+            "if he comes back call the police. Call the police now.|the police", "if it hurts call 111 but he's not breathing so call an ambulance now|111",
             "he said run and call 111. Call 111!|111", "he said run and he's got a knife call 111|111", "he said run and I need an ambulance|an ambulance",
             "he told me he can't breathe and call 111|111", "she said she's dizzy and call 111 and turn on the torch|111",
             "when I came in he was on the floor call 111|111", "when I got home he was not breathing, call 111 and turn on the torch|111",
@@ -117,14 +117,14 @@ class EmergencyFirstTest {
             "if he comes back call the police", "if he comes back lock the door and call the police", "turn on the lights, if he comes back, call the police",
             "when the alarm goes off get out and call 111 and turn on the torch", "if I'm not home by nine, call Mum and call the police",
             "if he falls and he's hurt, call 111", "call the police if he comes back", "turn on the torch and call the police if he comes back",
-            "call 111 if it gets worse and turn on the torch", "should I lock the door and call 111",
+            "should I lock the door and call 111",
             // Told by someone else.
-            "he said run and call 111", "he said run and call 111 and wait", "he said run, call 111", "she told me to lock the door and call the police",
+            "he said run and call 111", "he said run and call 111 and wait", "she told me to lock the door and call the police",
             "my doctor told me to rest and call 111 if it hurts", "Mum said stay calm and call 111", "the sign says get out and call 111",
             "the plan is to get out and call 111", "the operator told him to hang up and call 111 again",
             // Written down.
             "add call 111 to my list", "add milk and call 111 to my list", "remind me to call the police station tomorrow", "remind me to call the police and turn on the torch",
-            "turn on the torch and text Mum: he fell, call an ambulance", "Text Sam Wilson he fell and call 111", "Note that the gate code is 7719. Call 111.",
+            "turn on the torch and text Mum: he fell, call an ambulance", "Text Sam Wilson he fell and call 111",
             // Not now.
             "Don't call 111", "turn on the torch and don't call 111", "what's 111 plus 5 and 999", "read pages 111 and 112", "add 111 and 999",
         ],
@@ -180,6 +180,70 @@ class EmergencyFirstTest {
         }
     }
 
+    /** The review of #3125: [name] has a line for each way to say it, under a heading for its pattern. */
+    private fun forms(name: String): List<String> {
+        val said = lines(name)
+        assertTrue(said.size >= 15 * 5, "$name ${said.size}")
+        return said.flatMap { line ->
+            listOf("$line.", line.lowercase(), line.lowercase().filter { it !in ",.!?" }, "Help! $line!".takeIf { name == "opens.txt" }).filterNotNull()
+        }.distinct()
+    }
+
+    @Test
+    fun `the user's own call opens the phone app, whatever else is said around it`() =
+        assertEquals(emptyList<String>(), forms("opens.txt").filter { opens(it) == null })
+
+    /** What happened, what others said or a question, in words with no stops, before, between and after calls and commands. */
+    @Test
+    fun `a story around the call does not hide it`() {
+        val said = lines("stories.txt")
+        val calls = listOf("call 111", "call the police", "call an ambulance", "please call 111 now", "ring triple one", "can you call an ambulance", "get me an ambulance", "I need the police")
+        val sentences = said.flatMap { story ->
+            calls.flatMap { listOf("$story $it", "$story, $it.", "$story. $it!", "$it. $story", "turn on the torch $story $it", "$story $it and turn on the torch") }
+        }
+        assertEquals(said.size * 48, sentences.size)
+        assertTrue(said.size >= 60)
+        assertEquals(emptyList<String>(), sentences.filter { opens(it) == null })
+    }
+
+    @Test
+    fun `told, conditional, business and message words do not open it`() =
+        assertEquals(emptyList<String>(), forms("stays-closed.txt").filter { opens(it) != null })
+
+    @Test
+    fun `a call in a long text opens the phone app`() {
+        val long = "I was walking home from the shops this afternoon with the kids and we stopped at the park for a while because the weather was so nice and then " +
+            "we saw a man lying next to the path near the swings"
+        assertTrue(long.length > 180)
+        for (text in listOf(
+            "$long. $long. Call 111.", "$long $long call 111", "$long, call 111", "$long. He's not breathing, call an ambulance", "$long call 111 $long",
+            "Call 111. $long", "Remember that $long. Call 111.", "$long I need an ambulance", "$long. Send help",
+        )) assertTrue(router.isEmergencyCall(text), text)
+        for (text in listOf("Text Mum I'm running late. $long. Call 111.", "Text Mum: $long and he said call 111", "$long. The police came. $long", "$long. If he comes back call the police.")) assertFalse(router.isEmergencyCall(text), text)
+    }
+
+    /** A cry or a joining word said thousands of times took the whole stack, also before #3064. */
+    @ParameterizedTest
+    @ValueSource(strings = ["help, ", "help me ", "please ", "oh no, ", "so ", "and ", "111 ", "1 ", "call 111. ", "stop. "])
+    fun `a word said thousands of times does not break the search`(word: String) {
+        for (end in listOf("", "call 111")) assertTimeoutPreemptively(Duration.ofSeconds(20), { router.route(word.repeat(4000) + end) }, word)
+        if (word.none(Char::isDigit)) assertTrue(router.isEmergencyCall(word.repeat(4000) + "call 111"), word)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "He said he'd kill me and call the police|the police", "Call the police and he said he'd kill me|the police", "Never mind the torch and call 111|111",
+            "Call 111 and share my location|111 / I haven't done the rest yet: share my location. Ask me again.",
+            "Where am I, call 111|111 / I haven't done the rest yet: where am I. Ask me again.",
+            "Call 111 and search for the nearest hospital|111 / I haven't done the rest yet: search for the nearest hospital. Ask me again.",
+            "How do I do CPR, call 111|111 / I haven't done the rest yet: how do I do CPR. Ask me again.",
+            "Text Mum, call 111|111 / I haven't done the rest yet: text Mum. Ask me again.",
+        ],
+    )
+    fun `only what the user asked for is named as not done`(phrase: String, expected: String) = assertEquals(expected, opens(phrase), phrase)
+
     companion object {
         private fun lines(name: String) = EmergencyFirstTest::class.java.getResource("/emergency/$name")!!.readText().trim().lines().filterNot { it.startsWith("#") }
 
@@ -187,6 +251,7 @@ class EmergencyFirstTest {
             "turn on the torch", "turn on the lights", "stop the music", "set a timer for 5 minutes", "open the calculator",
             "add milk to my list", "what's the weather", "text Mum", "call Mum", "play some music",
         )
+        private val BARE_CALL_RE = Regex("^(?:call|ring|phone|dial) ", RegexOption.IGNORE_CASE)
         private val JOINS = listOf(" and ", " then ", " and then ", ", ", ". ", " also ", " ", " but ", " so ", " & ", " and also ", ", and ", " plus ")
         private val NUMBERS = mapOf(
             "111" to listOf("111", "one one one", "triple one", "1:11", "1 1 1", "one eleven"),

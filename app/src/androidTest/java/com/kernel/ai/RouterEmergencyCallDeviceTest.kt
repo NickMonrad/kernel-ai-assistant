@@ -103,6 +103,9 @@ class RouterEmergencyCallDeviceTest {
             "turn on the torch and call 111" to "111", "text Sam Wilson and call 111" to "111", "turn on the torch and call triple nought" to "000",
             "he said run and he's got a knife call 111" to "111", "when I came in he was on the floor call 111" to "111", "I said call 111 and turn on the torch" to "111",
             "turn on the torch get me an ambulance" to "an ambulance", "I need an ambulance turn on the torch" to "an ambulance", "111 and turn on the torch" to "111",
+            "He told me to get out, call the police" to "the police", "how do I do CPR call 111" to "111", "where am I call the police" to "the police",
+            "when Mum fell she hit her head call an ambulance" to "an ambulance", "call 111 if he comes back he'll kill me" to "111",
+            "if you're there call 111" to "111", "text Mum call 111" to "111", "call 111 and add milk to the shopping list" to "111",
             "I'll open the door and you call 111" to "111", "turn on the torch and call 111 oh no don't" to "111", "call fire and emergency & turn on the torch" to "fire and emergency",
         ).forEach { (text, contact) -> assertEquals(text, contact, contactOf(text)) }
         val route = router.route("Stop the music. Call 111, he's choking \u2013 text Mum!") as RouteResult.Clauses
@@ -112,7 +115,8 @@ class RouterEmergencyCallDeviceTest {
             "turn on the lights and if he comes back call the police", "call the police if he comes back", "he said run and call 111",
             "my doctor told me to rest and call 111 if it hurts", "add milk and call 111 to my list", "turn on the torch and call 111 no don't",
             "turn on the torch and call 111, actually never mind", "the plan is to get out and call 111", "google call 111 and turn on the torch",
-            "turn on the torch and text Mum: he fell, call an ambulance", "bus 111 and turn on the torch", "read pages 111 and 112",
+            "turn on the torch and text Mum: he fell, call an ambulance", "the sign on the wall says in case of fire call 111", "text Mum saying call 111", "call 111 Plumbing",
+            "bus 111 and turn on the torch", "read pages 111 and 112",
         ).forEach { assertFalse(it, router.isEmergencyCall(it)) }
     }
 
@@ -120,7 +124,7 @@ class RouterEmergencyCallDeviceTest {
     fun aLongSentenceIsReadInTime() {
         for (filler in listOf("and ", "if he call 111 ", "he said run and ", "no don't ", ", , ", "! ", "111 ", "send me a ", "fire and emergency ")) {
             val start = System.nanoTime()
-            router.route(filler.repeat(200 / filler.length))
+            for (length in listOf(200, 4000)) router.route(filler.repeat(length / filler.length))
             assertTrue(filler, System.nanoTime() - start < 5_000_000_000L)
         }
     }

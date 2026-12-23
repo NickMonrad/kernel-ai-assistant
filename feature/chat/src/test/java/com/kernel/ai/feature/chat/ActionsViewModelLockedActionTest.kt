@@ -305,6 +305,9 @@ class ActionsViewModelLockedActionTest {
             "turn on the torch and call the police and call an ambulance,the police",
             "he's not breathing call 111 and turn on the torch,111",
             "text Sam Wilson and call 111,111",
+            "call 111 and add milk to the shopping list,111",
+            "call one one one and add milk to the shopping list,111",
+            "he told me to get out call the police,the police",
             "turn on the torch and call triple nought,000",
         ],
     )
