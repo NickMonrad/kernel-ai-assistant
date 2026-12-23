@@ -66,6 +66,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
+        coEvery { messageDao.markDistilled(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
         // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
         every { memoryRepository.forgetEpoch() } returns 0L
@@ -220,6 +221,8 @@ class EpisodicDistillationUseCaseTest {
         useCase.distil(conversationId, lastDistilledAt = null)
 
         coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        // #1828: exactly the messages the run read are done, so one that arrived meanwhile stays pending.
+        coVerify(exactly = 1) { messageDao.markDistilled(mixedTranscript().map { it.id }, any()) }
         assertEquals(emptyList<String>(), stored)
     }
 
@@ -237,6 +240,7 @@ class EpisodicDistillationUseCaseTest {
     @Test
     fun `busy, not-ready, refused and stopped engine leave the chat eligible and mark nothing`() = runTest {
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        coEvery { messageDao.markDistilled(any(), any()) } throws AssertionError("the run did not finish")
         listOf(OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped).forEach { outcome ->
             stubEngine(outcome)
             useCase.distil(conversationId, lastDistilledAt = null)

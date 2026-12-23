@@ -14,9 +14,10 @@ class SkillExecutor @Inject constructor(
     /**
      * Runs the skill named in [rawOutput]. A call in a framed turn ([framedTurn] set) that the [FramedTurnGate] refuses
      * returns a [SkillResult.Failure] with the gate's plain message, and the skill does not run (ADR 0023, PR 2a).
+     * [sourceMessageIds]: see [SkillCall.sourceMessageIds].
      */
-    suspend fun execute(rawOutput: String, framedTurn: FramedTurnGate? = null): SkillResult {
-        val call = parseSkillCall(rawOutput)?.copy(route = IntentRoute.LLM_TOOL)
+    suspend fun execute(rawOutput: String, framedTurn: FramedTurnGate? = null, sourceMessageIds: List<String> = emptyList()): SkillResult {
+        val call = parseSkillCall(rawOutput)?.copy(route = IntentRoute.LLM_TOOL, sourceMessageIds = sourceMessageIds)
             ?: return SkillResult.ParseError(rawOutput, "Invalid JSON or missing 'name' field")
 
         // An unknown skill stays UnknownSkill (plain-text fallback), even in a framed turn (AGENTS.md hard constraint).

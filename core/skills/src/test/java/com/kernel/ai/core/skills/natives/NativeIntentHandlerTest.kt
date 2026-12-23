@@ -6320,7 +6320,7 @@ class NativeIntentHandlerTest {
         fun `my is replaced with name possessive`() {
             val h = handlerWithName("Nick")
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             runBlocking { h.handle("save_memory", mapOf("content" to "my wifi password is 12345")) }
             assertEquals("Nick's wifi password is 12345", contentSlot.captured)
         }
@@ -6329,7 +6329,7 @@ class NativeIntentHandlerTest {
         fun `I'm is replaced with name is`() {
             val h = handlerWithName("Nick")
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             runBlocking { h.handle("save_memory", mapOf("content" to "I'm allergic to peanuts")) }
             assertEquals("Nick is allergic to peanuts", contentSlot.captured)
         }
@@ -6338,7 +6338,7 @@ class NativeIntentHandlerTest {
         fun `name with dollar sign does not crash`() {
             val h = handlerWithName("A\$B")
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             val result = runBlocking { h.handle("save_memory", mapOf("content" to "my name is unusual")) }
             assertInstanceOf(SkillResult.Success::class.java, result)
             // Stored content must contain the dollar sign literally, not crash
@@ -6349,7 +6349,7 @@ class NativeIntentHandlerTest {
         fun `no profile — content stored verbatim`() {
             val h = handlerWithName(null)
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             runBlocking { h.handle("save_memory", mapOf("content" to "my favourite colour is blue")) }
             assertEquals("my favourite colour is blue", contentSlot.captured)
         }

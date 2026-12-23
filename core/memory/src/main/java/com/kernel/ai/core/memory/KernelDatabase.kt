@@ -31,6 +31,7 @@ import com.kernel.ai.core.memory.dao.MealPlanGroceryItemDao
 import com.kernel.ai.core.memory.dao.MealPlanProjectionWriteDao
 import com.kernel.ai.core.memory.dao.MealPlanRecipeVersionDao
 import com.kernel.ai.core.memory.dao.MealPlanSessionDao
+import com.kernel.ai.core.memory.dao.MemorySourceDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.dao.ModelSettingsDao
@@ -65,6 +66,7 @@ import com.kernel.ai.core.memory.entity.MealPlanGroceryItemEntity
 import com.kernel.ai.core.memory.entity.MealPlanProjectionWriteEntity
 import com.kernel.ai.core.memory.entity.MealPlanRecipeVersionEntity
 import com.kernel.ai.core.memory.entity.MealPlanSessionEntity
+import com.kernel.ai.core.memory.entity.MemorySourceEntity
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
@@ -84,6 +86,7 @@ import java.time.ZoneId
         UserProfileEntity::class,
         EpisodicMemoryEntity::class,
         CoreMemoryEntity::class,
+        MemorySourceEntity::class,
         KiwiMemoryEntity::class,
         ModelSettingsEntity::class,
         QuickActionEntity::class,
@@ -114,7 +117,7 @@ import java.time.ZoneId
         FavouriteShortcutEntity::class,
         RecentShortcutEntity::class,
     ],
-    version = 65,
+    version = 66,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
@@ -127,6 +130,7 @@ abstract class KernelDatabase : RoomDatabase() {
     abstract fun userProfileDao(): UserProfileDao
     abstract fun episodicMemoryDao(): EpisodicMemoryDao
     abstract fun coreMemoryDao(): CoreMemoryDao
+    abstract fun memorySourceDao(): MemorySourceDao
     abstract fun modelSettingsDao(): ModelSettingsDao
     abstract fun quickActionDao(): QuickActionDao
     abstract fun scheduledAlarmDao(): ScheduledAlarmDao
@@ -1108,5 +1112,107 @@ abstract class KernelDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `messages` ADD COLUMN `index_excluded` INTEGER NOT NULL DEFAULT 0")
             }
         }
+
+        /**
+         * #1828: the facts about a memory that cannot be filled in later: its state, dates, origin and source messages.
+         * Existing memories are active, with an unknown origin, no said date and no sources: nothing recorded those. The one
+         * thing that is known is which messages a finished distillation covered, from the chat's own stamp.
+         */
+        val MIGRATION_65_66 = object : Migration(65, 66) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("core_memories", "episodic_memories")) {
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'active'")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `superseded_by` TEXT")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `said_at` INTEGER")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `valid_to` INTEGER")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `origin` TEXT NOT NULL DEFAULT 'unknown'")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `last_confirmed_at` INTEGER")
+                }
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `memory_sources` (`row_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`core_memory_id` TEXT, `episodic_memory_id` TEXT, `message_id` TEXT NOT NULL, " +
+                        "`conversation_id` TEXT NOT NULL, `said_at` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`core_memory_id`) REFERENCES `core_memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`episodic_memory_id`) REFERENCES `episodic_memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_memory_sources_core_memory_id_message_id` ON `memory_sources` (`core_memory_id`, `message_id`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_memory_sources_episodic_memory_id_message_id` ON `memory_sources` (`episodic_memory_id`, `message_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_sources_message_id` ON `memory_sources` (`message_id`)")
+
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `distilled_at` INTEGER")
+                // One pass over messages with a primary-key lookup of the chat. The run reads messages newer than the stamp.
+                db.execSQL(
+                    "UPDATE `messages` SET `distilled_at` = (SELECT c.`lastDistilledAt` FROM `conversations` c " +
+                        "WHERE c.`id` = `messages`.`conversationId` AND `messages`.`timestamp` <= c.`lastDistilledAt`)",
+                )
+            }
+        }
+
+        /** Every hand-written migration, oldest first. The app and the full-chain test both use this list. */
+        val ALL_MIGRATIONS: Array<Migration>
+            get() = arrayOf(
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+                MIGRATION_7_8,
+                MIGRATION_8_9,
+                MIGRATION_9_10,
+                MIGRATION_10_11,
+                MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
+                MIGRATION_14_15,
+                MIGRATION_15_16,
+                MIGRATION_16_17,
+                MIGRATION_17_18,
+                MIGRATION_18_19,
+                MIGRATION_19_20,
+                MIGRATION_20_21,
+                MIGRATION_21_22,
+                MIGRATION_22_23,
+                MIGRATION_23_24,
+                MIGRATION_24_25,
+                MIGRATION_25_26,
+                MIGRATION_26_27,
+                MIGRATION_27_28,
+                MIGRATION_28_29,
+                MIGRATION_29_30,
+                MIGRATION_30_31,
+                MIGRATION_31_32,
+                MIGRATION_32_33,
+                MIGRATION_33_34,
+                MIGRATION_34_35,
+                MIGRATION_35_36,
+                MIGRATION_36_37,
+                MIGRATION_37_38,
+                MIGRATION_38_39,
+                MIGRATION_39_40,
+                MIGRATION_40_41,
+                MIGRATION_41_42,
+                MIGRATION_42_43,
+                MIGRATION_43_44,
+                MIGRATION_44_45,
+                MIGRATION_45_46,
+                MIGRATION_46_47,
+                MIGRATION_47_48,
+                MIGRATION_48_49,
+                MIGRATION_49_50,
+                MIGRATION_50_51,
+                MIGRATION_51_52,
+                MIGRATION_52_53,
+                MIGRATION_53_54,
+                MIGRATION_54_55,
+                MIGRATION_55_56,
+                MIGRATION_56_57,
+                MIGRATION_57_58,
+                MIGRATION_58_59,
+                MIGRATION_59_60,
+                MIGRATION_60_61,
+                MIGRATION_61_62,
+                MIGRATION_62_63,
+                MIGRATION_63_64,
+                MIGRATION_64_65,
+                MIGRATION_65_66,
+            )
     }
 }

@@ -200,7 +200,13 @@ class NativeIntentHandler @Inject constructor(
 ) {
 
 
-    suspend fun handle(intentName: String, params: Map<String, String>, route: IntentRoute = IntentRoute.OTHER): SkillResult {
+    /** [sourceMessageIds]: see [com.kernel.ai.core.skills.SkillCall.sourceMessageIds]. Only a saved memory uses them. */
+    suspend fun handle(
+        intentName: String,
+        params: Map<String, String>,
+        route: IntentRoute = IntentRoute.OTHER,
+        sourceMessageIds: List<String> = emptyList(),
+    ): SkillResult {
         val normalizedName = normalizeIntentName(intentName)
         if (normalizedName != intentName) {
             Log.w(TAG, "NativeIntentHandler: normalized intent '${UnknownIntentReplies.loggableName(intentName)}' -> '${UnknownIntentReplies.loggableName(normalizedName)}'")
@@ -277,7 +283,7 @@ class NativeIntentHandler @Inject constructor(
                 "save_important_date" -> saveImportantDate(params)
                 "list_important_dates" -> listImportantDates()
                 "remove_important_date" -> removeImportantDate(params)
-                "save_memory" -> saveMemory(params)
+                "save_memory" -> saveMemory(params, route, sourceMessageIds)
                 "forget_memory" -> forgetMemory(params)
                 "confirm_forget_memory" -> confirmForgetMemory(params)
                 "create_note" -> createNote(params)
@@ -4076,7 +4082,7 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    private fun saveMemory(params: Map<String, String>): SkillResult {
+    private fun saveMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("save_memory", "No content to save")
         return try {
@@ -4091,6 +4097,8 @@ class NativeIntentHandler @Inject constructor(
                     content = content,
                     source = "agent",
                     embeddingVector = vector ?: floatArrayOf(),
+                    origin = savedMemoryOrigin(route),
+                    sourceMessageIds = sourceMessageIds,
                 )
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
             }

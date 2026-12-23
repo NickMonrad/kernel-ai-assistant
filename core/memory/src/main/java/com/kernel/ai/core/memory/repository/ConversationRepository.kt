@@ -107,7 +107,10 @@ class ConversationRepository @Inject constructor(
     suspend fun markForgetCommand(messageIds: List<String>) = withContext(NonCancellable) {
         val ids = messageIds.distinct()
         if (ids.isEmpty()) return@withContext
-        markAndDropFromIndex(ids) { messageDao.markForgetState(ids, ForgetState.COMMAND) }
+        markAndDropFromIndex(ids) {
+            messageDao.markForgetState(ids, ForgetState.COMMAND)
+            db.memorySourceDao().deleteForMessages(ids)
+        }
         ForgetState.changed()
     }
 

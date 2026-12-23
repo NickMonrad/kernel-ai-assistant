@@ -1883,6 +1883,7 @@ class ChatViewModel @Inject constructor(
         thinkingOff: Boolean,
         finalRetry: Boolean,
         turnGate: FramedTurnGate?,
+        savedUserMsgId: String,
     ): Flow<GenerationResult> {
         // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
         if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
@@ -1901,7 +1902,10 @@ class ChatViewModel @Inject constructor(
         // another chat ViewModel sharing the toolset cannot clear or replace it. Sends are not blocked. The lock also covers
         // each turn's post-processing after the generation ends (latency only).
         return flow {
-            kernelAIToolSet.withFramedTurnGate(turnGate) { emitAll(source) }
+            kernelAIToolSet.withFramedTurnGate(turnGate) {
+                kernelAIToolSet.setTurnSourceMessage(savedUserMsgId.ifBlank { null })
+                emitAll(source)
+            }
         }
     }
 
@@ -4016,7 +4020,7 @@ class ChatViewModel @Inject constructor(
                             }
                         }
                         if (skill != null) {
-                            val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL)
+                            val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL, sourceMessageIds = listOf(userMsgId))
                             when (skillResult) {
                                 is SkillResult.DirectReply -> {
                                     appendAssistantMessageWithToolCall(
@@ -4359,7 +4363,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     Log.d("KernelAI", "RecoveryOrchestrator.Execute: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
                                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
-                                    val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY)
+                                    val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY, sourceMessageIds = listOf(userMsgId))
                                     when (skillResult) {
                                         is SkillResult.DirectReply -> {
                                             appendAssistantMessageWithToolCall(
@@ -4525,6 +4529,7 @@ class ChatViewModel @Inject constructor(
                                 is QuickIntentRouter.RouteResult.ClassifierMatch -> IntentRoute.QUICK_CLASSIFIER
                                 else -> IntentRoute.OTHER
                             },
+                            sourceMessageIds = listOf(userMsgId),
                         )
                         // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
                         // DirectReply below, and the question waits for yes/no on the next turn.
@@ -4695,7 +4700,8 @@ class ChatViewModel @Inject constructor(
                 } else {
                     _messages.value.dropLast(1) // exclude just-added user message
                 }
-                val previousBypassUser = directBypassHistory.lastOrNull { it.role == ChatMessage.Role.USER }?.content
+                val previousBypassUserMessage = directBypassHistory.lastOrNull { it.role == ChatMessage.Role.USER }
+                val previousBypassUser = previousBypassUserMessage?.content
                 val priorImportantDateIntent = if (safeRunIntentTest) {
                     null
                 } else {
@@ -4730,7 +4736,13 @@ class ChatViewModel @Inject constructor(
                             Log.d("KernelAI", "AnaphoricIntent: slot_validation_blocked intent=${anaphoricIntent.intentName}")
                             return true
                         }
-                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)
+                        val skillResult = SkillOutcomeEvents.execute(
+                            skill,
+                            callParams,
+                            IntentRoute.OTHER,
+                            // "Remember that" states nothing: the message before it is the source (#1828).
+                            sourceMessageIds = listOfNotNull(previousBypassUserMessage?.id),
+                        )
                         when (skillResult) {
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
@@ -5470,6 +5482,7 @@ class ChatViewModel @Inject constructor(
                 thinkingOff = thinkingOffForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 turnGate = turnGate,
+                savedUserMsgId = savedUserMsgId,
             )
             // END is recorded however the flow ends: normal, error or cancel (#2389).
             // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed
@@ -5776,7 +5789,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // E2E marker: legacy assistant reply size (content is not logged)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
-                                tryExecuteToolCall(fullContent, turnGate)
+                                tryExecuteToolCall(fullContent, turnGate, savedUserMsgId)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
                             LockedActionGate.turnHoldText()?.let { hold ->
@@ -6610,12 +6623,12 @@ class ChatViewModel @Inject constructor(
      * Returns null for ParseError/UnknownSkill so Gemma-4 output is treated as plain text.
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
-    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?): Pair<ToolCallInfo, String>? {
+    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, savedUserMsgId: String): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        val result = skillExecutor.execute(extracted, framedTurnGate)
+        val result = skillExecutor.execute(extracted, framedTurnGate, listOf(savedUserMsgId))
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }
@@ -7281,7 +7294,7 @@ class ChatViewModel @Inject constructor(
         val report = clauseTurnRunner.run(
             turnId,
             clauses,
-            chatClauseExecutor(convId, routed, hints, normaliseVoiceForRouting),
+            chatClauseExecutor(convId, turnId, routed, hints, normaliseVoiceForRouting),
             isCancelled = { stopRequest.get() },
         ) ?: return null
         Log.d(
@@ -7403,6 +7416,7 @@ class ChatViewModel @Inject constructor(
      */
     private fun chatClauseExecutor(
         convId: String,
+        userMsgId: String,
         routed: String,
         hints: MutableList<String>,
         voice: Boolean,
@@ -7416,7 +7430,7 @@ class ChatViewModel @Inject constructor(
                     missingSlot = result.missingSlot,
                 ),
             )
-            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(convId, result.intent, routed, hints, voice)
+            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(convId, userMsgId, result.intent, routed, hints, voice)
             else -> ClauseOutcome.HandOff
         }
     }
@@ -7429,6 +7443,7 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun executeRegexClause(
         convId: String,
+        userMsgId: String,
         intent: QuickIntentRouter.MatchedIntent,
         routed: String,
         hints: MutableList<String>,
@@ -7454,7 +7469,7 @@ class ChatViewModel @Inject constructor(
             )
         }
         if (skill == null) return ClauseOutcome.HandOff
-        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX)
+        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX, sourceMessageIds = listOf(userMsgId))
         placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routed) }
         return when (skillResult) {
             is SkillResult.DirectReply -> clauseDone(intent.intentName, skillResult.content, skillResult, callParams)

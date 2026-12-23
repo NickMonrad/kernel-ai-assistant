@@ -57,6 +57,17 @@ interface MessageDao {
     @Query("UPDATE messages SET forget_state = :state WHERE id IN (:ids) AND forget_state IS NULL")
     suspend fun markForgetState(ids: List<String>, state: String): Int
 
+    /** Records that a finished distillation run read these messages (#1828). */
+    @Query("UPDATE messages SET distilled_at = :distilledAtMs WHERE id IN (:ids)")
+    suspend fun markDistilled(ids: List<String>, distilledAtMs: Long)
+
+    /** The user messages among [ids] that a memory may name as its source: still stored and not forgotten (#1828, #2939). */
+    @Query(
+        "SELECT id, conversationId, timestamp FROM messages " +
+            "WHERE id IN (:ids) AND role = 'user' AND forget_state IS NULL",
+    )
+    suspend fun getMemorySources(ids: List<String>): List<SourceMessage>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity)
 
@@ -81,3 +92,6 @@ interface MessageDao {
 
 /** A message's id, role and forget state, for finding forgotten exchanges (#2939). */
 data class MessageMarker(val id: String, val role: String, val forgetState: String?)
+
+/** A user message as the source of a memory (#1828). */
+data class SourceMessage(val id: String, val conversationId: String, val timestamp: Long)

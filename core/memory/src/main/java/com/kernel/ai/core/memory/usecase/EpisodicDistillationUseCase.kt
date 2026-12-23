@@ -11,6 +11,7 @@ import com.kernel.ai.core.inference.tokenCost
 import com.kernel.ai.core.inference.tokenUnits
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import kotlinx.coroutines.CancellationException
@@ -96,6 +97,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
         /** Minimum character length for a distilled sentence to be worth embedding and storing. */
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
+        /** Ids per SQL IN list, well below SQLite's variable limit. */
+        private const val MARK_CHUNK = 500
         private val LEADING_JUNK = Regex("""^[\s\d]+[.)]\s*|^[-•*]\s*""")
 
         /**
@@ -224,7 +227,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
             if (nonEphemeral.size < MIN_TURNS) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages)
                 return Step.Settled(generated = false)
             }
 
@@ -234,7 +237,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             val userTurns = nonEphemeral.filter { it.role == "user" }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages)
                 return Step.Settled(generated = false)
             }
 
@@ -266,7 +269,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages)
                 return Step.Settled(generated = true)
             }
 
@@ -285,7 +288,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
             if (sentences.isEmpty()) {
                 Log.w(TAG, "Episodic distillation: no sentences parsed for $conversationId")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages)
                 return Step.Settled(generated = true)
             }
 
@@ -536,8 +539,11 @@ $notes
      * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or
      * unparseable output reaches here. Busy, not-ready, timed-out and cancelled runs stay eligible.
      */
-    private suspend fun markAttempted(conversationId: String) {
-        conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
+    private suspend fun markAttempted(conversationId: String, messages: List<MessageEntity>) {
+        val now = System.currentTimeMillis()
+        // The messages first: if the app dies in between, the chat is only tried again (#1828).
+        messages.map { it.id }.chunked(MARK_CHUNK).forEach { messageDao.markDistilled(it, now) }
+        conversationDao.updateLastDistilledAt(conversationId, now)
     }
 
     private fun recordFailure(conversationId: String) {

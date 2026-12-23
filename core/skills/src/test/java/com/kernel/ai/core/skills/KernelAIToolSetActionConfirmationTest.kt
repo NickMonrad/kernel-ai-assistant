@@ -173,4 +173,22 @@ class KernelAIToolSetActionConfirmationTest {
 
         assertTrue(toolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty().startsWith("In Wellington"))
     }
+
+    /** #1828: a tool call names the user message of its own generation, and never one of an earlier turn. */
+    @Test
+    fun `a tool call carries the user message of the running generation only`() = runTest {
+        val calls = mutableListOf<SkillCall>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "save_memory"
+        coEvery { skill.execute(capture(calls)) } returns SkillResult.Success("Saved.")
+        every { registry.get("save_memory") } returns skill
+
+        toolSet.withFramedTurnGate(null) {
+            toolSet.setTurnSourceMessage("msg-1")
+            toolSet.saveMemory("keeps bees")
+        }
+        toolSet.withFramedTurnGate(null) { toolSet.saveMemory("keeps bees") }
+
+        assertEquals(listOf(listOf("msg-1"), emptyList()), calls.map { it.sourceMessageIds })
+    }
 }

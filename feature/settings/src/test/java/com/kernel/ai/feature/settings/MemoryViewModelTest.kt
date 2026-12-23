@@ -92,7 +92,7 @@ class MemoryViewModelTest {
     @Test
     fun `addCoreMemory calls repository with trimmed text`() = runTest {
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
-        coEvery { memoryRepository.addCoreMemory(any(), any(), any()) } returns "id-1"
+        coEvery { memoryRepository.addCoreMemory(any(), any(), any(), origin = any()) } returns "id-1"
 
         viewModel.openAddDialog()
         viewModel.onAddDialogTextChange("  remember this  ")
@@ -109,6 +109,7 @@ class MemoryViewModelTest {
                 content = "remember this",
                 source = "user",
                 embeddingVector = match { it.isNotEmpty() },
+                origin = "user_stated",
             )
         }
         coVerify(exactly = 0) {
@@ -116,6 +117,7 @@ class MemoryViewModelTest {
                 content = "  remember this  ",
                 source = "user",
                 embeddingVector = any<FloatArray>(),
+                origin = any(),
             )
         }
     }
@@ -127,7 +129,7 @@ class MemoryViewModelTest {
         viewModel.addCoreMemory()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), origin = any()) }
     }
 
     @Test
@@ -144,7 +146,7 @@ class MemoryViewModelTest {
             embeddingEngine.embedDocument("some text")
         }
 
-        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), origin = any()) }
     }
 
     @Test
