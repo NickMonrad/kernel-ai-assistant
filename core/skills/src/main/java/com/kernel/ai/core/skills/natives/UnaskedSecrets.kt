@@ -53,17 +53,38 @@ object UnaskedSecrets {
     private fun SecretText.Secret.looksLikeCode() = text.all(Char::isDigit) ||
         (name?.kind in setOf(SecretText.Kind.PASSWORD, SecretText.Kind.LOGIN) && text.any(Char::isLetter) && !text.all(Char::isLetter))
 
-    /** The codes in [message], as the tools can get them: letters and digits only. */
-    fun codesIn(message: String): Set<String> =
-        SecretText.secrets(SecretText.tokens(message)).map { it.text.lowercase().filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() }.toSet()
+    /**
+     * The codes that [isToldIn] is about, for [isUsedIn]. "My password is rubbish" and "my username is locked" say how it is, so they are none
+     * here. That is only for what the app says about it: [without] still takes such a word out.
+     */
+    fun toldIn(message: String, chat: List<Said>): Set<String> {
+        if (!isToldIn(message, chat)) return emptySet()
+        val tokens = SecretText.tokens(message)
+        val secrets = SecretText.secrets(tokens)
+        val asked = Asks(chat, secrets.map { it.text }.toSet()).asked
+        return secrets.filter { it.text !in asked }.map { secret -> secret.value.joinToString(" ") { tokens[it].raw } }.filterNot { DESCRIBES.matches(it) }.map(::plain).filter { it.isNotEmpty() }.toSet()
+    }
+
+    /** [request], what an action was asked to do, has one of [codes] in it. "Six oh five two" and "6052" are the same. */
+    fun isUsedIn(request: String, codes: Set<String>): Boolean = plain(request).let { text -> codes.any { it in text } }
+
+    /** The letters and digits of [text], with spoken numbers as digits. */
+    private fun plain(text: String): String {
+        val words = REPEATED.replace(text.replace("\\n", " ").lowercase()) { if (it.groupValues[1] == "double") "${it.groupValues[2]} ${it.groupValues[2]}" else "${it.groupValues[2]} ${it.groupValues[2]} ${it.groupValues[2]}" }
+        return SPOKEN.replace(LETTER_O.replace(words, "oh")) { SavedMemoryText.numbers(SavedMemoryText.words(it.value)).joinToString("") }.filter(Char::isLetterOrDigit)
+    }
 
     /** What [message] says to the app's own line in [reply]: true to keep the code after all, false not to, null when it says something else (#3162). */
     fun wantsKept(message: String, reply: String): Boolean? {
         // After an offer or an answer behind the line, a yes is about that. "Save 4387" is another code.
         if (reply.trim() != SECRET_NOT_SAVED || message.length > MAX_YES || SecretText.tokens(message).any { it.word.any(Char::isDigit) || SecretText.isNumber(it) }) return null
-        val words = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }.joinToString(" ")
-        return if (KEEP_IT.matches(words)) true else if (LEAVE_IT.matches(words)) false else null
+        return if (isYes(message)) true else if (LEAVE_IT.matches(wordsOf(message))) false else null
     }
+
+    /** [message] is a clear yes or "save it", and nothing else. */
+    fun isYes(message: String): Boolean = message.length <= MAX_YES && message.none(Char::isDigit) && KEEP_IT.matches(wordsOf(message))
+
+    private fun wordsOf(message: String) = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }.joinToString(" ")
 
     /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. Beside a command that ran (#3167), its sentences with only a code. */
     internal fun onlyCode(message: String): String? = codeAlone(message)
@@ -304,6 +325,18 @@ object UnaskedSecrets {
     private val OWNED_BY = setOf("my", "our", "the", "his", "her", "their")
     private val QUESTIONS = setOf("what's", "who's", "where's", "how's", "when's", "there's")
     private val NO_LETTER = Regex("[^\\p{L}']+")
+    private val REPEATED = Regex("\\b(double|triple) (\\w{1,9})\\b")
+    private val LETTER_O = Regex("\\bo\\b")
+    private val SPOKEN = Regex("\\b(?:${SecretText.NUMBER_WORDS.joinToString("|")})\\b(?:[ ,-]{1,3}(?:${SecretText.NUMBER_WORDS.joinToString("|")})\\b)*")
+
+    /**
+     * One word in small letters for how a password or a login is. A list and no endings, because "seaweed" and "vegetable" are passwords.
+     * A word that can be either is not here.
+     */
+    private val DESCRIBES = Regex(
+        "(?:terrible|horrible|unbelievable|memorable|unmemorable|guessable|unreadable|awful|useless|hopeless|ridiculous|dangerous|obvious|rubbish|gibberish|silly|dumb|weird|embarrassing|confusing|" +
+            "locked|blocked|expired|disabled|compromised|hacked|leaked|reset|saved|shared|outdated|forgotten|taken|stolen|broken|stuck|everywhere|kinda)[.,!;:]*",
+    )
     private const val MAX_YES = 60
     private const val PLEASE = "(?:ok|okay|oh|please|thanks|thank you|cheers|jandal|mate|then|just|and|for me)"
     private const val KEEP = "(?:(?:can|could|would|will) you (?:please )?)?(?:keep|save|remember|store)(?: (?:it|that|this|them|both))?"

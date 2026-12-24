@@ -27,6 +27,10 @@ object CalendarEventRequest {
     /** Shown when a create was refused and the model wrote no reply, or claimed the change was made. */
     const val FALLBACK_REPLY = "I haven't added anything to your calendar. Do you want me to?"
 
+    /** The two sentences of [FALLBACK_REPLY]. The model's advice stands between them, so a "yes" is about the event (#3178). */
+    const val NOT_ADDED = "I haven't added anything to your calendar."
+    const val OFFER_TO_ADD = "Do you want me to?"
+
     /**
      * Whether the user asked for a calendar event this turn.
      *  - a create command (add, put, chuck, pop, stick, book, schedule, block off or out, set up, make, create, slot, note,
@@ -60,7 +64,9 @@ object CalendarEventRequest {
         val callText = args["date"]?.ifBlank { null } ?: return ClockRequest.Decision.Run
         // The call's date can hold the time too: "tomorrow at 3pm".
         val (callDate, callTime) = resolveCalendarSchedule(callText, args["time"]?.ifBlank { null }, clock) ?: (null to null)
-        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), previousReply, callDate, clock)
+        // The advice between the two sentences of [FALLBACK_REPLY] ("a reminder the day before") names no day for the event.
+        val offer = previousReply?.takeUnless { NOT_ADDED in it }
+        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), offer, callDate, clock)
         val time = calendarModelTime(callTime ?: args["time"], userText)?.let { resolveTime(it) }
         val today = LocalDate.now(clock)
         val other = (named as? RequestedDay.One)?.date?.takeIf {
@@ -87,13 +93,21 @@ object CalendarEventRequest {
                 sentenceClaimsChange(sentence)
         }
 
+    /** [sentence] of the model says what [FALLBACK_REPLY] says: that no event was added, or an offer to add it. */
+    fun repeatsFallback(sentence: String): Boolean {
+        val text = normalize(sentence)
+        return (text.endsWith("?") && OFFER_LEAD.containsMatchIn(text) && (CALENDAR_WORD.containsMatchIn(text) || ADD_IT.containsMatchIn(text) || text == OFFER_TO_ADD.lowercase())) ||
+            (NOT_DONE.containsMatchIn(text) && CALENDAR_WORD.containsMatchIn(text) && !text.contains(", but "))
+    }
+
+    private val OFFER_LEAD = Regex("""\b(?:want me to|shall i|should i|would you like)\b""")
+    private val ADD_IT = Regex("""\badd (?:it|that|this)\b""")
+    private val NOT_DONE = Regex("""\bi (?:haven't|have not|didn't|did not) (?:actually |yet )?(?:add|added|create|created|book|booked|schedule|scheduled|set|put|made)\b""")
+
     /** True when the reply's sentence names a change to a calendar: "I've added X to your calendar", "I've booked X". */
     private fun sentenceClaimsChange(sentence: String): Boolean =
-        IN_YOUR_CALENDAR.containsMatchIn(sentence) ||
+        IN_YOUR_CALENDAR.containsMatchIn(sentence) || EVENT_MADE.containsMatchIn(sentence) ||
             (CLAIMED_CHANGE.containsMatchIn(sentence) && (CALENDAR_WORD.containsMatchIn(sentence) || CALENDAR_VERB.containsMatchIn(sentence)))
-
-    /** True when the text speaks of a calendar, an event or an appointment (#3053: gates the calendar fallback). */
-    fun mentionsCalendar(text: String?): Boolean = text != null && CALENDAR_WORD.containsMatchIn(normalize(text))
 
     private fun createRequestTurn(text: String): Boolean {
         if (!CALENDAR_WORD.containsMatchIn(text) && !TIME_CUE.containsMatchIn(text)) return false
@@ -157,6 +171,11 @@ object CalendarEventRequest {
             """tried to (?:add|book|schedule|save|create|put|pop|reserve))|""" +
             """(?:added|booked|scheduled|pencilled|blocked|saved|created|reserved) (?:it|that|this|your|the|a|an|for you)|""" +
             """(?:has|have) been (?:added|booked|scheduled|pencilled|blocked|saved|created))\b""",
+    )
+    // "I've tentatively set a calendar event for your dentist visit" (#3178). "I've set a reminder for your appointment" is not one.
+    private val EVENT_MADE = Regex(
+        """\bi(?:'ve| have)? (?:(?:tentatively|provisionally|just|now|already|also|gone ahead and) ){0,2}""" +
+            """(?:set|made|added|booked|scheduled|created|put)(?: up| in)? (?:a|an|the|your) (?:(?:tentative|new) )?(?:calendar (?:event|entry|reminder)|event|appointment|meeting)\b""",
     )
     // Scheduling words that name the change without a calendar word: "I've scheduled your late shift".
     private val CALENDAR_VERB = Regex("""\b(?:scheduled|booked|pencilled|blocked)\b""")

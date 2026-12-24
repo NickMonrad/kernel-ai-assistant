@@ -478,4 +478,14 @@ class RemovalClaimsTest {
             assertEquals("$line\n\nSleep well.", withoutRemovalClaims("$line\n\nSleep well. Your 7am alarm is gone.", asked), "$line $asked")
         }
     }
+
+    /** "Code" is a text to edit only when it is about writing (#3162). */
+    @Test
+    fun `a told code beside a request to cancel is no text to edit`() {
+        for (said in listOf("Turn off the torch. My boat code is 5160, and please cancel my 7am alarm", "Turn off the torch. My boat code is 5160. Please cancel my 7am alarm")) {
+            assertFalse(editsText(said), said)
+            assertTrue(claimsRemoval("Your 7am alarm is gone.", removalAsked(said, null)), said)
+        }
+        for (said in listOf("Remove the comments from the code above", "Delete the last line of this code", "Take the loop out of my code")) assertTrue(editsText(said), said)
+    }
 }

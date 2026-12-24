@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
@@ -496,6 +497,7 @@ class KernelAIToolSet @Inject constructor(
     // #3053: a router hand-off that already asked for an event, for this turn only (set by resetTurnState).
     @Volatile private var turnCalendarConfirmed = false
     @Volatile private var turnCalendarRefused = false
+    @Volatile private var turnCalendarCreated = false
     // #3141: an alarm, timer or reminder that was not run this turn, and the question for it.
     @Volatile private var turnClockStopped = false
     @Volatile private var turnClockQuestion = ""
@@ -514,6 +516,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastSaveRefusal: String? = null
     @Volatile private var codeRefusedThisTurn = false
     @Volatile private var codesToldThisTurn = emptySet<String>()
+    /** The codes were told in the turn before, and the yes to it can be about something else: a memory saved now is an answer to it. */
+    @Volatile private var codesUntilSaveThisTurn = false
     @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -591,14 +595,17 @@ class KernelAIToolSet @Inject constructor(
         previousAssistantReply: String? = null,
         calendarRequestConfirmed: Boolean = false,
         codesToldUnasked: Set<String> = emptySet(),
+        codesUntilSave: Boolean = false,
     ) {
         turnUserMessage = userMessage
         codesToldThisTurn = codesToldUnasked
+        codesUntilSaveThisTurn = codesUntilSave
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
         turnCalendarConfirmed = calendarRequestConfirmed
         turnCalendarRefused = false
+        turnCalendarCreated = false
         turnClockStopped = false
         turnClockQuestion = ""
         turnHeldClock = null
@@ -708,8 +715,8 @@ class KernelAIToolSet @Inject constructor(
     fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn || codeToldInTurn()
 
     /** The message tells a code nobody asked to keep, and no action that worked used it, in a note or a text (#3162). */
-    fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
-        actionRequestsThisTurn.none { request -> request.lowercase().filter(Char::isLetterOrDigit).let { text -> codesToldThisTurn.any { it in text } } })
+    fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && !(codesUntilSaveThisTurn && memorySavedInTurn()) && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
+        actionRequestsThisTurn.none { UnaskedSecrets.isUsedIn(it, codesToldThisTurn) })
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
@@ -1365,15 +1372,8 @@ class KernelAIToolSet @Inject constructor(
     /** The exact call that a yes to [clockQuestion] runs. */
     fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock
 
-    /** True when a create was refused this turn (#3053). ChatViewModel uses it for the fallback and the no-claim check. */
-    fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused
-
-    /**
-     * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
-     * The calendar fallback is shown only then.
-     */
-    fun calendarTopicThisTurn(): Boolean =
-        CalendarEventRequest.mentionsCalendar(turnUserMessage) || CalendarEventRequest.mentionsCalendar(turnPreviousAssistantReply)
+    /** True when a create was refused this turn (#3053) and no event was created after all (#3178). ChatViewModel uses it for the fallback and the no-claim check. */
+    fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused && !turnCalendarCreated
 
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")
     fun runJs(
@@ -1660,6 +1660,7 @@ class KernelAIToolSet @Inject constructor(
             recordToolOutcome(skillName, succeeded)
             if (succeeded && lastCallIsAction) actionToolSucceededThisTurn = true
             if (result is SkillResult.Success && args["intent_name"] in CLOCK_SETTING_INTENTS) clockSetThisTurn = true
+            if (result is SkillResult.Success && args["intent_name"] == "create_calendar_event") turnCalendarCreated = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }

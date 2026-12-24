@@ -323,8 +323,8 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
             for (claim in listOf("cancelled your", "is gone", "timer is set")) assertFalse(claim in text, text)
         }
         model("Sleep well tomorrow. Your 7am alarm is gone.") { kernelAIToolSet.runIntent("cancel_alarm", """{"label":"7am"}""") }
-        val text = "Turn off the torch. My PIN is 5160, and please cancel my 7am alarm"
-        val rest = "My PIN is 5160, and please cancel my 7am alarm"
+        val text = "Turn off the torch. My boat code is 5160, and please cancel my 7am alarm"
+        val rest = "My boat code is 5160, and please cancel my 7am alarm"
         val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
         send(text, route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest)))
         assertEquals("$code\n\nI haven't done anything else.\n\nSleep well tomorrow.", shown.last())
@@ -382,6 +382,42 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         model("Check that the torch is off. No idea who that is.") { kernelAIToolSet.runIntent("toggle_flashlight_off", "{}") }
         send(said)
         assertTrue("Check that the torch is off." in shown.last(), shown.last())
+    }
+
+    /** #3167, #2920: a reply that the user stops, or leaves, has the same checks as a finished one. */
+    @Test
+    fun `a stopped reply keeps no claim, on screen and in the history`() = runTest(dispatcher) {
+        val onCleared = ChatViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }
+        class Stop(val command: String, val rest: String, val intent: String, val args: String, val reply: String, val kept: String)
+        val none = "I haven't done anything else."
+        for (case in listOf(
+            Stop("Turn off the torch.", "Wonder who's there for", "make_call", """{"contact":"Mum"}""", "Lock the door. I've called Mum and she's on her way. ", "I haven't called anyone.\n\nLock the door."),
+            Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "No idea. I've texted Mum. ", "I haven't sent anything.\n\nNo idea."),
+            Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "No idea. I've cancelled your lunch reminder. I've texted Mum. ", "I haven't sent anything.\n\nNo idea."),
+            Stop("Set a timer for 5 minutes.", "Wonder who's there for", "set_timer", """{"duration_seconds":"300"}""", "No idea. I've texted Mum. I've cancelled your lunch reminder. ", "I haven't sent anything.\n\nNo idea."),
+            Stop("Turn off the torch.", "Please cancel my 7am alarm", "cancel_alarm", """{"label":"7am"}""", "Sleep well. I've cancelled your 7am alarm. ", "$none\n\nSleep well."),
+            Stop("Turn off the torch.", "We need a timer for the eggs", "set_timer", """{"duration_seconds":"360"}""", "Eggs take six minutes. Your timer's counting down. ", "$none\n\nEggs take six minutes."),
+            Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "I've texted Mum. ", "I haven't sent anything. Tell me the rest again and I'll help."),
+        )) for ((end, stop) in listOf<Pair<String, (ChatViewModel) -> Unit>>("stop" to { it.cancelGeneration() }, "leave" to { onCleared.invoke(it) })) {
+            shown.clear()
+            val hang = kotlinx.coroutines.CompletableDeferred<Unit>()
+            every { inferenceEngine.cancelGeneration() } answers { hang.complete(Unit) }
+            every { inferenceEngine.generate(any()) } returns flow {
+                kernelAIToolSet.runIntent(case.intent, case.args)
+                emit(GenerationResult.Token(case.reply))
+                hang.await()
+            }
+            val text = "${case.command} ${case.rest}"
+            val command = RouteResult.Clauses.Clause(case.command, realRouter.route(case.command))
+            val vm = send(text, route = RouteResult.Clauses(text, listOf(command), handOff = RouteResult.FallThrough(case.rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = case.rest)))
+            stop(vm)
+            // The real scope is cancelled when the chat is left, so nothing after this counts for "leave".
+            if (end == "leave") assertEquals(case.kept, shown.last(), "$end: ${case.reply}")
+            hang.complete(Unit)
+            advanceUntilIdle()
+            if (end == "stop") assertEquals(case.kept, shown.last(), "$end: ${case.reply}")
+            if (end == "stop") assertTrue(vm.getConversationAsText().orEmpty().trim().endsWith(case.kept), "$end: ${vm.getConversationAsText()}")
+        }
     }
 
     @Test

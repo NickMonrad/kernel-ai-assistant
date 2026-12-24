@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 
 /**
  * What a user message says about removing or cancelling something Jandal or the phone keeps (#2920, #2892). It decides which
@@ -149,8 +150,11 @@ internal fun isMadeText(reply: String): Boolean = reply.length > MADE_TEXT_CHARS
 internal fun readsBackOwnData(reply: String): Boolean =
     !isMadeText(reply) && plain(reply).split(BOUNDARY).any { sentence -> OWN_DATA.any { it.containsMatchIn(sentence) } }
 
+/** "My boat code is 5160" is no text to edit, unlike "the code above" (#3162). */
+private fun withoutToldCode(userText: String): String = UnaskedSecrets.without(userText, listOf(UnaskedSecrets.Said(byUser = true, userText)))
+
 /** "Take the reminder paragraph out of the email": the user asks to change a text, not what is stored. */
-internal fun editsText(userText: String): Boolean = plain(userText).let { REMOVES.containsMatchIn(it) && TEXT_TARGET.containsMatchIn(it) }
+internal fun editsText(userText: String): Boolean = plain(withoutToldCode(userText)).let { REMOVES.containsMatchIn(it) && TEXT_TARGET.containsMatchIn(it) }
 
 /** A tool's own words, or true words after it: "Cancelled app alarm at 7 am." */
 private val SAYS_REMOVED = Regex("^(?:(?:okay|done|sure)[,.] )?(?:i(?:'ve| have)? )?(?:$REMOVED|forgotten|paused|reset)\\b")
@@ -314,7 +318,7 @@ private fun clausesOf(text: String): List<Pair<String, String>> {
         (text.substring(start) to text)
 }
 
-private val KEEPS_BOUNDARY = Regex("(?i)(?<=[.!?])$NO_ABBREVIATION(?=\\s)|(?<=\\n)")
+internal val KEEPS_BOUNDARY = Regex("(?i)(?<=[.!?])$NO_ABBREVIATION(?=\\s)|(?<=\\n)")
 
 /** The app's own lines before the model's words (#3162, #3167). They deny, but explain nothing about the removal claimed after them. */
 private val APP_LINES = RefusedCallReply.LINES + SECRET_NOT_SAVED.split(KEEPS_BOUNDARY).map { it.trim() }
