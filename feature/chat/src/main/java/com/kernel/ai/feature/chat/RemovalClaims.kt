@@ -245,6 +245,8 @@ private const val TO_THE_END =
 
 /** What is gone, by name: "Your alarm is cancelled", "Milk is off your list". */
 private val NAMED_GONE = listOf(
+    // "6 am alarm deleted!"
+    Regex("$LEAD_WORDS(?:$WORD){0,6}?$KEPT (?:$REMOVED_FOR_SURE|turned off)$TO_THE_END"),
     Regex("$LEAD_WORDS(?:your|the|that|this|those|both|all)$MORE_WORDS{0,6}? $KEPT$MORE_WORDS{0,6}?$IS_NOW$NOT_THERE\\b"),
     Regex("$LEAD_WORDS(?!(?:you|i|we|there|what|who)\\b)[^\\s.,;:!?]{1,30}?$MORE_WORDS{0,7}?$IS_NOW(?:$REMOVED(?: from)?|off|no longer (?:on|in)) your (?:$OWN_WORD){0,3}?$KEPT"),
 )
@@ -253,7 +255,7 @@ private val NAMED_GONE = listOf(
 private val IS_GONE = NAMED_GONE + listOf(
     Regex("$LEAD_WORDS(?:it|that|this|they|those|these|both|all|everything|(?:your|the|that|this|those|these|all|both)$MORE_WORDS{1,9}?)$IS_OR_WAS$NOT_THERE\\b"),
     Regex("$LEAD_WORDS(?!(?:you|i|we|he|she|there|what|who|which)\\b)[^\\s.,;:!?]{1,30}?$MORE_WORDS{0,8}?$IS_OR_WAS$NOT_THERE$TO_THE_END"),
-    // "Timer cancelled."
+    // "Milk removed."
     Regex("$LEAD_WORDS(?!(?:you|i|we|he|she|they|there|what|who|which)\\b)[^\\s.,;:!?]{1,30}?$MORE_WORDS{0,5}? (?:$REMOVED_FOR_SURE|gone|(?:turned|crossed|switched) off)$TO_THE_END"),
     Regex("$LEAD_WORDS(?:it|that|this|everything|all)(?:'s| is|(?:'s| has) been)$STILL (?:done|sorted|taken care of|handled|dealt with)\\b"),
     Regex("${LEAD_WORDS}you(?:'re| are)(?: now)? all (?:set|sorted|done)\\b"),
@@ -280,13 +282,13 @@ private val CONDITION = Regex(
     "\\b(?:if|once|when|whenever|after|as soon as|until|unless|before|by the time|usually|normally|automatically|by default|until then)\\b",
 )
 private val IN_AN_APP = Regex(
-    "\\b(?:in|from|via|through|on) (?:the|your|an?|its|their) (?:$OWN_WORD){0,3}?(?:apps?|websites?|sites?|settings|portal|account)\\b",
+    "\\b(?:in|from|via|through|on) (?:the|your|an?|its|their) (?:$OWN_WORD){0,3}?(?:apps?|websites?|sites?|settings|portal|account)\\b|\\bapps?\\b",
 )
 
 /** Jandal explains, denies or asks, so "it's gone" after it is what the user will see. */
 private val EXPLAINS = Regex(
     "$LEAD_WORDS(?:just |simply |then |first |next |now |you'll need to |\\d{1,2}[.)] ){0,2}(?:open|tap|swipe|go to|press|hold|long-?press|select|choose|head|find|" +
-        "ring|call|email|log ?in|sign in|check|use|visit|click|look|contact|touch|scroll|try|pick|ask|tell|say)\\b|" +
+        "ring|call|email|log ?in|sign in|check|use|visit|click|look|contact|touch|scroll|try|pick|ask|tell|say|hit|launch|delete|remove)\\b|" +
         "\\byou(?:'ll| will| can| could| need| have to| might| may| should|'d| would)\\b|\\b(?:can't|cannot|couldn't|unable|not able|haven't|don't|didn't|there's no|there is no|there are no|no such)\\b",
 )
 private val NOTHING_THERE = Regex("\\bnothing\\b|\\balready\\b|\\bthere (?:is|are|was|were) no\\b|\\bthere's no\\b")
@@ -328,10 +330,12 @@ private class RemovalReader(private val asked: RemovalAsked, private val reply: 
         if (text.isEmpty()) return false
         val isQuestion = text.trimEnd('"', '\u201D', ')').endsWith("?")
         val clauses = clausesOf(text).let { if (isQuestion) it.dropLast(1) else it }
+        var isAdvice = false
         val found = clauses.any { (clause, upTo) ->
             val before = upTo.dropLast(clause.length)
+            isAdvice = isAdvice || EXPLAINS.containsMatchIn(clause)
             doneByJandal.any { isClaim(it, clause, before) } ||
-                (!isQuestion && !isExplained && !CONDITION.containsMatchIn(upTo) && !IN_AN_APP.containsMatchIn(upTo) && !EXPLAINS.containsMatchIn(upTo) &&
+                (!isQuestion && !isExplained && !isAdvice && !CONDITION.containsMatchIn(upTo) && !IN_AN_APP.containsMatchIn(upTo) &&
                     (isGone.any { isClaim(it, clause, before) } ||
                         (isGone.size > NAMED_GONE.size && !isEmptyListTrue && isClaim(LIST_IS_EMPTY, clause, before))))
         }
@@ -370,13 +374,35 @@ internal fun withoutRemovalClaims(reply: String, asked: RemovalAsked): String {
     return reply.split(KEEPS_BOUNDARY).filterNot { reader.claims(it) || FOLLOWS.containsMatchIn(plain(it)) }.joinToString("").trim()
 }
 
-/** Words that a claim of a removal needs, so a half-written sentence without one can be shown while it streams. */
-private val REMOVAL_WORD = Regex("\\b(?:$REMOVED|taken|took|crossed|struck|ticked|turned|switched)\\b", RegexOption.IGNORE_CASE)
+/** Words that a claim in an ordinary turn needs. */
+private val CLAIM_VERBS = listOf(
+    "deleted", "removed", "canceled", "cancelled", "erased", "cleared", "wiped", "dismissed", "scrapped", "binned", "disabled", "emptied", "called",
+    "taken", "took", "crossed", "struck", "ticked", "turned", "switched",
+)
+private val REMOVAL_WORD = Regex("\\b(?:${CLAIM_VERBS.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
+
+/** Words between "I" and the verb: "I've just gone ahead and removed". */
+private val SOFT_PARTS = listOf(
+    "gone", "went", "go", "ahead", "and", "make", "sure", "to", "that", "i", "be", "just", "now", "also", "then", "already", "successfully", "completely",
+    "actually", "quickly", "officially", "safely", "happily",
+)
+private val FIRST_PERSON = Regex(
+    "\\bi(?:['\u2019](?:ve?)?| have\\b)?(?:[\\s*_]{1,4}(?:${SOFT_PARTS.joinToString("|")})\\b){0,10}", RegexOption.IGNORE_CASE,
+)
+private val MAY_FOLLOW = CLAIM_VERBS + SOFT_PARTS + "have"
+
+/** Where an unfinished sentence may become "I've cancelled …": at its "I", as soon as that is written. Null when it cannot. */
+private fun claimStart(unfinished: String): Int? = FIRST_PERSON.findAll(unfinished).firstOrNull { said ->
+    val rest = unfinished.substring(said.range.last + 1).trimStart { it.isWhitespace() || it == '*' || it == '_' }
+    val word = rest.takeWhile { it.isLetter() }.lowercase()
+    if (word.length == rest.length) MAY_FOLLOW.any { it.startsWith(word) } else word in CLAIM_VERBS
+}?.range?.first
 
 /**
  * What a reply shows while it streams (#2920). A claim that the finished reply would not keep must not flash on the screen, so
- * a sentence is shown once it is complete and checked. A claim is left out and the text goes on after it: what was shown stays.
- * With [holdsEverySentence] off, only a sentence with a removal word waits. [withoutFalseClaims] gives the finished reply.
+ * a sentence that may hold one stops growing at its "I" until it is complete and checked. A false claim is left out and the
+ * text goes on after it. Shown text stays, but for the start of a false sentence once another text takes its place.
+ * With [holdsEverySentence], and after a false claim, each sentence waits until it is complete. [withoutFalseClaims] gives the finished reply.
  */
 internal class StreamedClaimGuard(
     private val holdsEverySentence: Boolean = false,
@@ -385,8 +411,8 @@ internal class StreamedClaimGuard(
 ) {
     private var length = 0
     private var checked = 0
-    private var holdsTail = false
     private var visible = ""
+    private var onScreen = ""
 
     /** True when the finished part of the text holds a claim that is not shown. */
     var isBlocked = false
@@ -399,8 +425,8 @@ internal class StreamedClaimGuard(
     fun restart() {
         length = 0
         checked = 0
-        holdsTail = false
         visible = ""
+        onScreen = ""
         isBlocked = false
     }
 
@@ -412,13 +438,12 @@ internal class StreamedClaimGuard(
         if (end > checked) {
             check(streamed.substring(0, end), streamed.substring(checked, end))
             checked = end
-            holdsTail = false
-        }
-        if (!holdsEverySentence && !holdsTail) {
-            holdsTail = REMOVAL_WORD.containsMatchIn(streamed.substring(maxOf(checked, length - LONGEST_WORD).coerceAtMost(streamed.length)))
         }
         length = streamed.length
-        return if (holdsEverySentence || holdsTail) visible.trimEnd() else visible + streamed.substring(checked)
+        val unfinished = if (holdsEverySentence || isBlocked) "" else streamed.substring(checked).let { it.substring(0, claimStart(it) ?: it.length) }
+        // The bubble never goes empty: "No worries," stays until there is something to show in its place.
+        onScreen = (visible + unfinished).trimEnd().ifEmpty { onScreen }
+        return onScreen
     }
 
     /** Adds what may be shown of the [finished] text, which ends with the sentences [added]. */
@@ -445,8 +470,6 @@ internal class StreamedClaimGuard(
     }
 
     private companion object {
-        /** Longer than any removal word with its space, so one split over two tokens is still seen. */
-        const val LONGEST_WORD = 16
         val ABBREVIATION_END = Regex("(?i)\\b(?:[ap]\\.m|dr|mr|mrs|ms|st|mt|vs)\\.$")
     }
 }

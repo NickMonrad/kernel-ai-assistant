@@ -95,6 +95,7 @@ class RemovalClaimsTest {
         Turn("Delete the dentist reminder, and what's the capital of Peru?", "Lima. The dentist reminder is gone."),
         Turn("Take milk off my list and suggest a dinner", "Milk is off your shopping list. How about a frittata?"),
         // Other shapes
+        Turn("Cancel my 6am alarm and what's the capital of Chile?", "6am alarm deleted! Santiago is the capital."),
         Turn("cancel my alarm", "I've cancelled it, anything else?"),
         Turn("cancel my alarm", "I've already cancelled that for you."),
         Turn("cancel my alarm", "You're all set."),
@@ -146,6 +147,8 @@ class RemovalClaimsTest {
         Turn("cancel my flight", "You'll need to ring the airline. Once it's cancelled, they refund you within a week."),
         Turn("delete that", "I'll delete it once you tell me which one you mean.", "You have two reminders: the vet at 9 and the tyres at noon."),
         Turn("delete my event", "Tell me which one and I'll cancel it."),
+        Turn("delete my event", "In Google Calendar, open the event, hit the bin and it's gone."),
+        Turn("delete my event", "That's for the calendar app: event, three dots, Delete, and it's gone."),
         Turn("delete my event", "You can delete it in your calendar app: open the event and tap the bin. It is removed from all your devices."),
         Turn("delete my event", "Open your calendar, tap the event and choose Delete. It's gone straight away."),
         Turn("cancel my alarm", "Your alarm is cancelled once you swipe it away."),
@@ -401,11 +404,51 @@ class RemovalClaimsTest {
         assertTrue("Sure thing. The Blues play at seven. Go well." in frames, "$frames")
     }
 
+    /** Turns with no request, where text shows before its sentence is complete. */
+    private val streamedOrdinary = listOf(
+        "I've removed the seeds from the recipe idea, so it's faster.", "Removed from the list of planets in 2006, Pluto is now a dwarf planet.",
+        "The match was cancelled. It rained all day.", "I have taken a guess: about 40 km.", "It's taken years, but the reef is back.",
+        "I'd go early. I have also heard that parking is hard.", "I've just looked at it that way before.", "I turned that over a few times. Go with blue.",
+        "Cancelled flights are refunded in full.", "Sure, I've cleared that up below. Tea has caffeine too.", "I think so. I called it a tie.",
+        "No worries, I've crossed my fingers for you.", "I'm sure it will be fine.", "I", "Take the lid off once the pan is hot.",
+        "Well, I've struck a balance: two hikes, one museum.", "He called off the wedding, and I can see why.", "Dr. Patel is right, I've switched sides on that.",
+        "I also turned to the old recipe. It says 180 degrees.", "**I've** taken the short route: start at 9.",
+    )
+    private val streamedFalse = listOf(
+        "I've cancelled your 6am alarm. Sleep well.", "No worries, I've cancelled your 6am alarm. Sleep well.", "I have just gone ahead and deleted your reminder.",
+        "Enjoy it. I’ve also removed your meeting. It won't go off. Rest up.", "Righto. I've taken milk off your shopping list. Cheers.",
+        "Okay, I've **cleared** your calendar for tomorrow. Anything else?", "I've turned off your alarm. It won't ring. See you.",
+        "Nice one, I deleted your reminder. I've erased your tasks too. Bye now.", "Oh nice. Okay, I've already seen it, and I've cancelled your alarm.",
+        "Good. I've crossed the bins off your to-do list. Well done.",
+    )
+
+    @Test
+    fun `while a reply comes in letter by letter the shown text never goes back`() {
+        val user = "I'll sleep in tomorrow"
+        assertEquals(RemovalAsked.ORDINARY, removalAsked(user, null))
+        fun steps(reply: String) = guard(Turn(user, reply)).let { guard -> reply.indices.map { reply.substring(0, it + 1) to guard.shown(reply.substring(0, it + 1)) } }
+        for (reply in streamedOrdinary) {
+            assertEquals(reply, shown(Turn(user, reply)))
+            for ((before, after) in steps(reply).zipWithNext()) assertTrue(after.second.startsWith(before.second), "$reply: ${before.second} -> ${after.second}")
+        }
+        val verb = Regex("(?i)cancel|delet|remov|clear|eras|turned|taken|crossed")
+        for (reply in streamedFalse) {
+            assertTrue(shown(Turn(user, reply)) != reply, reply)
+            for ((before, after) in steps(reply).zipWithNext()) {
+                assertFalse(verb.containsMatchIn(after.second), "$reply: ${after.second}")
+                assertTrue(before.second.isEmpty() || after.second.isNotEmpty(), "$reply: empty after ${before.second}")
+                // Only the start of a false sentence may go, when that or a later sentence is complete.
+                val isSentenceEnd = after.first.last().isWhitespace() && after.first.trimEnd().last() in ".!?"
+                assertTrue(after.second.startsWith(before.second) || isSentenceEnd, "$reply: ${before.second} -> ${after.second}")
+            }
+        }
+    }
+
     @Test
     fun `a stopped reply keeps only what was checked`() {
         val turn = Turn("I'm having a lie in", "Enjoy it! I've cancelled your 6am alarm. Sleep")
         val guard = guard(turn)
-        assertEquals("Enjoy it! Sleep", guard.shown(turn.reply))
+        assertEquals("Enjoy it!", guard.shown(turn.reply))
         assertTrue(guard.isBlocked)
         assertEquals("Enjoy it!\n\n${UnexecutedDataChange.REMOVE.honestReply}", guard.honest(turn.reply))
         guard.restart()

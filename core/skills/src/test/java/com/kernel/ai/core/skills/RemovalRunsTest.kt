@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** #2920: only a run that really removed something counts. */
@@ -59,6 +60,11 @@ class RemovalRunsTest {
         assertEquals(1, countedBy("run_intent", mapOf("intent_name" to "remove_from_list"), SkillResult.DirectReply(ListConfirmationText.removed("milk", "shopping list"))))
     }
 
+    /** The name of every skill class in the source, "run_intent" aside: its intents are sorted one by one. */
+    private fun skillNames(): Set<String> = java.io.File("src/main/java").walk().filter { it.extension == "kt" }
+        .flatMap { file -> Regex("""override val name\b[^=\n]*=\s*"([a-z_0-9]+)"""").findAll(file.readText()).map { it.groupValues[1] } }
+        .toSet().also { assertTrue(it.size > 10, "the scan found only $it") } - "run_intent"
+
     /** A new tool must be added to one of the two: does "I've removed / cancelled / stopped it" about a kept thing become true by it? */
     @Test
     fun `every tool is sorted into removing or not removing`() {
@@ -73,11 +79,12 @@ class RemovalRunsTest {
             "add_reminder", "smart_home_on", "smart_home_off", "get_date_diff", "calculate_arithmetic", "convert_units",
             "convert_cooking_measure", "save_important_date", "list_important_dates", "create_note", "list_notes", "start_meal_planner",
         )
+        // Skill classes that remove nothing.
         val skills = setOf(
             "load_skill", "meal_planner", "run_js", "query_wikipedia", "convert_currency", "get_system_info", "read_calendar_events",
             "search_memory", "get_weather_gps", "save_memory", "get_weather",
         )
-        val all = NativeIntentHandler.KNOWN_INTENTS + RouterIntentClassifications.map.keys + skills
+        val all = NativeIntentHandler.KNOWN_INTENTS + RouterIntentClassifications.map.keys + skillNames()
         assertEquals(emptySet<String>(), RemovalRuns.REMOVING_INTENTS intersect notRemoving)
         assertEquals(emptySet<String>(), all - RemovalRuns.REMOVING_INTENTS - notRemoving - skills, "not sorted yet")
         assertEquals(emptySet<String>(), RemovalRuns.REMOVING_INTENTS - all, "no such tool")
