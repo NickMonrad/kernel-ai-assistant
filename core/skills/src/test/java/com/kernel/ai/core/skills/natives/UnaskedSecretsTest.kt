@@ -13,6 +13,41 @@ class UnaskedSecretsTest {
     /** What the user said (messages split by " / ", Jandal's marked) to what the model wants to keep. */
     private fun kept(said: String, memory: String) = UnaskedSecrets.without(memory, chat(*said.split(" / ").toTypedArray()))
 
+    private fun isAllOf(said: String) = said.split(" / ").toTypedArray().let { UnaskedSecrets.isAllOf(it.last(), chat(*it)) }
+
+    @Test
+    fun `a message with nothing but an unasked code is answered by the app`() {
+        for (said in listOf(
+            "My boat code is 4386", "My caravan code is 6052", "My caravan code is 5160.", "The ute code is 5160", "Kia ora, my boat code is 4386", "Hey Jandal, just so you know, my gate code is 7719.",
+            "my pin is four eight two one", "Mum's gate code is 4386", "The code for the shed is 4821", "4821 is my gate code", "The wifi password is bluebird77", "Here's my gate code: 7719",
+            "My gate code is 7719 and my boat code is 4386", "Hi / Jandal: Kia ora! How can I help? / My boat code is 4386", "My boat code is 4386 / Jandal: $SECRET_NOT_SAVED / The ute code is 5160",
+        )) assertTrue(isAllOf(said), said)
+    }
+
+    @Test
+    fun `everyday messages go to the model as before`() {
+        for (said in listOf(
+            "My postcode is 6011", "The error code is 404", "My PIN isn't working", "My PIN is 4 digits long", "The area code is 0800", "My discount code is KEA20", "My oven shows code E204",
+            "I write code for a living", "The dress code is black tie", "My flight code is NZ1234", "The paint code is 4386", "What's my gate code?", "whats my gate code", "is my gate code 7719", "Is my gate code 7719?",
+            "I forgot my password", "My password is too long", "I changed my PIN yesterday", "The gate code doesn't work", "the gate code 7719 doesn't work", "my gate code doesn't work it is 7719",
+            "My house number is 42", "My phone number is 021 555 0142", "I was born in 1985", "The bus stop code is 5015", "My tracking code is 4386127", "The code is broken", "try code 4821", "Enter code 4821",
+            "My gate code is 7719, is that a good one?", "my PIN is 4821 what should I change it to", "Tell me a story about a gate with the code 7719", "text Mum the gate code is 7719", "The bank pin on my jacket is gold",
+            "Remember my gate code is 7719", "My gate code is 7719, can you remember that?", "No, my gate code is 7719", "what's my gate code 7719 for",
+            "Save my gate code / Jandal: Sure, what is it? / My gate code is 7719", "Text Mum about the gate / Jandal: What's the gate code? / The gate code is 7719",
+        )) assertEquals(false, isAllOf(said), said)
+    }
+
+    @Test
+    fun `a code told beside other words is told, a question about it is not`() {
+        for (said in listOf("My gate code is 7719, is that a good one?", "My caravan code is 5160. Any tips for a trip?", "I got locked out and the gate code is 7719")) assertTrue(UnaskedSecrets.isToldIn(said, chat(said)), said)
+        for (said in listOf("Is my gate code 7719?", "so is my gate code 7719", "Remember my gate code is 7719. Any tips?", "My postcode is 6011. Any tips?")) assertEquals(false, UnaskedSecrets.isToldIn(said, chat(said)), said)
+    }
+
+    @Test
+    fun `save that after the app's own answer keeps the code`() {
+        for (ask in listOf("save that", "remember that", "Can you save that please?")) assertEquals("My boat code is 4386", kept("My boat code is 4386 / Jandal: $SECRET_NOT_SAVED / $ask", "My boat code is 4386"), ask)
+    }
+
     /** Nothing of these may be kept. */
     private val unasked = listOf(
         "the gate code is 4821, can you text it to Mum" to "Nick's gate code is 4821",

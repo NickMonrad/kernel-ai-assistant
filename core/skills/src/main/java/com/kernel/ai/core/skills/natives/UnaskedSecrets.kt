@@ -31,6 +31,29 @@ object UnaskedSecrets {
     /** [text] says a secret, asked for or not. */
     fun namesOne(text: String): Boolean = SecretText.secrets(SecretText.tokens(text)).isNotEmpty()
 
+    /** [message], the last one of [chat], tells a secret that nobody asked to keep. "Is my gate code 7719?" asks about one. */
+    fun isToldIn(message: String, chat: List<Said>): Boolean =
+        namesOne(message) && message.split(PART).filterNot(ASKS_IF::containsMatchIn).joinToString(" ").let { without(it, chat) != it }
+
+    /**
+     * [message] is nothing but that: "Kia ora, my boat code is 4386". The app can then answer without the model, so any other word, a
+     * question or an answer to "What's the code?" makes it false.
+     */
+    fun isAllOf(message: String, chat: List<Said>): Boolean {
+        if ('?' in message || !isToldIn(message, chat)) return false
+        val asked = chat.lastOrNull { !it.byUser }?.let { SecretText.tokens(it.text) }.orEmpty().groupBy { it.sentence }.values
+        if (asked.any { it.last().raw.endsWith("?") && SecretText.nouns(it).isNotEmpty() }) return false
+        val tokens = SecretText.tokens(message)
+        val said = SecretText.secrets(tokens).flatMap { secret -> secret.takeIf { it.name?.isOwned(tokens) == true }?.let { it.value + it.name!!.range }.orEmpty() }.toSet()
+        return said.isNotEmpty() && tokens.indices.all { it in said || tokens[it].word in AROUND }
+    }
+
+    /** "My boat code", "the PIN", "Mum's gate code". Not "try code 4821" or "what's my gate code". */
+    private fun SecretText.Noun.isOwned(tokens: List<Token>): Boolean {
+        val words = range.map { tokens[it].word }
+        return words.none { it in QUESTIONS } && words.any { it in OWNED_BY || (it.endsWith("'s") && it !in AROUND) }
+    }
+
     /** [text] with a code, without its "remember that" (#3162): "My gate code is 7719. Remember that." is "My gate code is 7719." */
     fun withoutAsk(text: String): String {
         val facts = text.trim().split(PART).filterNot(SaveRequest::isOnlyAsk)
@@ -242,6 +265,13 @@ object UnaskedSecrets {
     private val NEW_REQUEST = Regex("(?<!\\b(?:don't|dont|do not)) (?=(?:please|(?:can|could|would|will) (?:you|u)) )")
     private val DONT_FORGET = Regex("\\b(?:don't|dont|do not|not|never|won't)(?: (?:you|ever|let|me|us|please|to|dare|go|and)){0,4} forget\\b")
     private val UNCLEAR = Regex("\\b(?:don't|dont|not|never|no need|(?<!\\bi )(?<!\\balways )forget)\\b")
+    private val ASKS_IF = Regex("^\\W*(?:(?:so|and|hey|jandal)\\W+)*(?:is|isn't|was|wasn't)\\b", RegexOption.IGNORE_CASE)
+    private val OWNED_BY = setOf("my", "our", "the", "his", "her", "their")
+    private val QUESTIONS = setOf("what's", "who's", "where's", "how's", "when's", "there's")
+    private val AROUND = SaveThat.GREETING + OWNED_BY + setOf(
+        "and", "also", "so", "well", "um", "uh", "oh", "ok", "okay", "right", "thanks", "cheers", "btw", "fyi", "by", "way", "just", "you", "know", "letting",
+        "is", "are", "was", "now", "it's", "that's", "here's", "for", "to", "of", "as",
+    )
     private val POINTS = Regex("\\b(?:that|this|it|these|those)\\b")
     private val OTHER_QUESTION = Regex("^(?:what|what's|whats|how|how's|when|when's|where|where's|who|who's|why|which|is|are|does|do|tell me)\\b")
     private val SENDS = Regex("^(?:(?:please|can|could|will|would|you|just)\\s+)*(?:text|send|tell|message|email|call|ring|give|share|forward|let(?!')|read)\\b")

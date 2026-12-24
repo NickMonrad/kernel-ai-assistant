@@ -473,6 +473,7 @@ class KernelAIToolSet @Inject constructor(
     /** What the user may be told about the last save, when it was refused. */
     @Volatile private var lastSaveRefusal: String? = null
     @Volatile private var codeRefusedThisTurn = false
+    @Volatile private var codeToldThisTurn = false
     @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -550,8 +551,10 @@ class KernelAIToolSet @Inject constructor(
         previousUserMessage: String? = null,
         previousAssistantReply: String? = null,
         calendarRequestConfirmed: Boolean = false,
+        codeToldUnasked: Boolean = false,
     ) {
         turnUserMessage = userMessage
+        codeToldThisTurn = codeToldUnasked
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
@@ -640,7 +643,7 @@ class KernelAIToolSet @Inject constructor(
      * After a save that failed, only an action tool's success counts: a search after it must not back up "I've saved that" (#2452).
      */
     fun actionRanInTurn(): Boolean =
-        if (saveFailedThisTurn) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+        if (saveFailedThisTurn || codeRefusedInTurn()) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
 
     /**
      * True when this turn may have deleted something the user asked to forget (#3040). Only run_intent has actions that
@@ -651,8 +654,11 @@ class KernelAIToolSet @Inject constructor(
     /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
     fun saveFailedInTurn(): Boolean = saveFailedThisTurn
 
-    /** save_memory refused a code nobody asked to keep in this turn (#3162). No later save in the turn stores it. */
-    fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn
+    /**
+     * The message tells a code nobody asked to keep, or save_memory refused one (#3162). No later save in the turn stores it. An action
+     * that worked can have used the code, in a note or a text, so then only the refusal counts.
+     */
+    fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn || (codeToldThisTurn && !actionToolSucceededThisTurn)
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
