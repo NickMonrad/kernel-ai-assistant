@@ -1901,8 +1901,15 @@ class ActionsViewModel @Inject constructor(
                 when (routeResult) {
                     // A joined request (Clauses) is not produced until a2.2; it hands off to chat like a fall-through.
                     is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> {
-                        Log.d(TAG, "ActionsViewModel: FallThrough for (len=${normalizedQuery.length}) → navigating to chat")
-                        handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
+                        val reply = (routeResult as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
+                        if (reply != null) {
+                            // #3007: the command was taken back. Nothing runs and no chat opens.
+                            quickActionDao.insert(QuickActionEntity(userQuery = normalizedQuery, resultText = reply, isSuccess = true))
+                            holdPassedOn = speakForVoice(inputMode, reply, holdSeq = holdSeq)
+                        } else {
+                            Log.d(TAG, "ActionsViewModel: FallThrough for (len=${normalizedQuery.length}) → navigating to chat")
+                            handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
+                        }
                     }
                     is QuickIntentRouter.RouteResult.NeedsSlot -> {
                         // Pause execution — show slot prompt in a ModalBottomSheet.
@@ -2658,7 +2665,7 @@ class ActionsViewModel @Inject constructor(
     /** Routes that start a chat turn: that turn inherits the quick action's hold (#2000). */
     private fun QuickIntentRouter.RouteResult.handsOffToChat(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.FallThrough -> true
-        is QuickIntentRouter.RouteResult.Clauses -> true
+        is QuickIntentRouter.RouteResult.Clauses -> replyOnly == null
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"

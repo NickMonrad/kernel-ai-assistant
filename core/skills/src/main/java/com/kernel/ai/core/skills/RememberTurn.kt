@@ -80,7 +80,8 @@ internal object RememberTurn {
             "|(?:scrap|scratch) that|forget (?:it|that|this)|forget (?:that )?i said (?:that|it|anything)" +
             "|never ?mind(?: that| it)?" +
             "|(?:i'm |i am |i was )?(?:just |only )?(?:kidding|joking))"
-    private const val TAKE_BACK_LEAD = "(?:(?:actually|oh|no|nah|wait|sorry|hang on|hold on|um|ok|okay|on second thoughts?),? )*"
+    private const val TAKE_BACK_LEAD_WORD = "(?:(?:actually|oh|no|nah|wait|sorry|hang on|hold on|um|ok|okay|on second thoughts?),? )"
+    private const val TAKE_BACK_LEAD = "$TAKE_BACK_LEAD_WORD*"
     private const val TAKE_BACK_TAIL = "(?:,? (?:please|thanks|sorry|yet|anywhere|any ?more|after all|jandal))*"
     private val TAKE_BACK_RE = Regex(
         "^$TAKE_BACK_LEAD$TAKE_BACK_CORE(?:, $TAKE_BACK_CORE)*$TAKE_BACK_TAIL$" +
@@ -118,6 +119,95 @@ internal object RememberTurn {
      * fact it may be part of the fact.
      */
     fun isBareDont(sentence: String): Boolean = BARE_DONT_RE.containsMatchIn(plainText(sentence))
+
+    // ── Take-backs of a command (#3007) ──────────────────────────────────────────────────────────────────────────────
+
+    /** What a take-back of a command says. Which commands it fits depends on it: see [CommandTakeBack]. */
+    enum class BackKind { PLAIN, CANCEL, STOP, FORGET, BARE_NO, BARE_STOP }
+
+    /** A take-back of a command. [rest] is what else its sentence says. [lastOnly]: it is about the last command, not all of them. */
+    data class CommandBack(val rest: String, val lastOnly: Boolean, val kind: BackKind = BackKind.PLAIN)
+
+    /** "Don't [verb] [rest]". */
+    data class Negated(val verb: String, val rest: String)
+
+    private const val DONT_CORE = "$DONT(?: bother| do (?:that|it)| you dare(?: do (?:that|it))?)?"
+
+    /** Sounds before a take-back. They are only dropped here: before a fact they may be part of it. */
+    private val SOUND_RE = Regex("^(?:(?:hmm+|oops|er|erm),? )+")
+    private val STOP_DONT_RE = Regex("^stop,? (?=(?:no,? )?$DONT)")
+
+    /** [plainText] with the sounds dropped and "nope" and "yeah nah" as "no". */
+    private fun commandText(sentence: String): String = plainText(sentence)
+        .replace(Regex("^(?:nope|yeah,? nah)\\b"), "no").replaceFirst(SOUND_RE, "").replaceFirst(STOP_DONT_RE, "")
+        .replace(Regex("^(?:nope|yeah,? nah)\\b"), "no")
+
+    private val BARE_NO_RE = Regex("^(?:no|nah)$TAKE_BACK_TAIL$")
+    private val BARE_STOP_RE = Regex("^stop$TAKE_BACK_TAIL$")
+    /** "Oh no.", "Oh no, stop!" and "Oh my god, no, no." are what people say when something is wrong. */
+    private const val OH_NO = "oh,? (?:my god,? )*(?:no|stop)(?:,? (?:no|stop|oh|my god))*$"
+    private val OH_NO_RE = Regex("^$OH_NO")
+    private val ENDS_IN_OH_NO_RE = Regex("\\b$OH_NO")
+    private val CANCEL_BACK_RE = Regex("^${TAKE_BACK_LEAD}cancel (?:that|it)$TAKE_BACK_TAIL$")
+    private val FORGET_BACK_RE = Regex("^${TAKE_BACK_LEAD}forget (?:that|it|this)$TAKE_BACK_TAIL$")
+    private val STOP_BACK_RE = Regex("^$TAKE_BACK_LEAD_WORD+stop$TAKE_BACK_TAIL$")
+    private val LEAD_BACK_RE = Regex("^(?:$TAKE_BACK_LEAD$DONT_CORE|$TAKE_BACK_LEAD_WORD+no)$TAKE_BACK_TAIL$")
+
+    /** No lead "oh" and no "please": "Oh, don't!" and "No, please don't!" may be said to someone in the room. */
+    private const val CLEAR_LEAD = "(?:(?:actually|no|nah|wait|sorry|on second thoughts?),? )*"
+    private val CLEAR_BACK_RE = Regex(
+        "^$CLEAR_LEAD(?:never ?mind(?: that| it)?|cancel (?:that|it)|(?:don't|dont|do not) bother" +
+            "|(?:actually|no|nah|on second thoughts?),? (?:wait,? )?(?:don't|dont|do not))(?:,? (?:thanks|sorry|after all|jandal))*$",
+    )
+    private val COMMAND_BACK_THEN_RE = Regex("^$TAKE_BACK_LEAD_WORD+$DONT_CORE, ")
+    private val HAS_DONT_RE = Regex("\\b(?:don't|dont|do not)\\b")
+
+    /** "Call Mum, oh no, oh no": the last words are not a take-back, with or without a comma. */
+    fun endsInOhNo(sentence: String): Boolean = ENDS_IN_OH_NO_RE.containsMatchIn(plainText(sentence))
+
+    /** "No, don't.", "Never mind.", "Cancel that.", "Don't bother.": can't be meant for someone else in the room, as "Don't do it!" can. */
+    fun isClearTakeBack(sentence: String): Boolean = CLEAR_BACK_RE.containsMatchIn(commandText(sentence))
+
+    /** "No, don't.", "Never mind.", "Cancel that.", "No, don't, I still need them.", or null when [sentence] is none of these. */
+    fun commandTakeBack(sentence: String): CommandBack? {
+        val text = commandText(sentence)
+        if (OH_NO_RE.containsMatchIn(text)) return null
+        val kind = when {
+            BARE_NO_RE.containsMatchIn(text) -> BackKind.BARE_NO
+            BARE_STOP_RE.containsMatchIn(text) -> BackKind.BARE_STOP
+            CANCEL_BACK_RE.containsMatchIn(text) -> BackKind.CANCEL
+            FORGET_BACK_RE.containsMatchIn(text) -> BackKind.FORGET
+            STOP_BACK_RE.containsMatchIn(text) -> BackKind.STOP
+            LEAD_BACK_RE.containsMatchIn(text) || (takeBack(text) == "" && !isExplicitTakeBack(text)) -> BackKind.PLAIN
+            else -> null
+        }
+        if (kind != null) {
+            val lastOnly = kind == BackKind.BARE_NO || kind == BackKind.BARE_STOP || HAS_DONT_RE.containsMatchIn(text)
+            return CommandBack(rest = "", lastOnly = lastOnly, kind = kind)
+        }
+        val match = COMMAND_BACK_THEN_RE.find(text) ?: return null
+        val dropped = plainText(sentence).count { it == ',' } - text.count { it == ',' } + match.value.count { it == ',' }
+        return CommandBack(sentence.split(",").drop(dropped).joinToString(",").trim(), lastOnly = true)
+    }
+
+    private val NEGATED_RE = Regex("^$TAKE_BACK_LEAD$DONT ([a-z]+) (.+?)$TAKE_BACK_TAIL$")
+
+    /** "Don't delete them.", "No, don't delete my alarms.": the command it names, or null. */
+    fun negatedCommand(sentence: String): Negated? {
+        val match = NEGATED_RE.find(commandText(sentence)) ?: return null
+        return Negated(verb = match.groupValues[1], rest = match.groupValues[2])
+    }
+
+    private const val SEND_LEAD = "(?:(?:actually|no|nah|wait|on second thoughts?),? )"
+    private val SEND_BACK_RE = Regex(
+        "^(?:$SEND_LEAD+$DONT send (?:it|that|this)|$SEND_LEAD*$DONT send (?:the|that|this) (text|message|email))$TAKE_BACK_TAIL$",
+    )
+
+    /**
+     * "No, don't send it." is "", "Don't send that text." is "text": not words of the message. Null for anything else. A bare
+     * "Don't send it." or "Ok, don't send it." may be part of the message.
+     */
+    fun sendTakeBack(sentence: String): String? = SEND_BACK_RE.find(plainText(sentence))?.groupValues?.get(1)
 
     // ── About the thing in the fact: "The milk is off. Don't keep it." ───────────────────────────────────────────────
 

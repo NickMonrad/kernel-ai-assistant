@@ -289,6 +289,81 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3007 */
+    @Test
+    fun `a command that is taken back runs no skill and starts no model turn, typed or spoken`() = runTest(dispatcher) {
+        model(advice)
+        for (said in listOf("Delete all my alarms. No, don't.", "Call Mum. Never mind.", "Turn on the torch. Scrap that.", "delete all my alarms no don't")) {
+            for (voice in listOf(false, true)) {
+                shown.clear()
+                spoken.clear()
+                send(said, voice)
+                assertEquals(listOf("OK, I haven't done anything."), shown, said)
+                assertEquals(if (voice) listOf("OK, I haven't done anything.") else emptyList<String>(), spoken, said)
+            }
+        }
+        verify(exactly = 0) { skillRegistry.get(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3007 */
+    @Test
+    fun `a new command after a take-back is named in the reply, and no skill or model runs`() = runTest(dispatcher) {
+        model("I've called Dad.")
+        val lines = listOf("I won't call Mum.", "I haven't done the rest yet: call Dad. Ask me again.")
+        for (voice in listOf(false, true)) {
+            shown.clear()
+            send("Call Mum. No, don't. Call Dad.", voice)
+            assertEquals(lines, shown)
+        }
+        // Speech reads the colon as a full stop.
+        assertEquals(listOf(lines.joinToString(" ").replace(": ", ". ")), spoken)
+        verify(exactly = 0) { skillRegistry.get(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3007: a recording skill stands in for the phone, so nothing dials. */
+    @Test
+    fun `an emergency call goes on after words for someone else, and stops after a clear take-back`() = runTest(dispatcher) {
+        val called = mutableListOf<String?>()
+        every { skillRegistry.get("make_call") } returns object : Skill {
+            override val name = "make_call"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                called += call.arguments["contact"]
+                return SkillResult.Success("Recorded.")
+            }
+        }
+        model(advice)
+        send("Call the police. Don't do it!")
+        send("Call 111. Don't you dare!", voice = true)
+        assertEquals(listOf<String?>("the police", "111"), called)
+        for (said in listOf("Call the police. No, don't.", "Call 111. Never mind.", "Call an ambulance. Don't call them.")) send(said)
+        assertEquals(2, called.size)
+    }
+
+    /** #3007 */
+    @Test
+    fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
+        model(advice)
+        send("Delete all my alarms. No, don't. I've fallen.")
+        assertEquals(advice, shown.last())
+        assertTrue(shown.any { "I won't delete all your alarms." in it }, "$shown")
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    /** #3022: the model tries to save here. The turn is read-only, so nothing happens, whatever the harmless words are. */
+    @Test
+    fun `the model may not act on a harmless sentence after a take-back`() = runTest(dispatcher) {
+        model("Okay.") { kernelAIToolSet.saveMemory("my shed code is 3302") }
+        for (said in listOf("Delete all my alarms. No, don't. I'm feeling a bit flat today.", "Cancel my 7am alarm. No, don't. I've got a sore knee.")) send(said)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(2, prompts.size)
+        assertTrue(prompts.none { "Delete all my alarms. No" in it }, "$prompts")
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
     @Test
     fun `a take-back with a call for help is answered, and nothing is stored`() = runTest(dispatcher) {
         model(advice)
@@ -489,5 +564,25 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             assertEquals(advice, shown.last(), "voice=$voice")
             assertTrue(spoken.none { "anymore" in it }, "$spoken")
         }
+    }
+
+    /** #3007: the hand-off has lost the taken-back command, so the claim check reads the whole turn. */
+    @Test
+    fun `a claim that the alarm was set is not shown when the alarm was taken back`() = runTest(dispatcher) {
+        for (reply in listOf("Your alarm is set for 8am.", "Reminder set for 6pm.")) {
+            model(reply)
+            for (said in listOf("Set an alarm for 7am. Actually no. Make it 8am on weekdays.", "Set an alarm for 7am. Actually no. Is 8am better?")) {
+                for (voice in listOf(false, true)) {
+                    shown.clear()
+                    spoken.clear()
+                    send(said, voice)
+                    assertTrue(shown.isNotEmpty() && (shown + spoken).none { reply in it }, "$said $shown $spoken")
+                }
+            }
+        }
+        model("8am is a good time.")
+        send("Set an alarm for 7am. Actually no. Is 8am better?")
+        assertEquals("8am is a good time.", shown.last())
+        verify(exactly = 0) { skillRegistry.get(any()) }
     }
 }

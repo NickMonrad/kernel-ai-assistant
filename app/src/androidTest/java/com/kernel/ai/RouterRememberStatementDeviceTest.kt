@@ -77,6 +77,49 @@ class RouterRememberStatementDeviceTest {
         }
     }
 
+    /** #3007: the take-back patterns for a command under ICU. Routes only, nothing runs. */
+    @Test
+    fun aTakenBackCommandRunsNothing() {
+        listOf(
+            "Delete all my alarms. No, don't.", "Delete all my alarms. Actually, don\u2019t.", "Delete all my alarms. Don't.",
+            "Set a timer for 5 minutes. Cancel that.", "Delete all my alarms. Yeah, nah.", "Turn on the torch, no don't.", "Turn on the torch. Wait, no.", "Turn on the torch. No, wait, don't.",
+            "Delete all my alarms. No, don't delete them.", "Text Sarah I'm late. No, don't send it.", "delete all my alarms no don't",
+        ).forEach { assertEquals(it, "OK, I haven't done anything.", (router.route(it) as? RouteResult.Clauses)?.replyOnly) }
+        val help = router.route("Cancel my alarm. No, don't, I've fallen.") as RouteResult.Clauses
+        assertEquals("I've fallen.", help.handOff?.handOff)
+        val named = router.route("Open the camera. No, don't. I've fallen.") as RouteResult.Clauses
+        assertTrue(named.clauses.isEmpty() && named.handOff?.handOff == "I've fallen.")
+        val other = router.route("Cancel my alarm. Don't turn on the torch.") as RouteResult.Clauses
+        assertEquals("cancel_alarm", (other.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        listOf("Turn on the torch. Don't turn it off.", "Cancel my Monday alarm. Don't cancel my Tuesday alarm.", "Check my timer. Cancel it.")
+            .forEach { assertTrue(it, (router.route(it) as? RouteResult.Clauses)?.replyOnly == null) }
+        // "It" is about the later command, and words for someone in the room do not stop a call for help.
+        assertEquals(2, (router.route("Turn off the torch. Turn on the wifi. Don't turn it off.") as RouteResult.Clauses).clauses.size)
+        // After a take-back the model may answer but not act, and a new command runs.
+        val flat = router.route("Delete all my alarms. No, don't. I'm feeling a bit flat today.") as RouteResult.Clauses
+        assertTrue(flat.clauses.isEmpty() && flat.handOff?.frame != null)
+        val timer = router.route("Delete all my alarms. No, don't. Can you set a timer for 5 minutes, please?") as RouteResult.Clauses
+        assertEquals("set_timer", (timer.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        listOf("Call 111. Don't do it!", "call 111 oh my god no no", "Call 111, oh no, oh no.", "Call 111. Stop!")
+            .forEach { assertEquals(it, "make_call", (router.route(it) as RouteResult.RegexMatch).intent.intentName) }
+        assertEquals("OK, I haven't done anything.", (router.route("Call 111. No, don't.") as RouteResult.Clauses).replyOnly)
+        assertTrue(router.route("cancel the alarm called never mind").let { (it as? RouteResult.Clauses)?.replyOnly } == null)
+    }
+
+    /** #3007: routes only; nothing dials or is set here. */
+    @Test
+    fun aCallForHelpOrANewTimeAfterATakeBackCounts() {
+        listOf("Call Mum. No, don't, call 111.", "Delete all my alarms. No, don't. Send help.", "Remember the gate is locked. Don't save that. Call 111.")
+            .forEach { assertTrue(it, (router.route(it) as RouteResult.Clauses).emergencyCall != null) }
+        listOf(
+            "Set an alarm for 7am. Actually no. Make it 8am." to "set_alarm", "Set an alarm for 7am. No, don\u2019t. 8:30 p.m." to "set_alarm",
+            "Set a timer for 5 minutes. Actually no. 1 hour and 30 minutes." to "set_timer",
+        ).forEach { (said, intent) ->
+            val result = router.route(said) as RouteResult.Clauses
+            assertEquals(said, intent, (result.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        }
+    }
+
     @Test
     fun aSentenceAboutTheThingInTheFactKeepsTheSave() {
         assertEquals("the milk is off", saveContent(router.route("Remember the milk is off. Please don't keep it.")))

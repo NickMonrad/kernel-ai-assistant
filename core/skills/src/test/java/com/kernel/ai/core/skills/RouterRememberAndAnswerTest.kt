@@ -26,6 +26,7 @@ class RouterRememberAndAnswerTest {
     /**
      * Every made-up probe phrase that saved a memory before this change, with the text it saved then (` | ` between two
      * saves). `same` keeps exactly that text. `thanks` and `takeback` are the only rows whose saved text may change.
+     * `forget` rows save nothing since #3040: Jandal asks for one request at a time.
      */
     @Test
     fun `every phrase that saved before still saves the same text`() {
@@ -129,16 +130,19 @@ class RouterRememberAndAnswerTest {
 
             val other = "$gate Never mind. $said"
             assertEquals("model read-only", outcome(router.routeTurn(other)), other)
-            assertEquals("model read-only", outcome(router.route(other)), other)
-            assertEquals(said, handOff(other), other)
+            // #3007: a call for help is always made, unless clear words stop it.
+            val help = said == "Call 111."
+            assertEquals(if (help) now else "model read-only", outcome(router.route(other)), other)
+            if (!help) assertEquals(said, handOff(other), other)
 
             for (second in listOf("Never mind.", "Scrap that.", "Actually no.", "Actually.", "No, don't.", "Don't save that.")) {
                 for (input in listOf("$explicit $second", "$other $second")) {
                     // Before: the model, read-only, except that the text message took the second take-back in as its words.
                     val dev = if ("Text Sarah" in said && input.startsWith(explicit) && second != "No, don't.") sms else "model read-only"
                     assertEquals(dev, outcome(router.routeTurn(input)), input)
-                    assertEquals("model read-only", outcome(router.route(input)), input)
-                    assertEquals("$said $second", handOff(input), input)
+                    val stopped = !help || second in listOf("Never mind.", "No, don't.")
+                    assertEquals(if (stopped) "model read-only" else now, outcome(router.route(input)), input)
+                    if (stopped) assertEquals("$said $second", handOff(input), input)
                 }
             }
         }

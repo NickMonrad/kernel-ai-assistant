@@ -3874,6 +3874,7 @@ class ChatViewModel @Inject constructor(
         var turnCalendarConfirmed = false
         // What the model is asked: the hand-off of a joined turn, not the parts that already ran (#2956).
         var modelText = text
+        var changeTakenBack = false
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -4290,6 +4291,7 @@ class ChatViewModel @Inject constructor(
                 failedIntents = continuation.failedIntents
                 savedMemories = continuation.savedMemories
                 if (joinedRoute.handOff != null) modelText = continuation.handOff.handOff ?: text
+                changeTakenBack = takenBackDataChange(joinedRoute, text)
             }
             // #3040: a forget joined to another command runs neither, and a fixed line says so. The model never sees it.
             val refusedJoin = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)?.takeIf { !joinedTurn && !safeRunIntentTest }
@@ -5536,7 +5538,7 @@ class ChatViewModel @Inject constructor(
                 )
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val previousReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
-                val dataChangeTurn = userAskedForDataChange(modelText, previousReply)
+                val dataChangeTurn = userAskedForDataChange(modelText, previousReply) || changeTakenBack
                 // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
                 val previousRequest = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
