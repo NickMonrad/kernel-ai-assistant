@@ -620,7 +620,7 @@ class KernelAIToolSet @Inject constructor(
     /** The confirmations of the memories the model saved in this turn, or an empty text (#2452). */
     fun saveConfirmationsInTurn(): String = savedThisTurn.joinToString("\n")
 
-    private fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || "save_memory" in framedTurnGate?.ranIntents.orEmpty()
+    private fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || framedTurnGate?.memorySaved == true
 
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
@@ -1324,7 +1324,15 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("save_memory", request, arguments)
         }
-        framedTurnGate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
+        val gate = framedTurnGate
+        // #2956: a repeat, or a memory the user took back, is answered to the model only. It records no terminal tool, so the reply the user sees is kept.
+        gate?.quietSaveAnswer(content)?.let { answer ->
+            // The repeat also ends a load_skill chain, so the reply is not failed as a chain with no tool.
+            attemptLoadSkillCalled = false
+            attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
+            return mapOf("result" to answer)
+        }
+        gate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
         // #2452: a refusal is told to the model only. It records no terminal tool, so the model's answer to the user is kept.
         val refused = refusesSave(content)
         if (refused == true) {
@@ -1342,6 +1350,8 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder, alreadyChecked = refused == false)
+        // A direct reply is a clarifying question: nothing was stored.
+        if (result["error"] == null && !lastToolWasDirectReply) gate?.recordSave(content)
         lastToolResult = result["result"] ?: result["error"]
         lastSaveRefused = false
         if (result["error"] == null && !lastToolWasDirectReply) lastToolResult?.let(savedThisTurn::add)

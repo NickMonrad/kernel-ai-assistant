@@ -260,4 +260,25 @@ class VoicePresynthesisTest {
         assertTrue(queued.isNotEmpty())
         presynthesis.discard()
     }
+
+    /** #2956: a true claim of a memory save may be spoken early. Any other claim may not, and nor may this one with no save. */
+    @Test
+    fun `a claim of a memory save streams only when the memory was stored`() = runTest {
+        suspend fun streams(text: String, saved: Boolean): Boolean {
+            queued.clear()
+            val presynthesis = VoicePresynthesis(controller, this)
+            presynthesis.startTurn(userAskedForDataChange = true, savedMemory = "my gate code is 7719".takeIf { saved })
+            presynthesis.onStreamedText("$text Stay", eligible = true, toolCalled = false)
+            advanceUntilIdle()
+            presynthesis.discard()
+            advanceUntilIdle()
+            return queued.isNotEmpty()
+        }
+        val claim = "I've saved that for you now, so please stay still and keep as warm as you can."
+        assertTrue(streams(claim, saved = true))
+        assertTrue(!streams(claim, saved = false))
+        assertTrue(!streams("I've saved your reminder for you now, so please stay still and keep as warm as you can.", saved = true))
+        assertTrue(!streams("I've turned on the heater for you now, so please stay still and keep warm.", saved = true))
+        assertTrue(!streams("It's not in the saved memory anymore. Please stay still and keep as warm as you can for now.", saved = true))
+    }
 }
