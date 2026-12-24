@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 /** The search condition of [ConversationDao.searchByTitle]; `:query` has its LIKE wildcards escaped. */
 private const val TITLE_OR_FIRST_MESSAGE_MATCHES =
     "COALESCE(title, (SELECT m.content FROM messages m WHERE m.conversationId = conversations.id " +
-        "AND m.forget_state IS NULL ORDER BY m.timestamp ASC, m.rowid ASC LIMIT 1)) " +
+        "AND m.role = 'user' AND m.forget_state IS NULL ORDER BY m.timestamp ASC, m.rowid ASC LIMIT 1)) " +
         "LIKE '%' || :query || '%' ESCAPE '\\'"
 
 @Dao
@@ -90,8 +90,9 @@ interface ConversationDao {
     suspend fun getUndistilledCandidates(minMessages: Int): List<ConversationEntity>
 
     /**
-     * Chat search. A chat matches on its title. An untitled chat matches on its first message that is not forgotten, so it
-     * can still be found (#151) but is not listed for every search (#3151).
+     * Chat search. A chat matches on its title. An untitled chat matches on the user's first message that is not
+     * forgotten, so it can still be found (#151) but is not listed for every search (#3151). Jandal's replies don't count:
+     * a reply can repeat a forgotten fact.
      */
     @Query("SELECT * FROM conversations WHERE $TITLE_OR_FIRST_MESSAGE_MATCHES ORDER BY updatedAt DESC")
     fun searchByTitle(query: String): Flow<List<ConversationEntity>>

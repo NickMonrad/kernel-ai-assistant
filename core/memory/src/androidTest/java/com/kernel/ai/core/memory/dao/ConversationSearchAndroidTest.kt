@@ -15,7 +15,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** #3151: an untitled chat is listed only when its first message matches. Real in-memory Room database, made-up chats. */
+/** #3151: an untitled chat is listed only when the user's first message matches. Real in-memory Room database, made-up chats. */
 @RunWith(AndroidJUnit4::class)
 class ConversationSearchAndroidTest {
 
@@ -51,10 +51,12 @@ class ConversationSearchAndroidTest {
 
     @Test
     fun forgottenFirstMessageIsNotSearched() = runBlocking {
-        seed("forgotten", title = null, "My kayak is orange", "Noted.", firstForgotten = true)
+        seed("forgotten", title = null, "My kayak is orange", "Noted, an orange kayak.", "How do I store a paddle?", firstForgotten = true)
 
         assertEquals(emptySet<String>(), active("kayak"))
-        assertEquals(setOf("forgotten"), active("noted"))
+        // Jandal's reply can repeat the forgotten fact, so it doesn't count. The user's next message does.
+        assertEquals(emptySet<String>(), active("noted"))
+        assertEquals(setOf("forgotten"), active("paddle"))
     }
 
     @Test
