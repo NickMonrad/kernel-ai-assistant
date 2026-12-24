@@ -38,6 +38,16 @@ class UnaskedSecretsTest {
     }
 
     @Test
+    fun `an answer to a question goes to the model, but how can I help is no question`() {
+        for (reply in listOf(
+            "What should the text say?", "Sure! What do you want the note to say? \uD83D\uDE0A", "Which code did you change?", "Is that the new one?", "What can I do for you in the text?", "Anything else to add to the note?",
+        )) for (said in listOf("The gate code is 4821", "My boat code is 4386")) assertEquals(false, isAllOf("Hi / Jandal: $reply / $said"), "$reply $said")
+        for (reply in listOf(
+            "Kia ora! How can I help?", "Done. Anything else?", "What can I do for you today?", "Kia ora, how can I help you today, Kiri?", "What\u2019s on your mind?", "Is it raining? It is.",
+        )) assertTrue(isAllOf("Hi / Jandal: $reply / The gate code is 4821"), reply)
+    }
+
+    @Test
     fun `a code told beside other words is told, a question about it is not`() {
         for (said in listOf("My gate code is 7719, is that a good one?", "My caravan code is 5160. Any tips for a trip?", "I got locked out and the gate code is 7719")) assertTrue(UnaskedSecrets.isToldIn(said, chat(said)), said)
         for (said in listOf("Is my gate code 7719?", "so is my gate code 7719", "Remember my gate code is 7719. Any tips?", "My postcode is 6011. Any tips?")) assertEquals(false, UnaskedSecrets.isToldIn(said, chat(said)), said)

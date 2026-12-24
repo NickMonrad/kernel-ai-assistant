@@ -37,15 +37,20 @@ object UnaskedSecrets {
 
     /**
      * [message] is nothing but that: "Kia ora, my boat code is 4386". The app can then answer without the model, so any other word, a
-     * question or an answer to "What's the code?" makes it false.
+     * question or an answer to Jandal's question ("What should the text say?") makes it false.
      */
     fun isAllOf(message: String, chat: List<Said>): Boolean {
         if ('?' in message || !isToldIn(message, chat)) return false
-        val asked = chat.lastOrNull { !it.byUser }?.let { SecretText.tokens(it.text) }.orEmpty().groupBy { it.sentence }.values
-        if (asked.any { it.last().raw.endsWith("?") && SecretText.nouns(it).isNotEmpty() }) return false
+        if (chat.lastOrNull { !it.byUser }?.let { asksSomething(it.text) } == true) return false
         val tokens = SecretText.tokens(message)
         val said = SecretText.secrets(tokens).flatMap { secret -> secret.takeIf { it.name?.isOwned(tokens) == true }?.let { it.value + it.name!!.range }.orEmpty() }.toSet()
         return said.isNotEmpty() && tokens.indices.all { it in said || tokens[it].word in AROUND }
+    }
+
+    /** [reply] ends with a question, and not one that asks for nothing in particular ("How can I help?"). */
+    private fun asksSomething(reply: String): Boolean {
+        val text = reply.replace('\u2019', '\'').trimEnd { !it.isLetterOrDigit() && it != '?' }
+        return text.endsWith('?') && !OPEN_QUESTION.matches(text.trimEnd('?').split('.', '!', '?', '\n').last().trim())
     }
 
     /** "My boat code", "the PIN", "Mum's gate code". Not "try code 4821" or "what's my gate code". */
@@ -265,6 +270,11 @@ object UnaskedSecrets {
     private val NEW_REQUEST = Regex("(?<!\\b(?:don't|dont|do not)) (?=(?:please|(?:can|could|would|will) (?:you|u)) )")
     private val DONT_FORGET = Regex("\\b(?:don't|dont|do not|not|never|won't)(?: (?:you|ever|let|me|us|please|to|dare|go|and)){0,4} forget\\b")
     private val UNCLEAR = Regex("\\b(?:don't|dont|not|never|no need|(?<!\\bi )(?<!\\balways )forget)\\b")
+    private val OPEN_QUESTION = Regex(
+        "(?:(?:kia ora|morena|hi|hey|hello|g'day|so|and|now)(?: there)?,? )?(?:how (?:can|may|could) i (?:help|assist)(?: you)?(?: out)?|what (?:else )?can i (?:do for|help) you(?: with)?|" +
+            "(?:is there )?anything else(?: i can (?:do for|help) you(?: with)?)?|what's on your mind|what's up|how are you(?: doing)?|how's it going)(?: today)?(?:, \\p{L}+)?",
+        RegexOption.IGNORE_CASE,
+    )
     private val ASKS_IF = Regex("^\\W*(?:(?:so|and|hey|jandal)\\W+)*(?:is|isn't|was|wasn't)\\b", RegexOption.IGNORE_CASE)
     private val OWNED_BY = setOf("my", "our", "the", "his", "her", "their")
     private val QUESTIONS = setOf("what's", "who's", "where's", "how's", "when's", "there's")

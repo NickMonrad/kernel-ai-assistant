@@ -558,6 +558,28 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a code that answers the app's own question is the body of the text`() = runTest(dispatcher) {
+        val sent = mutableListOf<Map<String, String>>()
+        every { skillRegistry.get("send_sms") } returns object : Skill {
+            override val name = "send_sms"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                sent += call.arguments
+                return SkillResult.Success("Message ready.")
+            }
+        }
+        val vm = send("Text Mum")
+        assertTrue(slotFillerManager.hasPendingFor("conv-existing"), "$shown")
+        vm.onInputChanged("The gate code is 4821")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals(listOf("The gate code is 4821"), sent.map { it["message"] })
+        assertEquals("Message ready.", shown.last())
+        assertEquals(emptyList<String>(), prompts)
+    }
+
+    @Test
     fun `beside a question the model answers, and a claim to have kept the code goes without a save call`() = runTest(dispatcher) {
         model("That's locked in. Try the coast road.")
         send("My caravan code is 5160. Any tips for a trip?")
