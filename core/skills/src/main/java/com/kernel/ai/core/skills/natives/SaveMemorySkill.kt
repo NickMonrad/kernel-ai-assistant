@@ -166,7 +166,8 @@ bulk_add_to_list (two or more items) for that instead.
     /**
      * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
      * else, or when the words are in [actionText]: then they are the text of the message or the alarm. A list takes single words, so one is enough.
-     * [nothingRan]: the turn could not act at all, so "keep that in mind" alone is not saved either.
+     * [nothingRan]: the turn could not act at all, so "keep that in mind" alone is not saved either. No fact is named then: there can be
+     * more than one, and none is saved.
      */
     fun notSavedBesideAction(message: String, actionText: String, nothingRan: Boolean = false): String? {
         val reading = AskedFact.read(message)
@@ -181,7 +182,7 @@ bulk_add_to_list (two or more items) for that instead.
         val words = stems(said)
         val line = if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR
         return when {
-            words.isEmpty() -> line
+            nothingRan || words.isEmpty() -> line
             (words intersect stems(actionText)).size.let { if (KernelAIToolSet.LIST_INTENTS.any(actionText::contains)) it > 0 else it * 2 > words.size } -> null
             else -> line.replaceFirst("That", "\"$said\"")
         }

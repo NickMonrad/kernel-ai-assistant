@@ -297,17 +297,19 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `a fact to keep in a turn that runs nothing is reported as not saved`() = runTest(dispatcher) {
         every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
         val rows = listOf(
-            "Call Mum. Never mind. I'm vegan, keep that in mind." to "I'm vegan",
-            "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that." to "The bins go out on Tuesday",
-            "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind." to "I'm vegan",
-            "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that." to "We're moving in May",
+            "Call Mum. Never mind. I'm vegan, keep that in mind.",
+            "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that.",
+            // More than one fact: none is named, since naming one would hide the others.
+            "Turn on the torch. Scrap that. I'm vegan. My sister lives in Nelson. The bins go out on Tuesday, keep that in mind.",
+            "Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.",
+            "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind.",
+            "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that.",
         )
-        for ((said, fact) in rows) for (claim in listOf("Got it, I'll keep that in mind.", "Noted! What else is on today?")) {
+        for (said in rows) for (claim in listOf("Got it, I'll keep that in mind.", "Noted! What else is on today?")) {
             shown.clear()
             model(claim)
             send(said)
-            val line = SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\"")
-            assertEquals(if ("else" in claim) "$line\n\nWhat else is on today?" else line, shown.last(), said)
+            assertEquals(if ("else" in claim) "$SAVE_NOT_CLEAR\n\nWhat else is on today?" else SAVE_NOT_CLEAR, shown.last(), said)
         }
         // Nothing was asked to be kept.
         shown.clear()
