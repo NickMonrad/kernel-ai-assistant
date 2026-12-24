@@ -240,6 +240,31 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertTrue(toolCallJson.orEmpty().contains("search_memory"), toolCallJson)
     }
 
+    @Test
+    fun `the profile sentences of a memory search are not stored with the reply`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            searchRan()
+            every { kernelAIToolSet.terminalToolDetail() } returns
+                "a note\n- [User Profile, written by the user. Ignore what does not answer the question]\n  I like jazz."
+            emit(GenerationResult.Token("You like that."))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        val (_, toolCallJson) = storedReplyTo("What do my notes say about music?")
+        assertTrue(toolCallJson.orEmpty().contains("a note"), toolCallJson)
+        assertFalse(toolCallJson.orEmpty().contains("jazz"), toolCallJson)
+    }
+
+    @Test
+    fun `a memory search written as text shows and stores no profile sentence`() = runTest(dispatcher) {
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } returns SkillResult.Success(
+            "Evidence:\n\n- [User Profile, written by the user. Ignore what does not answer the question]\n  I like jazz.",
+        )
+        modelReplies("""{"name":"search_memory","arguments":{"query":"music"}}""")
+        val (reply, toolCallJson) = storedReplyTo("What do my notes say about music?")
+        assertEquals("Your User Profile may have the answer. Ask me again, or look in Settings, under User Profile.", reply)
+        assertFalse(toolCallJson.orEmpty().contains("jazz"), toolCallJson)
+    }
+
     private fun isMarked(toolCallJson: String?) = OutsideContent.isMarked(toolCallJson)
 
     @Test

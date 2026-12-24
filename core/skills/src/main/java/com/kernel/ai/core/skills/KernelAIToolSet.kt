@@ -5,6 +5,7 @@ import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SearchMemorySkill
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
@@ -1123,7 +1124,7 @@ class KernelAIToolSet @Inject constructor(
         val args = mutableMapOf("intent_name" to resolvedIntentName)
         try {
             val json = org.json.JSONObject(parameters.ifBlank { "{}" })
-            json.keys().forEach { key -> args[key] = json.optString(key) }
+            args.putAll(json.toolArguments())
         } catch (e: Exception) {
             if (parameters.isNotBlank()) {
                 recordRunIntentRejected(IntentOutcome.PARSE_ERROR)
@@ -1314,7 +1315,7 @@ class KernelAIToolSet @Inject constructor(
             val skillName = json.optString("skill_name", "")
             val dataJson = json.opt("data")
             if (dataJson is org.json.JSONObject) {
-                dataJson.keys().forEach { key -> args[key] = dataJson.optString(key) }
+                args.putAll(dataJson.toolArguments())
             }
             args["skill_name"] = skillName
         } catch (e: Exception) {
@@ -1505,7 +1506,8 @@ class KernelAIToolSet @Inject constructor(
         }
         val diagnosticOrder = recordToolCall("search_memory", request, arguments)
         Log.d(TAG, "ToolSet: searchMemory(queryLen=${query.length})")
-        val result = executeSkill("search_memory", mapOf("query" to query), diagnosticOrder)
+        val question = turnUserMessage?.let { mapOf(SearchMemorySkill.QUESTION_ARGUMENT to it) }.orEmpty()
+        val result = executeSkill("search_memory", mapOf("query" to query) + question, diagnosticOrder)
         lastToolResult = result["result"] ?: result["error"]
         captureTerminalResult("search_memory")
         return result

@@ -70,9 +70,7 @@ class SkillExecutor @Inject constructor(
             val json = org.json.JSONObject(cleaned)
             val name = json.optString("name").takeIf { it.isNotBlank() } ?: return null
             val argsObj = json.optJSONObject("arguments") ?: org.json.JSONObject()
-            val args = mutableMapOf<String, String>()
-            argsObj.keys().forEach { key -> args[key] = argsObj.optString(key) }
-            SkillCall(skillName = name, arguments = args)
+            SkillCall(skillName = name, arguments = argsObj.toolArguments())
         } catch (e: Exception) {
             null
         }
