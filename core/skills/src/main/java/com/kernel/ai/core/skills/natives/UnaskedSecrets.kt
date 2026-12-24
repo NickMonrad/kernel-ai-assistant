@@ -321,11 +321,13 @@ object UnaskedSecrets {
     private val LETTER_O = Regex("\\bo\\b")
     private val SPOKEN = Regex("\\b(?:${SecretText.NUMBER_WORDS.joinToString("|")})\\b(?:[ ,-]{1,3}(?:${SecretText.NUMBER_WORDS.joinToString("|")})\\b)*")
 
-    /** One word in small letters for how a password or a login is, by its ending or in the list. A word that can be either ("dragon") is not here. */
+    /**
+     * One word in small letters for how a password or a login is. A list and no endings, because "seaweed" and "vegetable" are passwords.
+     * A word that can be either is not here.
+     */
     private val DESCRIBES = Regex(
-        "(?:[a-z]{3,}(?:able|ible|ful|less|ous)|[a-z]{3,}(?<!fr|ar|am|mm)ed|everywhere|rubbish|crap|crappy|garbage|trash|gibberish|nonsense|silly|crazy|dodgy|funny|messy|dumb|daft|lame|weird|odd|awkward|ugly|great|awesome|brilliant|perfect|decent|okay|ok|" +
-            "basic|generic|pathetic|trivial|obvious|ancient|outdated|insane|shared|childish|unique|random|public|confusing|boring|embarrassing|frustrating|amazing|shocking|appalling|failing|expiring|" +
-            "stuck|taken|stolen|forgotten|hidden|broken|down|dead|gone|wrong|slow|active|inactive|invalid|kinda|rather|completely|totally|absolutely|utterly)[.,!;:]*",
+        "(?:terrible|horrible|unbelievable|memorable|unmemorable|guessable|unreadable|awful|useless|hopeless|ridiculous|dangerous|obvious|rubbish|gibberish|silly|dumb|weird|embarrassing|confusing|" +
+            "locked|blocked|expired|disabled|compromised|hacked|leaked|reset|saved|shared|outdated|forgotten|taken|stolen|broken|stuck|everywhere|kinda)[.,!;:]*",
     )
     private const val MAX_YES = 60
     private const val PLEASE = "(?:ok|okay|oh|please|thanks|thank you|cheers|jandal|mate|then|just|and|for me)"
