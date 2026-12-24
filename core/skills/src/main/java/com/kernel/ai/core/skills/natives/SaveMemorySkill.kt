@@ -174,15 +174,15 @@ bulk_add_to_list (two or more items) for that instead.
      * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
      * else, or when the words are in [actionText]: then they are the text of the message or the alarm. A list takes single words, so one is enough.
      * [nothingRan]: the turn could not act at all, so "keep that in mind" alone is not saved either. No fact is named then: there can be
-     * more than one, and none is saved.
+     * more than one, and none is saved. [answered]: a look-up ran, so the line may only speak of the save.
      */
-    fun notSavedBesideAction(message: String, actionText: String, nothingRan: Boolean = false): String? {
+    fun notSavedBesideAction(message: String, actionText: String, nothingRan: Boolean = false, answered: Boolean = false): String? {
         val reading = AskedFact.read(message)
         val said = when (reading) {
             is AskedFact.Reading.Fact -> reading.text
             is AskedFact.Reading.Unclear -> reading.text
             AskedFact.Reading.Before -> return SAVE_NOT_CLEAR.takeIf { nothingRan }
-            AskedFact.Reading.NotAsked -> return ForgetMemoryReplies.JOINED.takeIf { nothingRan && opensWithRemember(message) }
+            AskedFact.Reading.NotAsked -> return (if (answered) SAVE_NOT_CLEAR else ForgetMemoryReplies.JOINED).takeIf { nothingRan && opensWithRemember(message) }
         }
         if (reading is AskedFact.Reading.Unclear && AskedFact.isCommand(said)) return null
         fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()

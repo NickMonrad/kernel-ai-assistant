@@ -658,6 +658,9 @@ class KernelAIToolSet @Inject constructor(
     fun nothingRanInReadOnlyTurn(): Boolean =
         framedTurnGate?.readOnly == true && actionRequestsThisTurn.isEmpty() && framedTurnGate?.ranIntents.orEmpty().none(::isAction)
 
+    /** The model called a tool or the router ran a clause, if only a look-up: "I haven't done any of that" is then not true (#3135). */
+    fun anythingRanInTurn(): Boolean = turnToolNames.isNotEmpty() || framedTurnGate?.ranIntents.orEmpty().isNotEmpty()
+
     /** An action was called in this turn, or none could be, and nothing is sure to keep what the user asked to keep: no memory, reminder, event or note (#3135). */
     fun actionWithoutSaveInTurn(): Boolean {
         val ran = framedTurnGate?.ranIntents.orEmpty().filter(::isAction)

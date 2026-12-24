@@ -1956,8 +1956,9 @@ class ChatViewModel @Inject constructor(
         if (LockedActionGate.turnHoldText() == null && kernelAIToolSet.actionWithoutSaveInTurn() && !looksLikeUnambiguousToolCall(reply)) {
             val nothingRan = kernelAIToolSet.nothingRanInReadOnlyTurn()
             if (nothingRan && !SaveMemorySkill.asksToKeep(message)) return reply
-            val report = askedSaveReport
-                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn(), nothingRan) ?: return reply
+            // A pass before this one may have run less, so its report is not used again.
+            val report = askedSaveReport?.takeIf { !nothingRan }
+                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn(), nothingRan, kernelAIToolSet.anythingRanInTurn()) ?: return reply
             askedSaveReport = report
             // A blank reply gets the action's own confirmation later, with the report.
             if (reply.isBlank()) return reply

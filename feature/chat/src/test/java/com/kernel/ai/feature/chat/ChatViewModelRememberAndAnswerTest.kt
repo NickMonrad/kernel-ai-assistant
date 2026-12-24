@@ -338,6 +338,18 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         send(said)
         assertEquals("${ForgetMemoryReplies.JOINED}\n\nMax is a great name!", shown.last())
         assertEquals(emptyList<String>(), contents)
+        // A look-up ran, so something was done: the line speaks of the save only, and the answer stays.
+        val weather = object : Skill {
+            override val name = "get_weather_gps"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("18 degrees and sunny in Nelson.")
+        }
+        every { skillRegistry.get("get_weather_gps") } returns weather
+        shown.clear()
+        model("It's 18 degrees and sunny in Nelson.") { kernelAIToolSet.getWeather("Nelson", "0") }
+        send("Remember to feed the cat. My shed code is 3302. What's the weather like in Nelson today?")
+        assertTrue(shown.none { ForgetMemoryReplies.JOINED in it } && shown.last().startsWith(SAVE_NOT_CLEAR) && "18 degrees" in shown.last(), "$shown")
         // Recall is no request.
         shown.clear()
         model("It sounds like a good trip.")
