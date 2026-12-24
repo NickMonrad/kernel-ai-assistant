@@ -1,21 +1,63 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.datetime.DatePatternLookup
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
+import com.kernel.ai.core.skills.ClockRequest.Decision
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 
-/** #3141: which messages let the model set an alarm, a timer or a reminder, and for which day. */
+/** #3141: which model calls for an alarm, a timer or a reminder run, which are asked about, and for which day. */
 class ClockRequestTest {
 
-    /** A Thursday. */
-    private val clock = Clock.fixed(Instant.parse("2026-12-24T01:00:00Z"), ZoneOffset.UTC)
+    @BeforeEach
+    fun usePlainDates() {
+        patternsBefore = JandalDateTimeFormat.datePatterns
+        JandalDateTimeFormat.datePatterns = DatePatternLookup { _, skeleton -> if ("y" in skeleton) "EEE d MMM y" else "EEE d MMM" }
+    }
 
-    private fun runs(text: String?, previousUser: String? = null, previousReply: String? = null) =
-        ClockRequest.mayRun(text, previousUser, previousReply)
+    @AfterEach
+    fun restoreDates() {
+        JandalDateTimeFormat.datePatterns = patternsBefore
+    }
+
+    private lateinit var patternsBefore: DatePatternLookup
+
+    /** Thursday 24 December 2026, 1 pm. */
+    private val clock = Clock.fixed(Instant.parse("2026-12-24T13:00:00Z"), ZoneOffset.UTC)
+
+    private fun decide(
+        text: String?,
+        day: String? = null,
+        time: String = "15:00",
+        previousUser: String? = null,
+        previousReply: String? = null,
+        intent: String = "set_alarm",
+    ): Decision = ClockRequest.decide(
+        intent,
+        buildMap { put("time", time); day?.let { put("day", it) }; put("duration_seconds", "600") },
+        text, previousUser, previousReply, clock,
+    )
+
+    /** A timer has no day, so its decision shows only how the message is read. */
+    private fun kind(text: String?, previousUser: String? = null, previousReply: String? = null): String =
+        when (val decision = decide(text, previousUser = previousUser, previousReply = previousReply, intent = "set_timer")) {
+            is Decision.Run -> "run"
+            is Decision.Stop -> if (decision.held != null) "ask" else "no"
+        }
+
+    private fun outcome(decision: Decision): String? = when (decision) {
+        is Decision.Run -> decision.args["day"] ?: "none"
+        is Decision.Stop -> decision.held?.let { "ask ${it["day"]}" } ?: decision.reply
+    }
 
     private val requests = listOf(
         "wake me at 7", "I need to be up at 6", "don't let me forget the oven in 10 minutes", "give me a nudge at 3",
@@ -76,114 +118,154 @@ class ClockRequestTest {
         "I need some advice about my dentist visit on Tuesday at 3.", "Every day I wake up at 6.",
     )
 
+    /** Patterns from the first review: hints, wishes in passing, and other ways to ask. None may end without a run or a question. */
+    private val hints = listOf(
+        "I'm off to bed, 6:30 start", "chicken goes in now, 50 minutes", "parked until half three", "big day tomorrow, 5am", "bread's proving for an hour",
+        "gotta grab the kids at quarter to three", "it'd be good to be reminded about the bins", "my pills are due at 8 and I always forget",
+        "keep me from missing the bus at 8:15", "can't afford to sleep in tomorrow", "someone has to get me out of bed at 6", "7 sharp please",
+        "nap time, 20 mins", "I'd hate to miss the 3 o'clock call", "same as yesterday but at 8", "tea's brewing, 4 minutes", "bins go out tonight, don't want to forget",
+        "do us a favour and yell at me at 5", "how about you wake me at 7", "wouldn't mind a reminder at 4", "I love my alarm at 6", "poke me when it's 3",
+        "don't wake me until 9", "don't set it for 7 but for 8", "thanks for that set another one at 8",
+    )
+
+    private val declines = listOf(
+        "thanks", "thank you", "no thanks", "nah", "no", "maybe later", "not now", "ok thanks", "don't set an alarm", "I don't need a reminder.",
+        "no need to wake me", "never mind", "no, leave it", "nah all good", "cheers mate", "please don't remind me",
+    )
+
     @Test
-    fun `a request or a wish runs`() {
-        assertTrue(requests.size >= 60)
-        assertEquals(emptyList<String>(), requests.filterNot { runs(it) })
+    fun `no request ends without running or a question`() {
+        assertEquals(emptyList<String>(), (requests + hints + notRequests).filter { kind(it) == "no" && it !in declines })
+        // Most run at once. The rest cost one yes.
+        val asked = requests.filter { kind(it) == "ask" }
+        assertTrue(asked.size <= requests.size / 3, "asked: $asked")
     }
 
     @Test
-    fun `a statement, a question, a thank-you or a no does not run`() {
-        assertTrue(notRequests.size >= 40)
-        assertEquals(emptyList<String>(), notRequests.filter { runs(it) })
+    fun `the plain requests of the issue run at once`() {
+        val plain = listOf(
+            "wake me at 7", "I need to be up at 6", "don't let me forget the oven in 10 minutes", "give me a nudge at 3", "egg timer, 6 minutes",
+            "make sure I leave by 5", "set an alarm for 7", "Set a timer for 10 minutes please", "remind me to call Mum at 4", "can you wake me up at half past six?",
+            "are you able to wake me at 6?", "I want you to wake me at 6", "timer 20 mins", "Can I get an alarm for 7?",
+        )
+        assertEquals(emptyList<String>(), plain.filterNot { kind(it) == "run" })
     }
 
     @Test
-    fun `no message, or a blank one, runs`() {
-        assertTrue(runs(null))
-        assertTrue(runs("  "))
+    fun `nothing runs unasked`() {
+        val ran = notRequests.filter { kind(it) == "run" }
+        assertEquals(emptyList<String>(), ran)
     }
 
     @Test
-    fun `an answer to an offer or a question runs, and a new question or a no does not`() {
+    fun `only a clear no or a thank-you sets nothing without a question`() {
+        assertEquals(emptyList<String>(), declines.filterNot { kind(it) == "no" })
+        assertEquals("run", kind(null))
+    }
+
+    @Test
+    fun `an answer or a correction runs`() {
         val visit = "I have a dentist visit on Tuesday at 3."
-        val offer = "Want me to set a reminder for it?"
-        assertTrue(runs("It's on Tuesday.", visit, offer))
-        assertTrue(runs("The visit is at 3.", "remind me about the dentist", "What time?"))
-        assertFalse(runs("What is a root canal?", visit, offer))
-        assertFalse(runs("no thanks", visit, offer))
-        assertFalse(runs("It's on Tuesday.", visit, "Dentists are open on weekdays."))
-    }
-
-    private fun day(
-        text: String,
-        args: Map<String, String> = mapOf("time" to "15:00"),
-        previousUser: String? = null,
-        previousReply: String? = null,
-        intent: String = "set_alarm",
-    ) = ClockRequest.withNamedDay(intent, args, text, previousUser, previousReply, clock)
-
-    @Test
-    fun `the day in the request is added when the call has none`() {
-        val expected = mapOf(
-            "wake me at 7 on Tuesday" to "2026-12-29",
-            "set an alarm for 7 tomorrow" to "2026-12-25",
-            "alarm tomorrow at 6" to "2026-12-25",
-            "tomorrow wake me at 6" to "2026-12-25",
-            "remind me on Monday at 9 to call the bank" to "2026-12-28",
-            "I need to be up at 6 on Saturday" to "2026-12-26",
-            "remind me about the dentist on 5 January at 3" to "2027-01-05",
-            "remind me on January 5 at 3" to "2027-01-05",
-            "set an alarm for 8 on Christmas Day" to "2026-12-25",
-            "nudge me at 3 the day after tomorrow" to "2026-12-26",
-            "wake me at 7 in 3 days" to "2026-12-27",
-            "give me a shout on Sunday at 10" to "2026-12-27",
-            "don't let me forget the rent on Wednesday at 9" to "2026-12-30",
-            "make sure I leave by 5 on Friday" to "2026-12-25",
-            "can you wake me on Tuesday at 6?" to "2026-12-29",
-            "reminder: bins, Monday 7pm" to "2026-12-28",
-            "I was late on Monday, so wake me at 6 tomorrow" to "2026-12-25",
-        )
-        assertEquals(expected, expected.keys.associateWith { day(it)["day"] })
-        assertEquals(emptyList<String>(), expected.keys.filter { DAY_CONFLICT_PARAM in day(it) })
+        val offer = "Would you like me to set a reminder for it?"
+        listOf("yes please", "yes, for Monday", "at 4", "tomorrow", "It's on Tuesday.", "sure, 9am").forEach { assertEquals("run", kind(it, visit, offer), it) }
+        listOf("make it 8", "no, 7", "sorry, Tuesday", "I meant 7pm", "8 actually").forEach { assertEquals("run", kind(it, "wake me at 7", "Alarm set for Fri 25 Dec 2026 at 7:00 am."), it) }
+        assertEquals("ask", kind("The meeting is at 3.", "wake me at 7", "Alarm set for Fri 25 Dec 2026 at 7:00 am."))
+        assertEquals("ask", kind("yes", visit, "Dentists are open on weekdays."))
+        assertEquals("ask", kind("What is a root canal?", visit, offer))
+        assertEquals("no", kind("no thanks", visit, offer))
     }
 
     @Test
-    fun `a day that is not clear is asked about`() {
-        assertEquals("Should that be for Friday?", day("I have a flight on Friday, wake me at 4")[DAY_CONFLICT_PARAM])
-        val asked = listOf(
-            "wake me at 7 on Monday or Tuesday", "remind me at 9 next week", "remind me at 5 the day before Friday", "wake me at 8 this weekend",
-        )
-        assertEquals(asked.associateWith { "Which day should that be for?" }, asked.associateWith { day(it)[DAY_CONFLICT_PARAM] })
-        assertEquals(emptyList<String>(), asked.filter { "day" in day(it) })
-    }
-
-    @Test
-    fun `a message without another day changes nothing`() {
-        val args = mapOf("time" to "15:00")
-        listOf(
-            "wake me at 7", "remind me at 5 today", "wake me in 20 minutes, I fly on Friday", "set an alarm tonight at 9", "I may be late, remind me at 3",
-            "I worked on Monday, wake me at 7", "The bins go out every Tuesday. Set an alarm for 6.",
-        ).forEach { assertEquals(args, day(it, args), it) }
-        assertEquals(args, day("timer for 10 minutes on Tuesday", args, intent = "set_timer"))
-    }
-
-    @Test
-    fun `the day in the call stays, unless it is today and the user named another`() {
-        assertEquals("friday", day("wake me at 7 on Tuesday", mapOf("time" to "07:00", "day" to "friday"))["day"])
-        assertEquals("tuesday", day("wake me at 7 on Tuesday", mapOf("time" to "07:00", "date" to "tuesday"))["day"])
-        assertEquals("2026-12-29", day("wake me at 7 on Tuesday", mapOf("time" to "07:00", "day" to "today"))["day"])
-    }
-
-    @Test
-    fun `a yes takes the day from the offer or from the message before it`() {
+    fun `the question holds the exact time and day`() {
         val visit = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
-        assertEquals("2026-12-29", day("yes", previousUser = visit, previousReply = ClockRequest.FALLBACK_REPLY)["day"])
-        assertEquals("2026-12-28", day("yes please", previousUser = visit, previousReply = "Want me to set a reminder for Monday?")["day"])
-        assertEquals(null, day("wake me at 7", previousUser = visit, previousReply = ClockRequest.FALLBACK_REPLY)["day"])
+        val stop = decide(visit) as Decision.Stop
+        assertEquals("Want me to set an alarm for 3 pm on Tuesday?", stop.reply)
+        assertEquals("2026-12-29", stop.held?.get("day"))
+        assertEquals("Want me to set an alarm for 3 pm on Tuesday?", (decide(visit, day = "tomorrow") as Decision.Stop).reply)
+        assertEquals("Want me to set an alarm for 3 pm today?", (decide("I'm tired") as Decision.Stop).reply)
+        assertEquals("Want me to set an alarm for 7:30 am tomorrow?", (decide("I'm tired", time = "07:30") as Decision.Stop).reply)
+        assertEquals("Want me to set a timer for 10 minutes?", (decide("The pasta is on", intent = "set_timer") as Decision.Stop).reply)
+        val reminder = ClockRequest.decide("add_reminder", mapOf("item" to "dentist", "time" to "15:00"), visit, null, null, clock) as Decision.Stop
+        assertEquals("Want me to set a reminder for 3 pm on Tuesday: dentist?", reminder.reply)
     }
 
     @Test
-    fun `a claim is told from advice and from an offer`() {
-        listOf(
-            "I have set a reminder for 15:00, but please check the day.", "Your alarm is set for 3.", "Done. I'll remind you at 3.",
-            "I've added a reminder.", "Alarm set for Thu at 15:00.",
-            "No worries, I've set an alarm.", "I can see it's on Tuesday, so I've set a reminder.", "I've set a reminder, let me know if you need more.",
-        ).forEach { assertTrue(ClockRequest.claimsSet(it), it) }
-        listOf(
-            "You could set a reminder for Monday.", "Do you want me to set an alarm?", "I haven't set an alarm.", ClockRequest.FALLBACK_REPLY,
-            "I can set a reminder for you.", "Put it on the fridge.", "If you like, I'll remind you.",
-            "You should check that your alarm is set.", "No alarm is set.", "Once your alarm is set, relax.", "I have not set an alarm.",
-        ).forEach { assertFalse(ClockRequest.claimsSet(it), it) }
+    fun `the one day in the request is used, whatever the call says`() {
+        val expected = mapOf(
+            "wake me at 7 on Tuesday" to "2026-12-29", "set an alarm for 7 tomorrow" to "2026-12-25", "alarm tomorrow at 6" to "2026-12-25",
+            "tomorrow, wake me at 6" to "2026-12-25", "remind me on Monday at 9 to call the bank" to "2026-12-28", "I need to be up at 6 on Saturday" to "2026-12-26",
+            "remind me on 5 January at 3" to "2027-01-05", "remind me on January 5 at 3" to "2027-01-05", "set an alarm for 8 on Christmas Day" to "2026-12-25",
+            "nudge me at 3 the day after tomorrow" to "2026-12-26", "wake me at 7 in 3 days" to "2026-12-27", "give me a shout on Sunday at 10" to "2026-12-27",
+            "make sure I leave by 5 on Friday" to "2026-12-25", "can you wake me on Tuesday at 6?" to "2026-12-29", "reminder: bins, Monday 7pm" to "2026-12-28",
+            "I was late on Monday, so wake me at 6 tomorrow" to "2026-12-25", "remind me to call Mum on Sunday at 5" to "2026-12-27",
+            "wake me at 6 on Friday for my flight" to "2026-12-25", "wake me for my flight on Friday at 4" to "2026-12-25", "set an alarm for Tuesday the 29th at 7" to "2026-12-29",
+            "remind me on the twenty ninth at 9" to "2026-12-29", "wake me at 7 on R\u0101t\u016b" to "2026-12-29", "remind me \u0101p\u014dp\u014d at 9" to "2026-12-25",
+            "set an alarm for 7 on te R\u0101mere" to "2026-12-25", "wake me 7am Wed" to "2026-12-30", "alarm Sat 7am" to "2026-12-26", "set a reminder for Tuesday 3pm: dentist" to "2026-12-29", "remind me at 9 in two weeks" to "2027-01-07",
+        )
+        for (call in listOf(null, "today", "tomorrow", "2026-12-31")) {
+            assertEquals(expected, expected.keys.associateWith { outcome(decide(it, day = call))?.let { day -> if (day == "tomorrow") "2026-12-25" else day } }, "call: $call")
+        }
+    }
+
+    @Test
+    fun `a day that is not clearly when is asked about`() {
+        val expected = mapOf(
+            "I have a flight on Friday, wake me at 4 pm" to "ask 2026-12-25", "remind me about the dentist on Tuesday at 3" to "ask 2026-12-29",
+            "remind me to buy a card for Friday's party at 5" to "ask 2026-12-25", "remind me to finish the Tuesday report at 5" to "ask 2026-12-29",
+            "remind me to prep Tuesday's meeting at 5" to "ask 2026-12-29", "remind me to pack for my flight on Friday at 8" to "ask 2026-12-25",
+            "remind me to pay the rent by Friday at 5" to "ask 2026-12-25", "wake me at 7 every Tuesday" to "ask 2026-12-29",
+            "wake me at 7 on Monday or Tuesday" to "Which day should that be for?", "remind me at 9 next week" to "Which day should that be for?",
+            "remind me at 5 the day before Friday" to "Which day should that be for?", "wake me at 8 this weekend" to "Which day should that be for?",
+            "wake me at 8 on Boxing Day" to "Which day should that be for?", "wake me at 7 on Tuesday week" to "Which day should that be for?",
+            "wake me at 7 a week on Friday" to "Which day should that be for?", "wake me at 7 next Friday" to "ask 2026-12-25",
+            "wake me on Monday the 29th at 7" to "Which day should that be for?",
+        )
+        assertEquals(expected, expected.keys.associateWith { outcome(decide(it)) })
+        // The call's own day is what is asked about when the user's words give none.
+        assertEquals("ask 2026-12-26", outcome(decide("wake me at 8 on Boxing Day", day = "2026-12-26")))
+    }
+
+    @Test
+    fun `today, today's own weekday and no day`() {
+        assertEquals("today", outcome(decide("remind me on Thursday at 3", day = "today")))
+        assertEquals("ask 2026-12-31", outcome(decide("remind me on Thursday at 3")))
+        assertEquals("none", outcome(decide("wake me at 3")))
+        assertEquals("none", outcome(decide("wake me at 7", day = "today", time = "07:00")), "7 am has passed, so the next one")
+        assertEquals("tomorrow", outcome(decide("wake me at 7", day = "tomorrow", time = "07:00")))
+        assertEquals("ask 2026-12-25", outcome(decide("wake me at 3", day = "tomorrow")))
+        assertEquals("ask 2026-12-29", outcome(decide("wake me at 3", day = "tuesday")))
+        assertEquals("That time has already passed. What time should I set it for?", outcome(decide("wake me today at 7", time = "07:00")))
+        assertEquals("none", outcome(decide("wake me in 2 hours, I fly on Friday")))
+    }
+
+    @Test
+    fun `an answer keeps the earlier day`() {
+        val visit = "I have a dentist visit on Tuesday at 3."
+        fun answer(text: String, reply: String, user: String = visit, day: String? = null) = outcome(decide(text, day = day, previousUser = user, previousReply = reply))
+        assertEquals("2026-12-28", answer("yes please", "Would you like me to set a reminder for Monday?"))
+        assertEquals("ask 2026-12-29", answer("yes please", "Would you like me to set a reminder?"))
+        assertEquals("2026-12-29", answer("make it 4", "Want me to set an alarm for 3 pm on Tuesday?", day = "today"))
+        assertEquals("2026-12-29", answer("no, 3 pm", "Alarm set for Tue 29 Dec 2026 at 7:00 am.", user = "wake me at 7 on Tuesday"))
+        assertEquals("2026-12-29", answer("3 pm", "What time should I set it for?", user = "wake me on Tuesday"))
+        assertEquals("2026-12-26", answer("make it Saturday", "Want me to set an alarm for 3 pm on Tuesday?"))
+        assertEquals("none", outcome(decide("wake me at 3", previousUser = visit, previousReply = "Dentists are open on weekdays.")))
+    }
+
+    @Test
+    fun `a yes is only a yes`() {
+        listOf("yes", "Yes please!", "ok", "great", "cool", "good idea", "sure", "yeah, do it", "ok great thanks", "sweet as", "sounds good", "That'd be great", "k\u0101 pai".replace("\u0101", "a"))
+            .forEach { assertTrue(ClockRequest.isYes(it), it) }
+        listOf("no", "thanks", "yes but at 4", "ok, tell me a joke", "cool, what's the weather?", "", "great, make it Friday").forEach { assertFalse(ClockRequest.isYes(it), it) }
+    }
+
+    @Test
+    fun `a very long message is read in no time and asked about`() {
+        for (piece in listOf("i need to be up ", "wake ", "set a ", "on the first ", "remind me to for ", "yes ", "no ", "1 ", "a", "i'm on for in ", "to a for ")) {
+            val long = piece.repeat(20_000 / piece.length + 1)
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { decide(long, previousUser = long, previousReply = long) }, piece)
+            val near = long.take(1_000)
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { decide(near, previousUser = near, previousReply = near); ClockRequest.isYes(near) }, piece)
+        }
+        assertEquals("ask 2026-12-24", outcome(decide("wake me at 3. " + "blah ".repeat(4_000))))
     }
 }

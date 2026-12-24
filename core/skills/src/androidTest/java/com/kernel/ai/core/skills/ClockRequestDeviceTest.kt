@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.skills.ClockRequest.Decision
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -8,43 +9,34 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 
-/** Issue #3141: the patterns of [ClockRequest] on Android ICU (see #1968). Mirrors rows of ClockRequestTest. */
+/** Issue #3141: the patterns of [ClockRequest] and [RequestedDay] on Android ICU (see #1968). Mirrors rows of ClockRequestTest. */
 @RunWith(AndroidJUnit4::class)
 class ClockRequestDeviceTest {
 
-    /** A Thursday. */
-    private val clock = Clock.fixed(Instant.parse("2026-12-24T01:00:00Z"), ZoneOffset.UTC)
+    /** Thursday 24 December 2026, 1 pm. */
+    private val clock = Clock.fixed(Instant.parse("2026-12-24T13:00:00Z"), ZoneOffset.UTC)
+
+    private fun outcome(text: String, previousUser: String? = null, previousReply: String? = null): String =
+        when (val decision = ClockRequest.decide("set_alarm", mapOf("time" to "15:00"), text, previousUser, previousReply, clock)) {
+            is Decision.Run -> decision.args["day"] ?: "none"
+            is Decision.Stop -> decision.held?.let { "ask ${it["day"]}" } ?: "no"
+        }
 
     @Test
-    fun requestsRun() {
-        val requests = listOf(
-            "wake me at 7", "I need to be up at 6", "don't let me forget the oven in 10 minutes", "give me a nudge at 3", "egg timer, 6 minutes",
-            "make sure I leave by 5", "the eggs are on for 6 minutes", "are you able to wake me at 6?", "I have a flight on Friday, wake me at 4",
+    fun runAskOrNo() {
+        val expected = mapOf(
+            "wake me at 3" to "none", "give me a nudge at 3" to "none", "make sure I leave by 3" to "none", "wake me at 3 on Tuesday" to "2026-12-29",
+            "remind me on 5 January at 3" to "2027-01-05", "wake me at 3 in 3 days" to "2026-12-27", "remind me on R\u0101t\u016b at 3" to "2026-12-29",
+            "remind me on the twenty ninth at 3" to "2026-12-29", "I have a flight on Friday, wake me at 3" to "ask 2026-12-25",
+            "I have a dentist visit on Tuesday at 3. What should I do so I don\u2019t forget?" to "ask 2026-12-29",
+            "The kids wake me at 3 every day." to "ask 2026-12-24", "thanks" to "no", "I don't need a reminder" to "no",
         )
-        assertEquals(emptyList<String>(), requests.filterNot { ClockRequest.mayRun(it, null, null) })
+        assertEquals(expected, expected.keys.associateWith { outcome(it) })
+        assertEquals("2026-12-29", outcome("make it 3", "wake me on Tuesday at 7", "Alarm set for Tue 29 Dec 2026 at 7:00 am."))
     }
 
     @Test
-    fun statementsAndQuestionsDoNotRun() {
-        val others = listOf(
-            "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?", "The kids wake me at 5 every day.", "They didn't wake me at 7.",
-            "I don't need a reminder.", "tell me about sleep cycles", "thanks", "Tuesday is bin day.", "Mum\u2019s birthday is on Tuesday.",
-        )
-        assertEquals(emptyList<String>(), others.filter { ClockRequest.mayRun(it, null, null) })
-    }
-
-    @Test
-    fun theNamedDayIsUsedOrAskedAbout() {
-        fun day(text: String) = ClockRequest.withNamedDay("set_alarm", mapOf("time" to "07:00"), text, null, null, clock)
-        assertEquals("2026-12-29", day("wake me at 7 on Tuesday")["day"])
-        assertEquals("2027-01-05", day("remind me on 5 January at 3")["day"])
-        assertEquals("2026-12-27", day("wake me at 7 in 3 days")["day"])
-        assertEquals("Should that be for Friday?", day("I have a flight on Friday, wake me at 4")[DAY_CONFLICT_PARAM])
-    }
-
-    @Test
-    fun claimsAreTold() {
-        assertEquals(true, ClockRequest.claimsSet("I have set a reminder for 15:00, but please check the day."))
-        assertEquals(false, ClockRequest.claimsSet(ClockRequest.FALLBACK_REPLY))
+    fun yesOnly() {
+        assertEquals(listOf(true, true, false, false), listOf("Yes please!", "ok great, thanks", "yes but at 4", "thanks").map(ClockRequest::isYes))
     }
 }

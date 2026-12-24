@@ -186,12 +186,4 @@ class ToolCallExtractorTest {
             assertEquals("weather", ToolCallExtractor.camelToSnake("weather"))
         }
     }
-
-    @Test
-    fun `textAroundCall keeps the prose and drops the call and its fence`() {
-        val call = """{"name":"run_intent","arguments":{"intent_name":"set_alarm","time":"15:00"}}"""
-        assertEquals("Put it on the fridge.", ToolCallExtractor.textAroundCall("Put it on the fridge.\n```json\n$call\n```"))
-        assertEquals("", ToolCallExtractor.textAroundCall(call))
-        assertEquals("No call here.", ToolCallExtractor.textAroundCall("No call here."))
-    }
 }

@@ -100,20 +100,9 @@ internal object ToolCallExtractor {
         val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return null
         if (call.optString("name") != "save_memory") return null
         val content = call.optJSONObject("arguments")?.optString("content").orEmpty()
-        return SaveMemoryCall(content, callRange(text, json, isNative = native != null))
-    }
-
-    private fun callRange(text: String, json: String, isNative: Boolean): IntRange {
-        val start = if (isNative) text.indexOf("<|tool_call>") else text.indexOf(json)
-        val end = if (isNative) text.indexOf("<tool_call|>", start) + "<tool_call|>".length else start + json.length
-        return start until end
-    }
-
-    /** What [text] says around its first tool call (#3141), without the code fence that held the call. */
-    fun textAroundCall(text: String): String {
-        val native = extractNativeToolCall(text)
-        val json = native ?: extractToolCallJson(text) ?: return text
-        return text.removeRange(callRange(text, json, isNative = native != null)).replace(Regex("```(?:json)?\\s*```"), "").trim()
+        val start = if (native != null) text.indexOf("<|tool_call>") else text.indexOf(json)
+        val end = if (native != null) text.indexOf("<tool_call|>", start) + "<tool_call|>".length else start + json.length
+        return SaveMemoryCall(content, start until end)
     }
 
     /** Converts camelCase to snake_case for mapping native tool names to SkillRegistry names. */

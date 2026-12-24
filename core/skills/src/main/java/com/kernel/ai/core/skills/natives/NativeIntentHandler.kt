@@ -552,8 +552,6 @@ class NativeIntentHandler @Inject constructor(
     // ── Alarm ─────────────────────────────────────────────────────────────────
 
     private fun setAlarm(params: Map<String, String>): SkillResult {
-        // #3141: the user named a day that is not clear: ask, and set nothing.
-        params[DAY_CONFLICT_PARAM]?.takeIf { it.isNotBlank() }?.let { return SkillResult.DirectReply(it) }
         val timeStr = params["time"]
             ?: return SkillResult.Failure("run_intent", "No time specified for alarm.")
         val resolvedTime = resolveTime(timeStr)

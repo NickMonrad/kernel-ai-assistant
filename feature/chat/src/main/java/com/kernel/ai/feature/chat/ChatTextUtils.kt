@@ -1219,11 +1219,28 @@ internal fun replyWithoutUnexecutedChange(
     deletionMayHaveRun: Boolean = toolRanThisTurn,
     /** The reply already starts with what was not saved (#2452). A claim that is left must not delete the answer. */
     saveReported: Boolean = false,
+    /** The router already ran something for this turn, so "I've made a note" may be true (#3141). */
+    actionRanBeforeModel: Boolean = false,
 ): String {
     if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST.honestReply
     if (toolRanThisTurn) return response
-    val claim = unexecutedDataChange(response, userAskedForDataChange) ?: return response
+    val claim = unexecutedDataChange(response, userAskedForDataChange)
+        ?: return if (actionRanBeforeModel) response else withoutUnmadeNote(response, userAskedForDataChange)
     return if (saveReported && claim == UnexecutedDataChange.SAVE) response else claim.honestReply
+}
+
+/** "I've made a note of the dentist visit." at the start of a reply, after an optional "Okay". */
+private val NOTE_CLAIM = Regex(
+    "^\\s*(?:(?:okay|ok|sure|sure thing|got it|no worries|no problem|all good|alright|thanks)[,.!]\\s+){0,2}" +
+        "i(?:['\u2019]ve| have)?(?: just| now| also)? (?:made|taken|took) (?:a|an) (?:\\w+ )?note\\b[^.!?\\n]*(?:[.!]+\\s*|$)",
+    RegexOption.IGNORE_CASE,
+)
+
+/** [reply] without a note that was never made (#3141). The rest stays, such as an offer. */
+private fun withoutUnmadeNote(reply: String, userAskedForDataChange: Boolean): String {
+    val claim = NOTE_CLAIM.find(reply) ?: return reply
+    val rest = reply.substring(claim.range.last + 1).trim()
+    return if (userAskedForDataChange || rest.none(Char::isLetter)) UnexecutedDataChange.SAVE.honestReply else rest
 }
 
 private const val MARKS = "[*_]{0,3}"
@@ -1453,26 +1470,30 @@ internal fun looksLikeUnfinishedCallLine(streamed: String): Boolean {
 private val JSON_TOOL_CALL_NAME_REGEX = Regex("""\{\s*"name"\s*:\s*"(?:$TOOL_NAME_ALTERNATION)"""")
 
 /** Names of Jandal's tools and phone actions as the model writes them: `run_intent`, `runIntent`, `set_alarm`. */
-private val INTERNAL_NAME: String =
-    "`{0,2}\\b(?:" + (RawToolCallNames.all + RunIntentSkill.MODEL_CALLABLE_INTENTS.filter { '_' in it }).sortedByDescending { it.length }.joinToString("|") +
-        ")\\b(?:\\([^()\\n]*\\))?`{0,2}(?: (?:tool|skill|function|intent|command|action)\\b)?"
-private val ANY_INTERNAL_NAME = Regex(INTERNAL_NAME)
-private val YOU_USE_NAME_TO = Regex("(\\byou (?:(?:can|could|should|may|might|need to|have to|would) )?(?:(?:also|just|simply) )?)(?:use|call|run|invoke) (?:the |my )?$INTERNAL_NAME to ", RegexOption.IGNORE_CASE)
-private val USE_NAME_TO = Regex("\\b(?:use|call|run|invoke) (?:the |my )?$INTERNAL_NAME to (?=\\w)")
-private val ARTICLE_NAME = Regex("(?:\\b(?:the|my|a) )?$INTERNAL_NAME", RegexOption.IGNORE_CASE)
+private val INTERNAL_NAME: String = internalName(RawToolCallNames.all + RunIntentSkill.MODEL_CALLABLE_INTENTS.filter { '_' in it })
+
+/** The two names that mean nothing outside Jandal. */
+private val JANDAL_ONLY_NAME: String = internalName(listOf("run_intent", "runIntent", "load_skill", "loadSkill"))
+
+private fun internalName(names: Collection<String>): String =
+    "(?:the |my )?`{0,2}(?:" + names.sortedByDescending { it.length }.joinToString("|") + ")\\b(?:\\(\\))?`{0,2}(?: (?:tool|skill|function|intent)\\b)?"
+
+/** "You should use `run_intent` to": advice to use what only Jandal has. */
+private val YOU_USE_TOOL_TO = Regex("(\\byou (?:(?:can|could|should|may|might|need to|have to) )?)(?:use|call|run) $JANDAL_ONLY_NAME to ", RegexOption.IGNORE_CASE)
+
+/** "I can use `set_alarm` to": Jandal's own action. The words that stay are group 1. */
+private val I_USE_TOOL_TO = Regex("(\\bi(?:['\u2019]ll| can| could| will| need to) )(?:use|call|run) $INTERNAL_NAME to (?=\\w)", RegexOption.IGNORE_CASE)
+private val I_USE_TOOL = Regex("(\\bi(?:['\u2019]ve|['\u2019]ll| have| can| could| will)? (?:used?|call(?:ed)?|ran|run|tried) )$INTERNAL_NAME", RegexOption.IGNORE_CASE)
 
 /**
- * [reply] without the names of Jandal's own tools (#3141): "You should use `run_intent` to set a reminder" becomes "You should ask me
- * to set a reminder". A tool call is left for the raw-call checks, and a reply with a code block is left as it is. Returns
- * [reply] itself when nothing changes. Runs on every streamed token, so it looks for a name first.
+ * [reply] without the names of Jandal's own tools (#3141), only where it says that Jandal uses them. "You should use `run_intent` to set a
+ * reminder" becomes "You should ask me to set a reminder". An answer about code keeps its names. Returns [reply] itself when nothing
+ * changes. Runs on every streamed token.
  */
 internal fun withoutToolNames(reply: String): String {
-    if (!ANY_INTERNAL_NAME.containsMatchIn(reply) || "```" in reply || looksLikeToolCallShape(reply) || looksLikeRawToolCall(reply)) return reply
-    val asked = reply.replace(YOU_USE_NAME_TO, "$1ask me to ").replace(USE_NAME_TO, "")
-    return ARTICLE_NAME.replace(asked) { name ->
-        val before = asked.substring(0, name.range.first).trimEnd(' ')
-        if (before.isEmpty() || before.last() in ".!?\n") "One of my tools" else "one of my tools"
-    }
+    if ('_' !in reply && "runIntent" !in reply && "loadSkill" !in reply || "```" in reply) return reply
+    val shown = reply.replace(YOU_USE_TOOL_TO, "$1ask me to ").replace(I_USE_TOOL_TO, "$1").replace(I_USE_TOOL, "$1one of my tools")
+    return if (shown == reply) reply else shown
 }
 
 /**

@@ -246,12 +246,14 @@ object AlarmDayValidator : SlotValidator {
         "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
         "today", "tomorrow",
     )
+    private val ISO_DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
 
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val trimmed = value.trim().lowercase()
         if (trimmed.isBlank()) return SlotValidationResult.valid() // day is optional
         val dayName = trimmed.removePrefix("next ").removePrefix("this ").trim()
-        if (dayName in VALID_DAYS) return SlotValidationResult.valid()
+        // A held alarm carries its exact date (#3141).
+        if (dayName in VALID_DAYS || ISO_DATE.matches(dayName)) return SlotValidationResult.valid()
         return SlotValidationResult.invalid(
             "Sorry, I didn't understand that day. Which day should the alarm be for?",
         )

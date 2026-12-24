@@ -395,6 +395,10 @@ class KernelAIToolSet @Inject constructor(
             return previous[b.length]
         }
 
+        /** The source of a call that waits for a yes (#3141). */
+        const val HELD_CLOCK_SOURCE = "clock_hold"
+        private const val CLOCK_STOPPED = "Nothing was set. The app answers the user itself. Do not write anything about it."
+
         fun resolveRunIntentName(
             intentName: String,
             callableIntents: List<String> = RunIntentSkill.MODEL_CALLABLE_INTENTS,
@@ -436,8 +440,9 @@ class KernelAIToolSet @Inject constructor(
     // #3053: a router hand-off that already asked for an event, for this turn only (set by resetTurnState).
     @Volatile private var turnCalendarConfirmed = false
     @Volatile private var turnCalendarRefused = false
-    // #3141: an alarm, timer or reminder that the user did not ask for was refused this turn.
-    @Volatile private var turnClockRefused = false
+    // #3141: what the user sees instead of the model's text, after an alarm, timer or reminder was not run this turn.
+    @Volatile private var turnClockStop: ClockRequest.Decision.Stop? = null
+    @Volatile private var turnHeldClockIntent = ""
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
@@ -529,7 +534,7 @@ class KernelAIToolSet @Inject constructor(
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
         turnCalendarConfirmed = calendarRequestConfirmed
         turnCalendarRefused = false
-        turnClockRefused = false
+        turnClockStop = null
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -989,11 +994,11 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
 
-        // #3053, #3141: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
-        if (resolvedIntentName != null && createRefused(resolvedIntentName)) {
-            Log.i(TAG, "ToolSet: $resolvedIntentName refused, the user did not ask for it")
+        // #3053: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
+        if (resolvedIntentName == "create_calendar_event" && calendarCreateRefused(resolvedIntentName)) {
+            Log.i(TAG, "ToolSet: create_calendar_event refused, the user did not ask for an event")
             recordRunIntentRejected(IntentOutcome.FAILURE)
-            val refusal = refusalFor(resolvedIntentName)
+            val refusal = CalendarEventRequest.REFUSAL
             val toolResult = mapOf("status" to "error", "error" to refusal)
             recordLocalToolResult(
                 diagnosticOrder,
@@ -1004,7 +1009,7 @@ class KernelAIToolSet @Inject constructor(
                 directReply = false,
                 deliveredToModel = true,
             )
-            markCreateRefused(resolvedIntentName)
+            markCalendarCreateRefused()
             return toolResult
         }
 
@@ -1136,6 +1141,16 @@ class KernelAIToolSet @Inject constructor(
             return toolResult
         }
 
+        // #3141: the same check runs for a text tool call (ChatViewModel).
+        if (clockCallStopped(resolvedIntentName, args)) {
+            Log.i(TAG, "ToolSet: $resolvedIntentName not run, the app answers")
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            val toolResult = mapOf("status" to "stopped", "error" to CLOCK_STOPPED)
+            recordLocalToolResult(
+                diagnosticOrder, "Stopped", CLOCK_STOPPED, toolResult, succeeded = false, directReply = false, deliveredToModel = true,
+            )
+            return toolResult
+        }
         val result = executeSkill("run_intent", clockArguments(resolvedIntentName, args), diagnosticOrder)
         lastToolResult = result["result"] ?: result["error"]
         captureTerminalResult("run_intent")
@@ -1143,37 +1158,57 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /**
-     * The gate for what the model may create only on request, shared by the tool call ([runIntent]) and the text tool call
-     * (ChatViewModel): a calendar event (#3053), and an alarm, timer or reminder (#3141). True when the user did not ask for it
-     * this turn and no router hand-off did.
+     * #3053: the calendar gate, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel). True when a
+     * create_calendar_event must be refused this turn: the user's turn did not ask for an event and no router hand-off did.
      */
-    fun createRefused(intentName: String?): Boolean = when {
-        intentName == "create_calendar_event" ->
-            !turnCalendarConfirmed && !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
-        ClockRequest.isClockIntent(intentName) -> !ClockRequest.mayRun(turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
-        else -> false
+    fun calendarCreateRefused(intentName: String?): Boolean {
+        if (intentName != "create_calendar_event") return false
+        if (turnCalendarConfirmed) return false
+        return !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
     }
 
-    /** What the model is told when [createRefused]. */
-    private fun refusalFor(intentName: String): String =
-        if (ClockRequest.isClockIntent(intentName)) ClockRequest.REFUSAL else CalendarEventRequest.REFUSAL
-
-    /** The arguments of a call that may run: an alarm or a reminder without a day gets the one the user named (#3141). */
-    fun clockArguments(intentName: String, args: Map<String, String>): Map<String, String> =
-        if (!ClockRequest.isClockIntent(intentName)) args
-        else ClockRequest.withNamedDay(intentName, args, turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
-
     /** Records a refused create. The refusal is not a terminal result, so the model's own reply is what the user sees. */
-    fun markCreateRefused(intentName: String) {
-        if (ClockRequest.isClockIntent(intentName)) turnClockRefused = true else turnCalendarRefused = true
-        lastToolResult = refusalFor(intentName)
+    fun markCalendarCreateRefused() {
+        turnCalendarRefused = true
+        lastToolResult = CalendarEventRequest.REFUSAL
         // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
         terminalToolIsNoAction = true
         recordToolOutcome("run_intent", succeeded = false)
     }
 
-    /** True when an alarm, timer or reminder was refused this turn (#3141), as [calendarCreateRefusedThisTurn] for events. */
-    fun clockCreateRefusedThisTurn(): Boolean = turnClockRefused
+    /**
+     * #3141: true when this alarm, timer or reminder must not run now. The turn then ends with [clockStopReply] and the model's text
+     * is not shown. The first stopped call of a turn is the one that is asked about.
+     */
+    fun clockCallStopped(intentName: String, args: Map<String, String>): Boolean {
+        val stop = clockDecision(intentName, args) as? ClockRequest.Decision.Stop ?: return false
+        if (turnClockStop == null) {
+            turnClockStop = stop
+            turnHeldClockIntent = intentName
+        }
+        lastToolResult = CLOCK_STOPPED
+        terminalToolIsNoAction = true
+        recordToolOutcome("run_intent", succeeded = false)
+        return true
+    }
+
+    /** The arguments of an alarm or reminder that runs, with the day the user named (#3141). Other calls keep theirs. */
+    fun clockArguments(intentName: String, args: Map<String, String>): Map<String, String> =
+        (clockDecision(intentName, args) as? ClockRequest.Decision.Run)?.args ?: args
+
+    private fun clockDecision(intentName: String, args: Map<String, String>): ClockRequest.Decision? =
+        if (!ClockRequest.isClockIntent(intentName)) null
+        else ClockRequest.decide(intentName, args - "intent_name", turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
+            .let { if (it is ClockRequest.Decision.Run) it.copy(args = it.args + args.filterKeys { key -> key == "intent_name" }) else it }
+
+    /** True when an alarm, timer or reminder was stopped this turn: [clockStopReply] is the reply. */
+    fun clockStoppedInTurn(): Boolean = turnClockStop != null
+
+    fun clockStopReply(): String = turnClockStop?.reply.orEmpty()
+
+    /** The exact call that a yes to [clockStopReply] runs, or null when there is nothing to run. */
+    fun heldClockCall(): QuickIntentRouter.MatchedIntent? =
+        turnClockStop?.held?.let { QuickIntentRouter.MatchedIntent(turnHeldClockIntent, it, source = HELD_CLOCK_SOURCE) }
 
     /** True when a create was refused this turn (#3053). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused

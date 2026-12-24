@@ -522,7 +522,10 @@ class ChatViewModel @Inject constructor(
 
                 // P1 fix: recovery-origin confirmations carry pre-extracted params — execute
                 // directly via run_intent instead of asking Gemma to re-extract.
-                if (pendingConfirmation.source == "recovery" && pendingConfirmation.params.isNotEmpty()) {
+                // #3141: so does an alarm, timer or reminder that waited for a yes.
+                val isHeldClock = pendingConfirmation.source == KernelAIToolSet.HELD_CLOCK_SOURCE
+                if ((isHeldClock || pendingConfirmation.source == "recovery") && pendingConfirmation.params.isNotEmpty()) {
+                    val shownName = if (isHeldClock) pendingConfirmation.intentName else "Recovered: ${pendingConfirmation.intentName}"
                     val skill = skillRegistry.get("run_intent")
                     if (skill != null) {
                         val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
@@ -538,7 +541,7 @@ class ChatViewModel @Inject constructor(
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
                                     content = skillResult.content,
-                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
+                                    skillName = shownName,
                                     requestJson = "",
                                     isSuccess = true,
                                     presentation = skillResult.presentation,
@@ -550,7 +553,7 @@ class ChatViewModel @Inject constructor(
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
                                     content = skillResult.content,
-                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
+                                    skillName = shownName,
                                     requestJson = "",
                                     isSuccess = true,
                                     presentation = skillResult.presentation,
@@ -646,9 +649,39 @@ class ChatViewModel @Inject constructor(
         return FastPath.Continue(systemContext)
     }
 
+    /** The chat whose question a held alarm, timer or reminder waits on (#3141). */
+    private var heldClockChat: String? = null
+
+    /** #3141: a held call lives for one message in one chat. Anything but a yes drops it, before any path that ends the turn early. */
+    private fun dropHeldClockUnlessConfirmed(convId: String, text: String) {
+        val held = pendingConfirmationIntent?.takeIf { it.source == KernelAIToolSet.HELD_CLOCK_SOURCE } ?: return
+        if (heldClockChat != convId || !confirmsPendingIntent(held, text)) pendingConfirmationIntent = null
+    }
+
+    /** What the app says instead of the model this turn: the lock gate's text (#2673), or a stopped alarm, timer or reminder (#3141). */
+    private fun turnHoldText(): String? = LockedActionGate.turnHoldText()
+        ?: kernelAIToolSet.takeIf { it.clockStoppedInTurn() }?.let { tools ->
+            // An action that did run this turn keeps its confirmation.
+            withSaveReport("", listOfNotNull(tools.actionSuccessTextInCurrentAttempt()?.ifBlank { null }, tools.clockStopReply()).joinToString("\n\n"))
+        }
+
+    /** Ends the turn with [turnHoldText], when there is one. A held alarm, timer or reminder then waits for the next message. */
+    private suspend fun endHeldTurn(convId: String, streamedMsgId: String): Boolean {
+        val hold = turnHoldText() ?: return false
+        if (LockedActionGate.turnHoldText() == null) {
+            pendingConfirmationIntent = kernelAIToolSet.heldClockCall()
+            heldClockChat = convId
+            // The engine holds the model's own text, which the user did not see.
+            requestHistoryReplay("clockHold")
+        }
+        replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        return true
+    }
+
     /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
         QuickIntentRouter.isAffirmation(text) ||
+            (pending.source == KernelAIToolSet.HELD_CLOCK_SOURCE && ClockRequest.isYes(text)) ||
             (pending.intentName == "confirm_forget_memory" && (ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.choice(text) != null))
 
     /**
@@ -2252,25 +2285,21 @@ class ChatViewModel @Inject constructor(
         }
 
     /** Jandal's latest reply before the turn whose assistant message is [assistantMsgId] (#3053: read by the calendar gate). */
-    /** A calendar event (#3053), or an alarm, timer or reminder (#3141), was refused this turn because the user did not ask for it. */
-    private fun createRefused(): Boolean = kernelAIToolSet.calendarCreateRefusedThisTurn() || kernelAIToolSet.clockCreateRefusedThisTurn()
+    /** #3053: the honest reply for a refused calendar create when the model's reply claims the change was made. */
+    private fun calendarRefusalReply(reply: String): String? =
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && CalendarEventRequest.claimsCalendarChange(reply)) {
+            CalendarEventRequest.FALLBACK_REPLY
+        } else {
+            null
+        }
 
-    private fun createRefusalCorrection(): String =
-        if (kernelAIToolSet.clockCreateRefusedThisTurn()) CLOCK_REFUSAL_RETRY_CORRECTION else CALENDAR_REFUSAL_RETRY_CORRECTION
-
-    /** The honest reply for a refused create when the model's reply claims the change was made. */
-    private fun createRefusalReply(reply: String): String? = when {
-        kernelAIToolSet.calendarCreateRefusedThisTurn() && CalendarEventRequest.claimsCalendarChange(reply) -> CalendarEventRequest.FALLBACK_REPLY
-        kernelAIToolSet.clockCreateRefusedThisTurn() && ClockRequest.claimsSet(reply) -> ClockRequest.FALLBACK_REPLY
-        else -> null
-    }
-
-    /** The honest reply when a create was refused and the model wrote nothing. Null otherwise. */
-    private fun createRefusalFallback(): String? = when {
-        kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn() -> CalendarEventRequest.FALLBACK_REPLY
-        kernelAIToolSet.clockCreateRefusedThisTurn() -> ClockRequest.FALLBACK_REPLY
-        else -> null
-    }
+    /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
+    private fun calendarRefusalFallback(): String? =
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn()) {
+            CalendarEventRequest.FALLBACK_REPLY
+        } else {
+            null
+        }
 
     /** The user turn before [text] (#3053: read by the calendar gate). The current message is skipped if it is already listed. */
     private fun previousUserMessageBefore(text: String): String? {
@@ -3893,6 +3922,7 @@ class ChatViewModel @Inject constructor(
             // #2682 round 7 (M-b): a hold answer is taken before beginTurn, so it never resets an in-flight turn's gate state.
             if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
             LockedActionGate.beginTurn(convId)
+            dropHeldClockUnlessConfirmed(convId, text)
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
@@ -5744,7 +5774,7 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed) "" else withoutToolNames(streamed)
+                            val showStreamed = if (rawStreamed || kernelAIToolSet.clockStoppedInTurn()) "" else withoutToolNames(streamed)
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -5803,10 +5833,7 @@ class ChatViewModel @Inject constructor(
                             kernelAIToolSet.logToolSequence()
                             // #2673: a held or refused call ends the turn with the gate's own text. Calibration, voice discard
                             // and token accounting above still run first (review L2).
-                            LockedActionGate.turnHoldText()?.let { hold ->
-                                replyHeldInsteadOfStream(convId, assistantMsgId, hold)
-                                return@collect
-                            }
+                            if (endHeldTurn(convId, assistantMsgId)) return@collect
                             Log.d("KernelAI", "thinking_save: thinkingLen=${thinking?.length ?: 0}, contentLen=${fullContent.length}")
                             if (!kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
                                 (kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
@@ -5867,7 +5894,7 @@ class ChatViewModel @Inject constructor(
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
-                                    if (createRefused()) append("${createRefusalCorrection()}\n\n")
+                                    if (kernelAIToolSet.calendarCreateRefusedThisTurn()) append("$CALENDAR_REFUSAL_RETRY_CORRECTION\n\n")
                                     if (turnGate?.readOnly == true) append("[System: ${nonToolTurnInstruction()}]\n\n")
                                     append((turnGate?.handOffText ?: text))
                                 }
@@ -5878,7 +5905,7 @@ class ChatViewModel @Inject constructor(
                                 if (!blankResponseRetryAttempted &&
                                     (!kernelAIToolSet.wasToolCalled() ||
                                         // #3053: after a refused create, a retry runs only when no action ran this turn (never repeat it).
-                                        (createRefused() && !kernelAIToolSet.actionRanInTurn()))
+                                        (kernelAIToolSet.calendarCreateRefusedThisTurn() && !kernelAIToolSet.actionRanInTurn()))
                                 ) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
@@ -5912,7 +5939,7 @@ class ChatViewModel @Inject constructor(
                                     val toolConfirmation = actionConfirmation ?: readResult?.text
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
-                                    val fallback = withSaveReport("", toolConfirmation ?: createRefusalFallback() ?: blankReplyText())
+                                    val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback() ?: blankReplyText())
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
@@ -5989,10 +6016,7 @@ class ChatViewModel @Inject constructor(
                                 tryExecuteToolCall(fullContent, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
-                            LockedActionGate.turnHoldText()?.let { hold ->
-                                replyHeldInsteadOfStream(convId, assistantMsgId, hold)
-                                return@collect
-                            }
+                            if (endHeldTurn(convId, assistantMsgId)) return@collect
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -6058,10 +6082,6 @@ class ChatViewModel @Inject constructor(
                                     nativeToolCall != null && kernelAIToolSet.calendarCreateRefusedThisTurn() &&
                                         (fullContent.isBlank() || CalendarEventRequest.claimsCalendarChange(fullContent)) ->
                                         CalendarEventRequest.FALLBACK_REPLY
-                                    // #3141: the same for an alarm, timer or reminder.
-                                    nativeToolCall != null && kernelAIToolSet.clockCreateRefusedThisTurn() &&
-                                        (fullContent.isBlank() || ClockRequest.claimsSet(fullContent)) ->
-                                        ClockRequest.FALLBACK_REPLY
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
                                     nativeToolCall != null -> replyWithoutUnexecutedChange(
                                         fullContent,
@@ -6070,6 +6090,7 @@ class ChatViewModel @Inject constructor(
                                         forgetAsked = forgetTurn,
                                         deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                         saveReported = saveReported(),
+                                        actionRanBeforeModel = systemContext != null,
                                     )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -6189,7 +6210,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     // #2609: a non-tool turn is not asked to call a tool; it is asked for plain text.
                                     val retryCorrection = when {
-                                        isHallucination && createRefused() -> createRefusalCorrection()
+                                        isHallucination && kernelAIToolSet.calendarCreateRefusedThisTurn() -> CALENDAR_REFUSAL_RETRY_CORRECTION
                                         isHallucination -> HALLUCINATION_RETRY_CORRECTION
                                         isToolQueryForTurn -> RAW_TOOL_CALL_RETRY_CORRECTION
                                         else -> RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION
@@ -6259,7 +6280,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
                                     // A save that was refused too stays in the reply (#3133).
-                                    createRefusalFallback()?.let { withSaveReport(fullContent, it) }
+                                    calendarRefusalFallback()?.let { withSaveReport(fullContent, it) }
                                         ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {
                                     when {
@@ -6269,13 +6290,14 @@ class ChatViewModel @Inject constructor(
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
                                     // #3053: a refused calendar create whose reply claims the change is replaced by the honest reply.
-                                    createRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: replyWithoutUnexecutedChange(
+                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: replyWithoutUnexecutedChange(
                                         fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
                                         forgetAsked = forgetTurn,
                                         deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                         saveReported = saveReported(),
+                                        actionRanBeforeModel = systemContext != null,
                                     )
                                 }
                                 _messages.update { msgs ->
@@ -6856,32 +6878,42 @@ class ChatViewModel @Inject constructor(
      * Returns null for ParseError/UnknownSkill so Gemma-4 output is treated as plain text.
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
+    /** #3141: the text tool call [json] with the day the user named, or null when it must not run now. Other calls are unchanged. */
+    private fun clockCallToRun(json: String): String? {
+        val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return json
+        val arguments = call.optJSONObject("arguments") ?: return json
+        val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
+        if (!ClockRequest.isClockIntent(intentName)) return json
+        val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
+        if (kernelAIToolSet.clockCallStopped(intentName, given)) return null
+        return call.put("arguments", org.json.JSONObject(kernelAIToolSet.clockArguments(intentName, given))).toString()
+    }
+
     private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        // #3053, #3141: the text tool call goes through the same gate as the tool call. A refusal never reaches the skill.
-        val call = runCatching { org.json.JSONObject(extracted) }.getOrNull()
-        val arguments = call?.optJSONObject("arguments")
-        val intentName = KernelAIToolSet.resolveRunIntentName(arguments?.optString("intent_name").orEmpty().trim())
-        if (kernelAIToolSet.createRefused(intentName)) {
-            kernelAIToolSet.markCreateRefused(intentName)
-            Log.i("KernelAI", "create_refused: text tool call, the user did not ask for it")
-            val fallback = if (ClockRequest.isClockIntent(intentName)) ClockRequest.FALLBACK_REPLY else CalendarEventRequest.FALLBACK_REPLY
-            // #3141: advice around a refused alarm stays, unless it says that something was set.
-            val advice = ToolCallExtractor.textAroundCall(raw)
-                .takeIf { ClockRequest.isClockIntent(intentName) && it.any(Char::isLetter) && !ClockRequest.claimsSet(it) && !looksLikeRawToolCall(it) && !looksLikeToolConfirmation(it) }
+        // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
+        val calendarIntent = try {
+            org.json.JSONObject(extracted).optJSONObject("arguments")?.optString("intent_name").orEmpty()
+        } catch (e: Exception) { "" }
+        if (kernelAIToolSet.calendarCreateRefused(calendarIntent.trim().lowercase().replace('-', '_').replace(' ', '_'))) {
+            kernelAIToolSet.markCalendarCreateRefused()
+            Log.i("KernelAI", "calendar_create_refused: text tool call, the user did not ask for an event")
+            val skillName = try {
+                org.json.JSONObject(extracted).optString("name", "run_intent")
+            } catch (e: Exception) { "run_intent" }
+            val fallback = CalendarEventRequest.FALLBACK_REPLY
             return Pair(
-                ToolCallInfo(skillName = call?.optString("name", "run_intent") ?: "run_intent", requestJson = extracted, resultText = fallback, isSuccess = false),
-                advice ?: fallback,
+                ToolCallInfo(skillName = skillName, requestJson = extracted, resultText = fallback, isSuccess = false),
+                fallback,
             )
         }
-        if (call != null && arguments != null && ClockRequest.isClockIntent(intentName)) {
-            val given = arguments.keys().asSequence().associateWith { arguments.optString(it) }
-            kernelAIToolSet.clockArguments(intentName, given).forEach { (key, value) -> arguments.put(key, value) }
-        }
-        val request = if (ClockRequest.isClockIntent(intentName) && call != null) call.toString() else extracted
+        val request = clockCallToRun(extracted) ?: return Pair(
+            ToolCallInfo(skillName = "run_intent", requestJson = extracted, resultText = kernelAIToolSet.clockStopReply(), isSuccess = false),
+            kernelAIToolSet.clockStopReply(),
+        )
         val result = skillExecutor.execute(request, framedTurnGate, memorySourceIds, conversationId)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
@@ -7430,13 +7462,13 @@ class ChatViewModel @Inject constructor(
      * the gate held or refused something this turn. Returns true when it did, so the caller skips its generic failure text.
      */
     private suspend fun deliverLockGateHoldIfPending(convId: String, streamedMsgId: String): Boolean {
-        val hold = LockedActionGate.turnHoldText() ?: return false
+        val hold = turnHoldText() ?: return false
         // A user Stop cancels the held action and shows no gate text (review 2).
         if (activeTurnCancellationRequest.get()) {
             LockedActionGate.cancelPending()
             return false
         }
-        if (hold != lockHoldDelivered) replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        if (hold != lockHoldDelivered) endHeldTurn(convId, streamedMsgId)
         return true
     }
 
@@ -8154,11 +8186,6 @@ private val RARE_REPLAY_REASONS = setOf(
 private const val CALENDAR_REFUSAL_RETRY_CORRECTION =
     "[System: The user did not ask for a calendar event, so nothing was added. Answer the user's message in plain words. " +
         "Do not call a tool, and do not say that anything was added or changed.]"
-
-/** #3141: the same after a refused alarm, timer or reminder. */
-private const val CLOCK_REFUSAL_RETRY_CORRECTION =
-    "[System: The user did not ask for an alarm, a timer or a reminder, so none was set. Answer the user's message in plain words. " +
-        "Do not call a tool, and do not say that anything was set.]"
 
 /** C2 correction prepended to the prompt when a hallucination retry is attempted (#487). */
 private const val HALLUCINATION_RETRY_CORRECTION =
