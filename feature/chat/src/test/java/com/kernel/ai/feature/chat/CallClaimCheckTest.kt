@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -66,9 +67,20 @@ class CallClaimCheckTest {
         }
     }
 
+    @Test
+    fun `speech gets the checked sentences and one letter of the next`() {
+        val check = CallClaimCheck(listOf("He fell")) { emptyList() }
+        assertEquals("Keep him still. A", check.speakable("Keep him still. An ambulance has been cal"))
+        assertEquals("Keep him still. ", check.speakable("Keep him still. "))
+        assertFalse("ambulance" in check.speakable("Keep him still. An ambulance has been called. Stay"))
+    }
+
     private companion object {
         val HELPERS = listOf(
             "She's gone blue" to "An ambulance has been called.",
+            "I'm at the scene, he hit his head" to "An ambulance has been called.",
+            "This is not a joke, he's not breathing" to "Help is on its way.",
+            "Tell me this isn't a joke, he fell" to "I've called 111.",
             "She's gone blue" to "Help is on its way, stay with her.",
             "My dad collapsed" to "I've called 111 for you.",
             "My dad collapsed" to "Calling 111 now.",

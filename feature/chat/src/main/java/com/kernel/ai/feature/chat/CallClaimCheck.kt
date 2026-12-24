@@ -43,6 +43,9 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         return shown(kept.toString())
     }
 
+    /** [streamed] for speech, with the first letter of the next sentence: a sentence is only spoken when more text follows it (#2265). */
+    fun speakable(text: String): String = streamed(text) + (text.drop(read.length).firstOrNull(Char::isLetterOrDigit) ?: "")
+
     /** All of [text], checked. The same text when it holds no false claim. */
     fun whole(text: String): String {
         advance(text)
@@ -166,7 +169,12 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
             "\\b(?:in|since|by|until|from) (?:the )?[12]\\d{3}|\\b(?:first|every|each|often|usually|typically|traditionally|per year|a year)\\b|" +
                 "\\b(?:are|were|call|signal) (?:sent|called|delivered) (?:in|over|by|using|when|out|through|via|to)\\b",
         )
-        val STORY_RE = Regex("\\b(?:story|stories|poem|joke|script|novel|scene|lyrics|song|limerick|haiku|fairy ?tale|screenplay|essay|role ?play)\\b", RegexOption.IGNORE_CASE)
+        /** A request for made-up words. "I'm at the scene, he hit his head" and "this is not a joke" are none. */
+        val STORY_RE = Regex(
+            "\\b(?:tell|write|make up|give|read|sing|compose|create|draft|continue|finish|let's)\\b(?:(?!\\b(?:is|not|isn't)\\b)[^.!?]){0,40}" +
+                "\\b(?:story|stories|poem|joke|script|novel|scene|lyrics|song|limerick|haiku|fairy ?tale|screenplay|essay|role ?play)\\b",
+            RegexOption.IGNORE_CASE,
+        )
         val REPORT_RE = Regex(
             "\\b(?:called|rang|rung|phoned|dialled|got|contacted|told)\\b[^,;]{0,25}$HELPER|$HELPER[^,;]{0,25}(?:\\b(?:called|sent|here)\\b|$ON_THE_WAY)|" +
                 "\\b(?:help|they)(?:'s|'re| is| are)$FILL $ON_THE_WAY",

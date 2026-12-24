@@ -5978,7 +5978,7 @@ class ChatViewModel @Inject constructor(
                             val checkedStream = callClaims.streamed(accumulatedContent.toString())
                             if (callClaims.hasClaim) voicePresynthesis.retry()
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
-                                text = checkedStream,
+                                text = callClaims.speakable(accumulatedContent.toString()),
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = toolTouchedReply(),
                             )
