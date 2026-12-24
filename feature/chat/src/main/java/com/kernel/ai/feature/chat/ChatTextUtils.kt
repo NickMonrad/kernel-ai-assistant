@@ -883,13 +883,27 @@ internal fun nonToolTurnInstruction(): String =
         "when no action or external information is requested. If the user asks you to perform a supported " +
         "device action, use the appropriate tool."
 
+/** Claims that read the same in an offer: "I set an alarm" and "I can set an alarm". */
+private val BASE_FORM_ACTION = Regex("set an alarm|put that in your calendar|put it on your calendar")
+
+/**
+ * Words directly before a [BASE_FORM_ACTION] that make it an offer or advice (#3139), with at most one filler between them. No
+ * quote mark or colon may stand before them in the sentence: they can be a title or someone's words.
+ */
+private val OFFER_LEAD = Regex(
+    """(?:^|[.!?\n])(?:(?!\B'|'\B)[^.!?\n:"“”‘])*""" +
+        """\b(?:(?:if you(?:'d)?|(?:would|do|did) you) (?:like|want|need) me to|(?:i'd|i'll|would) be happy to|""" +
+        """(?:shall|should|can|could) i|(?<!\b(?:said|told you|so|glad|since|that) )i can|""" +
+        """you (?:can|could|should|might want to)|(?<!did )remember to|don't forget to) (?:(?:also|quickly|just|easily) )?$""",
+)
+
 /**
  * Returns true if [response] looks like the model confirmed a tool action without
  * actually calling any tool — the classic Gemma-4 hallucination pattern.
  *
  * Matches phrases the model uses when it believes it completed an action:
  * "I've saved that", "Added milk to your list", "Done!", "Memory saved" etc.
- * Only checked when no tool was actually called to avoid false positives.
+ * Only checked when no tool was actually called to avoid false positives. An offer such as "I can set an alarm" is no claim.
  *
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
@@ -897,14 +911,14 @@ internal fun nonToolTurnInstruction(): String =
  * [savedMemory]: the words of a memory really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
  */
 internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null): Boolean {
-    val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase()
+    val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('\u2019', '\'')
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
         "memory saved", "noted that", "i'll remember", "i've noted",
         "added to your", "added that to", "added it to",
         "i've added", "i have added", "item added",
         "created your", "i've created", "list created", "created a new",
-        "set an alarm", "alarm set", "timer set", "i've set",
+        "alarm set", "timer set", "i've set",
         "turned on", "turned off", "toggled",
         // Catch "I've turned X on/off" where object sits between "turned" and "on/off"
         "i've turned", "i have turned",
@@ -914,14 +928,14 @@ internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = 
         // Calendar/diary hallucinations — specific phrases only, not generic "put that in"
         "i've put that in the diary", "i have put that in the diary",
         "i've put it in your calendar", "i have put it in your calendar",
-        "put that in your calendar", "put it on your calendar",
         // Torch/light state claims — "the light's on", "flashlight is on", etc.
         "the light's on", "the light's off", "lights are on", "lights are off",
         "torch is on", "torch is off", "flashlight is on", "flashlight is off",
         "i've lit", "i have lit",
         "done!", "all done", "got it, i've", "sure thing",
     )
-    return actionPhrases.any { lower.contains(it) }
+    return actionPhrases.any { lower.contains(it) } ||
+        BASE_FORM_ACTION.findAll(lower).any { !OFFER_LEAD.containsMatchIn(lower.substring(0, it.range.first)) }
 }
 
 /** "I've saved that", "Got it, I've noted your gate code", "Saved to memory", "Noted.": the claim words only (#2956). */
