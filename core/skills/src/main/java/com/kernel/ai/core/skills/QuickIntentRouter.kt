@@ -776,7 +776,7 @@ class QuickIntentRouter(
      * anniversary" (#2844). At most two names of two words, so "Jo said Aroha's birthday" is not one. "Her birthday" doesn't say whose.
      */
     private val namedDayPattern =
-        "(?!(?:when|what|who|whose|which|how|is|was|does|do|did|if|that|this|its?|it['\u2019]s|i|you|he|she|they|we|his|her|their|your|my|maybe|not|think|says?|said|today['\u2019]?s)\\b)" +
+        "(?!(?:when|what|who|whose|which|how|is|was|does|do|did|if|that|this|its?|it['\u2019]s|i|you|he|she|they|we|his|her|their|your|my|maybe|not|think|says?|said|today['\u2019]?s|next|last|sorry|and|but|so|also|actually|because)\\b)" +
             "(?:our|(?:(?:the|our)\\s+)?(?:[^\\s,.?!'\u2019]+\\s+){0,1}(?:[^\\s,.?!'\u2019]+\\s+(?:and|&)\\s+)?[^\\s,.?!'\u2019]+(?:['\u2019]s|s['\u2019]?))" +
             "\\s+(?:(?:wedding|work)\\s+)?(?:birthday|anniversary)"
 

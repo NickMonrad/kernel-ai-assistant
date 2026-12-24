@@ -85,9 +85,20 @@ class RouterSpokenRememberTest {
             "the wifi password is what do you want", "the band is called never mind", "my motto is never mind the weather", "the password hint is never mind",
             "tama asked what is the plan for friday", "the boss wants to know when is the party", "mum said she is coming on friday", "mum said her chest hurts when it's cold",
             "when the alarm goes off i have to leave", "where the spare key is", "i can't eat satay, i'm allergic to nuts", "my nan needs help", "my nan needs help getting up",
-            "i was told he is not breathing well at night", "the milk is off don't keep it", "we never mind the noise",
+            "i was told he is not breathing well at night", "tama likes the song help me make it", "the milk is off don't keep it", "we never mind the noise",
             "the lifeline number is on the fridge", "my cousin is the one who is a vet", "my flatmate will do the bins if i can't",
         ).forEach { assertWhole(it) }
+    }
+
+    /** What follows is part of the fact, or can't be kept once it is cut off, so it is not cut off. */
+    @Test
+    fun `no words of the fact are lost`() {
+        listOf(
+            "my boss is away until monday i need to call her then", "the landlord is coming on tuesday we have to clean the house",
+            "i lent tama the drill he said he will bring it back", "koro takes his pills at 8 he can't have grapefruit",
+        ).forEach { assertWhole(it) }
+        assertEquals("what else do i need", handOff(router.route("remember the recipe is flour eggs milk what else do i need")))
+        assertWhole("the shop is on main street what size shoes do i need")
     }
 
     /** A command in the words of a memory never runs (owner, 18 Dec 2026), and only a stop or "and" makes it a request of its own. */

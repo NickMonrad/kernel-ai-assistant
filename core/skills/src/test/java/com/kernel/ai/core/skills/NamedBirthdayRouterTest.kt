@@ -41,7 +41,7 @@ class NamedBirthdayRouterTest {
             "Aroha's birthday is in 2 weeks", "Aroha's birthday is 2 weeks away", "Aroha's birthday is on Friday", "Aroha's birthday is tomorrow", "Aroha's birthday is in May",
             "Aroha's birthday was amazing", "Is Aroha's birthday on 14 May", "Aroha's birthday is 14 May?", "When is Aroha's birthday", "Her birthday is 14 May",
             "I think Aroha's birthday is 14 May", "Jo said Aroha's birthday is 14 May", "If Aroha's birthday is 14 May I'll be away", "Aroha's birthday isn't 14 May",
-            "Aroha's birthday party is 14 May", "What's planned if Aroha's birthday is 14 May", "Whose birthday is 14 May", "Maybe Aroha's birthday is 14 May",
+            "Aroha's birthday party is 14 May", "What's planned if Aroha's birthday is 14 May", "Whose birthday is 14 May", "Maybe Aroha's birthday is 14 May", "Next year's birthday is 14 May",
         ).forEach { assertEquals(null, saved(it), it) }
     }
 

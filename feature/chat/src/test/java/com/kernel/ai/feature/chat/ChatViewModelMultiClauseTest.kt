@@ -794,14 +794,16 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #2951: the code is saved, and the request is not part of it. Before, nothing was saved. */
     @Test
-    fun `a request beside a remember request is not saved and reaches the model`() = runTest(dispatcher) {
+    fun `a request beside a remember request is not in the memory and reaches the model`() = runTest(dispatcher) {
         val save = RecordingSaveSkill()
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         val text = "Please remember my shed code is 4417. Search for plumbers in Napier."
         val vm = sendTurn(realRouter.route(text), listOf(save), text = text, modelReply = true)
-        assertEquals(emptyList<String>(), save.contents, text)
-        assertEquals(1, vm.assistantTexts().size)
+        assertEquals(listOf("my shed code is 4417"), save.contents, text)
+        assertEquals(2, vm.assistantTexts().size)
+        verify(atLeast = 1) { inferenceEngine.generate(any()) }
     }
 
     @Test

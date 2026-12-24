@@ -40,7 +40,7 @@ internal object SpokenRemember {
             startsSentence(sentence.substring(at, until).trim(), fact.endsWith(",")) && isWholeFact(fact)
         }
         fun startsNew(rest: String, afterComma: Boolean) = QUESTION_RE.containsMatchIn(rest) || HELP_RE.matches(rest) || EmergencyCall.startsWithDanger(rest) ||
-            EmergencyCall.askedIn(rest) != null || (!afterComma && OWN_SENTENCE_RE.containsMatchIn(rest))
+            EmergencyCall.askedIn(rest) != null || (!afterComma && OWN_SENTENCE_RE.containsMatchIn(rest) && staysKept(rest))
 
         // "… don't save that i've fallen": the take-back, and then something else.
         val afterBack = starts.firstOrNull { at ->
@@ -57,6 +57,9 @@ internal object SpokenRemember {
             text.substring(0, end).trimEnd(' ', ',', '-', '\u2013', '\u2014') + ". " + text.substring(end)
         }
     }
+
+    /** Cut off, "i need to call her then" would be no part of the memory any more. So only what stays in it, or tells of a danger, is cut. */
+    private fun staysKept(rest: String): Boolean = RouterClauses.isStatementBesideSave(rest) || EmergencyCall.mayBeDanger(rest)
 
     /** "actually no", "no don't": a take-back with no verb of saving. */
     private fun isCommandBack(rest: String): Boolean =
@@ -76,10 +79,13 @@ internal object SpokenRemember {
     /** Words that need more after them. A sentence never ends on one, so the next word still belongs to the fact. */
     private val OPEN_END_RE = Regex(
         "^(?:$VERBS|$REPORTS|[a-z]+['\u2019](?:m|ve|re|d|ll)|(?:he|she|it|that|there|what|where|who|how)['\u2019]s|called|named|the|a|an|my|our|your|his|her|their|its|this|these|those|and|or|but|so|then|than|as|if|when|while|where|because|cos|since|until|unless" +
-            "|before|after|that|which|who|whose|what|why|how|to|for|from|with|without|of|in|at|by|about|into|like|not|no|very|really|too|also|just|always|never|only|one|every|each|some|any|please)$",
+            "|before|after|that|which|who|whose|what|why|how|to|for|from|with|without|of|in|at|by|about|into|like|not|no|very|really|too|also|just|always|never|only|one|every|each|some|any|please|else|actually|sorry|wait|oh|ok|okay|well|jandal)$",
         RegexOption.IGNORE_CASE,
     )
     private val REPORT_END_RE = Regex("\\b(?:$REPORTS|wants?|lets?|makes?)\\s+(?:me|us|him|her|them|you|\\S+)$", RegexOption.IGNORE_CASE)
+
+    /** "… what size shoes" | "do i need": the question started earlier. */
+    private val OPEN_QUESTION_RE = Regex("\\b(?:what|which|who|whose|how|why|where)(?:\\s+\\S+){0,3}$", RegexOption.IGNORE_CASE)
     private val CONDITION_RE = Regex("(?:^|\\s)(?:if|when|whenever|unless)\\s", RegexOption.IGNORE_CASE)
 
     /** "my gate code is 7719", "i can't eat satay". Not "my dog is called", "mum told me" or "if the alarm is on". */
@@ -87,7 +93,7 @@ internal object SpokenRemember {
         val words = text.split(' ', ',', '\n').filter { it.isNotEmpty() }
         val verb = words.indexOfFirst { VERB_RE.matches(it) }
         if (verb < 0 || verb == words.lastIndex || (verb == 0 && words[0].none { it == '\'' || it == '\u2019' } && !words[0].startsWith("i", ignoreCase = true))) return false
-        return !OPEN_END_RE.matches(words.last()) && !REPORT_END_RE.containsMatchIn(words.joinToString(" ")) && !CONDITION_RE.containsMatchIn(text)
+        return !OPEN_END_RE.matches(words.last()) && !REPORT_END_RE.containsMatchIn(words.joinToString(" ")) && !CONDITION_RE.containsMatchIn(text) && !OPEN_QUESTION_RE.containsMatchIn(text)
     }
 
     // ── The next sentence ────────────────────────────────────────────────────────────────────────────────────────────
@@ -99,7 +105,7 @@ internal object SpokenRemember {
     /** A question by its word order: "what should i cook", "how far is it", "can you …". Not "where the key is" or "who is my cousin". */
     private val QUESTION_RE = Regex(
         "^(?:and\\s+|so\\s+)?$LEAD(?:(?:what|where|when|how|why)['\u2019]s\\s+(?:the|my|our|your|a|that|this|it|on|up|for|happening|going)\\b|whats\\s+(?:the|my|our|your|on|up|for|happening|going)\\b" +
-            "|(?:what|where|when|how|why)\\s+$AUX\\s+$SUBJECT\\b" +
+            "|(?:what|where|when|how|why)(?:\\s+else)?\\s+$AUX\\s+$SUBJECT\\b" +
             "|what\\s+(?:time|day|date|month|year|kind\\s+of\\s+\\S+|sort\\s+of\\s+\\S+)\\s+$AUX\\s+$SUBJECT\\b" +
             "|how\\s+(?:far|long|old|big|hot|cold|late|often|tall|heavy|(?:much|many)(?:\\s+\\S+)?)\\s+$AUX\\s+$SUBJECT\\b" +
             "|(?:can|could|would|will|do|did)\\s+you\\b|(?:can|could|should|do|did)\\s+i\\b|(?:is|are)\\s+there\\b|any\\s+(?:ideas|tips|suggestions)\\b)",
