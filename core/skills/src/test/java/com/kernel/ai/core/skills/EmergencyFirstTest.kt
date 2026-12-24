@@ -44,6 +44,22 @@ class EmergencyFirstTest {
         assertEquals(emptyList<String>(), sentences.filter { opens(it) == null })
     }
 
+    /** Requests to remember or forget, take-backs and "half 5" have steps of their own after the search for a call. None of them hides it. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Remember my gate code is 7719. Forget my shed code.", "Forget my shed code.", "Forget Paris. How much is Rome?",
+            "Remember the milk is off. Don't save that.", "Remember I park on level 2. Remember that.", "Save that.",
+            "Remember my gate code is 7719. What's the weather?", "Delete all my alarms. No, don't.", "Remind me at half 5 to feed the cat.",
+            "My bike is blue, keep that in mind.",
+        ],
+    )
+    fun `a call beside a memory request or a take-back opens the phone app`(other: String) {
+        for (phrase in listOf("$other Call 111.", "Call 111. $other", "$other Call 111. Save that.")) {
+            assertEquals("111", opens(phrase)?.substringBefore(" /"), phrase)
+        }
+    }
+
     @Test
     fun `every emergency number in every form opens the phone app`() {
         val forms = listOf(

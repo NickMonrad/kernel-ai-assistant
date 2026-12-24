@@ -20,6 +20,8 @@ data class ChatMessage(
     val engineContent: String? = null,
     /** #2939: the stored forget state ("forgotten", "command") or null. A marked message stays visible but is not replayed. */
     val forgetState: String? = null,
+    /** #2880: on a reply, the native tokens a replay of this exchange takes. Null when it is not known. */
+    val exchangeTokens: Int? = null,
 ) {
     enum class Role { USER, ASSISTANT }
 }

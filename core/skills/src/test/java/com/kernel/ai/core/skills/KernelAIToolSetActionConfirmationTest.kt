@@ -2,6 +2,8 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
+import com.kernel.ai.core.skills.natives.SavedMemoryCheck
+import com.kernel.ai.core.skills.natives.SavedMemoryVerdict
 import android.util.Log
 import dagger.Lazy
 import io.mockk.coEvery
@@ -133,7 +135,7 @@ class KernelAIToolSetActionConfirmationTest {
         val embeddings = mockk<EmbeddingEngine>(relaxed = true)
         coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
         every { registry.get("save_memory") } returns
-            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true))
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true), supportedMemoryCheck())
 
         toolSet.saveMemory("apples")
 
@@ -172,5 +174,29 @@ class KernelAIToolSetActionConfirmationTest {
         toolSet.runIntent("set_alarm", """{"hour":"7"}""")
 
         assertTrue(toolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty().startsWith("In Wellington"))
+    }
+
+    /** #1828: a tool call names the user message of its own generation, and never one of an earlier turn. */
+    @Test
+    fun `a tool call carries the user message of the running generation only`() = runTest {
+        val calls = mutableListOf<SkillCall>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "save_memory"
+        coEvery { skill.execute(capture(calls)) } returns SkillResult.Success("Saved.")
+        every { registry.get("save_memory") } returns skill
+
+        toolSet.withFramedTurnGate(null) {
+            toolSet.setTurnSourceMessages(listOf("msg-0", "msg-1"))
+            toolSet.saveMemory("keeps bees")
+        }
+        toolSet.withFramedTurnGate(null) { toolSet.saveMemory("keeps bees") }
+
+        assertEquals(listOf(listOf("msg-0", "msg-1"), emptyList()), calls.map { it.sourceMessageIds })
+    }
+
+    /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
+    private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
+        coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
+        coEvery { it.chat(any()) } returns emptyList()
     }
 }

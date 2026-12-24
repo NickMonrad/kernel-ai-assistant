@@ -26,6 +26,8 @@ class RouterRememberAndAnswerTest {
     /**
      * Every made-up probe phrase that saved a memory before this change, with the text it saved then (` | ` between two
      * saves). `same` keeps exactly that text. `thanks` and `takeback` are the only rows whose saved text may change.
+     * `forget` rows save nothing since #3040: Jandal asks for one request at a time.
+     * `joined` rows save the same words as one memory since #2981: "My shed code is 3302." is no save of its own any more.
      */
     @Test
     fun `every phrase that saved before still saves the same text`() {
@@ -66,6 +68,46 @@ class RouterRememberAndAnswerTest {
             assertInstanceOf(RouteResult.RegexMatch::class.java, result, said)
             assertEquals(listOf("my gate code is 7719. ${said.trimEnd('.')}"), saves(result), said)
         }
+    }
+
+    /** "Don't forget it." went to a model that could only answer "I haven't saved that yet". */
+    @Test
+    fun `the same request again is saved with no model turn and never reaches the model`() {
+        listOf(
+            "Don't forget it.", "Don\u2019t forget that!", "Please don't forget.", "And don't you forget it.", "Never forget it.", "Remember that.", "Please remember it.", "Keep that in mind.",
+            "Can you keep it in mind?", "Make sure you remember that.", "Be sure you don't forget it.", "I need you to remember this.", "Jot that down.", "Ok, don't forget it, thanks.",
+        ).forEach { said ->
+            val result = router.route("$gate $said")
+            assertInstanceOf(RouteResult.RegexMatch::class.java, result, said)
+            assertTrue(saves(result).single().startsWith("my gate code is 7719"), said)
+            assertEquals("I've fallen.", handOff("$gate $said I've fallen."), said)
+        }
+        assertEquals(listOf("my gate code is 7719. Don't forget it"), saves(router.route("Remember that my gate code is 7719. Don't forget it.")))
+        for (said in listOf("Remember my gate code is 7719. Don't forget it. Actually, don't save that.", "Remember my gate code is 7719. Actually, don't save that. Remember that.")) {
+            assertEquals(emptyList<String>(), saves(router.route(said)), said)
+        }
+        listOf("Don't forget it, I've fallen.", "Can you write it?", "Don't forget your umbrella.", "Don't forget me.", "Do you remember it?", "Will I remember it?", "Don't let me forget to lock up.", "Forget it all, help.").forEach { said ->
+            assertTrue(router.route("$gate $said") !is RouteResult.RegexMatch, said)
+        }
+    }
+
+    /** #2981 with #2956: a code alone is no save, but beside "remember" it is asked for. The turn was refused and nothing was saved. */
+    @Test
+    fun `every fact beside a remember is saved, a second code too`() {
+        val gateCode = "my gate code is 7719"
+        for ((said, facts) in listOf(
+            "$gate My shed code is 3302. My dog is called Max." to listOf(gateCode, "My shed code is 3302", "My dog is called Max."),
+            "$gate My dog is called Max. My shed code is 3302." to listOf(gateCode, "My dog is called Max", "My shed code is 3302"),
+            "Remember my alarm PIN is 4821. My wifi password is kereru55. My car is a Mazda." to listOf("my alarm PIN is 4821", "My wifi password is kereru55", "My car is a Mazda."),
+            "$gate My shed code is 3302. Set a timer for 5 minutes." to listOf(gateCode, "My shed code is 3302"),
+            "Set a timer for 5 minutes. $gate My shed code is 3302." to listOf(gateCode, "My shed code is 3302"),
+        )) assertEquals(facts.map { it.trimEnd('.') }, saves(router.route(said)).map { it.trimEnd('.') }, said)
+        // Not asked for, said before the "remember", or taken back.
+        for (said in listOf(
+            "My shed code is 3302. Set a timer for 5 minutes. $gate", "My shed code is 3302. $gate My dog is called Max.",
+            "My shed code is 3302. Set a timer for 5 minutes.", "$gate Don't save that. My shed code is 3302.", "$gate My shed code is 3302. Set a timer for 5 minutes. Don't save that.",
+            "Remember to feed the cat. My shed code is 3302. My dog is called Max.",
+        )) assertTrue(saves(router.route(said)).none { "3302" in it }, said)
     }
 
     @Test

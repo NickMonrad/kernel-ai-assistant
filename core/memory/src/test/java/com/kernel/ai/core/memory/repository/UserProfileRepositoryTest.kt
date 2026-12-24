@@ -2,6 +2,8 @@ package com.kernel.ai.core.memory.repository
 
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileExtractionUseCase
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import io.mockk.coEvery
@@ -117,5 +119,23 @@ class UserProfileRepositoryTest {
         repository.save(longText)
 
         assertEquals(2000, lastUpserted?.profileText?.length)
+    }
+
+    @Test
+    fun `a save that was running during a forget does not put the fact back`() = runTest {
+        coEvery { extractionUseCase.extract(any()) } coAnswers {
+            ProfileRemovals.add(ProfileText.sentences("I like tea. I like jazz.").take(1))
+            UserProfileYaml(rules = listOf("I like tea", "I like jazz"))
+        }
+
+        repository.save("I like tea. I like jazz.")
+
+        assertEquals("I like jazz.", lastUpserted?.profileText)
+        assertEquals(listOf("I like jazz"), repository.getStructured()?.rules)
+
+        // A later save is the user's own new text.
+        coEvery { extractionUseCase.extract(any()) } returns null
+        repository.save("I like tea.")
+        assertEquals("I like tea.", lastUpserted?.profileText)
     }
 }

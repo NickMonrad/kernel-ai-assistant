@@ -7,10 +7,14 @@ import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.KiwiMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.dao.SourceMessage
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.entity.MemorySourceEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +47,10 @@ class MemoryRepositoryImpl @Inject constructor(
         private const val CORE_VEC_TABLE = "core_memories_vec"
         private const val KIWI_VEC_TABLE = "kiwi_memories_vec"
         private const val EPISODIC_MAX = 500
+        /** Rows one search may name. Each id is a bound SQL variable, and SQLite allows 32,766. Past this the newest are kept. */
+        private const val MAX_SEARCH_ROWS = 30_000
+        /** Ids per SQL IN list, well below SQLite's variable limit. */
+        private const val IN_LIST_CHUNK = 500
         private const val EPISODIC_TTL_MS = 30L * 24 * 60 * 60 * 1000  // 30 days
         // Phase B cutoffs are fit per consumer on calibration queries and checked on held-out queries.
         private const val CORE_MAX_DISTANCE = 0.789f
@@ -72,6 +80,7 @@ class MemoryRepositoryImpl @Inject constructor(
         conversationId: String,
         content: String,
         embeddingVector: FloatArray,
+        origin: String,
     ): String {
         val indexCurrent = indexMigration.ensureCurrent()
         val id = UUID.randomUUID().toString()
@@ -82,6 +91,7 @@ class MemoryRepositoryImpl @Inject constructor(
             content = content,
             createdAt = now,
             vectorized = false,
+            origin = origin,
         )
         // Written only if the conversation still exists, so a distillation that finishes after its chat was deleted
         // cannot put a memory back (#2941).
@@ -123,6 +133,9 @@ class MemoryRepositoryImpl @Inject constructor(
         triggerContext: String,
         vibeLevel: Int,
         metadataJson: String,
+        origin: String,
+        sourceMessageIds: List<String>,
+        statesFact: ((String) -> Boolean)?,
     ): String {
         val indexCurrent = indexMigration.ensureCurrent()
         val id = UUID.randomUUID().toString()
@@ -140,8 +153,32 @@ class MemoryRepositoryImpl @Inject constructor(
             triggerContext = triggerContext,
             vibeLevel = vibeLevel,
             metadataJson = metadataJson,
+            origin = origin,
+            // The user is saying it now, unless a stored source message below gives the time.
+            saidAt = now.takeIf { origin == MemoryOrigin.USER_STATED },
         )
-        val rowId = coreDao.insert(entity)
+        val rowId = if (sourceMessageIds.isEmpty()) {
+            coreDao.insert(entity)
+        } else {
+            // The sources are read in the transaction that links them, so a message forgotten meanwhile gets no link (#2939).
+            db.withTransaction {
+                val stored = memorySources(sourceMessageIds)
+                val sources = if (statesFact == null) stored
+                else listOfNotNull(stored.filter { statesFact(it.content) }.maxByOrNull { it.timestamp })
+                val inserted = coreDao.insert(entity.copy(saidAt = sources.maxOfOrNull { it.timestamp } ?: entity.saidAt))
+                db.memorySourceDao().insertAll(
+                    sources.map {
+                        MemorySourceEntity(
+                            coreMemoryId = id,
+                            messageId = it.id,
+                            conversationId = it.conversationId,
+                            saidAt = it.timestamp,
+                        )
+                    },
+                )
+                inserted
+            }
+        }
         if (indexCurrent && rowId > 0 && embeddingVector.isNotEmpty()) {
             ensureCoreVecTable(embeddingVector.size)
             vectorStore.upsert(CORE_VEC_TABLE, rowId, embeddingVector)
@@ -151,6 +188,9 @@ class MemoryRepositoryImpl @Inject constructor(
         Log.d(TAG, "Added core memory id=$id rowId=$rowId source=$source")
         return id
     }
+
+    private suspend fun memorySources(messageIds: List<String>): List<SourceMessage> =
+        messageIds.distinct().chunked(IN_LIST_CHUNK).flatMap { messageDao.getMemorySources(it) }
 
     // Remove flag-guards: persisted vec tables must be searched after app restart.
     // runCatching already swallows "no such table" when no embeddings have been stored.
@@ -165,9 +205,12 @@ class MemoryRepositoryImpl @Inject constructor(
         val results = mutableListOf<MemorySearchResult>()
 
         runCatching {
-            // Retrieve the shared core table once, then apply independent cutoffs after category split.
+            // Retrieve the shared core table once, then apply independent cutoffs after category split. Only active rows are
+            // searched, so a replaced or archived near-duplicate takes no place in the top-k (#1828).
             val fetchTopK = coreTopK + identityTopK
-            val rawCoreResults = vectorStore.search(CORE_VEC_TABLE, queryVector, fetchTopK)
+            val rawCoreResults = vectorStore.searchInRowIds(
+                CORE_VEC_TABLE, queryVector, fetchTopK, coreDao.getActiveRowIds(MAX_SEARCH_ROWS),
+            )
             Log.d(TAG, "Core vec search: ${rawCoreResults.size} raw results, distances=${rawCoreResults.map { "%.3f".format(it.distance) }}")
             val rowIds = rawCoreResults.map { it.rowId }
             if (rowIds.isNotEmpty()) {
@@ -211,7 +254,9 @@ class MemoryRepositoryImpl @Inject constructor(
 
         runCatching {
             if (episodicTopK <= 0) return@runCatching
-            val rawEpisodicResults = vectorStore.search(EPISODIC_VEC_TABLE, queryVector, episodicTopK)
+            val rawEpisodicResults = vectorStore.searchInRowIds(
+                EPISODIC_VEC_TABLE, queryVector, episodicTopK, episodicDao.getActiveRowIds(MAX_SEARCH_ROWS),
+            )
             Log.d(TAG, "Episodic vec search: ${rawEpisodicResults.size} raw results, distances=${rawEpisodicResults.map { "%.4f".format(it.distance) }}")
             val episodicResults = rawEpisodicResults.filter { it.distance <= EPISODIC_MAX_DISTANCE }
             val rowIds = episodicResults.map { it.rowId }
@@ -281,19 +326,43 @@ class MemoryRepositoryImpl @Inject constructor(
         return results
     }
 
-    override suspend fun deleteCoreMemory(id: String) {
-        val indexCurrent = indexMigration.ensureCurrent()
-        val rowId = coreDao.getRowIdAndDelete(id)
-        if (rowId != null) {
-            runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
-                .onFailure { Log.w(TAG, "core vec delete failed rowId=$rowId: ${it.message}") }
+    private class DeletedRows(val core: List<Long>, val episodic: List<Long>)
+
+    /**
+     * Deletes the memories, every memory they replaced, and so on down the chain, in either table (#1828). Their source links
+     * go by foreign key. A memory that replaced one of them stays. Call it in a transaction, then [deleteVectors] after it.
+     * Rows are deleted before the next step looks, so a loop in the chain ends.
+     */
+    private suspend fun deleteWithReplaced(coreIds: List<String>, episodicIds: List<String>): DeletedRows {
+        val coreRows = mutableListOf<Long>()
+        val episodicRows = mutableListOf<Long>()
+        var core = coreIds.distinct()
+        var episodic = episodicIds.distinct()
+        while (core.isNotEmpty() || episodic.isNotEmpty()) {
+            core.forEach { id -> coreDao.getRowIdAndDelete(id)?.let(coreRows::add) }
+            episodic.forEach { id -> episodicDao.getRowIdAndDelete(id)?.let(episodicRows::add) }
+            val deleted = (core + episodic).chunked(IN_LIST_CHUNK)
+            core = deleted.flatMap { coreDao.getIdsReplacedBy(it) }
+            episodic = deleted.flatMap { episodicDao.getIdsReplacedBy(it) }
         }
-        Log.d(TAG, "Deleted core memory id=$id rowId=$rowId")
+        return DeletedRows(coreRows, episodicRows)
+    }
+
+    /** After the commit. A failure leaves only a vector with no row, which is never recalled and which the next check drops. */
+    private suspend fun deleteVectors(rows: DeletedRows, messageRows: List<Long> = emptyList()) = withContext(Dispatchers.IO) {
+        fun drop(table: String, rowId: Long) = runCatching { vectorStore.delete(table, rowId) }
+            .onFailure { Log.w(TAG, "vec delete failed table=$table rowId=$rowId: ${it.message}") }
+        rows.core.forEach { drop(CORE_VEC_TABLE, it) }
+        rows.episodic.forEach { drop(EPISODIC_VEC_TABLE, it) }
+        messageRows.forEach { drop(EmbeddingIndexMigration.MESSAGE_TABLE, it) }
     }
 
     override suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray?) {
         val indexCurrent = indexMigration.ensureCurrent()
-        coreDao.updateContent(id, newContent)
+        db.withTransaction {
+            db.memorySourceDao().deleteForEditedCoreMemory(id, newContent)
+            coreDao.updateContent(id, newContent, System.currentTimeMillis())
+        }
         val rowId = coreDao.getRowIdById(id)
         if (indexCurrent && newVector != null && newVector.isNotEmpty() && rowId != null && rowId > 0) {
             ensureCoreVecTable(newVector.size)
@@ -305,7 +374,10 @@ class MemoryRepositoryImpl @Inject constructor(
 
     override suspend fun updateEpisodicMemory(id: String, newContent: String, newVector: FloatArray) {
         val indexCurrent = indexMigration.ensureCurrent()
-        episodicDao.updateContent(id, newContent)
+        db.withTransaction {
+            db.memorySourceDao().deleteForEditedEpisodicMemory(id, newContent)
+            episodicDao.updateContent(id, newContent, System.currentTimeMillis())
+        }
         val rowId = episodicDao.getRowIdById(id)
         if (indexCurrent && newVector.isNotEmpty() && rowId != null && rowId > 0) {
             ensureEpisodicVecTable(newVector.size)
@@ -315,14 +387,6 @@ class MemoryRepositoryImpl @Inject constructor(
         Log.d(TAG, "Updated episodic memory id=$id")
     }
 
-    override suspend fun clearEpisodicMemories() {
-        indexMigration.ensureCurrent()
-        val rowIds = episodicDao.getRowIdsOlderThan(Long.MAX_VALUE)
-        episodicDao.deleteOlderThan(Long.MAX_VALUE)
-        rowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
-        Log.d(TAG, "Cleared all episodic memories (${rowIds.size} vec entries removed)")
-    }
-
     override fun observeCoreMemories(): Flow<List<CoreMemoryEntity>> = coreDao.observeAll()
 
     override suspend fun getAllCoreMemories(): List<CoreMemoryEntity> = coreDao.getAll()
@@ -330,15 +394,6 @@ class MemoryRepositoryImpl @Inject constructor(
     override fun observeEpisodicCount(): Flow<Int> = episodicDao.observeCount()
 
     override fun observeEpisodicMemories(): Flow<List<EpisodicMemoryEntity>> = episodicDao.observeAll()
-
-    override suspend fun deleteEpisodicMemory(id: String) {
-        val indexCurrent = indexMigration.ensureCurrent()
-        val rowId = episodicDao.getRowIdAndDelete(id)
-        if (rowId != null) {
-            runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, rowId) }
-        }
-        Log.d(TAG, "Deleted episodic memory id=$id rowId=$rowId")
-    }
 
     override suspend fun recordCoreMemoryAccess(ids: List<String>) {
         if (ids.isEmpty()) return
@@ -352,9 +407,30 @@ class MemoryRepositoryImpl @Inject constructor(
     override suspend fun messagesForForgetMatching(excludeMessageId: String?): List<ForgetMessageSource> =
         withContext(Dispatchers.IO) {
             // The request being handled is left out by id: a repeated request or another message cannot stand in for it.
-            messageDao.getAllForEmbedding()
+            messageDao.getAllModelFacing()
                 .filter { it.id != excludeMessageId }
                 .map { ForgetMessageSource(it.id, it.conversationId, it.role, it.content) }
+        }
+
+    override suspend fun memoriesToForget(coreIds: List<String>, episodicIds: List<String>): List<ForgetMemorySource> =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val core = coreDao.getAll()
+                val episodic = episodicDao.getAll()
+                // The same chain as deleteWithReplaced: ids are UUIDs, so one set serves both tables.
+                val replaced = (core.map { it.supersededBy to it.id } + episodic.map { it.supersededBy to it.id })
+                    .groupBy({ it.first }, { it.second })
+                val going = LinkedHashSet<String>()
+                var next: List<String> = (coreIds + episodicIds).distinct()
+                while (next.isNotEmpty()) next = next.filter(going::add).flatMap { replaced[it].orEmpty() }
+                core.filter { it.id in going }.map { m ->
+                    val links = db.memorySourceDao().getForCoreMemory(m.id).map { it.messageId }
+                    ForgetMemorySource(m.id, m.content, isCore = true, isUserFact = m.category == "user", messageIds = links)
+                } + episodic.filter { it.id in going }.map { m ->
+                    val links = db.memorySourceDao().getForEpisodicMemory(m.id).map { it.messageId }
+                    ForgetMemorySource(m.id, m.content, isCore = false, isUserFact = true, messageIds = links)
+                }
+            }
         }
 
     override fun forgetEpoch(): Long = forgetEpochCounter.get()
@@ -376,9 +452,11 @@ class MemoryRepositoryImpl @Inject constructor(
         val now = System.currentTimeMillis()
         val written: List<Triple<String, Long?, FloatArray>> = withContext(Dispatchers.IO) {
             db.withTransaction {
-                if (forgetEpochCounter.get() != forgetEpochAtRead) return@withTransaction null
+                if (forgetEpochCounter.get() != forgetEpochAtRead || ForgetState.isForgetting()) return@withTransaction null
                 val forgotten = messageDao.forgottenIdsInConversation(conversationId).toSet()
                 if (sourceMessageIds.any { it in forgotten }) return@withTransaction null
+                val sources = memorySources(sourceMessageIds)
+                val saidAt = sources.maxOfOrNull { it.timestamp }
                 val rows = memories.map { (content, vector) ->
                     val id = UUID.randomUUID().toString()
                     val entity = EpisodicMemoryEntity(
@@ -387,9 +465,25 @@ class MemoryRepositoryImpl @Inject constructor(
                         content = content,
                         createdAt = now,
                         vectorized = false,
+                        origin = MemoryOrigin.MODEL_EXTRACTED,
+                        saidAt = saidAt,
                     )
-                    Triple(id, episodicDao.insertIfConversationLive(entity), vector)
+                    val rowId = episodicDao.insertIfConversationLive(entity)
+                    if (rowId != null) {
+                        db.memorySourceDao().insertAll(
+                            sources.map {
+                                MemorySourceEntity(
+                                    episodicMemoryId = id,
+                                    messageId = it.id,
+                                    conversationId = it.conversationId,
+                                    saidAt = it.timestamp,
+                                )
+                            },
+                        )
+                    }
+                    Triple(id, rowId, vector)
                 }
+                sourceMessageIds.chunked(IN_LIST_CHUNK).forEach { messageDao.markDistilled(it, distilledAtMs) }
                 db.conversationDao().updateLastDistilledAt(conversationId, distilledAtMs)
                 rows
             }
@@ -407,31 +501,40 @@ class MemoryRepositoryImpl @Inject constructor(
         coreIds: List<String>,
         episodicIds: List<String>,
         messageIds: List<String>,
+        profile: ForgetProfileEdit?,
     ) = withContext<Unit>(NonCancellable) {
         indexMigration.ensureCurrent()
-        val coreRows = mutableListOf<Long>()
-        val episodicRows = mutableListOf<Long>()
         val messageRows = mutableListOf<Long>()
         val ids = messageIds.distinct()
-        db.withTransaction {
-            coreIds.forEach { id -> coreDao.getRowIdAndDelete(id)?.let(coreRows::add) }
-            episodicIds.forEach { id -> episodicDao.getRowIdAndDelete(id)?.let(episodicRows::add) }
+        val deleted = db.withTransaction {
+            if (profile != null) removeFromProfile(profile)
+            val rows = deleteWithReplaced(coreIds, episodicIds)
             if (ids.isNotEmpty()) {
                 messageRows += messageEmbeddingDao.getRowIdsForMessages(ids)
                 messageEmbeddingDao.deleteForMessages(ids)
                 messageDao.markForgetState(ids, ForgetState.FORGOTTEN)
+                // A memory that stays must not name a forgotten message as its source (#1828).
+                db.memorySourceDao().deleteForMessages(ids)
             }
             // Counted even when nothing was marked: a memory deleted alone also stops an in-flight distillation (#2939).
             forgetEpochCounter.incrementAndGet()
+            ForgetState.forgetRan()
+            if (profile != null) ProfileRemovals.add(profile.sentences)
+            rows
         }
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
-        coreRows.forEach { rowId -> runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) } }
-        episodicRows.forEach { rowId -> runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, rowId) } }
-        messageRows.forEach { rowId ->
-            runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
-        }
+        deleteVectors(deleted, messageRows)
         if (ids.isNotEmpty()) ForgetState.changed()
-        Log.i(TAG, "Forgot ${coreRows.size} core and ${episodicRows.size} episodic memories, ${ids.size} messages")
+        Log.i(TAG, "Forgot ${deleted.core.size} core and ${deleted.episodic.size} episodic memories, ${ids.size} messages")
+    }
+
+    /** In the forget's transaction, so it throws before anything else is written (#3009). */
+    private suspend fun removeFromProfile(edit: ForgetProfileEdit) {
+        val dao = db.userProfileDao()
+        val stored = dao.get()?.takeIf { it.profileText == edit.expectedText } ?: throw ForgetProfileChangedException()
+        val structure = stored.structuredJson?.takeIf { edit.newText.isNotBlank() }?.let(UserProfileYaml::fromJson)
+            ?.let(edit.structure)?.takeUnless { it.isEmpty() }
+        dao.upsert(stored.copy(profileText = edit.newText, updatedAt = System.currentTimeMillis(), structuredJson = structure?.toJson()))
     }
 
     // Delete vec entries for pruned rows to prevent orphan accumulation. Core memories are not pruned (#2940).

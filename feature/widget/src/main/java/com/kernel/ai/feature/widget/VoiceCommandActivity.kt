@@ -703,7 +703,7 @@ class VoiceCommandActivity : ComponentActivity() {
                         }
                         is VoiceInputEvent.Transcript -> {
                             val transcript = event.text
-                            Log.d(TAG, "VoiceCommandActivity: final transcript=\"$transcript\"")
+                            Log.d(TAG, "VoiceCommandActivity: final transcriptLen=${transcript.length}")
                             if (transcript.isNotBlank() && !isFinishing && !(event.fromPartial && lockedAnswerIsSilence(event))) {
                                 lockedAnswerRouted = true
                                 navigator.navigateToActions(this@VoiceCommandActivity, transcript, isVoice = true)

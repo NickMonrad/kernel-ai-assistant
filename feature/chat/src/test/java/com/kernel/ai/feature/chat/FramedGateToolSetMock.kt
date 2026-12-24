@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.KernelAIToolSet
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 
 /**
@@ -13,4 +14,7 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
         coEvery { it.withFramedTurnGate<Any?>(any(), any()) } coAnswers {
             secondArg<suspend () -> Any?>().invoke()
         }
+        // No tool ran: the real toolset returns null here (#3120). A relaxed mock would invent an access need.
+        every { it.terminalToolCapabilityRequiredInCurrentAttempt() } returns null
+        every { it.terminalToolUserFailureInCurrentAttempt() } returns null
     }

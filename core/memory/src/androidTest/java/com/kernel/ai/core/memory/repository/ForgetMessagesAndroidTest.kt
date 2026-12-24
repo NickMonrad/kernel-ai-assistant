@@ -9,6 +9,10 @@ import com.kernel.ai.core.inference.prefs.ModelPreferences
 import com.kernel.ai.core.memory.KernelDatabase
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
+import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.SqliteVecStore
 import java.util.concurrent.atomic.AtomicInteger
@@ -109,6 +113,39 @@ class ForgetMessagesAndroidTest {
         assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
     }
 
+    /** #3009: the profile is written first, so a later step that fails must bring the sentence back. */
+    @Test
+    fun aForgetThatFailsHalfwayKeepsTheProfileTheMemoryAndTheMessage() = runBlocking {
+        val text = "I have a dog called Biscuit. I like jazz."
+        val before = UserProfileEntity(profileText = text, updatedAt = 1L, structuredJson = UserProfileYaml(facts = listOf("dog Biscuit", "jazz")).toJson())
+        database.userProfileDao().upsert(before)
+        val message = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val core = memory.addCoreMemory("Nick's dog is called Biscuit", "user", floatArrayOf())
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_mark BEFORE UPDATE OF forget_state ON messages BEGIN SELECT RAISE(ABORT, 'no'); END")
+        val removals = ProfileRemovals.count()
+        suspend fun forget() = memory.forgetMemoriesAndMessages(
+            listOf(core), emptyList(), listOf(message),
+            ForgetProfileEdit(text, ProfileText.sentences(text).take(1)) { it.copy(facts = listOf("jazz")) },
+        )
+
+        assertTrue(runCatching { forget() }.isFailure)
+
+        assertEquals(before, database.userProfileDao().get())
+        assertEquals(listOf(core), memory.getAllCoreMemories().map { it.id })
+        assertNull(conversations.getMessagesOnce("chat").single().forgetState)
+        assertEquals(removals, ProfileRemovals.count())
+
+        // The same forget without the failure takes all three.
+        sql.execSQL("DROP TRIGGER fail_mark")
+        forget()
+        val after = database.userProfileDao().get()!!
+        assertEquals("I like jazz.", after.profileText)
+        assertEquals(listOf("jazz"), UserProfileYaml.fromJson(after.structuredJson!!)?.facts)
+        assertEquals(emptyList<String>(), memory.getAllCoreMemories().map { it.id })
+        assertEquals("forgotten", conversations.getMessagesOnce("chat").single().forgetState)
+    }
+
     @Test
     fun indexingAMarkedMessageWritesNoRow() = runBlocking {
         val id = conversations.addMessage("chat", "assistant", "Forgotten: my dog is called Biscuit.")
@@ -121,12 +158,63 @@ class ForgetMessagesAndroidTest {
     }
 
     @Test
+    fun aReplySavedAfterAForgetThatRanDuringItsTurnIsMarkedAndNeverIndexed() = runBlocking {
+        val atTurnStart = conversations.forgetCount()
+        val fact = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf(fact))
+        val late = conversations.addMessage("chat", "assistant", "Biscuit would love a run on the beach.")
+
+        assertEquals(true, conversations.markIfForgotSince(late, atTurnStart))
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = late, conversationId = "chat")))
+        assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
+
+        // A turn that starts after the forget keeps its reply, also when a forget command was marked meanwhile.
+        val next = conversations.forgetCount()
+        val reply = conversations.addMessage("chat", "assistant", "It will be sunny at noon.")
+        conversations.markForgetCommand(listOf(fact))
+        assertEquals(false, conversations.markIfForgotSince(reply, next))
+        assertEquals(listOf(reply), database.messageDao().getAllForEmbedding().map { it.id })
+    }
+
+    @Test
+    fun aReplySavedAfterTheForgetReadTheMessagesIsMarkedAndNeverIndexed() = runBlocking {
+        val fact = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val atTurnStart = conversations.forgetCount()
+        val late = ForgetState.whileForgetting {
+            val read = memory.messagesForForgetMatching(excludeMessageId = null).map { it.id }
+            val saved = conversations.addMessage("chat", "assistant", "Biscuit would love a run on the beach.")
+            assertEquals(true, conversations.markIfForgotSince(saved, atTurnStart))
+            memory.forgetMemoriesAndMessages(emptyList(), emptyList(), read)
+            assertEquals(listOf(fact), read)
+            saved
+        }
+
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = late, conversationId = "chat")))
+        assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
+    }
+
+    @Test
     fun indexingAnUnmarkedMessageWritesItsRow() = runBlocking {
         val id = conversations.addMessage("chat", "assistant", "Noted, you have a dog.")
 
         val rowId = database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = id, conversationId = "chat"))
 
         assertNotNull(rowId)
+    }
+
+    /** #2988: left out of every index read and its row dropped, but still seen by the model and by forget matching. */
+    @Test
+    fun aMessageLeftOutByChatIsNeverIndexed() = runBlocking {
+        val id = conversations.addMessage("chat", "assistant", "Torch is on.")
+        val keep = conversations.addMessage("chat", "user", "I like tea.")
+        database.messageEmbeddingDao().insert(MessageEmbeddingEntity(messageId = id, conversationId = "chat"))
+
+        conversations.excludeFromIndex(listOf(id))
+
+        assertNull(database.messageEmbeddingDao().getRowIdForMessage(id))
+        assertNull(database.messageEmbeddingDao().insertIfModelFacing(MessageEmbeddingEntity(messageId = id, conversationId = "chat")))
+        assertEquals(listOf(keep), database.messageDao().getAllForEmbedding().map { it.id })
+        assertEquals(setOf(id, keep), database.messageDao().getAllModelFacing().map { it.id }.toSet())
     }
 
     @Test

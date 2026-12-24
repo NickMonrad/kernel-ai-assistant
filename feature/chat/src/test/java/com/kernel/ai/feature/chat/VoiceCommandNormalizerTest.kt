@@ -27,7 +27,8 @@ class VoiceCommandNormalizerTest {
     fun `normaliser reports each change to the log callback`() {
         val logged = mutableListOf<String>()
         VoiceCommandNormalizer.normalize("what is the square root of twenty one") { logged += it }
-        assertEquals(listOf("normalized voice command \"what is the square root of twenty one\" -> \"what is the square root of 21\""), logged)
+        // The log carries lengths only, never the spoken words (#3093).
+        assertEquals(listOf("normalized voice command (len=37) -> len=29"), logged)
     }
 
     @Test

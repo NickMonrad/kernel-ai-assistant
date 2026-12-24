@@ -79,7 +79,7 @@ class JsSkillRunner @Inject constructor(
                 }
 
                 webView.loadUrl("https://${JsSkillAllowlist.ORIGIN_HOST}/assets/skills/$skillName/index.html")
-                Log.d(TAG, "JsSkillRunner: loading skill=$skillName args=$args")
+                Log.d(TAG, "JsSkillRunner: loading skill=$skillName argKeys=${args.keys}")
 
                 withTimeoutOrNull(TIMEOUT_MS) { call.await() }
                     ?: throw Exception("JS skill '$skillName' timed out after ${TIMEOUT_MS / 1000}s")

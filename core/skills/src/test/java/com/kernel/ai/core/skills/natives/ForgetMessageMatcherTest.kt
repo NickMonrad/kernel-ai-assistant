@@ -169,25 +169,25 @@ class ForgetMessageMatcherTest {
     @Test
     fun andNeverSplitsANameOrAPhrase() {
         assertEquals("Hemi and Mere are getting married", ForgetMemoryMatcher.clause("Hemi and Mere are getting married"))
-        assertTrue(ForgetMemoryMatcher.isSingleClause("Hemi and Mere are getting married"))
+        assertTrue(isSingleClause("Hemi and Mere are getting married"))
     }
 
     @Test
     fun abbreviationsDoNotEndASentence() {
         assertEquals("Dr Patel is my GP", ForgetMemoryMatcher.clause("Dr. Patel is my GP"))
-        assertTrue(ForgetMemoryMatcher.isSingleClause("Dr. Patel is my GP"))
+        assertTrue(isSingleClause("Dr. Patel is my GP"))
     }
 
     @Test
     fun aGreetingOrPleaseOrNameDoesNotMakeASecondStatement() {
-        assertTrue(ForgetMemoryMatcher.isSingleClause("Jandal, forget that my dog is called Biscuit"))
-        assertTrue(ForgetMemoryMatcher.isSingleClause("Kia ora, forget my dog's name"))
-        assertTrue(ForgetMemoryMatcher.isSingleClause("forget my dog's name, please"))
+        assertTrue(isSingleClause("Jandal, forget that my dog is called Biscuit"))
+        assertTrue(isSingleClause("Kia ora, forget my dog's name"))
+        assertTrue(isSingleClause("forget my dog's name, please"))
     }
 
     @Test
     fun aNewSubjectAfterACommaIsASecondStatement() {
-        assertFalse(ForgetMemoryMatcher.isSingleClause("forget that my dog is called Biscuit, he's called Max"))
+        assertFalse(isSingleClause("forget that my dog is called Biscuit, he's called Max"))
         assertEquals("forget that my dog is called Biscuit", ForgetMemoryMatcher.clause("forget that my dog is called Biscuit, he's called Max"))
     }
 
@@ -200,15 +200,15 @@ class ForgetMessageMatcherTest {
             "Forget my old address and my new one is 5 Kea Street" to "Forget my old address",
         )
         for ((request, first) in queries) {
-            assertFalse(ForgetMemoryMatcher.isSingleClause(request), request)
+            assertFalse(isSingleClause(request), request)
             assertEquals(first, ForgetMemoryMatcher.clause(request), request)
         }
     }
 
     @Test
     fun andBetweenNamesOrFamilyWordsDoesNotSplit() {
-        assertTrue(ForgetMemoryMatcher.isSingleClause("forget that my mum and dad live in Taupo"))
-        assertTrue(ForgetMemoryMatcher.isSingleClause("forget that Hemi and Mere are getting married"))
+        assertTrue(isSingleClause("forget that my mum and dad live in Taupo"))
+        assertTrue(isSingleClause("forget that Hemi and Mere are getting married"))
     }
 
     @Test
@@ -298,9 +298,9 @@ class ForgetMessageMatcherTest {
 
     @Test
     fun aRequestWithASecondClauseIsNotASingleClause() {
-        assertFalse(ForgetMemoryMatcher.isSingleClause("Forget my old address. My new one is 5 Kea Street."))
-        assertFalse(ForgetMemoryMatcher.isSingleClause("forget that my dog is called Biscuit, he's called Max"))
-        assertTrue(ForgetMemoryMatcher.isSingleClause("forget that my dog is called Biscuit"))
+        assertFalse(isSingleClause("Forget my old address. My new one is 5 Kea Street."))
+        assertFalse(isSingleClause("forget that my dog is called Biscuit, he's called Max"))
+        assertTrue(isSingleClause("forget that my dog is called Biscuit"))
     }
 
     @Test
@@ -315,4 +315,6 @@ class ForgetMessageMatcherTest {
         val messages = listOf(ForgetMessageSource("n", "c", "user", "I'm not allergic to peanuts."))
         assertTrue(ForgetMessageMatcher.matchingMessages("I'm allergic to peanuts", messages).isEmpty())
     }
+
+    private fun isSingleClause(text: String) = ForgetMemoryMatcher.clauses(text).size <= 1
 }

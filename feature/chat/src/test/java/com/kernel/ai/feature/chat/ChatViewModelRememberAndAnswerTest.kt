@@ -12,6 +12,9 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -20,6 +23,7 @@ import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
@@ -287,6 +291,70 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<String>(), contents)
         assertEquals(listOf("I won't save that."), shown)
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3135: these turns let the model only read, so its "I'll keep that in mind" is not true. */
+    @Test
+    fun `a fact to keep in a turn that runs nothing is reported as not saved`() = runTest(dispatcher) {
+        every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
+        val rows = listOf(
+            "Call Mum. Never mind. I'm vegan, keep that in mind.",
+            "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that.",
+            // More than one fact: none is named, since naming one would hide the others.
+            "Turn on the torch. Scrap that. I'm vegan. My sister lives in Nelson. The bins go out on Tuesday, keep that in mind.",
+            "Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.",
+            "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind.",
+            "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that.",
+        )
+        for (said in rows) for (claim in listOf("Got it, I'll keep that in mind.", "Noted! What else is on today?")) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(if ("else" in claim) "$SAVE_NOT_CLEAR\n\nWhat else is on today?" else SAVE_NOT_CLEAR, shown.last(), said)
+        }
+        // Nothing was asked to be kept.
+        shown.clear()
+        model("Okay, no call.")
+        send("Call Mum. Never mind. I'm vegan.")
+        assertEquals("Okay, no call.", shown.last())
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+    }
+
+    /** The router refuses this turn whole: "remember to" is a task and the code beside it is not asked for (#2981). */
+    @Test
+    fun `a remember request in a turn that runs nothing is reported as not done, whatever the model says`() = runTest(dispatcher) {
+        every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
+        val said = "Remember to feed the cat. My shed code is 3302. My dog is called Max."
+        for (claim in listOf(
+            "Got it, I'll keep that in mind.", "Okay, noted.", "Got it! I'll remember to feed the cat, your shed code and Max.", "I've added feeding the cat to your list and saved your shed code.", "I've saved that.",
+        )) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(ForgetMemoryReplies.JOINED, shown.last(), claim)
+        }
+        shown.clear()
+        model("Max is a great name!")
+        send(said)
+        assertEquals("${ForgetMemoryReplies.JOINED}\n\nMax is a great name!", shown.last())
+        assertEquals(emptyList<String>(), contents)
+        // A look-up ran, so something was done: the line speaks of the save only, and the answer stays.
+        val weather = object : Skill {
+            override val name = "get_weather_gps"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("18 degrees and sunny in Nelson.")
+        }
+        every { skillRegistry.get("get_weather_gps") } returns weather
+        shown.clear()
+        model("It's 18 degrees and sunny in Nelson.") { kernelAIToolSet.getWeather("Nelson", "0") }
+        send("Remember to feed the cat. My shed code is 3302. What's the weather like in Nelson today?")
+        assertTrue(shown.none { ForgetMemoryReplies.JOINED in it } && shown.last().startsWith(SAVE_NOT_CLEAR) && "18 degrees" in shown.last(), "$shown")
+        // Recall is no request.
+        shown.clear()
+        model("It sounds like a good trip.")
+        send("Remember when we went to Taupo? Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum.")
+        assertTrue(shown.none { ForgetMemoryReplies.JOINED in it }, "$shown")
     }
 
     /** #3007 */

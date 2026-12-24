@@ -191,6 +191,7 @@ class ConversationPendingReplyAndroidTest {
         override fun upsert(tableName: String, rowId: Long, embedding: FloatArray) = Unit
         override fun delete(tableName: String, rowId: Long) = Unit
         override fun search(tableName: String, query: FloatArray, k: Int): List<VectorSearchResult> = emptyList()
+        override fun searchInRowIds(tableName: String, query: FloatArray, k: Int, rowIds: List<Long>): List<VectorSearchResult> = emptyList()
         override fun dropTable(tableName: String) = Unit
         override fun rowIds(tableName: String): Set<Long> = emptySet()
     }

@@ -40,6 +40,8 @@ import com.kernel.ai.core.memory.entity.ImportantDateEntity
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
+import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.ListMutationRepository
 import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.kernel.ai.core.memory.dao.NoteDao
@@ -53,6 +55,7 @@ import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
@@ -86,6 +89,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.MonthDay
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.format.DateTimeParseException
@@ -200,7 +204,13 @@ class NativeIntentHandler @Inject constructor(
 ) {
 
 
-    suspend fun handle(intentName: String, params: Map<String, String>, route: IntentRoute = IntentRoute.OTHER): SkillResult {
+    /** [sourceMessageIds]: see [com.kernel.ai.core.skills.SkillCall.sourceMessageIds]. Only a saved memory uses them. */
+    suspend fun handle(
+        intentName: String,
+        params: Map<String, String>,
+        route: IntentRoute = IntentRoute.OTHER,
+        sourceMessageIds: List<String> = emptyList(),
+    ): SkillResult {
         val normalizedName = normalizeIntentName(intentName)
         if (normalizedName != intentName) {
             Log.w(TAG, "NativeIntentHandler: normalized intent '${UnknownIntentReplies.loggableName(intentName)}' -> '${UnknownIntentReplies.loggableName(normalizedName)}'")
@@ -277,9 +287,9 @@ class NativeIntentHandler @Inject constructor(
                 "save_important_date" -> saveImportantDate(params)
                 "list_important_dates" -> listImportantDates()
                 "remove_important_date" -> removeImportantDate(params)
-                "save_memory" -> saveMemory(params)
+                "save_memory" -> saveMemory(params, route, sourceMessageIds)
                 "forget_memory" -> forgetMemory(params)
-                "confirm_forget_memory" -> confirmForgetMemory(params)
+                "confirm_forget_memory" -> ForgetState.whileForgetting { confirmForgetMemory(params) }
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)
@@ -557,13 +567,15 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val zone = ZoneId.systemDefault()
-        val now = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
-        val targetDate = resolvedDate ?: if (
-            now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().toEpochMilli() > System.currentTimeMillis()
+        // #3003 review: the handler clock, so a test can put the time at 23:30. Production uses the system clock.
+        val now = clock.instant().atZone(zone)
+        val targetDate = alarmDateFor(resolvedDate, resolvedTime, now)
+        // #3003 review: "20 tonight" at a time already past is refused, not stored for an hour that has gone (the same
+        // reply add_reminder gives for "tonight").
+        if (params[DAY_CUE_PARAM] == "tonight" && (resolvedDate == null || resolvedDate == now.toLocalDate()) &&
+            !now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().isAfter(now.toInstant())
         ) {
-            now.toLocalDate()
-        } else {
-            now.toLocalDate().plusDays(1)
+            return SkillResult.Failure("run_intent", passedTonightMessage(resolvedTime))
         }
 
         val draft = AlarmDraft(
@@ -3240,12 +3252,13 @@ class NativeIntentHandler @Inject constructor(
         val approximate = matchImportantDates(label, dates).map { it.label }.distinct()
         return when (approximate.size) {
             0 -> importantDateNotFoundReply(label)
-            1 -> SkillResult.DirectReply(
-                "Did you mean ${approximate.single()}? Say 'remove ${approximate.single()} from important dates' to remove it.",
-            )
+            1 -> importantDateDidYouMean(approximate.single())
             else -> importantDateAmbiguousReply(approximate)
         }
     }
+
+    private fun importantDateDidYouMean(label: String): SkillResult =
+        SkillResult.DirectReply("Did you mean $label? Say 'remove $label from important dates' to remove it.")
 
     private fun deleteImportantDate(requested: String, match: ImportantDateEntity): SkillResult {
         val deleted = runBlocking { importantDateRepository.deleteByLabel(match.label) }
@@ -3974,7 +3987,6 @@ class NativeIntentHandler @Inject constructor(
      */
     private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
         val raw = params["query"].orEmpty()
-        forgetMemoryPending.lastQuery = raw
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
         val query = ForgetMemoryMatcher.clause(raw)
@@ -3982,12 +3994,26 @@ class NativeIntentHandler @Inject constructor(
             forgetMemoryPending.clear()
             return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
         }
+        if (query.trim().lowercase() == ForgetWording.EVERYTHING) {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(ForgetMemoryReplies.EVERYTHING)
+        }
+        (ForgetDateRequest.read(query) as? ForgetDateRequest.Reading.Unclear)?.let {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(it.reply)
+        }
         return try {
-            val plan = planForget(query)
+            val newStatements = ForgetMemoryMatcher.newStatements(raw)
+            val plan = planForget(query).copy(newStatements = newStatements)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
+                // The profile can say it in a sentence that says more, which only the user can change (#3009).
+                val inProfile = if (plan.specific) ForgetMemoryReplies.inProfile(plan.profileRest(plan.deletion(null))) else ""
+                // The request stays out of memory here too, so what else it said is not lost without a word (#3006).
+                val notSaved = ForgetMemoryReplies.notSaved(newStatements)
+                if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE + inProfile + notSaved)
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
-                SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
+                SkillResult.DirectReply((if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT) + notSaved)
             } else {
                 askForget(ForgetAsk(plan))
             }
@@ -4011,8 +4037,31 @@ class NativeIntentHandler @Inject constructor(
         val answerId = forgetMemoryPending.requestMessageId
         val requestId = if (before == null) answerId else before.requestMessageId
         val messages = memoryRepository.messagesForForgetMatching(excludeMessageId = answerId).filter { it.id != requestId }
-        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userProfileRepository.getName()), requestId)
+        val userName = userProfileRepository.getName()
+        val savedDates = importantDateRepository.getAll()
+        val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() }, savedDates).map(::forgetDate)
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate), userProfileRepository.get())
         return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+    }
+
+    /** The saved dates whose label is exactly what [query] names, with "our" as "my" (#2958). Looser hits are never deleted. */
+    private fun datesNamed(query: String, userName: String?, all: List<ImportantDateEntity>): List<ImportantDateEntity> {
+        val label = ForgetDateRequest.label(query)
+        val mine = if (label.startsWith("our ", ignoreCase = true)) "my " + label.substring(4) else label
+        return listOf(label, mine).distinct().flatMap { matchExactImportantDates(it, userName, all) }.distinctBy { it.id }
+    }
+
+    private fun forgetDate(date: ImportantDateEntity) =
+        ForgetDate(date.id, date.label, formatImportantDate(date.month, date.day, date.year), date.month, date.day)
+
+    /** "Did you mean Mum's birthday?" when only a similar saved date exists, as for "remove …" (#2689). Deletes nothing. */
+    private suspend fun approximateDateReply(query: String): SkillResult? {
+        val similar = matchImportantDates(ForgetDateRequest.label(query), importantDateRepository.getAll()).map { it.label }.distinct()
+        return when (similar.size) {
+            0 -> null
+            1 -> importantDateDidYouMean(similar.single())
+            else -> importantDateAmbiguousReply(similar)
+        }
     }
 
     /** Asks [ask] and holds it for the answer. Deletes nothing. */
@@ -4024,7 +4073,7 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Forgets what the last forget_memory question said, in one Room transaction. Only when the ids given are exactly
+     * Forgets what the last forget_memory question said, profile sentences included, in one Room transaction. Only when the ids given are exactly
      * those held and the hold is still live. The same plan is worked out again from what is stored now; when a yes would
      * take anything the question did not mention, it asks again and deletes nothing (#2954).
      * Reached only through the user's reply in chat, never from the model.
@@ -4039,7 +4088,8 @@ class NativeIntentHandler @Inject constructor(
         }
         val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
         try {
-            val now = planForget(asked.plan.query, before = asked.plan)
+            val now = planForget(asked.plan.query, before = asked.plan).copy(newStatements = asked.plan.newStatements)
+            val notSaved = ForgetMemoryReplies.notSaved(now.newStatements)
             val answer = when (val a = asked.answer(choice, now)) {
                 is ForgetAnswer.AskAgain -> return askForget(a.ask, a.changes)
                 is ForgetAnswer.Delete -> a
@@ -4047,28 +4097,41 @@ class NativeIntentHandler @Inject constructor(
             val deletion = answer.deletion
             forgetMemoryPending.clear()
             if (deletion.isEmpty) {
+                // The profile sentence the question quoted says something else now, so it stays (#3009).
+                if (asked.deletion.profile.isNotEmpty() && now.profileRest(asked.deletion.copy(profile = emptyList())) != ForgetProfileRest.NONE) {
+                    return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
+                }
                 val changed = answer.changedMemories
                 return SkillResult.DirectReply(
-                    if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed),
+                    (if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed)) + notSaved,
                 )
             }
-            val profile = userProfileRepository.get()
-            val profileStill = withContext(Dispatchers.Default) { now.profileStates(profile, deletion) }
-            memoryRepository.forgetMemoriesAndMessages(
-                coreIds = deletion.memories.filter { it.isCore }.map { it.id },
-                episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
-                messageIds = deletion.messages.map { it.id },
-            )
+            val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
+            try {
+                memoryRepository.forgetMemoriesAndMessages(
+                    coreIds = deletion.memories.filter { it.isCore }.map { it.id },
+                    episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
+                    messageIds = deletion.messages.map { it.id },
+                    profile = profileEdit,
+                )
+            } catch (e: ForgetProfileChangedException) {
+                return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
+            }
+            // The dates list is not in that transaction (it also cancels the date's notification), so a failure is said.
+            val datesFailed = runCatching { deletion.dates.forEach { importantDateRepository.deleteByLabel(it.label) } }.isFailure
             forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
             return SkillResult.DirectReply(
                 ForgetMemoryReplies.forgotten(
                     deletion.memories,
                     deletion.messages.size,
                     deletion.summaries.size,
-                    profileStill,
+                    profileRest,
                     unlisted = answer.unlisted,
                     changed = answer.changedMemories,
-                ),
+                    dates = deletion.dates,
+                    datesFailed = datesFailed,
+                    profileRemoved = deletion.profile,
+                ) + notSaved,
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()
@@ -4076,7 +4139,7 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    private fun saveMemory(params: Map<String, String>): SkillResult {
+    private fun saveMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("save_memory", "No content to save")
         return try {
@@ -4091,6 +4154,9 @@ class NativeIntentHandler @Inject constructor(
                     content = content,
                     source = "agent",
                     embeddingVector = vector ?: floatArrayOf(),
+                    origin = savedMemoryOrigin(route),
+                    sourceMessageIds = sourceMessageIds,
+                    statesFact = sourceCheck(route, content, userName),
                 )
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
             }
@@ -4288,7 +4354,7 @@ internal fun resolveTime(timeStr: String): LocalTime? {
             return LocalTime.parse(input, fmt)
         } catch (_: DateTimeParseException) { /* try next */ }
     }
-    Log.w(TAG, "resolveTime: could not parse '$raw' (expanded='$expanded', recovered='$recovered', normalized='$input')")
+    Log.w(TAG, "resolveTime: could not parse (rawLen=${raw.length}, normalizedLen=${input.length})")
     return null
 }
 
@@ -4982,4 +5048,15 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
     // are not guessed, like "tonight at midnight". Checking the converted hour means no scan for am/pm in the words.
     if (eveningCue && (hours == 0 || hours == 12)) return null
     return "%02d:%02d".format(hours, minutes)
+}
+
+/**
+ * The date of an alarm (#3003 review): an explicit day is kept as it is. With no day, the time is today if it is still ahead
+ * of [now], and tomorrow if it has passed. So "5pm" at 23:30 rings tomorrow at 17:00. Only an explicit "tonight" that has
+ * passed is refused, by the caller.
+ */
+internal fun alarmDateFor(resolvedDate: LocalDate?, time: LocalTime, now: ZonedDateTime): LocalDate {
+    resolvedDate?.let { return it }
+    val todayAtTime = now.toLocalDate().atTime(time).atZone(now.zone).toInstant()
+    return if (todayAtTime.isAfter(now.toInstant())) now.toLocalDate() else now.toLocalDate().plusDays(1)
 }

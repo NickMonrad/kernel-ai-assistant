@@ -12,6 +12,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.kernel.ai.core.inference.BuildConfig
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -1174,7 +1175,8 @@ class NativeAndroidVoiceInputController @Inject constructor(
             cancelSessionWatchdog()
             Log.i(
                 TAG,
-                "Android native STT result: sessionId=$sessionId mode=$mode transcript='$transcript' " +
+                "Android native STT result: sessionId=$sessionId mode=$mode " +
+                    (if (BuildConfig.DEBUG) "transcript='$transcript' " else "transcriptLen=${transcript.length} ") +
                     "language=${availability.languageSummary}",
             )
             if (transcript.isBlank()) {
@@ -1208,7 +1210,8 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 resetSessionWatchdog()
                 Log.d(
                     TAG,
-                    "Android native STT partial: sessionId=$sessionId mode=$mode transcript='$transcript'",
+                    "Android native STT partial: sessionId=$sessionId mode=$mode " +
+                        if (BuildConfig.DEBUG) "transcript='$transcript'" else "transcriptLen=${transcript.length}",
                 )
                 _events.tryEmit(
                     VoiceInputEvent.PartialTranscript(

@@ -28,6 +28,9 @@ import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
+import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
+import com.kernel.ai.core.skills.slot.isCancelLedAlarmReply
+import com.kernel.ai.core.skills.slot.refusesAlarmTimeReply
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -1834,7 +1837,7 @@ class ActionsViewModel @Inject constructor(
             }
         }
         if (!replayOfPlaceQuestion && inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(normalizedQuery)) {
-            Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command \"$normalizedQuery\"")
+            Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command (len=${normalizedQuery.length})")
             _voiceCaptureState.value = VoiceCaptureState.Idle
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
@@ -1854,7 +1857,7 @@ class ActionsViewModel @Inject constructor(
                 }
                 // #2673 (M3): any other command is not an answer. The hold is cancelled silently, logged, and the command runs here.
                 LockedActionGate.cancelPending()
-                Log.d(TAG, "ActionsViewModel: cancelled a held locked action; \"$normalizedQuery\" is not a yes or no")
+                Log.d(TAG, "ActionsViewModel: cancelled a held locked action; (len=${normalizedQuery.length}) is not a yes or no")
             }
         }
         cancelPendingVoiceSpeech()
@@ -1863,7 +1866,7 @@ class ActionsViewModel @Inject constructor(
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
-            Log.w(TAG, "ActionsViewModel: executeAction called while slot-fill pending — ignoring \"$normalizedQuery\"")
+            Log.w(TAG, "ActionsViewModel: executeAction called while slot-fill pending — ignoring (len=${normalizedQuery.length})")
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
@@ -1906,14 +1909,14 @@ class ActionsViewModel @Inject constructor(
                             quickActionDao.insert(QuickActionEntity(userQuery = normalizedQuery, resultText = reply, isSuccess = true))
                             holdPassedOn = speakForVoice(inputMode, reply, holdSeq = holdSeq)
                         } else {
-                            Log.d(TAG, "ActionsViewModel: FallThrough for \"$normalizedQuery\" → navigating to chat")
+                            Log.d(TAG, "ActionsViewModel: FallThrough for (len=${normalizedQuery.length}) → navigating to chat")
                             handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                         }
                     }
                     is QuickIntentRouter.RouteResult.NeedsSlot -> {
                         // Pause execution — show slot prompt in a ModalBottomSheet.
                         // Do NOT use SlotFillerManager; state lives locally here.
-                        Log.d(TAG, "ActionsViewModel: NeedsSlot for \"$normalizedQuery\" → showing slot sheet")
+                        Log.d(TAG, "ActionsViewModel: NeedsSlot for (len=${normalizedQuery.length}) → showing slot sheet")
                         primePendingSlot(
                             intentName = routeResult.intent.intentName,
                             existingParams = routeResult.intent.params,
@@ -2001,7 +2004,7 @@ class ActionsViewModel @Inject constructor(
             pending.request.missingSlot.name,
             text,
             pending.request.existingParams,
-        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text)
+        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text, existingParams = pending.request.existingParams)
             ?.let { ReminderSlotReply(value = null, schedule = it) }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer ("no thanks"
         // answers the tonight yes/no question). A spoken cancel is confirmed aloud, as the sheet's mode allows.
@@ -2010,7 +2013,37 @@ class ActionsViewModel @Inject constructor(
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
             return
         }
-        Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} reply=\"$text\"")
+        // #3003 review: a reply to the alarm time question that is not a whole clock phrase is never stored. A cancel-led reply
+        // cancels; anything else asks the time again, as SlotFillerManager does.
+        if (refusesAlarmTimeReply(pending.request.intentName, pending.request.missingSlot.name, text, java.time.LocalDateTime.now())) {
+            if (isCancelLedAlarmReply(text)) {
+                val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
+                endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
+                return
+            }
+            val reask = pending.request.withMiss(
+                SlotSpec(
+                    name = pending.request.missingSlot.name,
+                    promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+                ),
+            )
+            if (reask == null) {
+                _pendingSlot.value = null
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+                return
+            }
+            primePendingSlot(
+                intentName = pending.request.intentName,
+                existingParams = pending.request.existingParams,
+                missingSlot = reask.missingSlot,
+                originalQuery = pending.originalQuery,
+                inputMode = pending.inputMode,
+                delayVoicePrompt = pending.inputMode == InputMode.Voice,
+                misses = reask.misses,
+            )
+            return
+        }
+        Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} replyLen=${text.length}")
         setSlotReplyAutoRearmArmed(false, "onSlotReply")
         clearExpectedSlotPromptSpeech()
         // #2413: a reply to the am/pm question that is not an answer counts against the slot's cap. Past the cap the

@@ -29,6 +29,7 @@ import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -287,6 +288,31 @@ class ChatViewModelIntroTest {
 
         coVerify(exactly = 1) { userProfileRepository.save("Test User. I'm a nurse.") }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a code in the first reply stays out of the profile unless the user asks for it`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "Test User. I'm a nurse. My PIN is 4821.")
+
+        coVerify(exactly = 1) { userProfileRepository.save("Test User. I'm a nurse.") }
+        assertTrue(vm.getConversationAsText().contains(SECRET_NOT_SAVED))
+    }
+
+    @Test
+    fun `a first reply that is only a code saves nothing, and an asked code is saved`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "My PIN is 4821")
+        coVerify(exactly = 0) { userProfileRepository.save(any()) }
+        assertFalse(vm.getConversationAsText().contains("I've saved that"))
+
+        val asking = createViewModel()
+        advanceUntilIdle()
+        send(asking, "I'm a nurse. Remember my PIN is 4821.")
+        coVerify(exactly = 1) { userProfileRepository.save("I'm a nurse. Remember my PIN is 4821.") }
+        assertFalse(asking.getConversationAsText().contains(SECRET_NOT_SAVED))
     }
 
     @Test

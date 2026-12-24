@@ -362,6 +362,18 @@ class RouterCommandTakeBackTest {
         ).forEach { assertTrue(!takenBack(it), "$it => ${outcome(it)}") }
     }
 
+    /** #3007 with #2999: the half-hour step is inside the route that a take-back stops. */
+    @Test
+    fun `a reminder or alarm for half 5 is taken back`() {
+        assertOutcomes(
+            "Set an alarm for half 5. No, don't." to nothing,
+            "Remind me to feed the cat at half 5. No, don't." to nothing,
+            "Remind me at half 5 to call mum. No, don't." to nothing,
+        )
+        val kept = router.route("Remind me at half 5 to feed the cat.") as RouteResult.RegexMatch
+        assertEquals("add_reminder" to "17:30", kept.intent.intentName to kept.intent.params["time"])
+    }
+
     /** #3031: the voice forms of an emergency number go on after unclear words, and stop after clear ones. */
     @Test
     fun `a spoken emergency number is a call for help`() {

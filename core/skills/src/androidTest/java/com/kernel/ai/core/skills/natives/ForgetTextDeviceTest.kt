@@ -66,8 +66,55 @@ class ForgetTextDeviceTest {
     }
 
     @Test
+    fun theReplyPatternsRunOnTheDevice() {
+        val wren = setOf("wren")
+        listOf("I’m named Wren", "I am now called Wren", "Everyone calls me Wren", "call me Wren").forEach { assertTrue(it, ForgetText(it).isAboutMyName(emptySet())) }
+        listOf("Wren is my name", "Okay, I’ll call you Wren").forEach { assertTrue(it, ForgetText(it).givesUserName(wren, wren)) }
+        assertTrue(ForgetText("Got it, you’re Wren").introduces(wren, byUser = false))
+        assertTrue(ForgetText("Kia ora! How’s Mārama today?").usesName(setOf("mārama")))
+        assertFalse(ForgetText("A Kiwi classic for the weekend").usesName(setOf("kiwi")))
+        val fact = ForgetText("I'm allergic to peanuts")
+        assertTrue(ForgetText("Also, given that you have a peanut allergy, we’ll keep it safe").says(fact, byUser = false, userName = emptySet(), covered = false))
+        assertFalse(ForgetText("If you’re allergic to peanuts, use sunflower seeds").says(fact, byUser = false, userName = emptySet(), covered = true))
+        // Plain statements, and the search for the first letters that comes before the split into words.
+        val home = ForgetText("I live in Ōkārito")
+        assertTrue(ForgetText("We’ve lived in Ōkārito for six years").says(home, byUser = true, userName = emptySet(), covered = false))
+        assertFalse(ForgetText("House prices in Ōkārito went up").says(home, byUser = false, userName = emptySet(), covered = false))
+        val beginnings = home.bare.flatMap { ForgetText.beginnings(it) }
+        assertTrue(ForgetText.mayHave("Back home in ŌKĀRITO", beginnings))
+        assertFalse(ForgetText.mayHave("It’s raining", beginnings))
+    }
+
+    @Test
     fun aSurnameIsLeftOutOnlyAfterTheFirstName() {
         assertEquals("Mārama's bird", ForgetUserName("Mārama Bird").shorten("Mārama Bird's bird"))
         assertEquals("my bird", ForgetUserName("Mārama Bird").shorten("my bird"))
+    }
+
+    /** #2958 */
+    @Test
+    fun aBirthdayIsReadByWhoseItIs() {
+        val nick = setOf("nick")
+        fun finds(query: String, memory: String): Boolean {
+            val asked = ForgetDateRequest.read(query, nick) as ForgetDateRequest.Reading.Asked
+            return asked.request.mentionsIn(memory, ForgetDateRequest.Voice.MEMORY, nick).isNotEmpty()
+        }
+        assertTrue(finds("my birthday", "Nick’s birthday is 5 May"))
+        assertTrue(finds("my birthday", "The user was born on 5 May 1990."))
+        assertFalse(finds("my birthday", "Mum’s birthday is 3 June"))
+        assertTrue(finds("mum’s birthday", "Nick’s mum’s birthday is 3 June"))
+        assertFalse(finds("Dave Smith’s birthday", "Sarah Smith’s birthday is 3 June"))
+        assertFalse(finds("my mother in law’s birthday", "Nick’s father-in-law’s birthday is 3 June"))
+        assertTrue(ForgetDateRequest.read("her birthday") is ForgetDateRequest.Reading.Unclear)
+        assertEquals("Mum's birthday", ForgetDateRequest.label("3 June is Mum's birthday"))
+    }
+
+    /** #3006: the patterns for a second statement run on Android's regex engine. */
+    @Test
+    fun aRequestIsSplitFromItsNewStatement() {
+        assertEquals(listOf("he's called Max"), ForgetMemoryMatcher.newStatements("my dog is called Biscuit, he's called Max"))
+        assertEquals(listOf("he's called max"), ForgetMemoryMatcher.newStatements("my dog is called biscuit he's called max"))
+        assertEquals(listOf("actually I live in Napier"), ForgetMemoryMatcher.newStatements("I live in Taupo, actually I live in Napier"))
+        assertEquals(emptyList<String>(), ForgetMemoryMatcher.newStatements("my dog is called Biscuit. It's not true"))
     }
 }

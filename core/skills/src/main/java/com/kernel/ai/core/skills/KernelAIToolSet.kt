@@ -3,7 +3,12 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
+import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
+import com.kernel.ai.core.skills.intent.RouterIntentClassifications
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.inference.diagnostics.IntentOutcome
@@ -120,8 +125,28 @@ class KernelAIToolSet @Inject constructor(
                 block()
             } finally {
                 framedTurnGate = null
+                turnSourceMessageIds = emptyList()
+                turnConversationId = null
             }
         }
+
+    /** The user messages a memory saved by the running generation may come from (#1828). */
+    @Volatile
+    private var turnSourceMessageIds: List<String> = emptyList()
+
+    /** Names the user message of the running generation and the one before it. Call it inside [withFramedTurnGate], which clears it. */
+    fun setTurnSourceMessages(messageIds: List<String>) {
+        turnSourceMessageIds = messageIds
+    }
+
+    /** The chat whose generation is running, so a tool can read what the user said in it (#2452). Cleared with the gate. */
+    @Volatile
+    private var turnConversationId: String? = null
+
+    /** Names the chat of the running generation. Call it inside [withFramedTurnGate], which clears it. */
+    fun setTurnConversation(conversationId: String?) {
+        turnConversationId = conversationId
+    }
 
     /** Sets the gate directly. Production code arms it only through [withFramedTurnGate]; tests may set it. */
     internal fun setFramedTurnGate(gate: FramedTurnGate?) {
@@ -244,6 +269,18 @@ class KernelAIToolSet @Inject constructor(
     companion object {
         /** The single non-terminal internal-only tool name. */
         private const val LOAD_SKILL_NAME = "load_skill"
+        /** The tool result for a refused save (#2452). The model reads it; the user does not. */
+        const val SAVE_REFUSED_FOR_MODEL =
+            "Nothing was saved: the user did not say this in this chat. Do not say that it is saved, and do not mention it. Answer what the user asked."
+
+        /** The same for a code or password the user did not ask to keep (#2981). */
+        const val SECRET_REFUSED_FOR_MODEL =
+            "Nothing was saved: this is a code, PIN, password or ID number, and the user did not ask you to remember it. Do not say that it is saved. Answer what the user asked."
+
+        /** Actions that keep the user's words somewhere the user can find them. */
+        private val KEEPING_INTENTS = setOf("add_reminder", "create_calendar_event", "save_important_date", "create_note")
+        /** These keep the user's words only when the words are on the list: not "I'm vegan" in "add milk and remember I'm vegan". */
+        internal val LIST_INTENTS = setOf("add_to_list", "bulk_add_to_list", "create_list")
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
         private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
         /** Read-only tools whose result is shown to the user if their pass is cut after the tool ran (#2595). */
@@ -401,8 +438,19 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolSettingsFailure: SkillResult.Failure? = null
     @Volatile private var lastToolWasDirectReply: Boolean = false
     @Volatile private var lastToolCapability: CapabilityKey? = null
+    /** The last tool's failure message for the user, or null. An internal miss (fallThroughToModel) is never set (#3120). */
+    @Volatile private var lastToolUserFailure: String? = null
+    // The terminal tool's access need and failure message (#3120). load_skill never overwrites them.
+    @Volatile private var terminalToolCapability: CapabilityKey? = null
+    @Volatile private var terminalToolUserFailure: String? = null
     // The current turn's user message; lets queryWikipedia answer the original question (#1689).
     @Volatile private var turnUserMessage: String? = null
+    // #3053: the turn before and Jandal's reply before that: the calendar gate reads them, nothing else does.
+    @Volatile private var turnPreviousUserMessage: String? = null
+    @Volatile private var turnPreviousAssistantReply: String? = null
+    // #3053: a router hand-off that already asked for an event, for this turn only (set by resetTurnState).
+    @Volatile private var turnCalendarConfirmed = false
+    @Volatile private var turnCalendarRefused = false
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
@@ -410,6 +458,13 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var terminalToolIsNoAction = false
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
+    // #2452 — save_memory failed or was refused in this turn, so the model's own words about it cannot be trusted.
+    @Volatile private var saveFailedThisTurn = false
+    /** What the user may be told about the last save, when it was refused. */
+    @Volatile private var lastSaveRefusal: String? = null
+    /** The confirmations of the memories the model saved in this turn. */
+    private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile private var actionToolSucceededThisTurn = false
 
     // -------------------------------------------------------------------------
     // Per-attempt tracking (reset before each generation attempt)
@@ -420,6 +475,8 @@ class KernelAIToolSet @Inject constructor(
     /** Successful action-tool results in the current attempt, in call order (#2473). */
     private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
     private val turnToolNames = mutableListOf<String>()
+    /** The requests of the actions the model called in this turn, whatever came of them. A lookup is none (#3135). */
+    private val actionRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var terminalToolName: String? = null
     @Volatile private var terminalToolDetail: String? = null
     @Volatile private var terminalToolRequest: String? = null
@@ -476,11 +533,25 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
-    fun resetTurnState(userMessage: String? = null) {
+    fun resetTurnState(
+        userMessage: String? = null,
+        previousUserMessage: String? = null,
+        previousAssistantReply: String? = null,
+        calendarRequestConfirmed: Boolean = false,
+    ) {
         turnUserMessage = userMessage
+        turnPreviousUserMessage = previousUserMessage
+        turnPreviousAssistantReply = previousAssistantReply
+        // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
+        turnCalendarConfirmed = calendarRequestConfirmed
+        turnCalendarRefused = false
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
+        saveFailedThisTurn = false
+        lastSaveRefusal = null
+        savedThisTurn.clear()
+        actionToolSucceededThisTurn = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
         lastToolName = null
@@ -491,7 +562,10 @@ class KernelAIToolSet @Inject constructor(
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
         lastToolSettingsFailure = null
+        lastToolCapability = null
+        lastToolUserFailure = null
         turnToolNames.clear()
+        actionRequestsThisTurn.clear()
         terminalToolName = null
         terminalToolRequest = null
         terminalToolResult = null
@@ -501,6 +575,8 @@ class KernelAIToolSet @Inject constructor(
         terminalToolSpokenSummary = null
         terminalToolWasDirectReply = false
         terminalToolOutcome = ToolExecutionOutcome.NOT_CALLED
+        terminalToolCapability = null
+        terminalToolUserFailure = null
         resetAttemptState()
     }
 
@@ -522,6 +598,8 @@ class KernelAIToolSet @Inject constructor(
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
         lastToolSettingsFailure = null
+        lastToolCapability = null
+        lastToolUserFailure = null
         // Preserve terminalToolName, terminalToolRequest, terminalToolResult, terminalToolDetail,
         // terminalToolPresentation, terminalToolSpokenSummary, terminalToolWasDirectReply,
         // terminalToolOutcome — these represent the turn's latest executable tool.
@@ -529,6 +607,9 @@ class KernelAIToolSet @Inject constructor(
     }
 
     fun wasToolCalled(): Boolean = toolCalledInThisTurn
+
+    /** The model searched the memory in this turn, so its answer repeats what is stored (#3050). */
+    fun searchedMemoryInTurn(): Boolean = "search_memory" in turnToolNames
 
     /**
      * True when the last terminal result executed nothing: an unknown-intent hint (#2424) or a refused open_app
@@ -539,9 +620,64 @@ class KernelAIToolSet @Inject constructor(
     /**
      * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
      * if a later call was a no-action result (#2424, #2463). Otherwise: a tool was called and the terminal result executed something.
+     * After a save that failed, only an action tool's success counts: a search after it must not back up "I've saved that" (#2452).
      */
     fun actionRanInTurn(): Boolean =
-        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+        if (saveFailedThisTurn) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+
+    /**
+     * True when this turn may have deleted something the user asked to forget (#3040). Only run_intent has actions that
+     * delete (a saved date, a list item): a search_memory or a weather look-up does not make "I've forgotten it" true.
+     */
+    fun deletionMayHaveRunInTurn(): Boolean = actionRanInTurn() && "run_intent" in turnToolNames
+
+    /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
+    fun saveFailedInTurn(): Boolean = saveFailedThisTurn
+
+    /**
+     * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
+     * a later save worked. The model often repeats a refused save in better words.
+     */
+    fun saveReportInTurn(): String =
+        (savedThisTurn + listOfNotNull(lastSaveRefusal?.let { if (it == SAVE_NOT_SUPPORTED && memorySavedInTurn()) REST_NOT_SUPPORTED else it }))
+            .joinToString("\n")
+
+    /** The confirmations of the memories the model saved in this turn, or an empty text (#2452). */
+    fun saveConfirmationsInTurn(): String = savedThisTurn.joinToString("\n")
+
+    private fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || framedTurnGate?.memorySaved == true
+
+    /**
+     * The model or the router saved a memory in this turn, may not save one, or called any action: the words to keep can be the text of
+     * a message, a reminder or a note. The chat then does not save them itself (#3135).
+     */
+    fun saveHandledInTurn(): Boolean = actionRequestsThisTurn.isNotEmpty() || saveFailedThisTurn || savedThisTurn.isNotEmpty() ||
+        framedTurnGate?.let { gate -> gate.refusalForSkill("save_memory") != null || (gate.ranIntents + gate.failedIntents).any(::isAction) } == true
+
+    /** The router ran nothing of this turn and the model may only read, so what the user asked to keep is lost (#3135). */
+    fun nothingRanInReadOnlyTurn(): Boolean =
+        framedTurnGate?.readOnly == true && actionRequestsThisTurn.isEmpty() && framedTurnGate?.ranIntents.orEmpty().none(::isAction)
+
+    /** The model called a tool or the router ran a clause, if only a look-up: "I haven't done any of that" is then not true (#3135). */
+    fun anythingRanInTurn(): Boolean = turnToolNames.isNotEmpty() || framedTurnGate?.ranIntents.orEmpty().isNotEmpty()
+
+    /** An action was called in this turn, or none could be, and nothing is sure to keep what the user asked to keep: no memory, reminder, event or note (#3135). */
+    fun actionWithoutSaveInTurn(): Boolean {
+        val ran = framedTurnGate?.ranIntents.orEmpty().filter(::isAction)
+        return !saveFailedThisTurn && !memorySavedInTurn() && "save_memory" !in turnToolNames && (actionRequestsThisTurn.isNotEmpty() || ran.isNotEmpty() || nothingRanInReadOnlyTurn()) &&
+            KEEPING_INTENTS.none { intent -> intent in ran || actionRequestsThisTurn.any { "\"intent_name\":\"$intent\"" in it } }
+    }
+
+    /** The requests of this turn's actions. For a list that the router changed: its intent and the note about it. */
+    fun actionRequestsInTurn(): String {
+        val gate = framedTurnGate
+        val lists = gate?.ranIntents.orEmpty().filter { it in LIST_INTENTS }
+        val note = gate?.handOffText?.takeIf { lists.isNotEmpty() && it.startsWith("[System:") }?.substringBefore("\n\n")
+        return (actionRequestsThisTurn + lists + listOfNotNull(note)).joinToString("\n")
+    }
+
+    private fun isAction(intentName: String) = RouterIntentClassifications.map[intentName]?.mutates != false
+
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -671,6 +807,7 @@ class KernelAIToolSet @Inject constructor(
         setLastToolCall(name, request)
         attemptToolNames.add(name)
         turnToolNames.add(name)
+        if (name != "run_intent" && name !in FramedTurnGate.READ_ONLY_SKILLS) actionRequestsThisTurn += request
         if (name == LOAD_SKILL_NAME) {
             attemptLoadSkillCalled = true
         } else {
@@ -744,6 +881,8 @@ class KernelAIToolSet @Inject constructor(
             terminalToolSpokenSummary = lastToolSpokenSummary
             terminalToolSettingsFailure = lastToolSettingsFailure
             terminalToolWasDirectReply = lastToolWasDirectReply
+            terminalToolCapability = lastToolCapability
+            terminalToolUserFailure = lastToolUserFailure
             terminalToolOutcome = attemptTerminalToolOutcome
             val succeededAction = name in ACTION_TOOL_NAMES &&
                 attemptTerminalToolOutcome.isSuccess() &&
@@ -777,6 +916,7 @@ class KernelAIToolSet @Inject constructor(
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
         lastToolCapability = null
+        lastToolUserFailure = null
         lastToolSettingsFailure = null
         Log.d(TAG, "event_seq: tool_call name=$name argsLen=${request.length} args=${safeIdentifierArgs(request)}")
         if (DebugVerboseLog.active()) Log.d(TAG, "verbose_tool_call: name=$name request=$request")
@@ -791,6 +931,14 @@ class KernelAIToolSet @Inject constructor(
 
     /** Capability the current tool call needed but did not have, if any (drives the in-app permission prompt). */
     fun lastToolCapabilityRequired(): CapabilityKey? = lastToolCapability
+
+    /** The terminal tool's access need, when that tool ran in the current attempt (#3120). */
+    fun terminalToolCapabilityRequiredInCurrentAttempt(): CapabilityKey? =
+        terminalToolCapability.takeIf { attemptTerminalToolCalled }
+
+    /** The terminal tool's failure message for the user, when that tool ran in the current attempt (#3120). */
+    fun terminalToolUserFailureInCurrentAttempt(): String? =
+        terminalToolUserFailure.takeIf { attemptTerminalToolCalled }
 
     // -------------------------------------------------------------------------
     // Gateway tools — each delegates to the matching Skill.execute()
@@ -904,7 +1052,27 @@ class KernelAIToolSet @Inject constructor(
         }
         val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
+        if (isAction(resolvedIntentName)) actionRequestsThisTurn += request
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
+
+        // #3053: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
+        if (resolvedIntentName == "create_calendar_event" && calendarCreateRefused(resolvedIntentName)) {
+            Log.i(TAG, "ToolSet: create_calendar_event refused, the user did not ask for an event")
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            val refusal = CalendarEventRequest.REFUSAL
+            val toolResult = mapOf("status" to "error", "error" to refusal)
+            recordLocalToolResult(
+                diagnosticOrder,
+                "Refused",
+                refusal,
+                toolResult,
+                succeeded = false,
+                directReply = false,
+                deliveredToModel = true,
+            )
+            markCalendarCreateRefused()
+            return toolResult
+        }
 
         val reservedSkillNames = setOf(
             "load_skill",
@@ -965,7 +1133,7 @@ class KernelAIToolSet @Inject constructor(
                 )
                 return toolResult
             }
-            Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.message}")
+            Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.javaClass.simpleName}")
         }
 
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
@@ -1039,6 +1207,35 @@ class KernelAIToolSet @Inject constructor(
         captureTerminalResult("run_intent")
         return result
     }
+
+    /**
+     * #3053: the calendar gate, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel). True when a
+     * create_calendar_event must be refused this turn: the user's turn did not ask for an event and no router hand-off did.
+     */
+    fun calendarCreateRefused(intentName: String?): Boolean {
+        if (intentName != "create_calendar_event") return false
+        if (turnCalendarConfirmed) return false
+        return !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
+    }
+
+    /** Records a refused create. The refusal is not a terminal result, so the model's own reply is what the user sees. */
+    fun markCalendarCreateRefused() {
+        turnCalendarRefused = true
+        lastToolResult = CalendarEventRequest.REFUSAL
+        // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
+        terminalToolIsNoAction = true
+        recordToolOutcome("run_intent", succeeded = false)
+    }
+
+    /** True when a create was refused this turn (#3053). ChatViewModel uses it for the fallback and the no-claim check. */
+    fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused
+
+    /**
+     * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
+     * The calendar fallback is shown only then.
+     */
+    fun calendarTopicThisTurn(): Boolean =
+        CalendarEventRequest.mentionsCalendar(turnUserMessage) || CalendarEventRequest.mentionsCalendar(turnPreviousAssistantReply)
 
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")
     fun runJs(
@@ -1205,14 +1402,38 @@ class KernelAIToolSet @Inject constructor(
             return mapOf("result" to answer)
         }
         gate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
+        // #2452: a refusal is told to the model only. It records no terminal tool, so the model's answer to the user is kept.
+        val checked = refusalOfSave(content)
+        val refusal = checked.getOrNull()
+        if (refusal != null) {
+            saveFailedThisTurn = true
+            // The user did not ask for an unasked code, so nothing is said about it beside a save that worked (#2981).
+            if (refusal != SECRET_NOT_SAVED || !memorySavedInTurn()) lastSaveRefusal = refusal
+            attemptLoadSkillCalled = false
+            attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
+            SkillOutcomeEvents.record(
+                SkillCall("save_memory", emptyMap(), route = IntentRoute.LLM_TOOL),
+                SkillResult.Failure("save_memory", refusal),
+            )
+            Log.i(TAG, "event_seq: save_memory refused, ${if (refusal == SECRET_NOT_SAVED) "unasked secret" else "not supported by the chat"}")
+            return mapOf("result" to if (refusal == SECRET_NOT_SAVED) SECRET_REFUSED_FOR_MODEL else SAVE_REFUSED_FOR_MODEL)
+        }
         val diagnosticOrder = recordToolCall("save_memory", request, arguments)
         Log.d(TAG, "ToolSet: saveMemory(contentLen=${content.length})")
-        val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder)
+        val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder, alreadyChecked = checked.isSuccess)
         // A direct reply is a clarifying question: nothing was stored.
         if (result["error"] == null && !lastToolWasDirectReply) gate?.recordSave(content)
         lastToolResult = result["result"] ?: result["error"]
+        lastSaveRefusal = null
+        if (result["error"] == null && !lastToolWasDirectReply) lastToolResult?.let(savedThisTurn::add)
         captureTerminalResult("save_memory")
         return result
+    }
+
+    /** A failure when the check did not run. The skill then runs it, and saves nothing if it fails again. */
+    private fun refusalOfSave(content: String): Result<String?> = runCatching {
+        val skill = checkNotNull(skillRegistry.get().get("save_memory") as? SaveMemorySkill)
+        runBlocking { skill.refusal(content, turnConversationId) }
     }
 
     @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather. To delete a memory the user can say 'forget that ...' or use the Memory screen; you have no tool that deletes memories.")
@@ -1244,6 +1465,7 @@ class KernelAIToolSet @Inject constructor(
         args: Map<String, String>,
         diagnosticOrder: Int?,
         maxToolResultTokens: Int? = null,
+        alreadyChecked: Boolean = false,
     ): Map<String, String> {
         if (isSafeModelTestActive() && !isAllowedSafeModelTestDispatch(skillName, args)) {
             JandalEvents.record("skill", skillName, "route" to IntentRoute.LLM_TOOL, "success" to false, "outcome" to IntentOutcome.FAILURE)
@@ -1282,13 +1504,20 @@ class KernelAIToolSet @Inject constructor(
             arguments = args,
             maxToolResultTokens = maxToolResultTokens,
             route = IntentRoute.LLM_TOOL,
+            sourceMessageIds = turnSourceMessageIds,
+            conversationId = turnConversationId,
+            alreadyChecked = alreadyChecked,
         )
         return try {
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
             lastToolCapability = (result as? SkillResult.CapabilityRequired)?.capabilityKey
+            lastToolUserFailure = (result as? SkillResult.Failure)?.takeUnless { it.fallThroughToModel }?.error?.takeIf { it.isNotBlank() }
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
+            val isActionSuccess = succeeded && skillName in ACTION_TOOL_NAMES
+            if (isActionSuccess) actionToolSucceededThisTurn = true
+            if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolDetail = (result as? SkillResult.Failure)?.technicalDetail
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }

@@ -189,9 +189,9 @@ class EmbeddingIndexMigrationTest {
                 rowId
             }
         }
-        coEvery { messageEmbeddingDao.messageForgetStateById(any()) } answers {
+        coEvery { messageEmbeddingDao.indexBlockById(any()) } answers {
             val id = firstArg<String>()
-            if (messages.none { it.id == id }) null else if (id in forgottenMessageIds) "forgotten" else ""
+            if (messages.none { it.id == id }) null else if (id in forgottenMessageIds) "forgotten" else if (messages.any { it.id == id && it.indexExcluded }) "excluded" else ""
         }
         coEvery { messageEmbeddingDao.insert(any()) } answers {
             val entity = firstArg<MessageEmbeddingEntity>()
@@ -916,6 +916,48 @@ class EmbeddingIndexMigrationTest {
         assertFalse(messageRowIds.containsKey("message-2"))
         assertFalse(2L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
         assertFalse("second message" in embeddedDocuments())
+    }
+
+    private fun leaveOut(messageId: String) {
+        messages = messages.map { if (it.id == messageId) it.copy(indexExcluded = true) else it }
+    }
+
+    @Test
+    fun `a full rebuild gives a message chat left out no row and no vector`() = runTest {
+        // Regression for #2988: a rebuild used to index "Torch is on" and other messages chat leaves out.
+        storedIdentity = null
+        leaveOut("message-2")
+
+        assertTrue(settle())
+
+        assertEquals(setOf("message-1"), messageRowIds.keys)
+        assertEquals(setOf(1L), vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+        assertFalse("second message" in embeddedDocuments())
+    }
+
+    @Test
+    fun `the row repair deletes the row of a message chat left out`() = runTest {
+        // Regression for #2988.
+        vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE).remove(2L)
+        leaveOut("message-2")
+
+        assertTrue(migration.awaitIntegrity())
+
+        assertFalse(messageRowIds.containsKey("message-2"))
+        assertFalse(2L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+        assertFalse("second message" in embeddedDocuments())
+    }
+
+    @Test
+    fun `a message left out while the rebuild embeds it ends with no row and no vector`() = runTest {
+        // Regression for #2988: chat decides at the end of the turn, which can be during a rebuild.
+        storedIdentity = null
+        onEmbed = { text -> if (text == "canonical message") leaveOut("message-1") }
+
+        assertTrue(settle())
+
+        assertFalse(messageRowIds.containsKey("message-1"))
+        assertFalse(1L in vectors.getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
     }
 
     @Test
