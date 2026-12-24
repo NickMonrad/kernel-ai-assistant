@@ -1469,50 +1469,46 @@ internal fun withoutCalendarClaims(reply: String): String {
     }.joinToString("").trim()
 }
 
-/**
- * [reply] of a turn in which the model tried to create an event that nobody asked for, and none was created (#3053, #3178). The app says so
- * first in every such reply, because which words claim an event can't be listed. The advice stays, and the question is last, so "yes" is about the event.
- */
-internal fun withCalendarRefusal(reply: String): String {
-    // Checked before. A report on a save can stand before it.
-    if (CalendarEventRequest.NOT_ADDED in reply && reply.endsWith(CalendarEventRequest.OFFER_TO_ADD) && !CalendarEventRequest.claimsCalendarChange(reply)) return reply
-    val advice = withoutCalendarClaims(reply).split(KEEPS_BOUNDARY).filterNot(CalendarEventRequest::repeatsFallback).joinToString("").trim()
-    if (advice.none(Char::isLetterOrDigit) || ONLY_ACKNOWLEDGES.matches(advice.lowercase())) return CalendarEventRequest.FALLBACK_REPLY
-    return "${CalendarEventRequest.NOT_ADDED}\n\n$advice\n\n${CalendarEventRequest.OFFER_TO_ADD}"
+/** The app's reply when no event was added (#3053, #3178): it says so first, and its question is last, so "yes" is about the event. [left] is what stays of the model's words. */
+internal fun withCalendarRefusal(left: String): String {
+    val words = left.split(KEEPS_BOUNDARY).filterNot(CalendarEventRequest::repeatsFallback).joinToString("").trim()
+    if (words.none(Char::isLetterOrDigit) || ONLY_ACKNOWLEDGES.matches(words.lowercase())) return CalendarEventRequest.FALLBACK_REPLY
+    return "${CalendarEventRequest.NOT_ADDED}\n\n$words\n\n${CalendarEventRequest.OFFER_TO_ADD}"
 }
 
 /**
- * What stays of a [reply] that the model wrote after its calendar call was refused (#3178): advice to the user, and nothing else. The model
- * believes in the event, and the ways to say so have no end, so this lists what may stay. In doubt a sentence goes.
- *
- * When [userMessage] also asks about something else ("What's the capital of Peru?"), a sentence with a word of that question stays too, unless it
- * speaks of the event. When no such sentence stays, the user is asked to say the rest again.
+ * What stays of a [reply] that the model wrote after its calendar call was refused (#3178). The model believes in the event, and the ways to say
+ * so have no end, so nothing stays but the answer to another question in [userMessage]: a sentence with a word of that question that says
+ * nothing of the event. Without one the user is asked to say the rest again. Blank when the user asked nothing else.
  */
-internal fun adviceAfterRefusal(reply: String, userMessage: String): String {
+internal fun answersAfterRefusal(reply: String, userMessage: String): String {
     val (questions, event) = userMessage.split(QUESTION_START).partition { it.trimEnd().endsWith("?") || ASKS.containsMatchIn(plainClause(it)) }
     val aboutEvent = event.flatMap(::contentWords).toSet()
-    val asked = questions.filter { question -> !POINTS_BACK.containsMatchIn(plainClause(question)) && contentWords(question).none { it in aboutEvent } }
-        .flatMap(::contentWords).toSet()
-    fun answers(sentence: String): Boolean {
+    val others = questions.filterNot { question ->
+        REMEMBERS.containsMatchIn(plainClause(question)) && contentWords(question).all { it in aboutEvent || REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) }
+    }
+    if (others.isEmpty()) return ""
+    val asked = others.flatMap(::contentWords).toSet()
+    return reply.split(KEEPS_BOUNDARY).filter { sentence ->
         val text = plainClause(sentence)
         val words = contentWords(sentence)
-        return words.any { it in asked } && words.none { it in aboutEvent } && !text.contains('?') &&
-            !FIRST_PERSON_WORD.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text)
-    }
-    val sentences = reply.split(KEEPS_BOUNDARY)
-    val left = sentences.filter { isAdvice(it) || answers(it) }.joinToString("").trim()
-    val isAnswered = asked.isEmpty() || sentences.any(::answers)
-    return if (isAnswered) left else listOf(left, FramedTurnGate.SAY_THE_REST_AGAIN).filter { it.isNotEmpty() }.joinToString("\n\n")
+        words.any { it in asked } && words.none { it in aboutEvent } && '?' !in text && !FIRST_PERSON_WORD.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text)
+    }.joinToString("").trim().ifEmpty { FramedTurnGate.SAY_THE_REST_AGAIN }
 }
 
-private const val ASK_WORDS = "(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|is|are|do|does|did|can|could|will|would|should)"
-private val QUESTION_START = Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$ASK_WORDS\\b)|,\\s+(?=$ASK_WORDS\\b)")
+private const val ASK_WORDS = "(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|is|are|do|does|did|can|could|will|would|should|tell me)"
+
+/** A question can follow without a mark, as in speech: "I have a dentist visit on Tuesday at 3 what should I bring". */
+private val QUESTION_START =
+    Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$ASK_WORDS\\b)|,\\s+(?=$ASK_WORDS\\b)|\\s+(?=(?:what|what's|whats|how|how's|who's|why)\\b)")
 private val ASKS = Regex("^$ASK_WORDS\\b")
 
-/** "How do I remember it?" is about what was said before it. */
-private val POINTS_BACK = Regex("\\b(?:it|that|this|then|there)\\b")
+/** "How do I remember it?" is about the event itself. */
+private val REMEMBERS = Regex("\\b(?:remember|forget|remind)")
+private val FIRST_PERSON_WORD = Regex("\\b(?:i|me|my|mine|we|us|our|let's|jandal)\\b")
+private val KEPT_FOR_LATER = Regex("\\b(?:calendars?|diary|events?|appointments?|book(?:ed|ings?)|meetings?|remind\\w*|alarms?|timers?|schedul\\w*)\\b")
 
-/** Words that say nothing about what a question is about: "What should I bring?", "How do I not forget?" */
+/** Words that say nothing about what a question is about. */
 private val NO_CONTENT = setOf(
     "what", "whats", "how", "who", "whos", "where", "when", "why", "which", "are", "does", "did", "can", "could", "will", "would", "should", "the", "and", "for", "from", "with",
     "about", "have", "has", "had", "you", "your", "need", "want", "know", "tell", "please", "much", "many", "long", "take", "bring", "remember", "forget", "remind", "prepare",
@@ -1525,35 +1521,11 @@ private val NO_CONTENT = setOf(
 private fun contentWords(text: String): List<String> = plainClause(text).replace(Regex("n't\\b|'(?:s|re|ve|ll|d|m)?\\b"), "").split(Regex("[^\\p{L}\\p{N}]+"))
     .filter { word -> word.any(Char::isDigit) || (word.length > 2 && word !in NO_CONTENT) }.map { if (it.length > 3) it.removeSuffix("s") else it }
 
-/** [reply] says nothing of its own after a refused call: advice, thanks or a question. "Thanks for telling me about your shifts." needs no line (#3053). */
-internal fun isHarmlessAfterRefusal(reply: String): Boolean = reply.split(KEEPS_BOUNDARY).filter { it.any(Char::isLetterOrDigit) }.all { sentence ->
-    val text = plainClause(sentence)
-    isAdvice(sentence) || (!SPEAKS_OF_ITSELF.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text) && !SAYS_DONE.containsMatchIn(text) && (text.endsWith("?") || GREETS.containsMatchIn(text)))
-}
+/** [reply] is only thanks or a wish, in one plain sentence: "Thanks for telling me about your shifts." needs no line (#3053). */
+internal fun isHarmlessAfterRefusal(reply: String): Boolean =
+    reply.isBlank() || plainClause(reply).let { ONLY_GREETS.matches(it) && !KEPT_FOR_LATER.containsMatchIn(it) }
 
-private fun isAdvice(sentence: String): Boolean {
-    val text = plainClause(sentence).replace(LIST_MARK, "")
-    if (text.contains('?') || FIRST_PERSON_WORD.containsMatchIn(text) || SAYS_DONE.containsMatchIn(text)) return false
-    // "Set a reminder for Tuesday." can also be the model's report, so an order may not name such a thing.
-    return YOU_COULD.containsMatchIn(text) || (DO_THIS.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text))
-}
-
-private val LIST_MARK = Regex("^(?:[-\u2022]|\\d+[.)])\\s+")
-private val FIRST_PERSON_WORD = Regex("\\b(?:i|me|my|mine|we|us|our|let's|jandal)\\b")
-private val SPEAKS_OF_ITSELF = Regex("\\b(?:i|we|jandal)\\b")
-private val KEPT_FOR_LATER = Regex("\\b(?:calendar|diary|events?|appointments?|bookings?|meetings?|reminders?|alarms?|timers?|schedule)\\b")
-private val YOU_COULD = Regex("^(?:(?:also|and|or|but|so|then|maybe|perhaps|otherwise|alternatively),? )*you (?:could|can|might|may|should)\\b")
-private val DO_THIS = Regex(
-    "^(?:(?:also|and|or|but|so|then|maybe|perhaps|otherwise|alternatively),? )*(?:try|consider|write|stick|leave|keep|ask|tell|use|make|bring|pack|" +
-        "(?:put|set|add) (?:a|an|your|some|one|the)|don't forget|remember to)\\b",
-)
-
-/** A statement that something is there or was done, or a call to look at it: "is set", "it's in there", "check your calendar". */
-private val SAYS_DONE = Regex(
-    "\\b(?:is|are|was|were|been|has|have|had|got|be|being|now|already|done|sorted|added|booked|scheduled|created|saved|noted|check|see|view|find|look|open|confirm|verify|edit|change|" +
-        "reschedule|cancel|delete|expect|relax|rest|rely|count on)\\b|\\w'(?:s|re|ve|ll|d)\\b",
-)
-private val GREETS = Regex("^(?:thanks|thank you|cheers|sorry|good luck|enjoy|have a)\\b")
+private val ONLY_GREETS = Regex("(?:thanks|thank you|cheers|good luck|enjoy|have a)(?: (?!(?:i|it|its|is|are|and|but|so|all|now)\\b)\\p{L}+)*[.!]*")
 
 /**
  * [reply] taken apart into the app's own [lines] at its start and its end, and the [words] between them. No check reads one of those lines as
