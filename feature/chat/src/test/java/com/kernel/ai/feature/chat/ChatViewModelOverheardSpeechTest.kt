@@ -275,6 +275,18 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         assertTrue(spoken.single().startsWith(answer) && spoken.single().endsWith("?"), "$spoken")
     }
 
+    /** The refused call has its line, so the check of clock claims (#3162) takes the claim out and adds no second line. */
+    @Test
+    fun `a refused timer is denied once`() = runTest(dispatcher) {
+        val text = "Turn off the torch. We need a timer for the eggs"
+        val rest = "We need a timer for the eggs"
+        val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
+        model("Eggs take six minutes. Your timer's counting down.") { kernelAIToolSet.runIntent("set_timer", """{"duration_seconds":"360"}""") }
+        send(text, route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest)))
+        assertEquals(listOf<String?>("toggle_flashlight_off"), ran)
+        assertEquals("I haven't done anything else.\n\nEggs take six minutes.", shown.last())
+    }
+
     @Test
     fun `a taken-back command runs nothing`() = runTest(dispatcher) {
         model(answer)
