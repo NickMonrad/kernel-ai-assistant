@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills.slot
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
 import java.time.Clock
@@ -138,6 +139,10 @@ class SlotFillerManager @Inject constructor(
         if (pending.missingSlot.name == WHICH_REMINDER_SLOT) {
             return resolveWhichReminder(conversationId, pending, message)
         }
+        // #2980 — "Did you mean Mary Smith?": a yes, a no, or another name, read by the shared resolver.
+        if (pending.missingSlot.name == CONTACT_CHOICE_SLOT) {
+            return resolveContactChoice(conversationId, pending, message, validationRegistry, now)
+        }
         // create_calendar_event with a bare hour next to an evening cue: the day is kept and am/pm is asked on its own (#2510).
         calendarAmPmReply(conversationId, pending, message, now)?.let { return it }
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
@@ -211,10 +216,74 @@ class SlotFillerManager @Inject constructor(
     }
 
     /**
+     * #2980 — reads a reply to "Did you mean Mary Smith?". A yes dials the bound contact by id, a new name goes through
+     * the contact validator, a no ends the question, and anything else counts as a miss. While the phone is locked and
+     * personal reads are off, a re-ask does not say the name (review r1 L3).
+     */
+    private fun resolveContactChoice(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        message: String,
+        validationRegistry: SlotValidationRegistry,
+        now: LocalDateTime,
+    ): SlotFillResult = when (val step = ContactChoiceResolver.step(pending, message, validationRegistry, now)) {
+        is ContactChoiceStep.Reask -> {
+            val reask = quietIfLocked(pending.copy(existingParams = step.params))
+            pendingRequests[conversationId] = reask
+            SlotFillResult.NeedsMore(reask)
+        }
+        is ContactChoiceStep.Dial -> {
+            pendingRequests.remove(conversationId)
+            SlotFillResult.Completed(pending.intentName, step.params)
+        }
+        is ContactChoiceStep.NewContact -> {
+            pendingRequests.remove(conversationId)
+            SlotFillResult.Completed(pending.intentName, step.params)
+        }
+        is ContactChoiceStep.Invalid -> {
+            val retry = countMiss(
+                conversationId,
+                pending.copy(existingParams = step.base),
+                SlotSpec(name = "contact", promptTemplate = step.message),
+            ) ?: return SlotFillResult.Abandoned
+            SlotFillResult.InvalidSlot(retry)
+        }
+        ContactChoiceStep.End -> {
+            dropPending(conversationId)
+            SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        }
+        // Another action's words (review r2 rule 3): the question ends, and the message runs as a normal turn.
+        ContactChoiceStep.NewCommand -> {
+            dropPending(conversationId)
+            SlotFillResult.Abandoned
+        }
+        // Not an answer: ask again, and after the cap the question ends with nothing called or sent.
+        ContactChoiceStep.Miss -> {
+            val reask = pending.withMiss()?.let(::quietIfLocked)
+            if (reask == null) {
+                dropPending(conversationId)
+                SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+            } else {
+                pendingRequests[conversationId] = reask
+                SlotFillResult.NeedsMore(reask)
+            }
+        }
+    }
+
+    /** A did-you-mean question whose re-ask is spoken while the phone is locked without personal reads says no name. */
+    private fun quietIfLocked(pending: PendingSlotRequest): PendingSlotRequest =
+        if (pending.missingSlot.name == CONTACT_CHOICE_SLOT && !LockedActionGate.personalReadsAllowed()) {
+            pending.copy(missingSlot = SlotSpec(name = CONTACT_CHOICE_SLOT, promptTemplate = "Did you mean that contact?"))
+        } else {
+            pending
+        }
+
+    /**
      * #2789 — reads a which-one reminder reply against the candidates the question listed. A reply that names one
      * candidate removes it, "both"/"all" removes them all, an unclear answer re-asks once then gives up politely, and
      * a change of topic drops the slot so the message runs as a normal turn. Nothing is deleted on a guess.
      */
+
     private fun resolveWhichReminder(
         conversationId: String,
         pending: PendingSlotRequest,
@@ -269,8 +338,10 @@ class SlotFillerManager @Inject constructor(
      */
     fun onMissedReply(conversationId: String): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
-        val reask = countMiss(conversationId, pending, pending.missingSlot)
+        // Review r2 L3: a silent re-ask of the did-you-mean question says no name while the phone is locked.
+        val reask = countMiss(conversationId, pending, pending.missingSlot)?.let(::quietIfLocked)
             ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+        pendingRequests[conversationId] = reask
         return SlotFillResult.NeedsMore(reask)
     }
 
@@ -371,5 +442,10 @@ class SlotFillerManager @Inject constructor(
     fun cancel() {
         pendingRequests.clear()
         recoveryConversations.clear()
+    }
+
+    /** Ends one conversation's open question without touching the others (review r1 H3, M1). */
+    fun dropPendingFor(conversationId: String) {
+        pendingRequests.remove(conversationId)
     }
 }

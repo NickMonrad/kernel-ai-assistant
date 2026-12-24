@@ -26,6 +26,9 @@ import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver
+import com.kernel.ai.core.skills.slot.ContactChoiceStep
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
@@ -39,6 +42,7 @@ import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.completedSlotParams
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import com.kernel.ai.core.skills.slot.nextMissCount
+import java.time.LocalDateTime
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
 import com.kernel.ai.core.skills.slot.retryApologyPrefix
 import com.kernel.ai.core.skills.slot.scheduleSlotReply
@@ -288,6 +292,8 @@ class ActionsViewModel @Inject constructor(
         val fallThroughToModel: Boolean = false,
         /** #2673: a HIGH call on a locked phone, held for the chat this voice quick action hands over to. */
         val lockedHandoff: Boolean = false,
+        /** #2980: the question a close contact match asks. It opens in the sheet; no history row is written for it. */
+        val slotQuestion: PendingSlotRequest? = null,
     )
 
     /**
@@ -593,6 +599,22 @@ class ActionsViewModel @Inject constructor(
                     is VoiceInputEvent.Transcript -> {
                         if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         actionsVoiceAwaitingFinal = false
+                        // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a
+                        // silent miss, counted against the cap like the other slot silences, never a command or a name.
+                        if (event.fromPartial && screenMode == VoiceCaptureMode.SlotReply &&
+                            _pendingSlot.value?.request?.missingSlot?.name == CONTACT_CHOICE_SLOT &&
+                            !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text)
+                        ) {
+                            cancelCaptureDeadline()
+                            onVoiceCaptureSilence(
+                                mode = screenMode,
+                                message = "Sorry, I didn't catch that.",
+                                handedOff = false,
+                                retryable = true,
+                                deadline = false,
+                            )
+                            return@collect
+                        }
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
                         if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
@@ -1041,6 +1063,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1217,6 +1240,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1329,6 +1353,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1422,6 +1447,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1681,6 +1707,7 @@ class ActionsViewModel @Inject constructor(
                         params = pending.params,
                         inputMode = pending.inputMode,
                     )
+                    if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
                     quickActionDao.insert(result.entity)
                     speakForVoice(
                         pending.inputMode,
@@ -1769,6 +1796,7 @@ class ActionsViewModel @Inject constructor(
                         params = pending.params,
                         inputMode = pending.inputMode,
                     )
+                    if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
                     quickActionDao.insert(result.entity)
                     speakForVoice(
                         pending.inputMode,
@@ -2046,6 +2074,11 @@ class ActionsViewModel @Inject constructor(
         Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} replyLen=${text.length}")
         setSlotReplyAutoRearmArmed(false, "onSlotReply")
         clearExpectedSlotPromptSpeech()
+        // #2980 — "Did you mean Mary Smith?": read by the same step as chat (ContactChoiceResolver.step).
+        if (pending.request.missingSlot.name == CONTACT_CHOICE_SLOT) {
+            handleContactChoiceReply(pending, text)
+            return
+        }
         // #2413: a reply to the am/pm question that is not an answer counts against the slot's cap. Past the cap the
         // reply is handled as a normal turn, and nothing is stored.
         if (reminderReply?.unanswered == true) {
@@ -2162,6 +2195,72 @@ class ActionsViewModel @Inject constructor(
         _pendingSlot.value = null
     }
 
+    /** A reply to the did-you-mean question (#2980). Each step maps to the sheet's own prime, complete or end. */
+    private fun handleContactChoiceReply(pending: PendingSlotState, text: String) {
+        val request = pending.request
+        val voice = pending.inputMode == InputMode.Voice
+        // Review r2 rule 3: a command the router recognises ends the question and runs, as in chat (shared rule).
+        if (ContactChoiceResolver.isCommandRoute(quickIntentRouter.route(text))) {
+            _pendingSlot.value = null
+            executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+            return
+        }
+        when (val step = ContactChoiceResolver.step(request, text, slotValidationRegistry, LocalDateTime.now())) {
+            is ContactChoiceStep.Reask -> primePendingSlot(
+                intentName = request.intentName,
+                existingParams = step.params,
+                missingSlot = request.missingSlot,
+                originalQuery = pending.originalQuery,
+                inputMode = pending.inputMode,
+                delayVoicePrompt = voice,
+                misses = request.misses,
+            )
+            is ContactChoiceStep.Dial -> completeSlotFill(pending, step.params)
+            // The new name runs again from the start: a close match for it asks the question again.
+            is ContactChoiceStep.NewContact -> completeSlotFill(pending, step.params)
+            is ContactChoiceStep.Invalid -> {
+                val reask = request.copy(existingParams = step.base)
+                    .withMiss(SlotSpec(name = "contact", promptTemplate = step.message))
+                if (reask == null) {
+                    _pendingSlot.value = null
+                    executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+                } else {
+                    primePendingSlot(
+                        intentName = request.intentName,
+                        existingParams = step.base,
+                        missingSlot = reask.missingSlot,
+                        originalQuery = pending.originalQuery,
+                        inputMode = pending.inputMode,
+                        delayVoicePrompt = voice,
+                        misses = reask.misses,
+                    )
+                }
+            }
+            ContactChoiceStep.End -> endOpenQuestion(text, SLOT_CANCELLED_REPLY, pending.inputMode)
+            // Another action's words (review r2 rule 3): the question ends and the reply runs as a new command.
+            ContactChoiceStep.NewCommand -> {
+                _pendingSlot.value = null
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+            }
+            ContactChoiceStep.Miss -> {
+                val reask = request.withMiss()
+                if (reask == null) {
+                    endOpenQuestion(text, SLOT_CANCELLED_REPLY, pending.inputMode)
+                } else {
+                    primePendingSlot(
+                        intentName = request.intentName,
+                        existingParams = request.existingParams,
+                        missingSlot = reask.missingSlot,
+                        originalQuery = pending.originalQuery,
+                        inputMode = pending.inputMode,
+                        delayVoicePrompt = voice,
+                        misses = reask.misses,
+                    )
+                }
+            }
+        }
+    }
+
     /** Runs the completed reminder or intent with its merged params (#2132 tonight maps to today). */
     private fun completeSlotFill(pending: PendingSlotState, mergedParams: Map<String, String>) {
         Log.d(TAG, "ADB_SLOT_STATE action=complete intent=${pending.request.intentName} finalSlots=${mergedParams.keys}")
@@ -2182,6 +2281,7 @@ class ActionsViewModel @Inject constructor(
                     handoffLockedQuestionToChat(pending.originalQuery, result.entity, InferenceGenerationService.NO_HANDOFF)
                     return@launch
                 }
+                if (openSlotQuestionIfAsked(result, pending.originalQuery, pending.inputMode)) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -2595,6 +2695,7 @@ class ActionsViewModel @Inject constructor(
                 spokenSummary = spokenSummary,
                 fallThroughToModel = (skillResult as? SkillResult.Failure)?.fallThroughToModel == true,
                 lockedHandoff = (skillResult as? SkillResult.Failure)?.technicalDetail == LockedActionGate.HANDOFF_DETAIL,
+                slotQuestion = (skillResult as? SkillResult.SlotQuestion)?.request,
             )
         } else {
             Log.w(TAG, "ActionsViewModel: intent '$intentName' has no registered skill")
@@ -2608,6 +2709,24 @@ class ActionsViewModel @Inject constructor(
                 spokenSummary = null,
             )
         }
+    }
+
+    /**
+     * A SlotQuestion result opens its question in the sheet, as the place question does (#2980). No history row is
+     * written until the question has an answer. Returns true when it opened one; the caller then writes nothing.
+     */
+    private fun openSlotQuestionIfAsked(result: ExecutedAction, query: String, inputMode: InputMode): Boolean {
+        // Only the did-you-mean contact question opens here; other questions keep their existing path (review r1 M3).
+        val request = result.slotQuestion?.takeIf { it.missingSlot.name == CONTACT_CHOICE_SLOT } ?: return false
+        pendingPlaceQuestion = null
+        primePendingSlot(
+            intentName = request.intentName,
+            existingParams = request.existingParams,
+            missingSlot = request.missingSlot,
+            originalQuery = query,
+            inputMode = inputMode,
+        )
+        return true
     }
 
     /**
@@ -2655,6 +2774,7 @@ class ActionsViewModel @Inject constructor(
             offerPlaceMiss(query, offer.shapedAfter(query), inputMode)
             return false
         }
+        if (openSlotQuestionIfAsked(result, query, inputMode)) return false
         val resultText = listOfNotNull(result.entity.resultText, note).joinToString(" ")
         quickActionDao.insert(result.entity.copy(resultText = resultText))
         return speakForVoice(

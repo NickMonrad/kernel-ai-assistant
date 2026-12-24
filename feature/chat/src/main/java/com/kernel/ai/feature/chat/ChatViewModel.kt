@@ -114,6 +114,8 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
@@ -544,6 +546,10 @@ class ChatViewModel @Inject constructor(
                         Log.d("KernelAI", "RecoveryConfirmation: dispatching ${pendingConfirmation.intentName}")
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> {
+                                openSkillQuestion(convId, pendingConfirmation.intentName, callParams, skillResult.request)
+                                return FastPath.Handled
+                            }
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -606,6 +612,10 @@ class ChatViewModel @Inject constructor(
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
                         if (pendingConfirmation.intentName == "confirm_forget_memory") rearmForgetQuestion()
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> {
+                                openSkillQuestion(convId, pendingConfirmation.intentName, callParams, skillResult.request)
+                                return FastPath.Handled
+                            }
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -667,6 +677,11 @@ class ChatViewModel @Inject constructor(
      * cut-off command opening with "please" or "okay" must never confirm an offer.
      */
     private fun acceptsPartialAnswer(text: String): Boolean {
+        // Review r1 H4: a did-you-mean question takes only a yes or a no as a partial, as the confirms do.
+        // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a missed reply.
+        if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CONTACT_CHOICE_SLOT) {
+            return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
+        }
         if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
         if (LockedActionGate.isHeldIn(conversationId)) {
             return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
@@ -2979,6 +2994,7 @@ class ChatViewModel @Inject constructor(
         spokenSummary: String? = null,
         speak: Boolean = true,
         persist: Boolean = true,
+        indexed: Boolean = true,
     ) {
         val msgId = UUID.randomUUID().toString()
         val toolCall = ToolCallInfo(
@@ -3003,7 +3019,7 @@ class ChatViewModel @Inject constructor(
                 messageId = msgId,
             )
             if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId)
-            if (shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
+            if (indexed && shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
@@ -3084,6 +3100,10 @@ class ChatViewModel @Inject constructor(
         }
 
         when (val result = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)) {
+            is SkillResult.SlotQuestion -> {
+                openSkillQuestion(convId, pending.intentName, callParams, result.request)
+                return
+            }
             is SkillResult.DirectReply -> appendAssistantMessageWithToolCall(
                 convId = convId,
                 content = result.content,
@@ -4285,6 +4305,13 @@ class ChatViewModel @Inject constructor(
                 answerTo = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name,
             )
             if (emergencyCall) dropQuestionsForEmergencyCall(convId)
+            // Review r1 M1 / H3: a command the router recognises ends an open did-you-mean contact question, so the
+            // command runs and a later yes cannot dial the bound contact. Only one "Did you mean" question is open.
+            if (!safeRunIntentTest && ContactChoiceResolver.isCommandRoute(routerRoute) &&
+                slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name == CONTACT_CHOICE_SLOT
+            ) {
+                slotFillerManager.dropPendingFor(convId)
+            }
             val explicitMealPlannerStart = when (mealPlannerRoute) {
                 is QuickIntentRouter.RouteResult.RegexMatch ->
                     mealPlannerRoute.intent.intentName == "start_meal_planner"
@@ -4335,7 +4362,8 @@ class ChatViewModel @Inject constructor(
 
             // #2079 (experimental, off by default): a navigation or weather place that is a near miss of an
             // NZ place name is confirmed first. Only a yes acts on the suggested place.
-            if (!safeRunIntentTest && !placeCheckSkipped) {
+            // Review r1 H3: while a slot question is open, its reply is the answer, so no place question is opened here.
+            if (!safeRunIntentTest && !placeCheckSkipped && !slotFillerManager.hasPendingFor(convId)) {
                 val question = placeDidYouMeanQuestionFor(mealPlannerRoute, text)
                 if (question != null) {
                     pendingPlaceDidYouMean = question
@@ -4391,6 +4419,10 @@ class ChatViewModel @Inject constructor(
                         if (skill != null) {
                             val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL, sourceMessageIds = listOf(userMsgId))
                             when (skillResult) {
+                                is SkillResult.SlotQuestion -> {
+                                    openSkillQuestion(convId, fillResult.intentName, callParams, skillResult.request)
+                                    return true
+                                }
                                 is SkillResult.DirectReply -> {
                                     appendAssistantMessageWithToolCall(
                                         convId = convId,
@@ -4412,6 +4444,14 @@ class ChatViewModel @Inject constructor(
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 }
+                                is SkillResult.CapabilityRequired -> presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = fillResult.intentName,
+                                    params = callParams,
+                                    submitMode = submitMode,
+                                    result = skillResult,
+                                )
                                 else -> appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
                             }
                         }
@@ -4752,6 +4792,10 @@ class ChatViewModel @Inject constructor(
                                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
                                     val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY, sourceMessageIds = listOf(userMsgId))
                                     when (skillResult) {
+                                        is SkillResult.SlotQuestion -> {
+                                            openSkillQuestion(convId, recovery.intentName, callParams, skillResult.request)
+                                            return true
+                                        }
                                         is SkillResult.DirectReply -> {
                                             appendAssistantMessageWithToolCall(
                                                 convId = convId,
@@ -4931,15 +4975,7 @@ class ChatViewModel @Inject constructor(
                                 // #2789 — the skill paused to ask which candidate to act on: open a slot so the answer
                                 // is resolved against the candidates instead of falling through to the model. The slot
                                 // is registered before the reply is spoken, so a one-shot voice turn reopens the mic.
-                                slotFillerManager.startSlotFill(convId, skillResult.request)
-                                appendAssistantMessageWithToolCall(
-                                    convId = convId,
-                                    content = skillResult.request.promptMessage,
-                                    skillName = matchedIntent.intentName,
-                                    requestJson = callParams.toString(),
-                                    isSuccess = true,
-                                    spokenSummary = skillResult.request.promptMessage,
-                                )
+                                openSkillQuestion(convId, matchedIntent.intentName, callParams, skillResult.request)
                                 Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=slot_question")
                                 return true
                             }
@@ -5133,6 +5169,10 @@ class ChatViewModel @Inject constructor(
                             sourceMessageIds = listOfNotNull(previousBypassUserMessage?.id),
                         )
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> {
+                                openSkillQuestion(convId, anaphoricIntent.intentName, callParams, skillResult.request)
+                                return true
+                            }
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -7742,10 +7782,33 @@ class ChatViewModel @Inject constructor(
             return LockedActionPolicy.isNo(text)
         }
         val heldSkill = skillRegistry.get(confirmed.skillName)
-        val held = if (heldSkill == null) {
+        val first = if (heldSkill == null) {
             SkillResult.Failure(confirmed.skillName, LockedActionReplies.FAILED)
         } else {
             SkillOutcomeEvents.execute(heldSkill, confirmed)
+        }
+        // #2980: the yes ran a call whose contact is close, so the skill asks "Did you mean ...?". On a locked phone the
+        // bound call goes back through the gate instead: a fresh turn (its one-action flag reset first), then the gate asks
+        // "Call Mary Smith? Say yes to call." with its own hold. A second yes dials the bound contact by id.
+        val held = if (first is SkillResult.SlotQuestion && first.request.missingSlot.name == CONTACT_CHOICE_SLOT && heldSkill != null) {
+            // The held call's own arguments (run_intent keeps its intent_name there) plus the question's bound params (review r1 H1).
+            val rerunArgs = confirmed.arguments + first.request.existingParams
+            // Review r2 H2: the lock state is read once, here. Locked: the bound call is held again for its own yes,
+            // with that value pinned, so the gate cannot decide differently a moment later. Unlocked: the normal
+            // did-you-mean question opens, and only its yes calls. Either way the bound call needs a yes that names Mary.
+            val lockedAtRerun = LockedActionGate.isLockedNow()
+            if (lockedAtRerun) {
+                LockedActionGate.beginTurn(convId)
+                LockedActionGate.check(
+                    SkillCall(skillName = confirmed.skillName, arguments = rerunArgs, route = IntentRoute.OTHER),
+                    lockedNowOverride = true,
+                ) ?: SkillOutcomeEvents.execute(heldSkill, rerunArgs, IntentRoute.OTHER)
+            } else {
+                openSkillQuestion(convId, first.request.intentName, rerunArgs, first.request)
+                return true
+            }
+        } else {
+            first
         }
         val reply = when (held) {
             is SkillResult.DirectReply -> held.content
@@ -7970,8 +8033,40 @@ class ChatViewModel @Inject constructor(
 
     private fun askClauseSlot(convId: String, request: PendingSlotRequest): ClauseOutcome {
         reaskEchoPrompt = null
+        clearPendingStatesForSkillQuestion()
         slotFillerManager.startSlotFill(convId, request)
         return ClauseOutcome.AskSlot(request)
+    }
+
+    /** Opening a skill's question replaces the other open questions: a yes no longer means the older one (#2980). */
+    private fun clearPendingStatesForSkillQuestion() {
+        pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
+        pendingPlaceDidYouMean = null
+    }
+
+    /**
+     * A skill's SlotQuestion, from any chat dispatch (#2980): the question waits in a slot for the reply, and its prompt
+     * is the assistant's message. Used by every dispatch site, so each one opens a question the same way.
+     */
+    private suspend fun openSkillQuestion(
+        convId: String,
+        skillName: String,
+        callParams: Map<String, String>,
+        request: PendingSlotRequest,
+    ) {
+        clearPendingStatesForSkillQuestion()
+        slotFillerManager.startSlotFill(convId, request)
+        appendAssistantMessageWithToolCall(
+            convId = convId,
+            content = request.promptMessage,
+            skillName = skillName,
+            requestJson = callParams.toString(),
+            isSuccess = true,
+            spokenSummary = request.promptMessage,
+            // A question is not a result, so it is not indexed for recall (review r1 M4).
+            indexed = false,
+        )
     }
 
     private suspend fun executeRegexClause(
@@ -8353,6 +8448,10 @@ class ChatViewModel @Inject constructor(
 
                 Log.d("KernelAI", "AnaphoricListAdd: resolved item_count=${resolution.items.size}")
                 when (val result = SkillOutcomeEvents.execute(runIntent, intentParams, IntentRoute.OTHER)) {
+                    is SkillResult.SlotQuestion -> {
+                        openSkillQuestion(convId, intentName, intentParams, result.request)
+                        return true
+                    }
                     is SkillResult.DirectReply -> appendAssistantMessageWithToolCall(
                         convId = convId,
                         content = result.content,
