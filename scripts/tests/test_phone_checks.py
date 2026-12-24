@@ -347,6 +347,23 @@ class Turns(Base):
         self.assertEqual(["hello there"], phone.sent)
         self.assertIn("helo there", got["why"])
 
+    def test_a_capital_from_the_keyboard_is_no_wrong_text(self):
+        phone = FakePhone()
+        phone.typo = ["Hello there"]
+        self.assertEqual("PASS", self.run_rows(phone, row("hello there"))["tries"])
+        self.assertEqual(["Hello there"], phone.sent)
+
+    def test_a_stop_waits_a_minute_after_the_model_has_started(self):
+        phone, ready, stops = FakePhone(), [], []
+        phone.alive, phone.focus = False, "launcher"
+        phone.typo = ["wrong"]
+        real_write, real_adb = phone.write, phone.adb
+        phone.write = lambda text, *a: (ready.append(phone.now) if text == "Engine ready" else None, real_write(text, *a))
+        phone.adb = lambda *a, **k: (stops.append(phone.now) if "force-stop" in a else None, real_adb(*a, **k))[1]
+        self.assertEqual("NOT VALID > PASS", self.run_rows(phone, row("hello there"))["tries"])
+        self.assertEqual(1, len(stops))
+        self.assertGreaterEqual(stops[0] - ready[0], 60)
+
     def test_a_lost_tap_on_send_is_repeated_without_a_second_message(self):
         phone = FakePhone()
         phone.send_taps_lost = 1
@@ -514,8 +531,8 @@ class Safety(Base):
     def test_heat_pauses_and_goes_on(self):
         phone = FakePhone()
         phone.temp = 445
-        phone.events.append((1100, lambda: setattr(phone, "temp", 425)))  # below 44 C, not yet below 41 C
-        phone.events.append((1500, lambda: setattr(phone, "temp", 405)))
+        phone.events.append((1100, lambda: setattr(phone, "temp", 430)))  # below 44 C, not yet below 42.5 C
+        phone.events.append((1500, lambda: setattr(phone, "temp", 420)))
         self.assertEqual(pc.PASS, self.run_rows(phone, row("hi"))["verdict"])
         self.assertGreater(phone.now, 1500)
 
