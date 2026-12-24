@@ -460,6 +460,20 @@ class Turns(Base):
         self.assertEqual(pc.FAIL, got["verdict"])
         self.assertIn("crashed", got["why"])
 
+    def test_a_crash_in_the_wait_before_a_restart_stays_a_failure(self):
+        phone = FakePhone()
+        phone.typo = ["wrong"]
+
+        def crash():
+            phone.write("FATAL EXCEPTION: main", "AndroidRuntime")
+            phone.write(f"Process: {pc.PACKAGE}, PID: 1", "AndroidRuntime")
+
+        phone.events.append((1040, crash))
+        got = self.run_rows(phone, row("hi"))
+        self.assertEqual((pc.UNSTEADY, "NOT VALID > FAIL > PASS"), (got["verdict"], got["tries"]))
+        self.assertIn("crashed", got["why"])
+        self.assertIn("FATAL EXCEPTION", (self.tmp / "out" / "rows" / "R1-2" / "log.txt").read_text())
+
     def test_text_that_adb_cannot_type_goes_through_the_intent(self):
         phone = FakePhone()
         self.assertEqual(pc.PASS, self.run_rows(phone, row("What is a kerer\u016b?"))["verdict"])

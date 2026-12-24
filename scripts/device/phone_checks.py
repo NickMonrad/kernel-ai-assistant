@@ -446,9 +446,11 @@ class Runner:
         """Waits until Jandal may be stopped: 75 s after the last answer and after "Engine ready". A stop within a minute
         of that line makes the next starts run without exact numbers (#3144)."""
         while True:
+            before = self.log.since, self.log.seen
             try:
                 self.pull_log()
-            except RowEnd:  # it crashed: nothing to wait for
+            except RowEnd:  # it crashed: nothing to wait for. The next look at the log reads the crash again and fails the row
+                self.log.since, self.log.seen = before
                 return
             left = QUIET_BEFORE_STOP - (self.clock() - self.last_work)
             if left <= 0:
