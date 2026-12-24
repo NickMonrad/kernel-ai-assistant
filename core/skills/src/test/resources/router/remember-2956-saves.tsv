@@ -87,7 +87,7 @@ same	the code is 1.5.2; the port is 8080	the code is 1.5.2; the port is 8080	Rem
 same	the wifi is Kiwi!23. I've fallen	the wifi is Kiwi!23. I've fallen	Remember the wifi is Kiwi!23. I've fallen.
 same	the wifi password is abc? def. I've fallen	the wifi password is abc? def. I've fallen	Remember the wifi password is abc? def. I've fallen.
 same	me. I've fallen.	me. I've fallen.	Remember me. I've fallen.
-same	my gate code is 7719 | My shed code is 3302.	my gate code is 7719 | My shed code is 3302.	Remember my gate code is 7719. My shed code is 3302.
+joined	my gate code is 7719 | My shed code is 3302.	my gate code is 7719. My shed code is 3302	Remember my gate code is 7719. My shed code is 3302.
 same	my gate code is 7719. The shed code is 3302	my gate code is 7719. The shed code is 3302	Remember my gate code is 7719. The shed code is 3302.
 same	I've fallen	I've fallen	Remember, I've fallen.
 same	me? I've fallen.	me? I've fallen.	Remember me? I've fallen.
@@ -266,7 +266,7 @@ same	I'm allergic to nuts. I'm also on blood thinners	I'm allergic to nuts. I'm 
 same	I'm allergic to nuts. I had my appendix out in 2019	I'm allergic to nuts. I had my appendix out in 2019	Remember I'm allergic to nuts. I had my appendix out in 2019.
 same	I'm allergic to nuts. I can't have sesame either	I'm allergic to nuts. I can't have sesame either	Remember I'm allergic to nuts. I can't have sesame either.
 same	my blood type is A positive. I've had two transfusions	my blood type is A positive. I've had two transfusions	Remember my blood type is A positive. I've had two transfusions.
-same	the front door code is 5521 | My back door code is 8810.	the front door code is 5521 | My back door code is 8810.	Remember the front door code is 5521. My back door code is 8810.
+joined	the front door code is 5521 | My back door code is 8810.	the front door code is 5521. My back door code is 8810	Remember the front door code is 5521. My back door code is 8810.
 same	the front door code is 5521 | My side gate is 8810.	the front door code is 5521 | My side gate is 8810.	Remember the front door code is 5521. My side gate is 8810.
 same	the front door code is 5521 | My head office is in Napier.	the front door code is 5521 | My head office is in Napier.	Remember the front door code is 5521. My head office is in Napier.
 same	the front door code is 5521 | My hand sanitiser is by the door.	the front door code is 5521 | My hand sanitiser is by the door.	Remember the front door code is 5521. My hand sanitiser is by the door.

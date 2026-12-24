@@ -89,7 +89,8 @@ class RememberForgetTest {
             "Remember that Dr. Forget is my dentist | save_memory: Dr. Forget is my dentist",
             // One save, with words about that save.
             "Remember that my gate code is 7719 and don't forget it | save_memory: my gate code is 7719 and don't forget it",
-            "Remember that my gate code is 7719. Don't forget it. | save_memory: my gate code is 7719. Don't forget it",
+            // The same save, and since #2956 the model also answers what follows it.
+            "Remember that my gate code is 7719. Don't forget it. | save_memory",
             "Save that my gate code is 7719 and don't forget it | save_memory: my gate code is 7719 and don't forget it",
             "Save that and don't forget it | save_memory: and don't forget it",
             "Remember that my gate code is 7719, forget the old one | save_memory: my gate code is 7719, forget the old one",

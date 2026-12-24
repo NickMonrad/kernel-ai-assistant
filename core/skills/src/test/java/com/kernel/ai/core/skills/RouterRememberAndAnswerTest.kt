@@ -27,6 +27,7 @@ class RouterRememberAndAnswerTest {
      * Every made-up probe phrase that saved a memory before this change, with the text it saved then (` | ` between two
      * saves). `same` keeps exactly that text. `thanks` and `takeback` are the only rows whose saved text may change.
      * `forget` rows save nothing since #3040: Jandal asks for one request at a time.
+     * `joined` rows save the same words as one memory since #2981: "My shed code is 3302." is no save of its own any more.
      */
     @Test
     fun `every phrase that saved before still saves the same text`() {
