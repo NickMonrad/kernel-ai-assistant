@@ -53,6 +53,9 @@ internal class VoicePresynthesis(
     /** Set per turn: the words of a memory really stored before the model's reply, so a claim of that save is true (#2956). */
     private var savedMemory: String? = null
 
+    /** Set per turn: what is said before the reply (#3167). The confirmed speech starts with it too. */
+    private var lead = ""
+
     /** Length of the streamed text at the last chunk scan. */
     private var scannedLength = 0
 
@@ -70,6 +73,7 @@ internal class VoicePresynthesis(
         userAskedForDataChange: Boolean = false,
         savedMemory: String? = null,
         forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+        lead: String = "",
     ) {
         discard()
         attempted = false
@@ -78,6 +82,7 @@ internal class VoicePresynthesis(
         this.userAskedForDataChange = userAskedForDataChange
         this.savedMemory = savedMemory
         this.forgetAsked = forgetAsked
+        this.lead = lead
     }
 
     /**
@@ -94,7 +99,7 @@ internal class VoicePresynthesis(
         }
         if (!eligible || !hasNewSentenceEnd(text)) return
         scannedLength = text.length
-        val chunks = streamedSpeechChunks(text)
+        val chunks = streamedSpeechChunks(if (lead.isBlank()) text else "$lead $text")
         if (chunks.isEmpty()) return
         // The final reply runs the same checks before it is spoken. The raw-call and confirmation checks match substrings,
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a

@@ -369,7 +369,8 @@ run, and the classifier is never called. Because X goes through the frames, a fr
 **Framed fall-through.**
 
 - A frame that hands the turn to the model returns `FallThrough(bestGuess = null, frame = <verdict>)`. The verdict
-  is one of `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`.
+  is one of `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`. (#3167 adds
+  `BesideCommand`, only on the hand-off beside a clear, harmless command that runs: see `OverheardSpeech`.)
 - **What the caller does with it:**
   - No best guess, so the recovery orchestrator does nothing.
   - Chat treats a framed fall-through as a **non-tool turn**: no tool rules in the prompt. `looksLikeToolQuery` is not

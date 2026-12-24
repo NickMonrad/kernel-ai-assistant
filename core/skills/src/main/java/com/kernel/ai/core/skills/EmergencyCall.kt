@@ -165,6 +165,9 @@ internal object EmergencyCall {
     /** "He's not breathing", ", there's a man with a knife": [text] starts by saying that someone is in danger now. */
     fun startsWithDanger(text: String): Boolean = DANGER_START_RE.containsMatchIn(text)
 
+    /** #3167: [text] may tell of a danger anywhere in it: "I think she's having a seizure", "is he breathing". Wide, because it only stops a command. */
+    fun mayBeDanger(text: String): Boolean = DANGER_ANYWHERE_RE.containsMatchIn(text)
+
     /** The target that this [part] asks for, read alone. */
     fun askedIn(part: String): String? = requestAtEnd(part) ?: commandAtStart(part) ?: "emergency services".takeIf { HELP_RE.matches(withoutStops(part)) || HELP_RE.matches(withoutStops(withoutLeads(part))) }
 
@@ -371,6 +374,10 @@ internal object EmergencyCall {
             """(?:$HURT|chest\s+pains?)\b|$WHO\s+(?:can['’]?t|cannot|won['’]?t|stopped)\s+(?:breathe|breathing|wake|move|stop\s+bleeding)\b|""" +
             """(?:(?:$WHO)(?:['’]s|s|\s+has|\s+is|['’]ve|\s+have|['’]re)?\s+)(?:got\s+)?(?:an?\s+)?(?:\S+\s+){0,3}?(?:knife|gun|weapon|bomb|burglar|intruder)\b|(?:burglar|intruder|smoke|fire)\s+(?:in|at|outside|everywhere)\b)"""
     private val DANGER_START_RE = Regex("""^[\s,.!;:-]*(?:(?:and|because|cos|now|please|quick)[\s,]+)*$DANGER""", CASE)
+
+    private val DANGER_ANYWHERE_RE = Regex(
+        """(?:^|[\s,.!;:-])$DANGER|\b(?:$HURT|fire|smoke|flames|heart|stroke|seizure|breath\w*|gun|knife|faint\w*|swallowed|broke\s+in|passed\s+out|conscious|responding|pills|overdose\w*|cut\s+(?:his|her|my|their)|chest|blood|emergency)\b""", CASE,
+    )
 
     /** A later time for the call. "Call the police tonight someone broke in" is for now, so a statement after it cancels this. */
     private const val LATER =

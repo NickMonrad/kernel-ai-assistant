@@ -81,6 +81,22 @@ class VoicePresynthesisTest {
         advanceUntilIdle()
     }
 
+    /** #3167: the confirmed reply starts with the line of the command, so the streamed chunks have to as well. */
+    @Test
+    fun `the line of a command that ran is spoken first and only once`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        val lead = "The torch is off."
+        presynthesis.startTurn(lead = lead)
+
+        presynthesis.onStreamedText(first + second, eligible = true, toolCalled = false)
+        advanceUntilIdle()
+        val taken = presynthesis.take()
+
+        assertTrue(queued.first().startsWith(lead), "$queued")
+        assertEquals(streamedSpeechChunks("$lead $first$second"), queued)
+        assertEquals(queued, taken?.streamedChunks)
+    }
+
     @Test
     fun `later sentences queue in order and the session is released only once`() = runTest {
         val presynthesis = VoicePresynthesis(controller, this)

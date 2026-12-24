@@ -28,7 +28,7 @@ class FramedTurnGate(
     val ranIntents: Set<String> = emptySet(),
     /**
      * The intents whose clause failed this turn. The model may not claim them done, so a retry is refused with
-     * [REFUSAL], not [ALREADY_DONE].
+     * a refusal, not [ALREADY_DONE].
      */
     val failedIntents: Set<String> = emptySet(),
     /** The memories a clause really stored this turn (#2956). A save that only asked a question is not one. */
@@ -37,7 +37,14 @@ class FramedTurnGate(
     private val userName: String? = null,
     /** The memory the user took back this turn (#2956). */
     takenBack: String? = null,
+    /**
+     * True when the model answers what was said after a command that ran (#3167). The user did ask for the command in its own
+     * sentence, so a refusal does not tell them to.
+     */
+    val besideCommand: Boolean = false,
 ) {
+    private val refusal = if (besideCommand) NOTHING_ELSE_DONE else REFUSAL
+
     // Per turn, not on the KernelAIToolSet singleton: resetTurnState runs after the clauses and would clear it there.
     private val savedFacts = savedMemories.flatMapTo(mutableSetOf()) { MemoryFactKey.sentenceKeys(it, userName) }
 
@@ -86,27 +93,36 @@ class FramedTurnGate(
         !readOnly ->
             if (skillName in ranIntents || skillName in failedIntents || skillName in framedIntents) refusalFor(skillName) else null
         skillName in READ_ONLY_SKILLS -> null
-        else -> REFUSAL
+        else -> refusal
     }
 
     /** The refusal for a `run_intent` call to [intentName], or null when it may run. */
     fun refusalForIntent(intentName: String?): String? = when {
-        intentName == null -> REFUSAL
+        intentName == null -> refusal
         intentName in ranIntents -> ALREADY_DONE
-        intentName in failedIntents -> REFUSAL
-        !readOnly -> if (intentName in framedIntents) REFUSAL else null
-        contracts.mutates(intentName) || intentName in framedIntents -> REFUSAL
+        intentName in failedIntents -> refusal
+        !readOnly -> if (intentName in framedIntents) refusal else null
+        contracts.mutates(intentName) || intentName in framedIntents -> refusal
         else -> null
     }
 
-    private fun refusalFor(name: String): String = if (name in ranIntents) ALREADY_DONE else REFUSAL
+    private fun refusalFor(name: String): String = if (name in ranIntents) ALREADY_DONE else refusal
 
     companion object {
         /** Shown to the user when a framed turn's tool call is refused. Plain words, nothing about internals. */
         const val REFUSAL = "I can't do that in this reply. Ask for it in its own message and I'll help then."
 
+        /** The refusal beside a command that ran (#3167). True whatever the model tried, and no advice on how to ask. */
+        const val NOTHING_ELSE_DONE = "I haven't done anything else."
+
+        /** The reply beside a command when the model has no words for the rest (#3167). It may matter, so the user is asked for it again. */
+        const val SAY_THE_REST_AGAIN = "Tell me the rest again and I'll help."
+
         /** Shown when a joined request's clause already ran and the model tries it again. */
         const val ALREADY_DONE = "I've already done that."
+
+        /** What the user may be told about a refused call. */
+        val REFUSALS = setOf(REFUSAL, NOTHING_ELSE_DONE, ALREADY_DONE)
 
         /** The tool result for a memory that is already stored this turn. The model reads it; the user does not (#2956). */
         const val ALREADY_SAVED = "That's already saved. Answer what the user asked next."
