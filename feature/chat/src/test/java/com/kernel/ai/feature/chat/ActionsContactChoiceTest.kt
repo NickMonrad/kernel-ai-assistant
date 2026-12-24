@@ -153,6 +153,7 @@ class ActionsContactChoiceTest {
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = mockk(relaxed = true),
             placeDidYouMeanSuggester = null,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 

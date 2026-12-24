@@ -301,6 +301,7 @@ class ChatContactChoiceTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
+        savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */
@@ -611,6 +612,42 @@ class ChatContactChoiceTest {
         assertEquals(1, smsRuns.size)
     }
 
+    /** #3022 and #3125 beside #2994, real router: a taken back command or a call for help ends the question; a later yes texts nobody. */
+    @Test
+    fun `a taken back command or a call for help ends an open did-you-mean question`() = runTest(dispatcher) {
+        stubSmsRoute()
+        val calls = mutableListOf<SkillCall>()
+        val callSkill = object : Skill {
+            override val name = "make_call"
+            override val description = "Call"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult {
+                calls += call
+                return SkillResult.DirectReply("Press call to ring 111.")
+            }
+        }
+        every { skillRegistry.get("make_call") } returns callSkill
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        for ((reply, callsAfter) in listOf("Delete all my alarms. No, don't." to 0, "call the police" to 1)) {
+            smsRuns.clear()
+            send(vm, "text Mark Smith hi")
+            advanceUntilIdle()
+            assertEquals(CONTACT_CHOICE_SLOT, slotFillerManager.pendingRequest?.missingSlot?.name, reply)
+
+            send(vm, reply)
+            advanceUntilIdle()
+            assertNull(slotFillerManager.pendingRequest, reply)
+            assertEquals(callsAfter, calls.size, reply)
+
+            send(vm, "yes")
+            advanceUntilIdle()
+            assertEquals(1, smsRuns.size, reply)
+        }
+    }
+
     /** The lock state the gate reads; the H2 tests change it between turns. */
     private var phoneLocked = false
 
@@ -620,7 +657,7 @@ class ChatContactChoiceTest {
      */
     private fun stubRealRunIntentOverHandler(handlerCalls: MutableList<Map<String, String>>) {
         val handler = mockk<com.kernel.ai.core.skills.natives.NativeIntentHandler>()
-        coEvery { handler.handle(any(), any(), any()) } answers {
+        coEvery { handler.handle(any(), any(), any(), any()) } answers {
             val params = secondArg<Map<String, String>>()
             handlerCalls += params
             when {
