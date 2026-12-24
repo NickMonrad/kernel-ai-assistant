@@ -235,7 +235,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                         "${messageResults.size}/${filtered.messageResults.size} message results",
                 )
 
-                val fromProfile = profileEvidence(profileSentences(query, call.arguments[QUESTION_ARGUMENT] ?: query, userName))
+                val fromProfile = profileEvidence(profileSentences("$query. ${call.arguments[QUESTION_ARGUMENT].orEmpty()}", userName))
 
                 if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty() && fromProfile.isEmpty()) {
                     // DirectReply: empty retrieval result is already the complete user-facing answer.
@@ -275,8 +275,8 @@ remember about me" queries, present the returned saved user facts as a concise l
         }
     }
 
-    private suspend fun profileSentences(query: String, question: String, userName: String?): List<String> = runCatching {
-        ProfileRecall.sentences(userProfileRepository.get(), userProfileRepository.getStructuredOrParsed(), userName, query, question)
+    private suspend fun profileSentences(question: String, userName: String?): List<String> = runCatching {
+        ProfileRecall.sentences(userProfileRepository.get(), userProfileRepository.getStructuredOrParsed(), userName, question)
     }.getOrElse { e ->
         Log.w(TAG, "profile sentences failed: ${e.javaClass.simpleName}")
         emptyList()

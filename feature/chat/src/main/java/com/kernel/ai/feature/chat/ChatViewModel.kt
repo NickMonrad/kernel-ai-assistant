@@ -89,6 +89,7 @@ import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.toSpokenSummary
+import com.kernel.ai.core.skills.natives.memorySearchReply
 import com.kernel.ai.core.skills.natives.toVisibleMemorySearchResult
 import com.kernel.ai.core.skills.natives.isPersonalMemoryRecallQuery
 import com.kernel.ai.core.skills.natives.isCurrentConversationRecallQuery
@@ -7047,7 +7048,7 @@ class ChatViewModel @Inject constructor(
                     presentation = result.presentation,
                     spokenSummary = spokenSummaryFrom(result),
                 )
-                Pair(toolCall, result.content)
+                Pair(toolCall, if (skillName == "search_memory") memorySearchReply(result.content) else result.content)
             }
             is SkillResult.DirectReply -> {
                 val skillName = try {

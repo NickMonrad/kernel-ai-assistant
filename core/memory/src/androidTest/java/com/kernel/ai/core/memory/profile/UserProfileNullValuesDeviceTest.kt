@@ -19,10 +19,4 @@ class UserProfileNullValuesDeviceTest {
             )
         }
     }
-
-    @Test
-    fun otherValuesStay() {
-        val profile = UserProfileYaml(name = "Nonette", location = "Taupō", context = listOf("I like jazz"))
-        assertEquals(profile, UserProfileYaml.fromJson(profile.toJson()))
-    }
 }

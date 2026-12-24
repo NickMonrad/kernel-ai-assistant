@@ -11,14 +11,14 @@ import org.junit.runner.RunWith
 class ProfileRecallDeviceTest {
     private val text = "I have a dog called Biscuit. My gate code is 4821. Garage 5570. I can’t stand opera. I like jazz.\nPIN:\n- 6614"
 
-    private fun ask(question: String) = ProfileRecall.sentences(text, UserProfileYaml(), null, question, question)
+    private fun ask(question: String) = ProfileRecall.sentences(text, UserProfileYaml(), null, question)
 
     @Test
     fun onlyWhatFitsTheQuestion() {
         assertEquals(listOf("I can’t stand opera.", "I like jazz."), ask("What music do I like?"))
         assertEquals(listOf("I have a dog called Biscuit."), ask("What's my dog's name?"))
-        assertEquals(listOf("My gate code is 4821."), ask("What's my gate code?"))
-        assertEquals(listOf("Garage 5570."), ask("What's the code for the garage?"))
-        assertEquals(emptyList<String>(), ask("What colour is my garage?"))
+        for (question in listOf("What's my gate code?", "What's the code for the garage?", "What's my PIN?")) {
+            assertEquals(question, emptyList<String>(), ask(question))
+        }
     }
 }

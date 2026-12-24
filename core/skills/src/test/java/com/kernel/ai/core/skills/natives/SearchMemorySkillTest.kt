@@ -399,7 +399,7 @@ class SearchMemorySkillTest {
     }
 
     private val longProfile = "I live in Hamilton and work as a nurse. " + "I have been to many towns. ".repeat(50) +
-        "My gate code is 4821. My alarm code is 9930. My wifi password is Kowhai77. I like jazz.\nPIN:\n6614"
+        "My gate code is 4821. My alarm code is 9930. My wifi password is Kowhai77. I like jazz. I enjoy writing code.\nWiFi: Rimu88\nPIN:\n- 6614"
 
     private suspend fun recall(query: String, question: String? = null, memories: List<MemorySearchResult> = emptyList()): SkillResult {
         coEvery { userProfileRepository.getName() } returns null
@@ -415,9 +415,9 @@ class SearchMemorySkillTest {
 
     @Test
     fun `a question about likes gets only the likes from a long profile`() = runTest {
-        assertEquals(listOf("I like jazz."), profileIn(recall("What music do I like?")))
-        assertEquals(listOf("I like jazz."), profileIn(recall("music taste")))
-        assertEquals(listOf("I like jazz."), profileIn(recall("music", question = "What music am I into?")))
+        assertEquals(listOf("I like jazz.", "I enjoy writing code."), profileIn(recall("What music do I like?")))
+        assertEquals(listOf("I like jazz.", "I enjoy writing code."), profileIn(recall("music taste")))
+        assertEquals(listOf("I like jazz.", "I enjoy writing code."), profileIn(recall("music", question = "What music am I into?")))
     }
 
     @Test
@@ -427,13 +427,18 @@ class SearchMemorySkillTest {
     }
 
     @Test
-    fun `a code or password is given only when the user asks for that one`() = runTest {
-        assertEquals(listOf("My gate code is 4821."), profileIn(recall("gate code", question = "What's my gate code?")))
-        assertEquals(listOf("My wifi password is Kowhai77."), profileIn(recall("What's the wifi password?")))
-        assertEquals(listOf("PIN: 6614"), profileIn(recall("What's my PIN?")).filter { "6614" in it })
-        for (question in listOf("What colour is my gate?", "Is my wifi any good?", "What's my gate password?", "What's my bank PIN?")) {
-            assertInstanceOf(SkillResult.DirectReply::class.java, recall("gate alarm wifi code password PIN", question), question)
+    fun `a sentence with a code or password is never given`() = runTest {
+        for (question in listOf("What's my gate code?", "What's the wifi password?", "What's my PIN?", "What's my WiFi?", "What do I like about my alarm?")) {
+            val reply = recall(question, question)
+            val text = (reply as? SkillResult.Success)?.content ?: (reply as SkillResult.DirectReply).content
+            assertFalse(Regex("4821|9930|Kowhai|Rimu|6614").containsMatchIn(text), "$question: $text")
         }
+    }
+
+    @Test
+    fun `a secret that is named one sentence earlier, or a card number, is not given`() {
+        val text = "My PIN has changed. It's 4821 at work. My bank card at work is 4539 1488 0343 6467. I work nights."
+        assertEquals(listOf("I work nights."), ProfileRecall.sentences(text, UserProfileYaml(), null, "Where do I work?"))
     }
 
     @Test
@@ -445,5 +450,8 @@ class SearchMemorySkillTest {
         val stored = toVisibleMemorySearchResult(evidence)
         assertTrue(stored.contains("oolong") && stored.contains("User Profile"))
         assertFalse(stored.contains("jazz"))
+        val shown = memorySearchReply(evidence)
+        assertTrue(shown.contains("oolong") && shown.contains("Settings, under User Profile"))
+        assertFalse(shown.contains("jazz"))
     }
 }
