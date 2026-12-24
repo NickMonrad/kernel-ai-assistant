@@ -537,7 +537,7 @@ class ChatViewModel @Inject constructor(
                     if (skill != null) {
                         val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
                             pendingConfirmation.params
-                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
+                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId, recoveryOrigin = true)) {
                             Log.d("KernelAI", "RecoveryConfirmation: slot_validation_blocked intent=${pendingConfirmation.intentName}")
                             return FastPath.Handled
                         }
@@ -4386,6 +4386,8 @@ class ChatViewModel @Inject constructor(
                                 runIntent to (mapOf("intent_name" to fillResult.intentName) + slotParams)
                             }
                         }
+                        // #2965: a completed slot fill is validated before it runs, as every other dispatch is. A rejected value re-asks.
+                        if (!validateBeforeDispatch(fillResult.intentName, callParams, convId, recoveryOrigin = isRecoveryFill)) return true
                         if (skill != null) {
                             val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL, sourceMessageIds = listOf(userMsgId))
                             when (skillResult) {
@@ -7994,6 +7996,10 @@ class ChatViewModel @Inject constructor(
         }
         // The check validateBeforeDispatch makes, without its bubble: the failure message becomes this clause's bubble.
         slotValidationRegistry.validateParams(intent.intentName, callParams)?.let {
+            // #2965: a validator's rejected value opens its contract question, and the run stops there as for a slot ask.
+            quickIntentRouter.pendingSlotFor(intent.intentName, callParams - "intent_name")?.let { request ->
+                return askClauseSlot(convId, request)
+            }
             return ClauseOutcome.Failed(
                 intent.intentName,
                 it.errorMessage ?: "Sorry, I didn't understand that value. Please try again.",
@@ -8399,11 +8405,14 @@ class ChatViewModel @Inject constructor(
      *
      * This is the shared guard for ALL dispatch paths — direct intent matches,
      * recovery-origin dispatches, and anaphoric references.
+     *
+     * #2965: the validator's question opens its slot, so the next message answers it instead of going to the model.
      */
     private suspend fun validateBeforeDispatch(
         intentName: String,
         params: Map<String, String>,
         convId: String,
+        recoveryOrigin: Boolean = false,
     ): Boolean {
         val effectiveIntent = if (intentName == "run_intent") {
             params["intent_name"] ?: intentName
@@ -8416,10 +8425,29 @@ class ChatViewModel @Inject constructor(
             val message = invalidResult.errorMessage
                 ?: "Sorry, I didn't understand that value. Please try again."
             Log.d("KernelAI", "SlotValidation: blocked $effectiveIntent — $message")
+            openValidatorSlot(convId, effectiveIntent, params, recoveryOrigin)
             appendAssistantMessage(convId, message, shouldIndex = false)
             return false
         }
         return true
+    }
+
+    /**
+     * #2965: opens the slot question for a value a validator rejected, with the intent's other params kept. Only the
+     * contract decides the question ([QuickIntentRouter.pendingSlotFor]); a slot with no contract opens nothing, as
+     * before. A recovery-origin dispatch keeps its recovery flag, so a high-risk completion still asks first.
+     */
+    private fun openValidatorSlot(
+        convId: String,
+        intentName: String,
+        params: Map<String, String>,
+        recoveryOrigin: Boolean,
+    ) {
+        val request = quickIntentRouter.pendingSlotFor(intentName, params - "intent_name") ?: return
+        Log.d("KernelAI", "SlotValidation: $intentName opens ${request.missingSlot.name} question")
+        reaskEchoPrompt = null
+        if (recoveryOrigin) slotFillerManager.markRecovery(convId)
+        slotFillerManager.startSlotFill(convId, request.copy(isRecovery = recoveryOrigin))
     }
 }
 
