@@ -98,8 +98,9 @@ class RouterRememberAndAnswerTest {
             "$gate My shed code is 3302. Set a timer for 5 minutes." to listOf(gateCode, "My shed code is 3302"),
             "Set a timer for 5 minutes. $gate My shed code is 3302." to listOf(gateCode, "My shed code is 3302"),
         )) assertEquals(facts.map { it.trimEnd('.') }, saves(router.route(said)).map { it.trimEnd('.') }, said)
-        // Not asked for, or taken back.
+        // Not asked for, said before the "remember", or taken back.
         for (said in listOf(
+            "My shed code is 3302. Set a timer for 5 minutes. $gate", "My shed code is 3302. $gate My dog is called Max.",
             "My shed code is 3302. Set a timer for 5 minutes.", "$gate Don't save that. My shed code is 3302.", "$gate My shed code is 3302. Set a timer for 5 minutes. Don't save that.",
             "Remember to feed the cat. My shed code is 3302. My dog is called Max.",
         )) assertTrue(saves(router.route(said)).none { "3302" in it }, said)

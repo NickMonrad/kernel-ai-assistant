@@ -6632,14 +6632,13 @@ class QuickIntentRouter(
 
     /**
      * "Remember my gate code is 7719. My shed code is 3302. My dog is called Max.": alone, "My shed code is 3302." is no request to save
-     * (#2981), and one such clause made the router refuse the whole turn. Beside an explicit save it is asked for, unless a save is taken back.
+     * (#2981), and one such clause made the router refuse the whole turn. After an explicit save it is asked for, unless a save is taken back.
      */
     private fun withAskedCodes(parts: List<String>, results: List<RouteResult>): List<RouteResult> {
-        val isAsked = parts.indices.any { RouterClauses.isExplicitSave(parts[it]) && isMemorySave(results[it]) } &&
-            parts.none { RememberTurn.takeBack(it) != null }
-        if (!isAsked) return results
-        return parts.zip(results) { part, result ->
-            val isCode = result is RouteResult.FallThrough && RouterClauses.isStatement(part) && UnaskedSecrets.isIn(part)
+        val save = parts.indices.firstOrNull { RouterClauses.isExplicitSave(parts[it]) && isMemorySave(results[it]) } ?: return results
+        if (parts.any { RememberTurn.takeBack(it) != null }) return results
+        return parts.zip(results).mapIndexed { at, (part, result) ->
+            val isCode = at > save && result is RouteResult.FallThrough && RouterClauses.isStatement(part) && UnaskedSecrets.isIn(part)
             if (isCode) routeSingle("remember $part").takeIf(::isMemorySave) ?: result else result
         }
     }
