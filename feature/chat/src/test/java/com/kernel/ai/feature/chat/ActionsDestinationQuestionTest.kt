@@ -182,6 +182,22 @@ class ActionsDestinationQuestionTest {
         assertEquals(0, runIntent.calls.size)
     }
 
+    /** #3022 beside #3020: a command that is taken back is no destination, and it runs nothing. */
+    @Test
+    fun `a taken back command in Quick Actions drops the destination question and runs nothing`() = runTest(dispatcher) {
+        for (phrase in listOf("delete all my alarms, no don't", "call mum, no don't")) {
+            viewModel.executeAction("navigate to $tooLong")
+            advanceUntilIdle()
+
+            viewModel.onSlotReply(phrase)
+            advanceUntilIdle()
+
+            assertNull(viewModel.pendingSlot.value, phrase)
+            assertEquals(0, runIntent.calls.size, phrase)
+            assertEquals("OK, I haven't done anything.", insertedActions.last().resultText, phrase)
+        }
+    }
+
     private class CapturingRunIntent : Skill {
         val calls = mutableListOf<SkillCall>()
 

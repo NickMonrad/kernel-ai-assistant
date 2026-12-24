@@ -280,9 +280,13 @@ class PlaceSlotReplyTest {
     }
 
     @Test
-    fun `a joined reply that adds a no-don't clause runs no command`() {
-        // Until #3022 lands, this reply is read as a place, never as a call: no command runs from the joined text.
-        assertFalse(runsOther("call mum, no don't"), "a joined call is not a command here")
+    fun `a command that is taken back drops the question and has nothing to run`() {
+        // #3022: the router answers it with "OK, I haven't done anything.", so it is not a place either.
+        for (reply in listOf("call mum, no don't", "delete all my alarms, no don't", "Cancel my alarm. No, don't.")) {
+            assertTrue(runsOther(reply), "'$reply' drops the question")
+            val route = router.route(reply) as QuickIntentRouter.RouteResult.Clauses
+            assertTrue(route.clauses.isEmpty() && route.replyOnly != null, "'$reply' runs nothing")
+        }
     }
 
     @Test

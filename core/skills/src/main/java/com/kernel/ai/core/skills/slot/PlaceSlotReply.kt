@@ -123,7 +123,8 @@ fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim()
  * - a save or note: "remember that" or "note to self", or "remember"/"note" with more than three words; never when a
  *   preposition comes before a place word at the end ("Remember Me at Takapuna Beach").
  * - open, play or pause of a known service only ("open Spotify").
- * A joined request, a classifier match, a fall-through and a same-intent answer fill the question as before. A same-intent
+ * - a command that is taken back ("delete all my alarms, no don't", #3007): nothing runs, and the question is dropped.
+ * Any other joined request, a classifier match, a fall-through and a same-intent answer fill the question as before. A same-intent
  * weather command runs. A slot that is not a place never takes this rule.
  */
 fun placeReplyRunsOtherCommandWithoutLookup(
@@ -136,6 +137,8 @@ fun placeReplyRunsOtherCommandWithoutLookup(
     // #3031: an emergency call is a command before any other check, also as one part of a joined request. Callers pass
     // only place questions, so this never drops a question for another slot.
     if (makesEmergencyCall(route)) return true
+    // #3007: "delete all my alarms, no don't" was taken back. The router's own line answers it; it is no place.
+    if ((route as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly != null) return true
     val matched = matchedIntent(route) ?: return false
     val intent = matched.intentName
     if (intent == pendingIntent && intent != "get_weather") return false

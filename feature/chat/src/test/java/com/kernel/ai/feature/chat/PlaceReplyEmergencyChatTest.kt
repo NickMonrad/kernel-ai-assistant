@@ -109,4 +109,19 @@ class PlaceReplyEmergencyChatTest : ChatViewModelTestFixture() {
             assertFalse(ran.any { it.startsWith("make_call") }, "'$phrase' is not a call: $ran")
         }
     }
+
+    /** #3022 beside #3020: a command that is taken back is no destination, and it runs nothing. */
+    @Test
+    fun `a taken back command as the answer drops the question, runs nothing and navigates nowhere`() = runTest(dispatcher) {
+        useRealValidators()
+        every { skillRegistry.get(any()) } answers { recorder(firstArg()) }
+        advanceUntilIdle()
+        for (phrase in listOf("delete all my alarms, no don't", "call mum, no don't")) {
+            slotFillerManager.dropPending(convId)
+            advanceUntilIdle()
+            val (ran, open) = replyWith(phrase)
+            assertTrue(ran.isEmpty(), "'$phrase' runs nothing: $ran")
+            assertFalse(open, "'$phrase' drops the question")
+        }
+    }
 }
