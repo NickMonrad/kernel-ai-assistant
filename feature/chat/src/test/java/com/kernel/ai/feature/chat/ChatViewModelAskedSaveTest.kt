@@ -497,6 +497,14 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Store the paint in the shed",
     )
 
+    /** Only a request to save. The app answers these before the model (#3143), so with nothing to save they get the line of #2452. */
+    private val bare = setOf(
+        "keep that in mind",
+        "ok, keep that in mind",
+        "How do I boil rice? / Jandal: Twelve minutes in plenty of water. / keep that in mind",
+        "What's the capital of Peru? / Jandal: Lima. / remember that please",
+    )
+
     private fun <T> check(name: String, cases: List<T>, problem: (T) -> String?) {
         val wrong = cases.mapNotNull { case -> problem(case)?.let { "$case -> $it" } }
         println("#3135 $name: ${wrong.size} wrong of ${cases.size}")
@@ -508,7 +516,9 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         check("requests", requests) { (chat, fact) ->
             val reply = replyTo(chat)
             val expected = fact
-            "$saved, $reply, $generations".takeIf { saved != listOf(expected) || reply != "✓ Saved: \"$expected\"." || generations != 1 }
+            // "Save that" on its own is answered by the app, without the model (#3143).
+            val calls = if (chat.endsWith("/ save that")) 0 else 1
+            "$saved, $reply, $generations".takeIf { saved != listOf(expected) || reply != "✓ Saved: \"$expected\"." || generations != calls }
         }
     }
 
@@ -516,7 +526,8 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     fun `an unclear fact is not saved and Jandal says so`() = runTest(dispatcher) {
         check("unclear", unclear) { chat ->
             val reply = replyTo(chat)
-            "$saved, $reply".takeIf { saved.isNotEmpty() || (reply != SAVE_NOT_CLEAR && reply != SAVE_NEEDS_NAME) }
+            val isHonest = if (chat in bare) reply == SAVE_NOT_SUPPORTED && generations == 0 else reply == SAVE_NOT_CLEAR || reply == SAVE_NEEDS_NAME
+            "$saved, $reply".takeIf { saved.isNotEmpty() || !isHonest }
         }
     }
 
@@ -609,7 +620,8 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     @Test
     fun `the line asks for a name only when one is missing`() = runTest(dispatcher) {
         for (chat in listOf("she's vegan, remember that", "it needs oil, keep that in mind", "I owe her ten dollars, remember that", "Rosalind is here. He's loud, remember that.")) assertEquals(SAVE_NEEDS_NAME, replyTo(chat), chat)
-        for (chat in listOf("the blue ones, keep that in mind", "the fridge, remember that", "keep that in mind")) assertEquals(SAVE_NOT_CLEAR, replyTo(chat), chat)
+        for (chat in listOf("the blue ones, keep that in mind", "the fridge, remember that")) assertEquals(SAVE_NOT_CLEAR, replyTo(chat), chat)
+        assertEquals(SAVE_NOT_SUPPORTED, replyTo("keep that in mind"))
     }
 
     @Test
@@ -628,7 +640,8 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
             assertEquals(listOf(fact), saved, "$chat -> $reply")
         }
         assertEquals(SAVE_NEEDS_NAME, replyTo("Save this: she's allergic to nuts"))
-        for (chat in listOf("Save this: blue paint, two tins", "Save this:")) assertEquals(SAVE_NOT_CLEAR, replyTo(chat), chat)
+        assertEquals(SAVE_NOT_CLEAR, replyTo("Save this: blue paint, two tins"))
+        assertEquals(SAVE_NOT_SUPPORTED, replyTo("Save this:"))
         assertTrue(saved.isEmpty())
     }
 
