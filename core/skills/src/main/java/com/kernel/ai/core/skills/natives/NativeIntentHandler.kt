@@ -40,6 +40,7 @@ import com.kernel.ai.core.memory.entity.ImportantDateEntity
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
+import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
 import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.ListMutationRepository
 import com.kernel.ai.core.memory.repository.ListMutationBlockedException
@@ -4006,9 +4007,11 @@ class NativeIntentHandler @Inject constructor(
             val plan = planForget(query)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
-                if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE)
+                // The profile can say it in a sentence that says more, which only the user can change (#3009).
+                val inProfile = if (plan.specific) ForgetMemoryReplies.inProfile(plan.profileRest(plan.deletion(null))) else ""
+                if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE + inProfile)
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
-                SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
+                SkillResult.DirectReply(if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT)
             } else {
                 askForget(ForgetAsk(plan))
             }
@@ -4035,7 +4038,7 @@ class NativeIntentHandler @Inject constructor(
         val userName = userProfileRepository.getName()
         val savedDates = importantDateRepository.getAll()
         val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() }, savedDates).map(::forgetDate)
-        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate))
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate), userProfileRepository.get())
         return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
     }
 
@@ -4068,7 +4071,7 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Forgets what the last forget_memory question said, in one Room transaction. Only when the ids given are exactly
+     * Forgets what the last forget_memory question said, profile sentences included, in one Room transaction. Only when the ids given are exactly
      * those held and the hold is still live. The same plan is worked out again from what is stored now; when a yes would
      * take anything the question did not mention, it asks again and deletes nothing (#2954).
      * Reached only through the user's reply in chat, never from the model.
@@ -4091,18 +4094,26 @@ class NativeIntentHandler @Inject constructor(
             val deletion = answer.deletion
             forgetMemoryPending.clear()
             if (deletion.isEmpty) {
+                // The profile sentence the question quoted says something else now, so it stays (#3009).
+                if (asked.deletion.profile.isNotEmpty() && now.profileRest(asked.deletion.copy(profile = emptyList())) != ForgetProfileRest.NONE) {
+                    return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
+                }
                 val changed = answer.changedMemories
                 return SkillResult.DirectReply(
                     if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed),
                 )
             }
-            val profile = userProfileRepository.get()
-            val profileStill = withContext(Dispatchers.Default) { now.profileStates(profile, deletion) }
-            memoryRepository.forgetMemoriesAndMessages(
-                coreIds = deletion.memories.filter { it.isCore }.map { it.id },
-                episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
-                messageIds = deletion.messages.map { it.id },
-            )
+            val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
+            try {
+                memoryRepository.forgetMemoriesAndMessages(
+                    coreIds = deletion.memories.filter { it.isCore }.map { it.id },
+                    episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
+                    messageIds = deletion.messages.map { it.id },
+                    profile = profileEdit,
+                )
+            } catch (e: ForgetProfileChangedException) {
+                return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
+            }
             // The dates list is not in that transaction (it also cancels the date's notification), so a failure is said.
             val datesFailed = runCatching { deletion.dates.forEach { importantDateRepository.deleteByLabel(it.label) } }.isFailure
             forgetMemoryPending.lastOutcome = ForgetOutcome.FORGOTTEN
@@ -4111,11 +4122,12 @@ class NativeIntentHandler @Inject constructor(
                     deletion.memories,
                     deletion.messages.size,
                     deletion.summaries.size,
-                    profileStill,
+                    profileRest,
                     unlisted = answer.unlisted,
                     changed = answer.changedMemories,
                     dates = deletion.dates,
                     datesFailed = datesFailed,
+                    profileRemoved = deletion.profile,
                 ),
             )
         } catch (e: Exception) {

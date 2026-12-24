@@ -20,7 +20,9 @@ import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
+import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
@@ -726,6 +728,25 @@ class ChatViewModelForgetMemoryTest {
         every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
         coEvery { userProfileRepository.getName() } returns "Nick"
         coEvery { userProfileRepository.get() } returns ""
+        useRealHandler()
+        val request = "Forget my old address. My new one is 5 Kea Street."
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // The handler plans on a background thread, so wait for each reply.
+        say(vm, request)
+        awaitConversation(vm, "Shall I forget it?")
+        say(vm, "yes")
+        awaitConversation(vm, "Forgotten:")
+
+        val requestId = texts.entries.single { it.value == request }.key
+        val yesId = texts.entries.single { it.value == "yes" }.key
+        assertEquals(listOf<String?>(requestId, yesId), excluded, "the ids the chat passed")
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("c1"), emptyList(), listOf("m1")) }
+    }
+
+    private fun useRealHandler() {
         realHandler = NativeIntentHandler(
             context = mockk(relaxed = true),
             clockRepository = mockk(relaxed = true),
@@ -746,20 +767,41 @@ class ChatViewModelForgetMemoryTest {
             listNotificationScheduler = mockk(relaxed = true),
             forgetMemoryPending = forgetPending,
         )
-        val request = "Forget my old address. My new one is 5 Kea Street."
+    }
+
+    @Test
+    fun `the open chat's next prompt no longer has a sentence that left the profile (#3009)`() = runTest(dispatcher) {
+        var profile = "I'm Nick. I have a dog called Biscuit. I like jazz.\nI live in Gore."
+        // One value holds two facts, as the model writes them.
+        var structure: UserProfileYaml? = UserProfileYaml(name = "Nick", facts = listOf("Lives in Gore with a dog called Biscuit", "likes jazz"))
+        coEvery { userProfileRepository.getName() } returns "Nick"
+        coEvery { userProfileRepository.get() } answers { profile }
+        coEvery { userProfileRepository.getStructured() } answers { structure }
+        every { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 2_000
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns emptyList()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } answers {
+            val edit = arg<ForgetProfileEdit>(3)
+            profile = edit.newText
+            structure = structure?.let(edit.structure)
+        }
+        useRealHandler()
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } just runs
         val vm = createViewModel()
         advanceUntilIdle()
 
-        // The handler plans on a background thread, so wait for each reply.
-        say(vm, request)
-        awaitConversation(vm, "Shall I forget it?")
+        say(vm, "Forget that my dog is called Biscuit")
+        awaitConversation(vm, "your profile says")
+        prompts.clear()
         say(vm, "yes")
-        awaitConversation(vm, "Forgotten:")
+        awaitConversation(vm, "from your profile.")
+        say(vm, "Write me a short poem about the sea")
+        advanceUntilIdle()
 
-        val requestId = texts.entries.single { it.value == request }.key
-        val yesId = texts.entries.single { it.value == "yes" }.key
-        assertEquals(listOf<String?>(requestId, yesId), excluded, "the ids the chat passed")
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("c1"), emptyList(), listOf("m1")) }
+        val prompt = prompts.last()
+        listOf("[User Profile]", "name: Nick", "I'm Nick. I like jazz.", "I live in Gore.").forEach { assertTrue(it in prompt, prompt) }
+        assertFalse("dog called" in prompt.substringAfter("[User Profile]").substringBefore("\n\n["), prompt)
     }
 }

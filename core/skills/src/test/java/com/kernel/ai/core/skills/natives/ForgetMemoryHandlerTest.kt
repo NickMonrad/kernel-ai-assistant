@@ -12,7 +12,11 @@ import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
+import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
+import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import com.kernel.ai.core.memory.repository.ForgetState
+import com.kernel.ai.core.memory.profile.UserProfileParser
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
@@ -476,7 +480,7 @@ class ForgetMemoryHandlerTest {
         fishChat()
         every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
         coEvery { profileRepository.getName() } returns "Nick"
-        coEvery { profileRepository.get() } returns "Nick's fish is named Bubbles."
+        coEvery { profileRepository.get() } returns "Nick's fish is named Bubbles, the orange one."
 
         forget("my fish is called Bubbles")
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
@@ -688,6 +692,10 @@ class ForgetMemoryHandlerTest {
         profile: String = "",
         name: String? = "Nick",
     ) {
+        /** The profile text and structure, as the repository changes them. [profileFails]: the profile was edited meanwhile. */
+        var profile = profile
+        var structure: UserProfileYaml? = UserProfileParser.parse(profile)
+        var profileFails = false
         val core = LinkedHashMap(core.withIndex().associate { (i, t) -> "c${i + 1}" to t })
         val messages = LinkedHashMap(messages.withIndex().associate { (i, t) -> "m${i + 1}" to t })
         val summaries = LinkedHashMap(summaries.withIndex().associate { (i, t) -> "e${i + 1}" to t })
@@ -706,7 +714,7 @@ class ForgetMemoryHandlerTest {
         init {
             pending.requestMessageId = null
             coEvery { profileRepository.getName() } returns name
-            coEvery { profileRepository.get() } returns profile
+            coEvery { profileRepository.get() } answers { this@Store.profile }
             coEvery { memoryRepository.getAllCoreMemories() } answers { this@Store.core.map { (id, t) -> coreMemory(id, t) } }
             coEvery { memoryRepository.messagesForForgetMatching(any()) } answers {
                 val excluded = firstArg<String?>()
@@ -717,7 +725,13 @@ class ForgetMemoryHandlerTest {
             every { memoryRepository.observeEpisodicMemories() } answers {
                 flowOf(this@Store.summaries.map { (id, t) -> episodic(id, chatOf(t), textOf(t)) })
             }
-            coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) } answers {
+            coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } answers {
+                arg<ForgetProfileEdit?>(3)?.let { edit ->
+                    if (profileFails) throw ForgetProfileChangedException()
+                    assertEquals(this@Store.profile, edit.expectedText)
+                    structure = structure?.let(edit.structure)
+                    this@Store.profile = edit.newText
+                }
                 calls += Triple(firstArg(), secondArg(), thirdArg())
                 this@Store.core.keys.removeAll(firstArg<List<String>>().toSet())
                 this@Store.summaries.keys.removeAll(secondArg<List<String>>().toSet())
@@ -979,7 +993,8 @@ class ForgetMemoryHandlerTest {
             ask(fact)
             val reply = answer("yes")
             assertEquals(listOf(ids("", "", "m1")), store.calls, fact)
-            assertEquals(shown, reply.contains("Your profile still mentions it"), "$fact / $profile: $reply")
+            // Said just so, it is removed; else the reply says that it is still there (#3009).
+            assertEquals(shown, isSaidInProfile(reply), "$fact / $profile: $reply")
         }
     }
 
@@ -1214,11 +1229,11 @@ class ForgetMemoryHandlerTest {
         for ((fact, profile, shown) in cases) {
             Store(messages = listOf("$fact."), profile = profile)
             ask(fact)
-            assertEquals(shown, answer("yes").contains("Your profile still mentions it"), "$fact / $profile")
+            assertEquals(shown, isSaidInProfile(answer("yes")), "$fact / $profile")
         }
         Store(messages = listOf("My fish is called Bubbles."), profile = "Dave's fish is called Bubbles", name = null)
         ask("my fish is called Bubbles")
-        assertLacks(answer("yes"), "profile")
+        assertFalse(isSaidInProfile(answer("yes")))
     }
 
     @Test
@@ -1552,5 +1567,146 @@ class ForgetMemoryHandlerTest {
         }
         println("random forgets: $forgets, after a which-one question: $picks, asked again: $askedAgain, checked for leftovers: $leftoversChecked")
         assertTrue(leftoversChecked > 50 && forgets > 1_000 && picks > 50 && askedAgain > 200, "$forgets, $picks, $askedAgain")
+    }
+
+    /** The profile states the fact, so it is removed or named. "May still mention it" is only for its words (#3009). */
+    private fun isSaidInProfile(reply: String) = "our profile" in reply && "may still mention" !in reply
+
+    // ── #3009: the same yes takes the fact out of the user profile ──────────────────────────────────────────────────
+
+    private val biscuitProfile = "I'm Nick.\nI have a dog called Biscuit. I like jazz."
+
+    @Test
+    fun p1_theQuestionQuotesTheProfileSentenceAndTheSameYesRemovesIt() {
+        val store = Store(listOf("Nick's dog is called Biscuit"), listOf("My dog is called Biscuit."), profile = biscuitProfile)
+        assertHas(ask("my dog is called Biscuit"), "Shall I forget it?", "It also removes \"I have a dog called Biscuit\" from your profile.")
+        val reply = answer("yes")
+        assertHas(reply, "Forgotten:", "I also removed \"I have a dog called Biscuit\" from your profile.")
+        assertLacks(reply, "still mentions")
+        assertEquals("I'm Nick.\nI like jazz.", store.profile)
+        val left = store.structure!!.toYaml()
+        assertFalse(left.contains("Biscuit"), left)
+        assertHas(left, "name: Nick", "jazz")
+    }
+
+    @Test
+    fun p2_aSentenceThatSaysMoreStaysAndNothingIsCalledForgotten() {
+        val more = "I'm Nick, I live in Dunedin and have a dog called Biscuit."
+        val store = Store(listOf("Nick's dog is called Biscuit"), profile = more)
+        assertLacks(ask("my dog is called Biscuit"), "profile")
+        val reply = answer("yes")
+        assertHas(reply, "I deleted the memory", ForgetMemoryReplies.IN_PROFILE)
+        assertLacks(reply, "Forgotten")
+        assertEquals(more, store.profile)
+        assertTrue(store.structure == UserProfileParser.parse(more))
+    }
+
+    @Test
+    fun p3_nothingChangesWithoutAYesOrWithoutTheFact() {
+        val kept = Store(listOf("Nick's dog is called Biscuit"), profile = biscuitProfile)
+        ask("my dog is called Biscuit")
+        assertEquals(biscuitProfile, kept.profile)
+        assertEquals(emptyList<Any>(), kept.calls)
+
+        val other = Store(listOf("Nick's dog is called Biscuit"), profile = "I'm Nick. I like jazz.")
+        assertLacks(ask("my dog is called Biscuit"), "profile")
+        assertLacks(answer("yes"), "profile")
+        assertEquals("I'm Nick. I like jazz.", other.profile)
+    }
+
+    @Test
+    fun p4_aFactThatIsOnlyInTheProfile() {
+        val store = Store(profile = biscuitProfile)
+        assertEquals(
+            "I found no saved memory about that, but your profile says \"I have a dog called Biscuit\". Shall I remove it from your profile? Say yes.",
+            ask("my dog is called Biscuit"),
+        )
+        assertEquals("Okay, I removed \"I have a dog called Biscuit\" from your profile.", answer("yes"))
+        // The chat rebuilds its prompt on this outcome.
+        assertEquals(ForgetOutcome.FORGOTTEN, pending.lastOutcome)
+        assertEquals("I'm Nick.\nI like jazz.", store.profile)
+
+        Store(profile = "I'm Nick, I live in Dunedin and have a dog called Biscuit.")
+        assertEquals(ForgetMemoryReplies.NO_MATCH + ForgetMemoryReplies.IN_PROFILE, ask("my dog is called Biscuit"))
+    }
+
+    @Test
+    fun p5_aWhichOneQuestionShowsTheProfileSentenceOfEachChoice() {
+        val store = Store(listOf("Nick likes tea", "Nick likes coffee"), profile = "I like tea. I like coffee.")
+        assertHas(ask("Nick likes"), "1. \"Nick likes tea\" (your profile: \"I like tea\").", "2. \"Nick likes coffee\" (your profile: \"I like coffee\").")
+        assertHas(answer("2"), "Forgotten: \"Nick likes coffee\".", "I also removed \"I like coffee\" from your profile.")
+        assertEquals("I like tea.", store.profile)
+        assertEquals(listOf("I like tea"), store.structure?.rules)
+    }
+
+    @Test
+    fun p5b_aPickTakesOnlyTheSentenceOfThePickedMemory() {
+        val store = Store(listOf("Nick lives in Dunedin with Ana", "Nick lives in Dunedin near the beach"), profile = "I live in Dunedin.")
+        assertHas(ask("I live in Dunedin"), "Which one")
+        assertLacks(answer("2"), "I also removed")
+        assertEquals("I live in Dunedin.", store.profile)
+    }
+
+    @Test
+    fun p5c_theWhichOneQuestionSaysWhatOnlyAllOfThemRemoves() {
+        val store = Store(listOf("Nick lives in Dunedin with Ana", "Nick lives in Dunedin near the beach"), profile = "I live in Dunedin.")
+        assertHas(ask("I live in Dunedin"), "Which one", "All of them also removes \"I live in Dunedin\" from your profile.")
+        assertHas(answer("all"), "I also removed \"I live in Dunedin\" from your profile.")
+        assertEquals("", store.profile)
+    }
+
+    @Test
+    fun p5d_wordsLeftInTheProfileAreNeverCalledForgotten() {
+        for (profile in listOf("Drinks: tea/coffee.", "I like tea & biscuits.", "I like tea I like jazz")) {
+            val store = Store(listOf("Nick likes tea"), profile = profile)
+            ask("I like tea")
+            val reply = answer("yes")
+            assertHas(reply, "I deleted the memory", "our profile")
+            assertLacks(reply, "Forgotten")
+            assertEquals(profile, store.profile)
+        }
+    }
+
+    @Test
+    fun p5e_aSentenceEditedToSayMoreBeforeTheYesIsNotCalledGone() {
+        val store = Store(profile = "I live in Dunedin.")
+        ask("I live in Dunedin")
+        store.profile = "I live in Dunedin with my brother."
+        assertEquals(ForgetMemoryReplies.PROFILE_CHANGED, answer("yes"))
+        assertEquals("I live in Dunedin with my brother.", store.profile)
+        assertEquals(emptyList<Any>(), store.calls)
+
+        ask("I live in Dunedin")
+        val gone = Store(profile = "I live in Dunedin.")
+        ask("I live in Dunedin")
+        gone.profile = "I like jazz."
+        assertEquals(ForgetMemoryReplies.ALREADY_GONE, answer("yes"))
+    }
+
+    @Test
+    fun p6_aSentenceWrittenSinceTheQuestionIsAskedAboutFirst() {
+        val store = Store(listOf("Nick likes tea"), profile = "I'm Nick.")
+        ask("I like tea")
+        store.profile = "I'm Nick. I like tea."
+        assertHas(answer("yes"), "Since I asked, I found 1 new sentence in your profile.", "It also removes \"I like tea\"")
+        assertEquals(emptyList<Any>(), store.calls)
+        answer("yes")
+        assertEquals("I'm Nick.", store.profile)
+    }
+
+    @Test
+    fun p7_aFailedForgetNeverSaysForgotten() {
+        val store = Store(listOf("Nick likes tea"), profile = "I like tea.")
+        ask("I like tea")
+        store.profileFails = true
+        assertEquals(ForgetMemoryReplies.PROFILE_CHANGED, answer("yes"))
+        assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
+        assertEquals(1, store.core.size)
+        assertEquals("I like tea.", store.profile)
+
+        ask("I like tea")
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        assertInstanceOf(SkillResult.Failure::class.java, confirm())
+        assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
     }
 }

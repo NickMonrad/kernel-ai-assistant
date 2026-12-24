@@ -15,6 +15,13 @@ import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.entity.MemorySourceEntity
 import com.kernel.ai.core.memory.vector.VectorSearchResult
 import androidx.room.withTransaction
+import com.kernel.ai.core.memory.dao.UserProfileDao
+import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
+import com.kernel.ai.core.memory.profile.UserProfileYaml
+import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
+import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -724,5 +731,45 @@ class MemoryRepositoryImplTest {
     private companion object {
         val ACTIVE_CORE = listOf(6L, 5L, 4L, 3L, 2L, 1L)
         val ACTIVE_EPISODIC = listOf(9L, 8L, 7L)
+    }
+
+    // ── #3009: the profile sentence goes in the forget's own transaction ────────────────────────────────────────────
+
+    private fun storedProfile(text: String): UserProfileDao = mockk<UserProfileDao>(relaxUnitFun = true).also { dao ->
+        every { db.userProfileDao() } returns dao
+        coEvery { dao.get() } returns UserProfileEntity(
+            profileText = text, updatedAt = 1L, structuredJson = UserProfileYaml(rules = listOf("I like tea", "I like jazz")).toJson(),
+        )
+    }
+
+    private val tea = "I like tea. I like jazz.".let(ProfileText::sentences).take(1)
+
+    private fun teaEdit() = ForgetProfileEdit("I like tea. I like jazz.", tea) { it.copy(rules = it.rules - "I like tea") }
+
+    @Test
+    fun `a forget takes the sentence out of the profile text and structure`() = runTest {
+        val dao = storedProfile("I like tea. I like jazz.")
+        val saved = slot<UserProfileEntity>()
+        coEvery { dao.upsert(capture(saved)) } just Runs
+        val removals = ProfileRemovals.count()
+
+        repository.forgetMemoriesAndMessages(emptyList(), emptyList(), emptyList(), teaEdit())
+
+        assertEquals("I like jazz.", saved.captured.profileText)
+        assertEquals(listOf("I like jazz"), UserProfileYaml.fromJson(saved.captured.structuredJson!!)?.rules)
+        assertEquals(tea, ProfileRemovals.since(removals))
+    }
+
+    @Test
+    fun `a profile that changed since the match stops the whole forget`() = runTest {
+        val dao = storedProfile("I like tea and jazz.")
+        val removals = ProfileRemovals.count()
+
+        val failure = runCatching { repository.forgetMemoriesAndMessages(listOf("c1"), emptyList(), listOf("m1"), teaEdit()) }.exceptionOrNull()
+
+        assertTrue(failure is ForgetProfileChangedException, "$failure")
+        coVerify(exactly = 0) { dao.upsert(any()) }
+        coVerify(exactly = 0) { memorySourceDao.deleteForMessages(any()) }
+        assertEquals(removals, ProfileRemovals.count())
     }
 }
