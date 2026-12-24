@@ -29,12 +29,6 @@ class SavedMemoryCheck @Inject constructor(
         val confirmed = confirmedReply(messages)
         // "Yes, remember that" states nothing, so it supports no memory: "User agreed to remember that" (#3146).
         val said = messages.filter { it.role == "user" && !SaveRequest.isOnlyAsk(it.content) }.map { it.content } + listOfNotNull(confirmed?.text)
-        // "Text Sam I'm late" and "forget that my dog is called Biscuit" state nothing either (#2922). Only when the last message is such a
-        // request and speaks of keeping nothing: what the user asks to save is never refused for its form.
-        if (confirmed == null && messages.lastOrNull { it.role == "user" }?.let { RequestTurns.isOnlyRequest(it.content) } == true) {
-            val stated = said.filterNot(RequestTurns::isOnlyRequest)
-            if (SavedMemoryGrounding(content, stated, userName).verdict(emptyList()) == SavedMemoryVerdict.NOT_SAID) return SavedMemoryVerdict.NOT_SAID
-        }
         val grounding = SavedMemoryGrounding(content, said, userName, confirmed?.picked.orEmpty())
         val older = buildList {
             memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }

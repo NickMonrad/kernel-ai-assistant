@@ -42,8 +42,7 @@ class EpisodicDistillationUseCaseTest {
 
     private lateinit var useCase: EpisodicDistillationUseCase
     private var summaryFilter: (List<String>) -> List<String> = { it }
-    private var summarySource: (List<MessageEntity>) -> List<SummarySource.Statement> =
-        { messages -> messages.filter { it.role == "user" }.map { SummarySource.Statement(it.content) } }
+    private var requests: Set<String> = emptySet()
 
     private val conversationId = "conv-1"
     private val storedSentence = "My sister lives in Nelson and she loves hiking."
@@ -65,7 +64,7 @@ class EpisodicDistillationUseCaseTest {
         useCase = EpisodicDistillationUseCase(
             messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
             summaryFilter = { sentences, _ -> summaryFilter(sentences) },
-            summarySource = { messages -> summarySource(messages) },
+            requestOnlyTurns = { requests },
         )
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns emptyList()
         coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
@@ -129,38 +128,24 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
-    fun `only the user's statements reach the summariser, and what it makes of a request is not stored (#2922)`() = runTest {
+    fun `a turn that only asked for an action does not reach the summariser (#2922)`() = runTest {
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript() +
-            msg("r1", "user", "Forget that my dog is called Biscuit") + msg("r2", "assistant", "Okay.")
+            msg("r1", "user", "Remind me to walk the dog") + msg("r2", "assistant", "Okay.")
         val prompt = slot<String>()
         coEvery { inferenceEngine.generateOnceOutcome(capture(prompt), any(), any(), any()) } returns
-            OneShotOutcome.Completed("The user's dog is not named Biscuit.\n$storedSentence")
-        summarySource = { messages -> messages.filter { it.role == "user" && "Biscuit" !in it.content }.map { SummarySource.Statement(it.content) } }
+            OneShotOutcome.Completed("The user wants to walk the dog.\n$storedSentence")
+        requests = setOf("r1")
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
-        assertFalse("Biscuit" in prompt.captured)
+        assertFalse("walk the dog" in prompt.captured)
         assertEquals(listOf(storedSentence), stored)
-    }
-
-    @Test
-    fun `a request that explains a statement is marked, and no memory rests on it alone (#2922)`() = runTest {
-        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
-        val prompt = slot<String>()
-        coEvery { inferenceEngine.generateOnceOutcome(capture(prompt), any(), any(), any()) } returns
-            OneShotOutcome.Completed("The user wants to add their sister to the list.\nThe user's sister is vegan these days.")
-        summarySource = { listOf(SummarySource.Statement("she's vegan", asked = "Add my sister to the list")) }
-
-        useCase.distil(conversationId, lastDistilledAt = null)
-
-        assertTrue("User: she's vegan (Not a fact" in prompt.captured)
-        assertEquals(listOf("The user's sister is vegan these days."), stored)
     }
 
     @Test
     fun `a chat of requests only is not summarised, and is marked as done (#2922)`() = runTest {
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
-        summarySource = { emptyList() }
+        requests = mixedTranscript().map { it.id }.toSet()
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
@@ -786,7 +771,7 @@ class EpisodicDistillationUseCaseTest {
         val restarted = EpisodicDistillationUseCase(
             messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
             summaryFilter = { sentences, _ -> summaryFilter(sentences) },
-            summarySource = { messages -> summarySource(messages) },
+            requestOnlyTurns = { requests },
         )
 
         assertEquals(1, restarted.sweepPending())
