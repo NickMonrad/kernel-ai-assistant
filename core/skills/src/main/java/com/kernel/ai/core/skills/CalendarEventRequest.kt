@@ -114,13 +114,35 @@ object CalendarEventRequest {
 
     /**
      * A statement in the model's [reply] speaks of a calendar, an event, an appointment or a booking, so a refused event is its topic (#3178).
-     * An offer to add it, or the advice to add it yourself, does not count: it already says that nothing was added.
+     * An offer to add it, or the advice to add it yourself, does not count: it already says that nothing was added. It excuses only its own
+     * clause: "Your appointment is set for Tuesday, and you can add a note to it" counts.
      */
     fun isTopicOf(reply: String): Boolean =
         SENTENCE.findAll(normalize(reply)).map { it.value.trim() }.any { sentence ->
-            (CALENDAR_WORD.containsMatchIn(sentence) || BOOKING.containsMatchIn(sentence)) &&
-                !OFFER.containsMatchIn(sentence) && !ADD_IT_YOURSELF.containsMatchIn(sentence)
+            var isOffer = sentence.endsWith("?")
+            val clauses = sentence.split(NEW_CLAUSE)
+            clauses.withIndex().any { (at, clause) ->
+                val isQuestion = sentence.endsWith("?") && at == clauses.lastIndex
+                // "or add it to your calendar" goes on with the clause before it.
+                isOffer = isQuestion || OFFER.containsMatchIn(clause) || ADD_IT_YOURSELF.containsMatchIn(clause) || (isOffer && !OWN_SUBJECT.containsMatchIn(clause))
+                !isOffer && (CALENDAR_WORD.containsMatchIn(clause) || BOOKING.containsMatchIn(clause))
+            }
         }
+
+    /** Jandal's [previousReply] offered to add an event and [userText] agrees, so the user counts on one (#3178). */
+    fun agreesToOffer(userText: String?, previousReply: String?): Boolean {
+        val text = normalize(userText ?: return false).trim()
+        if (NEGATION.containsMatchIn(text) || DECLINE.containsMatchIn(text) || !(AGREES.containsMatchIn(text) || ONLY_OK.matches(text))) return false
+        val reply = previousReply ?: return false
+        return (NOT_ADDED in reply && OFFER_TO_ADD in reply) ||
+            SENTENCE.findAll(normalize(reply)).any { OFFER.containsMatchIn(it.value) && CALENDAR_WORD.containsMatchIn(it.value) && ADDS.containsMatchIn(it.value) }
+    }
+
+    private val AGREES = Regex("""^(?:yes|yeah|yep|yup|sure|please|go ahead|go on|do it|add it|do that|sounds good)\b""")
+    private val ONLY_OK = Regex("""^(?:ok|okay)(?:[ ,.!]+(?:please|do it|do that|add it|go on|go ahead|then|sure|yes))*[ ,.!]*$""")
+    private val ADDS = Regex("""\b(?:add|put|pop|book|schedule|save|create|make|set|block)\b""")
+    private val NEW_CLAUSE = Regex("""[;,:]+|\s[-\u2013\u2014]+\s|\s(?:and|but|so)\s""")
+    private val OWN_SUBJECT = Regex("""^\s*(?:(?:and|but|so|or) )?(?:you|i|i'm|i've|it|it's|your|the|that|that's|this|we|there)\b""")
 
     private val BOOKING = Regex("""\bbookings?\b""")
     // "You should set a reminder or add it to your calendar." "You can check your calendar" is not one.

@@ -413,7 +413,10 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         modelReplies(offer)
         assertEquals(offer, storedReplyTo(question).first)
         modelReplies("I've added it to your calendar. If you'd like me to set an alarm too, just let me know!")
-        assertTrue(storedReplyTo(question).first.startsWith("I wasn't able to complete that action"))
+        assertEquals(
+            "I haven't added anything to your calendar.\n\nIf you'd like me to set an alarm too, just let me know!\n\nDo you want me to?",
+            storedReplyTo(question).first,
+        )
     }
 
     private fun searchRan() {

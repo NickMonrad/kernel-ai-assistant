@@ -99,7 +99,8 @@ private val HOW_TO = Regex("^(?:so |and |but |ok(?:ay)? |jandal |hey ){0,4}(?:ho
 private val DONE_BEFORE = Regex("\\b(?:$REMOVED|gone)\\b|^(?:so |and |but |ok(?:ay)? |jandal |hey ){0,4}(?:did|have|has|had) (?:you|i|we|that|it|the|my)\\b.*\\b$REMOVE\\b")
 private val MAKES_TEXT = Regex(
     "\\b(?:write|draft|compose|rewrite|rephrase|reword|edit|proofread|translate|summari[sz]e|shorten|tighten|tidy|pretend|role-?play|imagine|" +
-        "make (?:it|this|that)|make up|tell me a (?:$WORD){0,3}?story|story|poem|haiku|limerick|lyrics|essay|speech|script|code|sentence|example)\\b",
+        "make (?:it|this|that)|make up|tell me a (?:$WORD){0,3}?story|story|poem|haiku|limerick|lyrics|essay|speech|script|sentence|example)\\b|" +
+        "\\b(?:fix|debug|change|refactor|improve|make|create|generate|review|clean up|update|add|simplify|explain) (?:$WORD){0,4}?code\\b",
 )
 private val SECOND_REQUEST = Regex(
     "(?:\\band|\\bthen|\\balso|[,.;!?]) (?:(?:then|also|please|and|can you|could you) ){0,6}(?:tell|write|what|how|why|who|where|when|which|give|explain|find|show|make|" +
@@ -196,7 +197,7 @@ internal fun removalAsked(userText: String, previousReply: String?, removedEarli
             removedEarlier -> RemovalAsked.AGAIN
             else -> RemovalAsked.OUTRIGHT
         }
-        removedEarlier || DONE_BEFORE.containsMatchIn(text) || MAKES_TEXT.containsMatchIn(text) || PASTED.containsMatchIn(text) ||
+        removedEarlier || DONE_BEFORE.containsMatchIn(text) || MAKES_TEXT.containsMatchIn(plain(withoutToldCode(userText))) || PASTED.containsMatchIn(text) ||
             (afterMade && !namesKept) -> RemovalAsked.NO
         else -> RemovalAsked.ORDINARY
     }
@@ -429,7 +430,10 @@ internal class StreamedClaimGuard(
         private set
 
     /** What is kept of [streamed] when the user stops a reply that held a claim: the finished sentences without it, and the true line. */
-    fun honest(streamed: String): String = withoutFalseClaims(streamed.substring(0, minOf(checked, streamed.length)).trimEnd())
+    fun honest(streamed: String): String = withoutFalseClaims(finished(streamed))
+
+    /** The finished sentences of [streamed] as the model wrote them, for a check that must read its own words. */
+    fun finished(streamed: String): String = streamed.substring(0, minOf(checked, streamed.length)).trimEnd()
 
     /** A new generation pass writes the reply again. */
     fun restart() {

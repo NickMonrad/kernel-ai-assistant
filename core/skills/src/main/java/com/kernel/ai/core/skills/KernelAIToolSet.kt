@@ -732,6 +732,7 @@ class KernelAIToolSet @Inject constructor(
 
     /** Records what [skillName] kept: the words really stored for a memory, the [request] for another action. Nothing when it failed or only read. */
     fun noteKept(skillName: String, intentName: String?, request: String, result: SkillResult) {
+        if (intentName == "create_calendar_event" && (result is SkillResult.Success || result is SkillResult.DirectReply)) turnCalendarCreated = true
         when {
             skillName == "save_memory" -> (result as? SkillResult.Success)?.let { keptThisTurn += it.savedText ?: it.content }
             skillName == "run_intent" && (result is SkillResult.Success || result is SkillResult.DirectReply) && isAction(intentName.orEmpty()) -> keptThisTurn += request
@@ -1395,6 +1396,9 @@ class KernelAIToolSet @Inject constructor(
     /** True when a create was refused this turn (#3053) and no event was created after all (#3178). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused && !turnCalendarCreated
 
+    /** The user said yes to Jandal's offer to add an event, and this turn created none (#3178): whatever the reply says, the app says so. */
+    fun calendarAgreedNotMade(): Boolean = !turnCalendarCreated && CalendarEventRequest.agreesToOffer(turnUserMessage, turnPreviousAssistantReply)
+
     /**
      * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
      * The calendar fallback is shown only then, or when the model's reply speaks of one (#3178).
@@ -1688,7 +1692,6 @@ class KernelAIToolSet @Inject constructor(
             if (succeeded && lastCallIsAction) actionToolSucceededThisTurn = true
             noteKept(skillName, args["intent_name"], args.values.joinToString(" "), result)
             if (result is SkillResult.Success && args["intent_name"] in CLOCK_SETTING_INTENTS) clockSetThisTurn = true
-            if (result is SkillResult.Success && args["intent_name"] == "create_calendar_event") turnCalendarCreated = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }

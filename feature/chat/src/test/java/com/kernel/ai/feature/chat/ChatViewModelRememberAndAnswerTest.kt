@@ -676,6 +676,70 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** The reviewer's sentences on #3192, each as a finished reply and as one that the user stopped or left. Nothing runs in these turns. */
+    @Test
+    fun `no false claim stays beside the app's own lines, finished, stopped or left`() = runTest(dispatcher) {
+        val notAdded = com.kernel.ai.core.skills.CalendarEventRequest.NOT_ADDED
+        val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val refusedCall: suspend () -> Unit = { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+        class Case(val said: String, val reply: String, val expected: String, val before: Pair<String, String>? = null, val tools: suspend () -> Unit = {})
+        for (case in listOf(
+            // A told code is no text to edit.
+            Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}"),
+            // The user agreed to the event and none was made.
+            Case("yes please", "Done, it's in your calendar for Tuesday at 3.", offered, question to "$notAdded\n\nYou could write it down.\n\nDo you want me to?"),
+            Case("yes please", "All sorted for Tuesday at 3.", "$notAdded\n\nAll sorted for Tuesday at 3.\n\nDo you want me to?", question to offered),
+            Case("no thanks", "No worries, enjoy your day.", "No worries, enjoy your day.", question to offered),
+            // Advice beside a claim excuses only itself.
+            Case(question, "Your appointment is set for Tuesday at 3, and you can add a note to it.", "$notAdded\n\nYour appointment is set for Tuesday at 3, and you can add a note to it.\n\nDo you want me to?", tools = refusedCall),
+            Case(question, "You could add it to your calendar, or set a reminder.", "You could add it to your calendar, or set a reminder.", tools = refusedCall),
+            // Two claims in one sentence.
+            Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
+        )) for (end in listOf("finished", "stopped", "left")) {
+            tearDown()
+            setUp()
+            shown.clear()
+            case.before?.let { (said, reply) ->
+                coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
+                model(reply)
+                send(said, route = RouteResult.FallThrough(input = said))
+            }
+            val again = case.before != null
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    case.tools()
+                    emit(GenerationResult.Token(case.reply + " "))
+                    when (end) {
+                        "finished" -> emit(GenerationResult.Complete(durationMs = 1L))
+                        "stopped" -> { chat.cancelGeneration(); throw CancellationException("stopped") }
+                        else -> { ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }
+                    }
+                }
+            }
+            if (again) {
+                chat.onInputChanged(case.said)
+                chat.sendMessage()
+                advanceUntilIdle()
+            } else {
+                send(case.said, route = RouteResult.FallThrough(input = case.said))
+            }
+            assertEquals(case.expected, (if (end == "left" && !again) shown.first() else shown.last()).trim(), "$end: ${case.said} / ${case.reply}")
+        }
+    }
+
+    /** The code's own line is not cut up by the check of a reply beside a command (#3167). */
+    @Test
+    fun `lines of the app are never read by a check`() {
+        val reply = "$SECRET_NOT_SAVED\n\nTry the coast road.\n\n${UnexecutedDataChange.REMOVE.honestReply}"
+        assertEquals(reply, OwnLines.around(reply, OwnLines.FIXED) { it.also { words -> assertEquals("Try the coast road.", words) } })
+        assertEquals(
+            "$SECRET_NOT_SAVED\n\nI haven't sent anything.\n\nTake the coast road.\n\n${UnexecutedDataChange.REMOVE.honestReply}",
+            OwnLines.around(reply, OwnLines.FIXED) { "I haven't sent anything.\n\nTake the coast road." },
+        )
+    }
+
     private class End(val isStored: Boolean = true, val isSpoken: Boolean = true, val window: Int? = null, val model: suspend FlowCollector<GenerationResult>.() -> Unit)
 
     private fun says(text: String): suspend FlowCollector<GenerationResult>.() -> Unit = { emit(GenerationResult.Token(text)); emit(GenerationResult.Complete(durationMs = 1L)) }

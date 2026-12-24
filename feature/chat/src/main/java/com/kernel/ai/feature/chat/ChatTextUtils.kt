@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.CalendarEventRequest
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
@@ -1479,6 +1480,57 @@ internal fun withCalendarRefusal(reply: String): String {
     return "${CalendarEventRequest.NOT_ADDED}\n\n$advice\n\n${CalendarEventRequest.OFFER_TO_ADD}"
 }
 
+/**
+ * [reply] taken apart into the app's own [lines] at its start and its end, and the [words] between them. No check reads one of those lines as
+ * something that the model says.
+ */
+internal class OwnLines(reply: String, lines: Collection<String>) {
+    val lead = mutableListOf<String>()
+    val tail = mutableListOf<String>()
+    val words: String
+
+    init {
+        val known = lines.filter { it.isNotBlank() }.sortedByDescending { it.length }
+        var left = reply.trim()
+        while (true) lead += (known.firstOrNull { left.startsWith(it) } ?: break).also { left = left.removePrefix(it).trim() }
+        while (true) tail.add(0, (known.firstOrNull { left.endsWith(it) } ?: break).also { left = left.removeSuffix(it).trim() })
+        words = left
+    }
+
+    val all get() = lead + tail
+
+    companion object {
+        /** [reply] with its words checked by [check], which can add lines of its own. Each line stands once. */
+        fun around(reply: String, lines: Collection<String>, check: (String) -> String): String {
+            if (reply.isBlank()) return reply
+            val said = OwnLines(reply, lines)
+            val checked = check(said.words)
+            if (checked == said.words) return reply
+            val new = OwnLines(checked, lines)
+            // One line about a refused call is enough, and "I haven't done anything else." says the rest too.
+            val hasRefusal = said.all.any { it in RefusedCallReply.LINES }
+            val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in said.all + new.all
+            fun stays(line: String) = !(hasRefusal && line in RefusedCallReply.LINES && line !in said.all) && !(isAllDenied && line in SAID_BY_NOTHING_ELSE)
+            val offer = CalendarEventRequest.OFFER_TO_ADD.takeIf { it in said.all + new.all }
+            val lead = (said.lead + new.lead).distinct().filter { it != offer && stays(it) }
+            val tail = ((new.tail + said.tail).distinct().filter { it != offer && it !in lead } + listOfNotNull(offer)).filter(::stays)
+            return (lead + new.words + tail).filter { it.isNotBlank() }.reduceOrNull { text, line ->
+                val goesOn = line == CalendarEventRequest.OFFER_TO_ADD || line == FramedTurnGate.SAY_THE_REST_AGAIN
+                text + (if (goesOn && FIXED.any { text.endsWith(it) }) " " else "\n\n") + line
+            }.orEmpty()
+        }
+
+        /** The lines that never change. */
+        val FIXED = RefusedCallReply.LINES + UnexecutedDataChange.entries.map { it.honestReply } +
+            listOf(SECRET_NOT_SAVED, FramedTurnGate.SAY_THE_REST_AGAIN, CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD)
+
+        private val SAID_BY_NOTHING_ELSE = setOf(
+            UnexecutedDataChange.SET.honestReply, UnexecutedDataChange.REMOVE.honestReply, UnexecutedDataChange.NOTHING_DONE.honestReply,
+            CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD,
+        )
+    }
+}
+
 private val ONLY_ACKNOWLEDGES =
     Regex("""^(?:(?:sure thing|got it|okay|ok|done|all done|great|no worries|no problem|sweet as|cool|thanks|thank you|lovely|perfect)[ ,.!*_]*)*$""")
 
@@ -1635,6 +1687,8 @@ internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherAc
         // What follows the claim stays only as a new thought: "..., but don't share it".
         val rest = clauses.withIndex().dropWhile { it.index <= at || !Regex("^,? (?:and|but|so) ").containsMatchIn(it.value) }
             .filterNot { claimsDeed(it.value, "", otherActionRan) || (!otherSaved && reportsSave(it.value, "", otherActionRan)) }.joinToString("") { it.value }
+        // "I've saved the code and set your timer": the rest without its "I" would read as an order, so both go.
+        if (SECOND_DEED.containsMatchIn(rest.lowercase())) return@joinToString clauses.take(at).joinToString("").trim().trimEnd(',').let { if (it.any(Char::isLetterOrDigit)) " $it." else "" }
         listOf(clauses.take(at).joinToString(""), rest.replace(JOINING, "")).map { it.trim().trimEnd('.', '!', ',') }.filter { it.any(Char::isLetterOrDigit) }
             .joinToString("") { " ${it.replaceFirstChar(Char::uppercase)}." }
     }.trim()
@@ -1652,6 +1706,7 @@ private val KEEPS_IT = Regex(
 private val SAYS_UNSAVED = Regex("""\b(?:isn't|is not|wasn't|not been|haven't|have not|couldn't|could not|can't|didn't|did not|not) (?:\w+ )?saved?\b""")
 private val CLAUSE_START = Regex("(?=,? (?:and|but|so) |, | [\u2013\u2014-] )")
 private val DONE_WORD = Regex("""\b(?:set|started|added|sent|on|off|ready|created|calling|playing|opened|running|cancelled|stopped|done)\b""")
+private val SECOND_DEED = Regex("^,? ?and (?:(?:i've|i have|i|also|just|then|now) ){0,3}(?:$CLOCK_DONE|$REMOVAL_DONE|sent|turned|switched|called|booked|put|popped|noted)\\b")
 private val LOOSE_COMMA = Regex(",(?=[.!])")
 private val JOINING = Regex("^(?:[,\\s\u2013\u2014-]|(?:and|but|so) )+")
 

@@ -2094,18 +2094,26 @@ class ChatViewModel @Inject constructor(
     )
 
     /** The finished [reply] to [message]: no false claim of a removal, a save or a clock, and one true line for what was not done. */
-    private fun honestReply(reply: String, claims: ClaimChecks): String {
-        if (!kernelAIToolSet.calendarCreateRefusedThisTurn()) return withoutUnmadeChanges(reply, claims)
-        // Nobody spoke of a calendar: "I start a late shift on Mondays" gets no line about one, only a claim is replaced (#3053).
-        if (!isCalendarTopic(reply)) return calendarRefusalReply(reply) ?: withoutUnmadeChanges(reply, claims)
-        val checked = withoutUnmadeChanges(withoutCalendarClaims(reply), claims)
-        // "I haven't done anything else." says it already.
-        if (FramedTurnGate.NOTHING_ELSE_DONE in checked) return checked
-        // The report on a save stays before it, and is no advice.
-        val report = listOfNotNull(askedSaveReport, kernelAIToolSet.saveReportInTurn(), SECRET_NOT_SAVED).firstOrNull { it.isNotBlank() && checked.startsWith(it) }
-            ?: return withCalendarRefusal(checked)
-        return "$report\n\n${withCalendarRefusal(checked.removePrefix(report).trim())}"
+    private fun honestReply(reply: String, claims: ClaimChecks): String = aroundOwnLines(reply, claims) { honestWords(it, claims) }
+
+    /** [check] on the model's words in [reply]. The app's own lines are set aside before it and put back once. */
+    private fun aroundOwnLines(reply: String, claims: ClaimChecks?, check: (String) -> String): String {
+        val reports = listOfNotNull(askedSaveReport, kernelAIToolSet.saveReportInTurn(), kernelAIToolSet.saveConfirmationsInTurn())
+        val checked = OwnLines.around(reply, OwnLines.FIXED + reports, check)
+        return if (checked == reply || claims == null) checked else withOneHonestLine(checked, somethingRan(claims))
     }
+
+    /** The model's [words], without the app's own lines, as the user sees them. */
+    private fun honestWords(words: String, claims: ClaimChecks): String {
+        // Nobody spoke of a calendar: "I start a late shift on Mondays" gets no line about one, only a claim is replaced (#3053).
+        if (!isCalendarLineDue(words)) return calendarRefusalReply(words) ?: withoutUnmadeChanges(words, claims)
+        val checked = withoutUnmadeChanges(withoutCalendarClaims(words), claims)
+        val own = OwnLines(checked, OwnLines.FIXED)
+        return (own.all + withCalendarRefusal(own.words)).joinToString("\n\n")
+    }
+
+    private fun somethingRan(claims: ClaimChecks): Boolean =
+        kernelAIToolSet.actionRanInTurn() || RemovalRuns.count() > claims.removalsBefore || saveReported() || claims.savedMemory != null
 
     private fun withoutUnmadeChanges(reply: String, claims: ClaimChecks): String {
         val text = oneDeedPerSentence(reply)
@@ -2114,8 +2122,7 @@ class ChatViewModel @Inject constructor(
         // The removal check can drop a sentence that also claims a clock, so the clock check judges the model's own words too.
         val lines = listOf(UnexecutedDataChange.SET, UnexecutedDataChange.NOTHING_DONE).map { it.honestReply }
         val isClockDenied = lines.any { it in checked } || honestAboutClock(text, claims) == text
-        val somethingRan = kernelAIToolSet.actionRanInTurn() || RemovalRuns.count() > claims.removalsBefore || saveReported() || claims.savedMemory != null
-        return withoutRepeatedDenial(withOneHonestLine(if (isClockDenied) checked else "${lines[0]}\n\n$checked", somethingRan))
+        return withoutRepeatedDenial(withOneHonestLine(if (isClockDenied) checked else "${lines[0]}\n\n$checked", somethingRan(claims)))
     }
 
     /** After a refused call, "I haven't done anything else." (#3167) already says that nothing was removed or set. */
@@ -2137,7 +2144,12 @@ class ChatViewModel @Inject constructor(
     /** The part of a reply cut off by the user that may be kept (#2920): what the screen showed, or the true line for a claim it held back. */
     private fun withoutUncheckedClaim(streamed: String): String {
         val shown = streamedClaims.shown(streamed)
-        return if (streamedClaims.isBlocked) streamedClaims.honest(streamed) else shown
+        return when {
+            !streamedClaims.isBlocked -> shown
+            // A claim about the code is taken out first, or it would take the rest of the answer with it. [finalReplyText] checks the other claims.
+            kernelAIToolSet.codeRefusedInTurn() -> streamedClaims.finished(streamed)
+            else -> streamedClaims.honest(streamed)
+        }
     }
 
     /** A tool ran, or a save was refused (#2452): the streamed text may not be the reply, so voice must not speak it early. */
@@ -2148,15 +2160,24 @@ class ChatViewModel @Inject constructor(
         val saveFailed = kernelAIToolSet.saveFailedInTurn()
         if ((!saveFailed && !kernelAIToolSet.codeRefusedInTurn()) || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
         val confirmations = kernelAIToolSet.saveConfirmationsInTurn()
-        val checked = if (kernelAIToolSet.codeRefusedInTurn()) {
-            replyAfterRefusedCode(
-                reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(),
-                otherSaved = kernelAIToolSet.memorySavedInTurn(), told = kernelAIToolSet.codeToldInTurn(),
-            )
-        } else {
-            null
-        }
+        fun withoutCode(text: String) = replyAfterRefusedCode(
+            text, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(),
+            otherSaved = kernelAIToolSet.memorySavedInTurn(), told = kernelAIToolSet.codeToldInTurn(),
+        )
+        val checked = if (kernelAIToolSet.codeRefusedInTurn()) withoutCode(reply)?.let { withoutClockBesideCode(reply, it, confirmations, ::withoutCode) } else null
         return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply
+    }
+
+    /**
+     * "I've saved the code and set your timer" claims two things. The clock check reads the [original] words, because the code check takes the
+     * sentence apart. [checked] is what that check made of them, and stays when no clock is claimed.
+     */
+    private fun withoutClockBesideCode(original: String, checked: String, confirmations: String, withoutCode: (String) -> String?): String {
+        val claims = turnClaims ?: return checked
+        val denial = UnexecutedDataChange.SET.honestReply
+        val rest = honestAboutClock(original, claims).takeIf { it != original }?.removePrefix(denial)?.trim() ?: return checked
+        val left = (if (rest.isEmpty()) "" else withoutCode(rest) ?: rest).removePrefix(confirmations).replace(SECRET_NOT_SAVED, "").trim()
+        return listOf(confirmations, SECRET_NOT_SAVED, denial, left).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
     /** The app said its line about the code in a message of its own in this turn, after a command that ran (#3167). */
@@ -2172,7 +2193,7 @@ class ChatViewModel @Inject constructor(
      * #3162: the app's line stands before the reply to a message that tells an unasked code, so nothing depends on finding a false claim.
      */
     private fun finalReplyText(reply: String, isModelText: Boolean = true): String {
-        val checked = if (isModelText) checkedModelText(reply) else reply
+        val checked = if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply
         // The model repeats the line from the chat, also when the code is kept.
         if (kernelAIToolSet.toldCodeKeptInTurn() && SECRET_NOT_SAVED in checked) return checked.replace(SECRET_NOT_SAVED, "").trim().ifEmpty { SAVE_STANDS_REPLY }
         if (!kernelAIToolSet.codeToldInTurn()) return checked
@@ -2321,7 +2342,9 @@ class ChatViewModel @Inject constructor(
 
     private fun checkedModelText(reply: String): String {
         val claims = turnClaims ?: return reply
-        if (reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
+        if (looksLikeUnambiguousToolCall(reply)) return reply
+        // Only the app's own lines are left of it.
+        if (reply.isBlank()) return honestWords("", claims)
         return honestReply(replyBesideRefusal(reply, claims.gate).ifBlank { replyBesideCommandWithoutText(claims.gate) ?: reply }, claims)
     }
 
@@ -2693,15 +2716,21 @@ class ChatViewModel @Inject constructor(
             null
         }
 
-    private fun isCalendarTopic(modelReply: String): Boolean = kernelAIToolSet.calendarTopicThisTurn() || CalendarEventRequest.isTopicOf(modelReply)
+    /** The app says that no event was added: the user agreed to one, or a refused one is what this turn is about (#3053, #3178). */
+    private fun isCalendarLineDue(modelReply: String = ""): Boolean = kernelAIToolSet.calendarAgreedNotMade() ||
+        (kernelAIToolSet.calendarCreateRefusedThisTurn() && (kernelAIToolSet.calendarTopicThisTurn() || CalendarEventRequest.isTopicOf(modelReply)))
 
     /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
     private fun calendarRefusalFallback(): String? =
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn()) {
-            CalendarEventRequest.FALLBACK_REPLY
-        } else {
-            null
-        }
+        if (isCalendarLineDue()) CalendarEventRequest.FALLBACK_REPLY else null
+
+    /** The same for a [reply] that claims something that was not done: its advice stays, unless a claim is still in it. */
+    private fun calendarRefusalFallback(reply: String, claims: ClaimChecks): String? {
+        if (!isCalendarLineDue(reply)) return null
+        val honest = honestReply(reply, claims)
+        val left = OwnLines(honest, OwnLines.FIXED).words
+        return if (looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply) || looksLikeToolConfirmation(left, claims.savedMemory)) CalendarEventRequest.FALLBACK_REPLY else honest
+    }
 
     /** The user turn before [text] (#3053: read by the calendar gate). The current message is skipped if it is already listed. */
     private fun previousUserMessageBefore(text: String): String? {
@@ -6863,7 +6892,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
                                     // A save that was refused too stays in the reply (#3133).
-                                    calendarRefusalFallback()?.let { withSaveReport(fullContent, it) }
+                                    calendarRefusalFallback(fullContent, claims)?.let { withSaveReport(fullContent, it) }
                                         ?: (if (isHallucination) neitherDone(fullContent, claims) else null)
                                         ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {
@@ -6874,7 +6903,7 @@ class ChatViewModel @Inject constructor(
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
                                     // #3053: after a refused calendar create the report on a refused save stays too.
-                                    honestReply(fullContent, claims).let { if (kernelAIToolSet.calendarCreateRefusedThisTurn()) withSaveReport(fullContent, it) else it }
+                                    honestReply(fullContent, claims).let { if (kernelAIToolSet.calendarCreateRefusedThisTurn() || kernelAIToolSet.calendarAgreedNotMade()) withSaveReport(fullContent, it) else it }
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = finalReplyText(displayContent), isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
@@ -7195,7 +7224,7 @@ class ChatViewModel @Inject constructor(
     }
 
     /** What is kept of a reply that was stopped, or empty when nothing was written yet. */
-    private fun partialReplyText(): String = honestAboutSaves(unfinishedReplyToStore()).let { if (it.isBlank()) it else finalReplyText(it) }
+    private fun partialReplyText(): String = aroundOwnLines(unfinishedReplyToStore(), turnClaims, ::honestAboutSaves).let { if (it.isBlank()) it else finalReplyText(it) }
 
     fun cancelGeneration() {
         setIntroPending(false)
