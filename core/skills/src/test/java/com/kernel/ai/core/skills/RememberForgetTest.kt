@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -151,9 +152,24 @@ class RememberForgetTest {
         val long = listOf(
             "is a ".repeat(2000) + "and forget my shed code", ", and ".repeat(2000), " and then ".repeat(1000) + "forget my shed code",
             "my code is 7. " + "forget my x and ".repeat(500), "x".repeat(8000) + "'s ", " ".repeat(8000) + "forget my shed code",
+            // 20,000 characters: spaces inside, sign-offs, polite words and the same request again and again.
+            " ".repeat(20_000) + "forget my shed code", "forget my dog" + " ".repeat(20_000) + "x", "I told you" + " ".repeat(20_000) + "x and forget my dog now", "forget my dog" + " ta".repeat(6500),
+            "ok, ".repeat(5000) + "don't forget it", "don't forget it" + " please".repeat(2800), "can you ".repeat(2500) + "remember that", "I'm vegan, keep that in mind. ".repeat(660) + "Forget my shed code.",
         )
         assertTimeoutPreemptively(Duration.ofSeconds(5)) {
             long.forEach { ForgetWording.isHeldInSave(it); ForgetWording.isHabit("remember $it"); ForgetWording.questionBeside("Forget my dog. $it?") }
+            long.forEach { ForgetWording.isBesideKeptFact(it); RememberTurn.isAgain(it) }
         }
+    }
+
+    @Test
+    fun `a run of spaces reads as one space, and a line break stays one`() {
+        for (gap in listOf(" ", "   ", " \t ")) {
+            assertTrue(ForgetWording.isHeldInSave("my gate code is 7719,${gap}then${gap}forget${gap}my shed code"))
+            assertTrue(ForgetWording.isHabit("remember${gap}I get tired${gap}and${gap}forget my keys"))
+            assertTrue(ForgetWording.isBesideKeptFact("I'm vegan,${gap}keep that in mind.${gap}Forget my shed code."))
+            assertEquals("my shed code", ForgetWording.read("forget${gap}my${gap}shed code${gap}mate")?.query)
+        }
+        for (gap in listOf("\n", "\n\n", " \n ")) assertEquals(ForgetWording.read("forget my shed code\nI like tea"), ForgetWording.read("forget my shed code${gap}I like tea"))
     }
 }

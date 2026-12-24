@@ -260,10 +260,10 @@ internal object RememberTurn {
     // ── The same request again: matched as a whole sentence ──────────────────────────────────────────────────────────
 
     private const val AGAIN_OBJECT = "(?:it|that|this|them|these|those)"
-    private const val AGAIN_LEAD = "(?:(?:and|so|but|also|ok|okay|yes|now|just|please|jandal|seriously|really|remember),? |(?:can|could|will|would) you )*"
+    private const val AGAIN_LEAD = "(?:(?:and|so|but|also|ok|okay|yes|now|just|please|jandal|seriously|really|remember),? |(?:can|could|will|would) you ){0,6}"
     private const val AGAIN_TAIL =
-        "(?:,? (?:please|thanks|thank you|cheers|ok|okay|alright|right|jandal|mate|eh|too|either|now|ever|again|at all|for me|for (?:later|next time|the future)|(?:can|could|will|would) you))*"
-    private const val NEVER_FORGET = "(?:$DONT|never)(?: you)?(?: ever| dare| go)* forget(?: about)?(?: $AGAIN_OBJECT)?"
+        "(?:,? (?:please|thanks|thank you|cheers|ok|okay|alright|right|jandal|mate|eh|too|either|now|ever|again|at all|for me|for (?:later|next time|the future)|(?:can|could|will|would) you)){0,6}"
+    private const val NEVER_FORGET = "(?:$DONT|never)(?: you)?(?: ever| dare| go){0,3} forget(?: about)?(?: $AGAIN_OBJECT)?"
     private const val REMEMBER_IT = "(?:remember|save|store|note|record|memori[sz]e) $AGAIN_OBJECT(?: down)?"
     private val AGAIN_RE = Regex(
         "^$AGAIN_LEAD(?:$NEVER_FORGET|$REMEMBER_IT|(?:make|be) sure (?:(?:that )?you |to )?(?:$NEVER_FORGET|$REMEMBER_IT)" +

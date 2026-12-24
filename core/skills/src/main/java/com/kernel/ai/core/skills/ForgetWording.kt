@@ -29,6 +29,14 @@ object ForgetWording {
 
     private fun re(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
 
+    private val SPACES = Regex("\\s{2,}")
+
+    /**
+     * [text] with each run of spaces as one space, or one line break when it holds one. Every function here that takes a message reads it
+     * like this: a pattern that looks for "spaces, then a word" tries each space of a run, so 8,000 of them took seconds.
+     */
+    private fun oneSpace(text: String): String = text.replace(SPACES) { run -> if (run.value.any { it == '\n' || it == '\r' }) "\n" else " " }
+
     /** Words people start with: "yeah nah, forget X", "um can you like forget X". */
     private const val FILLER =
         "(?:(?:um+|uh+|er+|erm|hmm+|like|yeah|yep|yes|nah|no|ok|okay|right|well|so|oh|hey|look|sorry|actually|just|please|also|and|now|then|jandal|" +
@@ -96,7 +104,7 @@ object ForgetWording {
 
     /** [text] without the sign-offs, "now" and "for me" that end a request: "my birthday now mate" is "my birthday". */
     internal fun withoutTail(text: String): String {
-        var current = text
+        var current = oneSpace(text)
         repeat(MAX_TAILS) {
             current = withoutSignOff(current).trimEnd { it.isWhitespace() || it in ".!?," }.replaceFirst(TAIL, "")
         }
@@ -194,7 +202,7 @@ object ForgetWording {
 
     /** What [text] asks to forget, with its leads and sign-offs already removed ([RouterLeads]); null when it names no fact. */
     fun read(text: String): Request? {
-        val said = afterForget(withoutSignOff(withoutSignOff(text)))?.let(::withoutTail) ?: return null
+        val said = afterForget(withoutSignOff(withoutSignOff(oneSpace(text))))?.let(::withoutTail) ?: return null
         if (ALL_ABOUT_ME.matches(said) || EVERYTHING_BARE.matches(said)) return Request(EVERYTHING, Kind.EVERYTHING, explicit = true)
         var rest = said.replaceFirst(FROM_MEMORY, "")
         var explicit = rest != said
@@ -277,7 +285,8 @@ object ForgetWording {
      * request beside other talk, or may only mean "never mind" ("forget the meeting"). [Asked.BESIDE]: a clear request to
      * forget, and a second request that the reply also answers ("forget my birthday and tell me a joke").
      */
-    fun asked(message: String): Asked {
+    fun asked(said: String): Asked {
+        val message = oneSpace(said)
         val lead = RouterLeads.strip(message)
         val text = RouterLeads.stripTrailingSignOffs(lead.text)
         val isRequest = WANT_FORGOTTEN.containsMatchIn(text) || STOP_REMEMBERING.containsMatchIn(text)
@@ -303,7 +312,7 @@ object ForgetWording {
     private fun parts(message: String): Pair<List<String>, List<String>> = split(message).partition { afterForget(it) != null }
 
     private fun split(message: String): List<String> =
-        RouterLeads.stripTrailingSignOffs(RouterLeads.strip(message).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }
+        RouterLeads.stripTrailingSignOffs(RouterLeads.strip(oneSpace(message)).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }
 
     /** Jandal offers to forget something: "Do you want me to forget your address?". Not "a reminder so you don't forget". */
     private val OFFER = re(
@@ -354,7 +363,7 @@ object ForgetWording {
     private val OWN_FACT = re("^my\\s+.{3,60}\\s+is\\s+\\S")
 
     private fun opensWithFact(message: String): Boolean {
-        val text = RouterLeads.strip(message).text
+        val text = RouterLeads.strip(oneSpace(message)).text
         return OWN_FACT.containsMatchIn(text.substring(0, CLAUSE_END.find(text)?.range?.first ?: text.length))
     }
 
@@ -370,7 +379,7 @@ object ForgetWording {
     private fun goesOn(part: String, forgets: List<String>): Boolean =
         REMEMBER_THINGS.containsMatchIn(part) && (REMEMBER_WHEN.containsMatchIn(part) || !ONE_THING_IS.containsMatchIn(part)) && forgets.any { HABIT.containsMatchIn(it) }
 
-    private val SAVE_HEAD = re("^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:remember|save|note)\\s+(?:that\\s+)?")
+    private val SAVE_HEAD = re("^(?:(?:can|could|would)\\s+you\\s+|please\\s+){0,6}(?:remember|save|note)\\s+(?:that\\s+)?")
 
     /** What joins a request to forget to the words before it. */
     private fun forgetJoiner(text: String): MatchResult? = JOINER.findAll(text).firstOrNull { FORGET_VERB.containsMatchIn(text.substring(it.range.last + 1)) }
@@ -379,10 +388,11 @@ object ForgetWording {
     private val TOLD_TO = re("\\b(?:wants?|wanted|needs?|needed|expects?|expected|asked|asks|told|tells|likes?|for)\\s+(?:me|us|him|her|them)\\s+to\\b")
 
     private fun isToldTo(message: String): Boolean =
-        forgetJoiner(message)?.let { it.groupValues[1].isEmpty() && TOLD_TO.containsMatchIn(message.substring(0, it.range.first)) } == true
+        oneSpace(message).let { text -> forgetJoiner(text)?.let { it.groupValues[1].isEmpty() && TOLD_TO.containsMatchIn(text.substring(0, it.range.first)) } == true }
 
     /** True when [message] saves one fact in which "forget" is what someone does: "remember I get tired and forget my keys". */
-    internal fun isHabit(message: String): Boolean {
+    internal fun isHabit(said: String): Boolean {
+        val message = oneSpace(said)
         val head = SAVE_HEAD.find(message)?.takeIf { !REMEMBER_WHEN.containsMatchIn(message) } ?: return false
         val content = message.substring(head.range.last + 1)
         val joiner = forgetJoiner(content) ?: return false
@@ -409,14 +419,16 @@ object ForgetWording {
      * then forget my shed code" (#3134). "I get tired and forget my keys" is a fact: after a bare "and" the words before it
      * must be about one thing or another person, who "forgets".
      */
-    internal fun isHeldInSave(content: String): Boolean = JOINER.findAll(" $content").any { joiner ->
-        val rest = " $content".substring(joiner.range.last + 1)
+    internal fun isHeldInSave(content: String): Boolean = heldInSave(oneSpace(" $content"))
+
+    private fun heldInSave(text: String): Boolean = JOINER.findAll(text).any { joiner ->
+        val rest = text.substring(joiner.range.last + 1)
         if (!FORGET_VERB.containsMatchIn(rest)) return@any false
         val request = read(RouterLeads.strip(rest.substring(0, CLAUSE_END.find(rest)?.range?.first ?: rest.length)).text) ?: return@any false
         val isStop = joiner.groupValues[1].isNotEmpty()
         val isThen = joiner.groupValues[2].isNotEmpty()
         if (request.kind == Kind.NAME && !((isStop || isThen) && request.query.first().isUpperCase())) return@any false
-        val fact = " $content".substring(0, joiner.range.first)
+        val fact = text.substring(0, joiner.range.first)
         when {
             request.kind == Kind.EVERYTHING -> false
             isStop || fact.isBlank() -> true
@@ -446,7 +458,7 @@ object ForgetWording {
 
     /** What a message asks that opens with a request to forget and has a question in a later sentence (#3134), or null. */
     internal fun questionBeside(message: String): QuestionBeside? {
-        val text = message.trim()
+        val text = oneSpace(message).trim()
         val stops = SENTENCE_STOP.findAll(text).toList()
         if (stops.isEmpty()) return null
         val kind = read(RouterLeads.strip(text.substring(0, stops.first().range.first)).text)?.kind ?: return null
