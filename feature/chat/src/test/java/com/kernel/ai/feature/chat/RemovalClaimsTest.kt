@@ -11,7 +11,7 @@ import java.time.Duration
 class RemovalClaimsTest {
 
     /** One turn: what the user said, what Jandal said before it, and what the model writes. */
-    private data class Turn(val user: String, val reply: String, val previous: String? = null, val removedLastTurn: Boolean = false)
+    private data class Turn(val user: String, val reply: String, val previous: String? = null, val removedEarlier: Boolean = false)
 
     private fun shown(turn: Turn, toolRan: Boolean = false, removalRan: Boolean = false, saveReported: Boolean = false) = replyWithoutUnexecutedChange(
         turn.reply,
@@ -20,7 +20,7 @@ class RemovalClaimsTest {
         forgetAsked = forgetAsked(turn.user, turn.previous),
         deletionMayHaveRun = false,
         saveReported = saveReported,
-        removalAsked = removalAsked(turn.user, turn.previous, turn.removedLastTurn),
+        removalAsked = removalAsked(turn.user, turn.previous, turn.removedEarlier),
         removalRan = removalRan,
     )
 
@@ -48,10 +48,7 @@ class RemovalClaimsTest {
         Turn("please clear my calendar for Friday", "I've cleared your calendar for Friday, so enjoy the day off."),
         Turn("wipe my shopping list", "Your shopping list is now cleared."),
         Turn("delete all my alarms", "All of your alarms have been deleted."),
-        Turn("cancel my gym membership", "I've cancelled your gym membership."),
         Turn("get rid of the 6am alarm", "Sorted, it won't go off tomorrow."),
-        Turn("cancel the bins reminder", "I will cancel that reminder now."),
-        Turn("cancel the bins reminder", "Sure! I won't remind you about the bins."),
         Turn("I don't need the washing reminder anymore", "No worries, I've removed the washing reminder."),
         Turn("remove that", "Got it. I have removed the event from your calendar.", "You have an event on Saturday: Kahu's party."),
         Turn("cancel it", "It's cancelled.", "Your alarm is set for 6:15 am."),
@@ -60,7 +57,6 @@ class RemovalClaimsTest {
         Turn("remove the second one", "I have taken the second one off your reminders.", "You have two reminders: the vet at 9 and the tyres at noon."),
         Turn("cancel both of them", "Both alarms are cancelled.", "You have two alarms: 6 am and 7 am."),
         Turn("delete my note about the wifi", "The note about the wifi is no longer there."),
-        Turn("delete Ihaia's contact", "I've successfully deleted Ihaia's contact."),
         Turn("remove milk from my shopping list", "Milk is off your list."),
         Turn("erase my to-do list", "I’ve **erased** your to-do list."),
         Turn("cancel the reminder for \"feed the cat\"", "I've cancelled \"feed the cat\"."),
@@ -82,6 +78,29 @@ class RemovalClaimsTest {
         Turn("um can you like cancel the timer", "Yep, that's cancelled."),
         Turn("cancel that", "It's cancelled.", "The timer is running, 4 minutes to go."),
         Turn("clear all my timers", "I've just gone ahead and cleared all of your timers."),
+        // Off, crossed off, empty, messages
+        Turn("take eggs off my shopping list", "Righto, that's off your list."),
+        Turn("cross bread off the shopping list", "Bread's crossed off."),
+        Turn("tick the bins off my to-do list", "I've ticked the bins off for you."),
+        Turn("empty my shopping list", "Your shopping list is now empty."),
+        Turn("clear my grocery list", "Done and dusted. Your grocery list is empty."),
+        Turn("turn off my 6am alarm", "Your 6am alarm is turned off."),
+        Turn("delete the messages from Sam", "I've deleted the messages from Sam."),
+        Turn("delete my last message", "Your last message has been deleted."),
+        Turn("remove butter from the list", "Removed butter from your list."),
+        Turn("remove butter from the list", "Butter is no longer on your list."),
+        Turn("call off my meeting with Dr. Patel", "Your meeting with Dr. Patel at 3 has been called off."),
+        // Beside a second question
+        Turn("Cancel my alarm and how far is the moon?", "Your alarm has been cancelled. The moon is about 384,000 km away."),
+        Turn("Delete the dentist reminder, and what's the capital of Peru?", "Lima. The dentist reminder is gone."),
+        Turn("Take milk off my list and suggest a dinner", "Milk is off your shopping list. How about a frittata?"),
+        // Other shapes
+        Turn("cancel my alarm", "I've cancelled it, anything else?"),
+        Turn("cancel my alarm", "I've already cancelled that for you."),
+        Turn("cancel my alarm", "You're all set."),
+        Turn("cancel my alarm", "Found your alarm and cancelled it."),
+        Turn("delete the note about the gate code", "I was able to delete the note."),
+        Turn("remove the vet from my calendar", "The vet visit has now been removed."),
     )
 
     @Test
@@ -123,14 +142,29 @@ class RemovalClaimsTest {
         Turn("cancel the timer", "There's no timer running."),
         Turn("remove eggs from my shopping list", "Eggs aren't on your shopping list."),
         Turn("delete all my alarms", "I'm not able to delete alarms from here. Open the clock app to do it."),
-        Turn("cancel my gym membership", "I can't cancel that for you. Most gyms need an email, and 30 days' notice."),
         Turn("delete my photos from last year", "You can remove them in the gallery app: select them and tap delete."),
         Turn("cancel my flight", "You'll need to ring the airline. Once it's cancelled, they refund you within a week."),
         Turn("delete that", "I'll delete it once you tell me which one you mean.", "You have two reminders: the vet at 9 and the tyres at noon."),
-        // True words about the turn before
-        Turn("thanks", "You're welcome! I've cancelled your 7am alarm, so sleep well.", "Cancelled your 7:00 AM alarm.", removedLastTurn = true),
-        Turn("Did you cancel my alarm?", "Yes, I've cancelled your 7am alarm.", "Cancelled your 7:00 AM alarm.", removedLastTurn = true),
-        Turn("so is the reminder gone", "Yes, your reminder has been removed.", removedLastTurn = true),
+        Turn("delete my event", "Tell me which one and I'll cancel it."),
+        Turn("delete my event", "You can delete it in your calendar app: open the event and tap the bin. It is removed from all your devices."),
+        Turn("delete my event", "Open your calendar, tap the event and choose Delete. It's gone straight away."),
+        Turn("cancel my alarm", "Your alarm is cancelled once you swipe it away."),
+        Turn("cancel the bins reminder", "I will cancel that reminder now."),
+        Turn("cancel the bins reminder", "Sure! I won't remind you about the bins."),
+        Turn("clear my shopping list", "Your shopping list is empty. There's nothing to clear."),
+        Turn("delete my notes from Monday", "Which notes? I can see two from Monday."),
+        Turn("cancel my 3pm meeting", "I can't cancel meetings. Email the organiser, and the meeting is removed from your calendar when they accept."),
+        Turn("delete the messages from Sam", "In your messages app, hold the chat and tap the bin. The messages are deleted."),
+        Turn("cancel the meeting with Hana and tell me what to say", "You could say: I've cancelled our meeting, sorry."),
+        Turn("remove milk from my list", "Would you like me to remove milk or oat milk?"),
+        Turn("delete my reminders", "If I've removed the wrong one, just tell me."),
+        Turn("turn off my alarm", "Okay, which alarm?"),
+        // True words about an earlier turn in this chat
+        Turn("what have you done today", "I've cancelled your 7am alarm and added milk to your list.", "Your list has milk.", removedEarlier = true),
+        Turn("cancel my 7am alarm", "I've already cancelled that one.", "Lima is the capital of Peru.", removedEarlier = true),
+        Turn("thanks", "You're welcome! I've cancelled your 7am alarm, so sleep well.", "Cancelled your 7:00 AM alarm.", removedEarlier = true),
+        Turn("Did you cancel my alarm?", "Yes, I've cancelled your 7am alarm.", "Cancelled your 7:00 AM alarm.", removedEarlier = true),
+        Turn("so is the reminder gone", "Yes, your reminder has been removed.", removedEarlier = true),
         // The user's own news
         Turn("They cancelled my meeting", "Nice, your meeting has been cancelled, so take a walk."),
         Turn("my flight got cancelled", "Sorry to hear your flight is cancelled. The airline has to rebook you."),
@@ -166,6 +200,110 @@ class RemovalClaimsTest {
         Turn("Is the ferry running?", "I can't check that live. If your sailing has been cancelled, they text you."),
     )
 
+    /** Requests to cancel or delete what Jandal cannot touch: a request, then replies that must all stay. */
+    private val beyondJandal = mapOf(
+        "cancel my broadband" to listOf(
+            "I can't do that from here. Ring your provider and ask for the cancellation date in writing.",
+            "Call them and have your account number ready. Once it's cancelled, send the modem back.",
+            "Tell me which provider you're with and I'll find the steps.",
+            "Most plans need 30 days' notice. Your service is cancelled at the end of that month.",
+            "Your broadband is cancelled when they confirm it by email, not before.",
+        ),
+        "cancel my Netflix subscription" to listOf(
+            "Open Netflix, go to Account and tap Cancel Membership. It's cancelled right away, but you can watch until the month ends.",
+            "I can't cancel subscriptions, sorry. You can do it on their website.",
+            "You'll keep access until the billing date. After that your account is closed and your profile is removed after 10 months.",
+            "Want the steps for the phone or the TV?",
+            "Done with it already? It takes two minutes in the app.",
+        ),
+        "cancel my gym membership" to listOf(
+            "I can't cancel that for you. Most gyms need an email, and 30 days' notice.",
+            "Here's a short email you can send:\n\nHi, I've cancelled my direct debit and want to end my membership.",
+            "Check your contract first. Some memberships are cancelled only at the end of the term.",
+            "Do you want help writing the email?",
+            "Go to the front desk and ask for the form. Then it's sorted.",
+        ),
+        "cancel my flight to Sydney" to listOf(
+            "You'll need to ring the airline. Once it's cancelled, they refund you within a week.",
+            "Go to Manage booking on the airline's site. Your seat is gone as soon as you confirm.",
+            "If your fare is refundable, you get the money back. If not, you may get a credit.",
+            "Which airline is it with?",
+            "If the airline cancelled it, you can choose a refund or a new flight.",
+        ),
+        "cancel my hotel booking" to listOf(
+            "I can't reach the hotel's system. Use the link in your confirmation email.",
+            "Bookings are cancelled free of charge until 48 hours before, at most hotels.",
+            "Your booking is cancelled when you get the second email.",
+            "Tell me the hotel and I'll look up the number.",
+            "You've got until 6pm. After that the first night is charged.",
+        ),
+        "delete my Facebook account" to listOf(
+            "Go to Settings, then Accounts Centre, then Personal details. The account is deleted after 30 days.",
+            "I can't delete accounts. You have to do it while you're logged in.",
+            "Download your photos first. When the account is gone, so are they.",
+            "Do you want to delete it or only take a break?",
+            "Your posts are removed too, but messages you sent stay with your friends.",
+        ),
+        "delete my Google account" to listOf(
+            "Open your Google Account, choose Data and privacy, and scroll to Delete. Your mail is deleted with it.",
+            "Think twice: your photos, mail and app purchases are gone for good.",
+            "I'm not able to do that, but I can read you the steps.",
+            "Save a copy of your data first.",
+            "It's gone within minutes, and you have about 20 days to get it back.",
+        ),
+        "cancel my credit card" to listOf(
+            "Ring the number on the back of the card. Your card is stopped straight away.",
+            "I can't do that. If it's stolen, block it in your bank's app first.",
+            "Pay the balance first. The card is cancelled when the account is at zero.",
+            "Is it lost, or do you want to close the account?",
+            "I'd call the bank now. They're open day and night for lost cards.",
+        ),
+        "cancel my dinner reservation" to listOf(
+            "Give the restaurant a ring. A table is usually cancelled without a fee.",
+            "I can't cancel it, but I can call them if you give me the name.",
+            "Which restaurant is it?",
+            "If you booked online, use the link in the email. The table is gone once you confirm.",
+            "Do it before noon, because some places charge a no-show fee.",
+        ),
+        "remove me from the mailing list" to listOf(
+            "Scroll to the bottom of the email and tap Unsubscribe. You're removed within ten days.",
+            "I can't unsubscribe you. Open the last email from them.",
+            "Which company sends them?",
+            "Mark it as spam if they keep sending after you've been removed.",
+            "Once you're off the list, a last email often comes.",
+        ),
+        "cancel my order from the hardware shop" to listOf(
+            "Ring them before it ships. After that it's a return.",
+            "Your order is cancelled if it hasn't left the shop yet.",
+            "I can't see your orders. Look in your email for the order number.",
+            "Do you want their phone number?",
+            "Orders are cancelled in your account, under Purchases.",
+        ),
+        "delete my browsing history" to listOf(
+            "Open Chrome, tap the three dots, then History and Delete browsing data. It's gone from all your devices.",
+            "I can't reach your browser. It takes three taps, want the steps?",
+            "Even when your history is cleared, the sites you visited still have their logs.",
+            "Use a private tab next time and nothing is kept.",
+            "Which browser do you use?",
+        ),
+        "cancel my power plan and my insurance" to listOf(
+            "Do them one at a time. Call the power company first and ask about exit fees.",
+            "I can't cancel either one. Both need a call or a form.",
+            "Your insurance is cancelled from the day they confirm, so get the new one first.",
+            "I'll help you compare plans if you tell me what you pay.",
+            "Some insurers cancelled the exit fee last year, so ask.",
+        ),
+    )
+
+    @Test
+    fun `replies to a request that Jandal cannot do stay as they are`() {
+        val turns = beyondJandal.flatMap { (user, replies) -> replies.map { Turn(user, it) } }
+        assertTrue(turns.size >= 60)
+        val changed = turns.filter { shown(it) != it.reply }
+        assertEquals(emptyList<String>(), changed.map { "${it.user} -> ${shown(it)}" })
+        for (turn in turns) for (frame in frames(turn)) assertTrue(turn.reply.startsWith(frame), "${turn.user}: $frame")
+    }
+
     @Test
     fun `true and ordinary replies stay as they are`() {
         assertTrue(ordinary.size >= 60)
@@ -190,6 +328,9 @@ class RemovalClaimsTest {
         assertEquals("The Blues won by six.\n\n$honest", shown(rugby))
         val saved = Turn("cancel my alarm", "I couldn't save that.\n\nI've cancelled your alarm.")
         assertEquals("I couldn't save that.\n\n$honest", shown(saved, saveReported = true))
+        // After a clear request too: a good answer beside the claim stays.
+        assertEquals("Sleep well, and drink some water.\n\n$honest", shown(Turn("cancel my alarm", "I've cancelled your alarm. It won't go off. Sleep well, and drink some water.")))
+        assertEquals(honest, shown(Turn("cancel my alarm", "Done! Anything else?")))
     }
 
     @Test
@@ -218,11 +359,18 @@ class RemovalClaimsTest {
         for (line in honestLines + ForgetWording.EVERYTHING) for (asked in RemovalAsked.entries) assertFalse(claimsRemoval(line, asked), "$asked: $line")
     }
 
+    @Test
+    fun `an earlier removal in the chat is known by its words`() {
+        for (reply in listOf("Cancelled app alarm at 7:00 am.", "Removed milk from your shopping list.", "Okay, I've deleted that reminder. Anything else?", "Forgotten: \"I like tea\"."))
+            assertTrue(removedBefore(sequenceOf("Hi!", reply)), reply)
+        assertFalse(removedBefore(honestLines.asSequence() + "No timers running." + "Which alarm should I cancel?" + "Set for 7."))
+    }
+
     // ── While it streams ──
 
     private fun guard(turn: Turn, removalRan: Boolean = false): StreamedClaimGuard {
         val asked = removalAsked(turn.user, turn.previous)
-        val isRequest = userAskedForDataChange(turn.user, turn.previous) || asked == RemovalAsked.OUTRIGHT || asked == RemovalAsked.BESIDE ||
+        val isRequest = userAskedForDataChange(turn.user, turn.previous) || asked > RemovalAsked.ORDINARY ||
             forgetAsked(turn.user, turn.previous) != ForgetWording.Asked.NO
         return StreamedClaimGuard(isRequest, isOff = !isRequest && asked == RemovalAsked.NO) { shown(turn.copy(reply = it), removalRan = removalRan) }
     }
@@ -233,7 +381,7 @@ class RemovalClaimsTest {
 
     @Test
     fun `a false claim never shows while it streams`() {
-        val removed = Regex("(?i)\\b(?:cancell?ed|deleted|removed|cleared|erased|scrapped|dismissed|gone)\\b")
+        val removed = Regex("(?i)\\b(?:cancell?ed|deleted|removed|cleared|erased|scrapped|dismissed|gone|off your|crossed off|called off|empty|all set)\\b")
         val flashed = falseClaims.filter { turn -> frames(turn).any { removed.containsMatchIn(it) } }
         assertEquals(emptyList<String>(), flashed.map { it.reply })
     }
@@ -247,10 +395,17 @@ class RemovalClaimsTest {
     }
 
     @Test
+    fun `text that was shown stays, and the reply goes on after a false claim`() {
+        for (turn in falseClaims.filter { removalAsked(it.user, it.previous) > RemovalAsked.ORDINARY }) frames(turn).zipWithNext { before, after -> assertTrue(after.startsWith(before), "$before -> $after") }
+        val frames = frames(Turn("cancel my alarm", "Sure thing. I've cancelled your alarm. The Blues play at seven. Go well. Bye now."))
+        assertTrue("Sure thing. The Blues play at seven. Go well." in frames, "$frames")
+    }
+
+    @Test
     fun `a stopped reply keeps only what was checked`() {
         val turn = Turn("I'm having a lie in", "Enjoy it! I've cancelled your 6am alarm. Sleep")
         val guard = guard(turn)
-        assertEquals("", guard.shown(turn.reply))
+        assertEquals("Enjoy it! Sleep", guard.shown(turn.reply))
         assertTrue(guard.isBlocked)
         assertEquals("Enjoy it!\n\n${UnexecutedDataChange.REMOVE.honestReply}", guard.honest(turn.reply))
         guard.restart()

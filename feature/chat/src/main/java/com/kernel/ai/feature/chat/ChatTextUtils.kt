@@ -1273,8 +1273,8 @@ internal fun unexecutedDataChange(
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
  * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).
  * A claim to have forgotten needs an action that can delete ([deletionMayHaveRun]), not just any tool (#3040).
- * A claim to have removed or cancelled something needs a tool that did so in this turn ([removalRan], #2920). When the reply
- * holds more than that claim, only its sentences go.
+ * A claim to have removed or cancelled something needs a tool that did so in this turn ([removalRan], #2920). Only the
+ * sentences with that claim go; the rest of the reply stays, with the true line after it.
  */
 internal fun replyWithoutUnexecutedChange(
     response: String,
@@ -1289,14 +1289,13 @@ internal fun replyWithoutUnexecutedChange(
     removalRan: Boolean = false,
 ): String {
     fun claimsAnotherChange(text: String) = !toolRanThisTurn && savedMemory == null && !saveReported &&
-        unexecutedDataChange(text, userAskedForDataChange || removalAsked == RemovalAsked.BESIDE) in OTHER_CHANGES
+        unexecutedDataChange(text, userAskedForDataChange || removalAsked > RemovalAsked.ORDINARY) in OTHER_CHANGES
     if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) {
         return (if (claimsAnotherChange(withoutRemovalClaims(response, RemovalAsked.BESIDE))) UnexecutedDataChange.NOTHING_DONE else UnexecutedDataChange.FORGET_REQUEST).honestReply
     }
     if (!removalRan && claimsRemoval(response, removalAsked)) {
         val rest = withoutRemovalClaims(response, removalAsked)
-        val isAnswer = (removalAsked != RemovalAsked.OUTRIGHT || toolRanThisTurn || savedMemory != null || saveReported) &&
-            rest.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(rest.lowercase())
+        val isAnswer = rest.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(rest.lowercase()) && !ONLY_OFFERS_MORE.matches(rest)
         return when {
             claimsAnotherChange(rest) -> UnexecutedDataChange.NOTHING_DONE.honestReply
             isAnswer -> "$rest\n\n${UnexecutedDataChange.REMOVE.honestReply}"
@@ -1402,6 +1401,10 @@ private val CLAIM_BREAK = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val SAYS_MORE = Regex(",| and | or |\\b(?:should|must|need|never|avoid|because|if|until|unless)\\b", RegexOption.IGNORE_CASE)
+
+/** What is left of "Done! Anything else?" without the claim says nothing. */
+private val ONLY_OFFERS_MORE = Regex("""(?i)^(?:is there )?(?:anything|what) else\b[^.!?\n]{0,60}[.!?]*$|^(?:just )?let me know if (?:you|there)\b[^.!?\n]{0,80}[.!]*$""")
+
 private val ONLY_ACKNOWLEDGES =
     Regex("""^(?:(?:sure thing|got it|okay|ok|done|all done|great|no worries|no problem|sweet as|cool|thanks|thank you|lovely|perfect)[ ,.!*_]*)*$""")
 

@@ -845,8 +845,8 @@ class ChatViewModel @Inject constructor(
     private var activeStreamingThinking = StringBuilder()
     private var assistantSpeechJob: Job? = null
     private var suppressVoiceOutputForCurrentResponse = false
-    /** [RemovalRuns.count] when the last message was sent (#2920). */
-    private var removalsAtLastSend = RemovalRuns.count()
+    /** [RemovalRuns.count] when this chat was opened (#2920). */
+    private val removalsAtOpen = RemovalRuns.count()
 
     /** Keeps a claim that the finished reply would not hold off the screen while the reply streams (#2920). */
     private var streamedClaims = StreamedClaimGuard()
@@ -1952,11 +1952,6 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** [RemovalRuns.count] when this message was sent, and when the one before it was. */
-    private class RemovalsAtSend(val now: Long, before: Long) {
-        val removedLastTurn = now > before
-    }
-
     /** What this turn's user message asked for, so which claims of a finished action in the reply are checked (#2864, #3040, #2920). */
     private class ClaimChecks(
         val dataChange: Boolean,
@@ -1972,13 +1967,15 @@ class ChatViewModel @Inject constructor(
         dataChange: Boolean,
         forget: ForgetWording.Asked,
         gate: FramedTurnGate?,
-        removals: RemovalsAtSend,
+        removalsBefore: Long,
     ): ClaimChecks {
-        val claims = ClaimChecks(dataChange, forget, removalAsked(text, previousReply, removals.removedLastTurn), removals.now) { gate?.savedMemory }
+        val removedEarlier = removalsBefore > removalsAtOpen ||
+            removedBefore(_messages.value.asSequence().filter { it.role == ChatMessage.Role.ASSISTANT }.map { it.content })
+        val claims = ClaimChecks(dataChange, forget, removalAsked(text, previousReply, removedEarlier), removalsBefore) { gate?.savedMemory }
         // What the router removed in this turn is told to the model, so voice may start with it.
-        val removalForVoice = if (RemovalRuns.count() > removals.now) RemovalAsked.NO else claims.removal
+        val removalForVoice = if (RemovalRuns.count() > removalsBefore) RemovalAsked.NO else claims.removal
         voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice)
-        val isRequest = dataChange || forget != ForgetWording.Asked.NO || claims.removal == RemovalAsked.OUTRIGHT || claims.removal == RemovalAsked.BESIDE
+        val isRequest = dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
         streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { withoutFalseClaims(it, claims) }
         return claims
     }
@@ -4125,8 +4122,7 @@ class ChatViewModel @Inject constructor(
         var turnCalendarConfirmed = false
         // What the model is asked: the hand-off of a joined turn, not the parts that already ran (#2956).
         var modelText = text
-        val removals = RemovalsAtSend(now = RemovalRuns.count(), before = removalsAtLastSend)
-        removalsAtLastSend = removals.now
+        val removalsBefore = RemovalRuns.count()
         var changeTakenBack = false
 
         viewModelScope.launch {
@@ -5797,7 +5793,7 @@ class ChatViewModel @Inject constructor(
                 // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
                 val previousRequest = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
-                val claims = startClaimChecks(text, previousReply, dataChangeTurn, forgetTurn, turnGate, removals)
+                val claims = startClaimChecks(text, previousReply, dataChangeTurn, forgetTurn, turnGate, removalsBefore)
                 hallucinationRetryAttempted = false
                 askedSaveReport = null
                 var rawToolCallRetryAttempted = false
