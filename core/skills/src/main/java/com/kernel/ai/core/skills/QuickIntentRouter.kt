@@ -6115,6 +6115,17 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
+        if (!frameBypass()) SpokenRemember.withStops(rawInput)?.let { withStops ->
+            // The stops are a guess, so they count only when the message then holds more than one memory: a save or a take-back with
+            // something beside it, or a call for help.
+            val spoken = routeMessage(withStops)
+            if (spoken is RouteResult.Clauses) return spoken.copy(input = rawInput.trim())
+            if (hasEmergencyCall(spoken)) return spoken
+        }
+        return routeMessage(rawInput)
+    }
+
+    private fun routeMessage(rawInput: String): RouteResult {
         // A frame routes its clause through here too, so the outer message keeps what it knew.
         val outer = codeRefused.get()
         codeRefused.set(false)

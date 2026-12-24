@@ -174,4 +174,17 @@ class RouterRememberStatementDeviceTest {
             assertEquals("my code is 4417. ${said.dropLast(1)}", saveContent(router.route("Please remember my code is 4417. $said")))
         }
     }
+
+    /** #2986: the stops that speech leaves out, under ICU. */
+    @Test
+    fun speechWithoutStopsIsAnsweredToo() {
+        for ((said, asked) in listOf("i've fallen" to "i've fallen", "what should i cook for dinner" to "what should i cook for dinner", "my chest hurts" to "my chest hurts")) {
+            val result = router.route("remember my gate code is 7719 $said") as RouteResult.Clauses
+            assertEquals(asked, result.handOff?.handOff)
+        }
+        val back = router.route("remember my dog is called max actually don\u2019t save that") as RouteResult.Clauses
+        assertTrue(back.clauses.isEmpty() && back.takenBack == "my dog is called max")
+        assertEquals("my favourite song is where is the love", saveContent(router.route("remember my favourite song is where is the love")))
+        router.route("remember my gate code is 7719 " + "is my ".repeat(60))
+    }
 }
