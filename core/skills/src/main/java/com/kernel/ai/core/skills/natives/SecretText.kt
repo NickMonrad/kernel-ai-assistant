@@ -12,7 +12,7 @@ internal object SecretText {
     class Token(val raw: String, val word: String, val sentence: Int, val breaks: Boolean)
 
     /** What a secret is called, at [range] with its place: "the front gate code", "the code for the alarm". */
-    class Noun(val range: IntRange, val kind: Kind, val head: String, private val words: Set<String>) {
+    class Noun(val range: IntRange, val kind: Kind, private val head: String, private val words: Set<String>) {
         /** The same word, "PIN" and "PIN". */
         fun hasHeadOf(other: Noun) = head == other.head
 
@@ -367,7 +367,7 @@ internal object SecretText {
         return if (isDoing) null else token.word to at..at
     }
 
-    private fun isNumber(token: Token) = DIGITS.matches(token.word) || token.word in NUMBER_WORDS
+    fun isNumber(token: Token) = DIGITS.matches(token.word) || token.word in NUMBER_WORDS
 
     /** The words that say one number: "4821", "48 21", "four eight two one". */
     private fun runAt(tokens: List<Token>, at: Int): IntRange? {

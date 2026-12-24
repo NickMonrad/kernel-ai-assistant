@@ -579,10 +579,43 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
         model("Try the coast road.")
         send("My caravan code is 5160. Any tips for a trip?")
-        assertEquals("Try the coast road.", shown.last())
+        assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
         model("Your postcode is noted.")
         send("My postcode is 6011. Any tips for a trip?")
         assertEquals("Your postcode is noted.", shown.last())
+    }
+
+    /** #3162: which words claim a save can't be listed, so the line is always there, first and once, shown and spoken. */
+    @Test
+    fun `every reply beside a told code starts with the app's line`() = runTest(dispatcher) {
+        coEvery { userProfileRepository.get() } returns "I have a dog called Max."
+        for (reply in listOf(
+            "I've updated your profile with it.", "That one's in the vault.", "Your boat is all squared away.", "Consider it done, Kiri.", "Try the coast road.", "$SECRET_NOT_SAVED Try the coast road.", "Your dog is called Max.",
+            "I'll have it ready when you ask.", "It's on the books now.", "Your profile has the new number.",
+        )) for (said in listOf("My boat code is 4386. What do you know about my dog?", "I got locked out again, the gate code is 7719", "My pin is 4821, is that a good one?", "My caravan code is 5160. Any tips for a trip?")) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(reply)
+            send(said, voice)
+            for (text in listOf(shown.last()) + if (voice) listOf(spoken.joinToString(" ")) else emptyList()) {
+                assertTrue(text.startsWith(SECRET_NOT_SAVED), "$said: $text")
+                assertEquals(2, text.split("isn't saved").size, "$said: $text")
+            }
+        }
+        // An action that used the code: the text has it. An action beside it: the line stays.
+        model("Okay.")
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Done.")
+        }
+        for ((params, hasLine) in listOf("""{"title":"boat 4386"}""" to false, """{"title":"milk"}""" to true)) {
+            shown.clear()
+            model("Okay.") { kernelAIToolSet.runIntent("create_note", params) }
+            send("My boat code is 4386, what should I do with it?")
+            assertEquals(hasLine, shown.last().startsWith(SECRET_NOT_SAVED), "$params: $shown")
+        }
     }
 
     @Test

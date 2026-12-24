@@ -1568,25 +1568,13 @@ internal fun replyWithoutFalseClock(reply: String, earlierClockRuns: Boolean): S
     }
 }
 
+private val CODE_WORD = Regex("\\b(?:codes?|pins?|passwords?|passcodes?|combo|combination|logins?)\\b")
 private val OTHER_THING = Regex(
-    "(?<!\\b(?:for|when|whenever|if|until|before|next|in|as|so|to|with|into|under|from|of|at|by|on) )\\b(?:your|you|you're|the|his|her|their) ([\\p{L}']+)",
-)
-private val OTHER_NAME = Regex("(?<=\\p{Ll} )(?!Jandal)\\p{Lu}\\p{Ll}{2,}")
-private val CALLS_USER = Regex("^\\W*(?:kia ora|hi|hey|hello|thanks|cheers|morena|got it|no worries|sweet as?|all good|done) \\p{Lu}\\p{Ll}+", RegexOption.IGNORE_CASE)
-private val NO_OTHER_THING = setOf(
-    "code", "codes", "pin", "password", "passcode", "number", "numbers", "digits", "combo", "combination", "login", "details", "detail", "info", "information", "record", "records", "note", "notes", "memory", "file",
-    "new", "latest", "correct", "right", "update", "change", "access", "all", "set", "good", "sorted", "can", "will", "won't", "don't", "need", "want", "have", "asked", "said", "gave", "told", "shared", "mentioned", "just", "same",
+    "\\byou(?:'re)? (?!asked\\b|said\\b|gave\\b|told\\b|need\\b|want\\b)|(?<!\\bfor )\\b(?:your|the|his|her|their) (?!(?:\\w{1,20} )?(?:records?|notes?|memory|memories|files?|profile|details?|info|information)\\b|(?:new )?(?:numbers?|digits)\\b)",
 )
 
-/** [sentence] says that something else than the code is kept, so it can come from a memory: "I've got it noted that your dog is called Max." */
-internal fun keepsOtherThing(sentence: String, code: Pair<Set<String>, Set<String>>): Boolean {
-    if (Regex("[\\p{L}\\p{N}]+").findAll(sentence.lowercase()).any { it.value in code.first }) return false
-    // "That's saved, and your dog is called Max": the first clause is about the code.
-    val (other, rest) = CALLS_USER.replace(sentence, "").split(CLAUSE_START).partition { clause ->
-        OTHER_NAME.containsMatchIn(clause) || OTHER_THING.findAll(plainClause(clause)).any { match -> match.groupValues[1].removeSuffix("'s").let { it !in NO_OTHER_THING && it !in code.second } }
-    }
-    return other.isNotEmpty() && rest.none { claimsDeed(it, "", false) || reportsSave(it, "", false) }
-}
+/** [sentence] speaks of something else than the code: "I've got it noted that your dog is called Max." It can come from a memory. */
+private fun namesOtherThing(sentence: String): Boolean = plainClause(sentence).let { OTHER_THING.containsMatchIn(it) && !CODE_WORD.containsMatchIn(it) }
 
 private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean): Boolean {
     val text = plainClause(clause).trimEnd('.', '!')
@@ -1601,14 +1589,16 @@ private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean):
  * [reply] of a turn in which a code nobody asked to keep was refused (#3162), with [SECRET_NOT_SAVED] in place of its claims that
  * something was done with it, or null when it claims nothing. [confirmations] of other saves stand in for the claims that went.
  * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved
- * ([otherSaved]), a sentence with a finished save word goes, whatever it is said of.
+ * ([otherSaved]), a sentence with a finished save word goes, whatever it is said of. When the code was only [told], the line always
+ * stands before the reply, so a sentence about something else stays.
  */
-internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty(), isTrue: (String) -> Boolean = { false }): String? {
+internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty(), told: Boolean = false): String? {
     fun trimmed(text: String) = text.split("\n").joinToString("\n", transform = ::withoutSaveClaims)
-    val trimmed = reply.split(SENTENCE_BOUNDARY).let { all -> if (all.any(isTrue)) all.joinToString("") { if (isTrue(it)) it else trimmed(it) } else trimmed(reply) }
+    fun stays(sentence: String) = told && namesOtherThing(sentence)
+    val trimmed = if (told) reply.split(SENTENCE_BOUNDARY).joinToString("") { if (stays(it)) it else trimmed(it) } else trimmed(reply)
     var claimed = trimmed != reply
     val left = trimmed.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
-        if (isTrue(sentence) || sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
+        if (stays(sentence) || sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
         val clauses = sentence.replace(Regex("(?:gone|went) ahead and "), "").split(CLAUSE_START)
         val reported = !otherSaved && clauses.indices.any { reportsSave(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
         val at = if (reported) 0 else clauses.indices.firstOrNull { claimsDeed(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }

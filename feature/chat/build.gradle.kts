@@ -29,6 +29,8 @@ android {
             // The test worker JVM does not inherit org.gradle.jvmargs; at the default heap the 1,300-test suite ran out of
             // Java heap in CI (#2410). The fixed prompt and tool declarations are cached, but the suite still needs this room.
             it.maxHeapSize = "3g"
+            // Finished test classes leave memory behind, and at 2,700 tests one JVM ran out of heap again. A new one every 40 classes frees it.
+            it.forkEvery = 40L
         }
     }
     // The androidTest APK carries :core:memory and :core:voice → :core:executorch (fbjni), which

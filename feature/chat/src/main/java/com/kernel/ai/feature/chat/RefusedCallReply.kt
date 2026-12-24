@@ -34,6 +34,32 @@ internal object RefusedCallReply {
     fun wholeSentences(text: String): String =
         sentences(text).let { all -> if (all.lastOrNull()?.let(::isEnded) == false) all.dropLast(1) else all }.joinToString("")
 
+    /** What the model says of a command of this turn when it calls it done. Each pattern names its thing, so "I've texted Mum" is never part of one. */
+    private val DONE_COMMANDS: Map<String, Regex> = run {
+        fun clock(noun: String) = Regex(
+            "(?i)(?:\\b(?:all )?done[!.,] )?(?:\\bi(?:['\u2019]ve| have) (?:just |now |already )?(?:set|started) (?:(?:your|a|an|the|that) )?(?:[\\w-]+ ){0,3}$noun\\b|" +
+                "\\b(?:(?:your|the) )?$noun(?:['\u2019]s| is| has been)? (?:now |all )?(?:set|started|running|counting down|on)\\b)",
+        )
+        fun light(state: String): Regex {
+            val thing = "(?:torch|flashlight|light)"
+            return Regex(
+                "(?i)(?:\\b(?:all )?done[!.,] )?(?:\\bi(?:['\u2019]ve| have) (?:just |now |already )?(?:turned|switched|flicked) (?:(?:your|the) $thing $state|$state (?:your|the) $thing)\\b|" +
+                    "\\b(?:(?:your|the) )?$thing(?:['\u2019]s| is| has been)? (?:now |turned |switched )?$state\\b)",
+            )
+        }
+        mapOf("set_timer" to clock("timer"), "set_alarm" to clock("alarm"), "toggle_flashlight_on" to light("on"), "toggle_flashlight_off" to light("off"))
+    }
+    private val MAYBE_RE = Regex("(?i)\\b(?:if|when|once|unless|until|whether|make sure|check)\\b")
+
+    /** [reply] without the words that a command which ran in this turn ([ran]) makes true: "Timer set for 5 minutes" (#3167). */
+    fun withoutTrueClaims(reply: String, ran: Set<String>): String = ran.mapNotNull(DONE_COMMANDS::get).fold(reply) { text, claim -> claim.replace(text, "") }
+
+    /** [reply] without the sentences that call a command done which failed in this turn ([failed]): "The torch is off now". */
+    fun withoutFailedClaims(reply: String, failed: Set<String>): String {
+        val claims = failed.mapNotNull(DONE_COMMANDS::get).ifEmpty { return reply }
+        return sentences(reply).filterNot { said -> !said.trimEnd().endsWith("?") && !MAYBE_RE.containsMatchIn(said) && claims.any { it.containsMatchIn(said) } }.joinToString("")
+    }
+
     /** [reply] without Jandal's own acts. Empty when nothing useful is left. */
     fun withoutClaims(reply: String): String {
         val kept = sentences(reply).joinToString("", transform = ::withoutClaimsInSentence)

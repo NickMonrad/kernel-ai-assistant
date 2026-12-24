@@ -44,6 +44,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -299,6 +300,88 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
             send(text, route = route)
             assertEquals("I haven't done anything else.\n\nSleep well tomorrow.", shown.last(), claim)
         }
+    }
+
+    /** #3162, #2920: the code line, the app's other line and the checks of claims meet in one reply. */
+    @Test
+    fun `the code line comes first and once, and the checks behind it still work`() = runTest(dispatcher) {
+        val code = com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+        val removal = UnexecutedDataChange.REMOVE.honestReply
+        val set = UnexecutedDataChange.SET.honestReply
+        fun once(text: String, line: String) = assertEquals(2, text.split(line).size, "$line in $text")
+        for ((said, reply, line) in listOf(
+            Triple("My boat code is 5160, and please cancel my 7am alarm", "I've cancelled your 7am alarm.", removal),
+            Triple("My boat code is 5160, and please cancel my 7am alarm", "Sleep well tomorrow. Your 7am alarm is gone.", removal),
+            Triple("My boat code is 5160, can you set a timer for the eggs", "Your timer is set. Eggs take six minutes.", set),
+        )) {
+            model(reply)
+            send(said, route = RouteResult.FallThrough(said))
+            val text = shown.last()
+            assertTrue(text.startsWith(code), "$said: $text")
+            once(text, code)
+            once(text, line)
+            for (claim in listOf("cancelled your", "is gone", "timer is set")) assertFalse(claim in text, text)
+        }
+        model("Sleep well tomorrow. Your 7am alarm is gone.") { kernelAIToolSet.runIntent("cancel_alarm", """{"label":"7am"}""") }
+        val text = "Turn off the torch. My PIN is 5160, and please cancel my 7am alarm"
+        val rest = "My PIN is 5160, and please cancel my 7am alarm"
+        val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
+        send(text, route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest)))
+        assertEquals("$code\n\nI haven't done anything else.\n\nSleep well tomorrow.", shown.last())
+    }
+
+    /** #3162 beside #3167: the router says the line itself and takes the code out of the hand-off. The model can still claim to have kept it. */
+    @Test
+    fun `a claim to have kept the code goes when the app said its line beside a command`() = runTest(dispatcher) {
+        val line = com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+        val again = "I haven't done anything else. Tell me the rest again and I'll help."
+        for ((reply, left) in listOf(
+            "Your shed code is saved." to again, "Your shed code is saved. No idea who that is." to "No idea who that is.",
+            "No idea who that is." to "No idea who that is.", "That's locked in. Might be the courier." to "Might be the courier.",
+        )) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(reply)
+            send("Turn off the torch. My shed code is 4471. Wonder who's at the door", voice)
+            assertEquals(listOf("The torch is off.", line, left), shown, reply)
+            if (voice) {
+                val heard = spoken.joinToString(" ")
+                assertEquals(2, heard.split("isn't saved").size, heard)
+                assertTrue(left in heard && listOf("is saved", "locked in").none { it in heard }, heard)
+            }
+        }
+    }
+
+    @Test
+    fun `what the model says of a command that ran stays`() = runTest(dispatcher) {
+        result = { SkillResult.Success("Done.") }
+        for ((command, replies) in listOf(
+            "Set a timer for 5 minutes." to listOf("Timer set for 5 minutes. No idea about the cat.", "I've set your timer for 5 minutes. No idea about the cat.", "Done! Your timer is set. No idea about the cat."),
+            "Turn off the torch." to listOf("The torch is off. No idea about the cat.", "I've turned off the torch. No idea about the cat."),
+        )) for (reply in replies) {
+            model(reply)
+            send("$command Who fed the cat?")
+            assertEquals(reply, shown.last(), reply)
+        }
+        // What did not run is still no claim to keep.
+        for (reply in listOf("Alarm set for 7. No idea about the cat.", "Timer set, and I've added milk to your list.", "The torch is on. No idea about the cat.")) {
+            model(reply)
+            send("Set a timer for 5 minutes. Who fed the cat?")
+            assertTrue("wasn't able" in shown.last() || "haven't" in shown.last(), "$reply: ${shown.last()}")
+        }
+    }
+
+    @Test
+    fun `a command that failed is not called done after its retry was refused`() = runTest(dispatcher) {
+        result = { SkillResult.Failure("run_intent", "I couldn't turn that off.") }
+        for (reply in listOf("The torch is off now. No idea who that is.", "I've switched off the torch. No idea who that is.", "Done! The torch's off. No idea who that is.")) {
+            model(reply) { kernelAIToolSet.runIntent("toggle_flashlight_off", "{}") }
+            send(said)
+            assertEquals("I haven't done anything else.\n\nNo idea who that is.", shown.last(), reply)
+        }
+        model("Check that the torch is off. No idea who that is.") { kernelAIToolSet.runIntent("toggle_flashlight_off", "{}") }
+        send(said)
+        assertTrue("Check that the torch is off." in shown.last(), shown.last())
     }
 
     @Test
