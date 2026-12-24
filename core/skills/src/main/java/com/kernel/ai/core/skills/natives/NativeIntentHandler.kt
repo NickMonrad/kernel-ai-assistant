@@ -1990,7 +1990,7 @@ class NativeIntentHandler @Inject constructor(
             AliasLookup.None -> Unit
         }
         val requestedKey = normalizeScoringKey(name)
-        val requestedTokens = tokenizeContactLookupTerms(name)
+        val requestedTokens = contactSearchTerms(name)
         if (requestedTokens.isEmpty()) return false
         return withContext(Dispatchers.IO) {
             try {
@@ -2237,7 +2237,7 @@ class NativeIntentHandler @Inject constructor(
     /** #3004: the contact lookup for [name] alone: the step after the nickname check. */
     private fun searchContactByName(name: String): ContactSearch {
         val requestedKey = normalizeScoringKey(name)
-        val requestedTokens = tokenizeContactLookupTerms(name)
+        val requestedTokens = contactSearchTerms(name)
 
         // 2. ContactsContract search — tokenize the request so direct contact names still
         // resolve even when spacing/punctuation differ, and only auto-select when the best
@@ -2449,6 +2449,16 @@ class NativeIntentHandler @Inject constructor(
             .ifEmpty { listOf(raw.trim()) }
     }
 
+    /**
+     * Prefilter terms for contacts before scoring. A relationship word (#3048) is searched as the whole word;
+     * the GLOB in [contactCandidates] ignores accents, so "Grān" and "Āunt" still reach [scoreContactNameMatch],
+     * which then applies the whole-word rule. Every name lookup (calls, texts, emails) builds its terms here.
+     */
+    private fun contactSearchTerms(raw: String): List<String> {
+        ContactLookupRecovery.relationshipWordOf(raw)?.let { word -> return listOf(word) }
+        return tokenizeContactLookupTerms(raw)
+    }
+
     private fun scoreContactPhoneCandidate(
         requestedKey: String,
         candidate: ContactPhoneCandidate,
@@ -2620,7 +2630,7 @@ class NativeIntentHandler @Inject constructor(
             val rankedMatches = nameLookups.flatMap { lookupName ->
                 val viaAlias = lookupName != name
                 val lookupKey = normalizeScoringKey(lookupName)
-                val lookupTokens = tokenizeContactLookupTerms(lookupName)
+                val lookupTokens = contactSearchTerms(lookupName)
                 val matches = contactCandidates(
                     tokens = lookupTokens,
                     column = ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY,
@@ -2713,7 +2723,11 @@ class NativeIntentHandler @Inject constructor(
         requestedKey: String,
         displayName: String,
     ): ScoredContactName? {
-        val requestedTokens = requestedKey.split(" ").filter { it.isNotBlank() }
+        // #3048: a relationship word ("gran", "my gran") matches only a whole word of the name, so "gran"
+        // never picks "Grant Jones". Once it passes, it is scored on the bare word like any other name.
+        val relationship = ContactLookupRecovery.relationshipWordOf(requestedKey)
+        if (relationship != null && !ContactLookupRecovery.hasWholeWord(relationship, displayName)) return null
+        val requestedTokens = (relationship ?: requestedKey).split(" ").filter { it.isNotBlank() }
         if (requestedTokens.isEmpty()) return null
         val candidateKey = normalizeScoringKey(displayName)
         if (candidateKey.isBlank()) return null
@@ -2722,7 +2736,9 @@ class NativeIntentHandler @Inject constructor(
         val fuzzyTokenScore = scoreFuzzyContactTokens(requestedTokens, candidateTokens)
         // #2975: a request never matches inside a word. A part of 1-2 letters must be exactly a word.
         // A word start counts only for a one-word request. Several words match whole words or the joined start.
+        // #3048: the name exactly as said ("my mum" for "My Mum") outranks a contact that only has the word.
         val score = when {
+            candidateKey == requestedKey -> 600
             candidateKey == requestedPhrase -> 500
             candidateKey.startsWith("$requestedPhrase ") -> 420
             candidateTokens.any { it == requestedPhrase } -> 380
@@ -2734,7 +2750,12 @@ class NativeIntentHandler @Inject constructor(
         }
         return ScoredContactName(
             score = score,
-            strength = contactNameStrength(requestedKey, candidateKey, displayName),
+            // Pass the bare word, not the said key: "my mum" must not read as the close match "Did you mean Mum?".
+            strength = if (candidateKey == requestedKey) {
+                ContactMatchStrength.EXACT
+            } else {
+                contactNameStrength(requestedPhrase, candidateKey, displayName)
+            },
         )
     }
 
