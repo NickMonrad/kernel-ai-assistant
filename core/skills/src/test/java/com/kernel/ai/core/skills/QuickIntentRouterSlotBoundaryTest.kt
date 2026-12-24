@@ -160,7 +160,7 @@ class QuickIntentRouterSlotBoundaryTest {
 
     @Test
     fun `a trailing sign-off is dropped from an important-date label on remove`() {
-        val intent = matched("forget Sam's birthday please")
+        val intent = matched("remove Sam's birthday please")
         assertEquals("remove_important_date", intent.intentName)
         assertEquals("Sam's birthday", intent.params["label"])
     }

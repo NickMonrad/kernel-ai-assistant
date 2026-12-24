@@ -20,7 +20,13 @@ object SkillOutcomeEvents {
         route: IntentRoute,
         outsideChat: Boolean = false,
         voiceHandoffQuery: String? = null,
-    ): SkillResult = execute(skill, SkillCall(skill.name, arguments, route = route), outsideChat, voiceHandoffQuery)
+        sourceMessageIds: List<String> = emptyList(),
+    ): SkillResult = execute(
+        skill,
+        SkillCall(skill.name, arguments, route = route, sourceMessageIds = sourceMessageIds),
+        outsideChat,
+        voiceHandoffQuery,
+    )
 
     /** Runs [call] and records its outcome. Used by the Gemma native tool path with its token budget (#1870). */
     suspend fun execute(

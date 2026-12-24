@@ -41,4 +41,15 @@ class UnexecutedDataChangeDeviceTest {
             assertNull(unexecutedDataChange(kind.honestReply, userAskedForDataChange = true))
         }
     }
+
+    /** #3040 */
+    @Test
+    fun claims_to_have_forgotten_are_detected_on_android_regex() {
+        val asked = forgetAsked("Forget I’m allergic to peanuts", null)
+        listOf("Got it. I’ve forgotten the allergy you mentioned.", "I will not bring that up again.", "Yeah, got it.", "I **no longer** have that.").forEach {
+            assertEquals(it, UnexecutedDataChange.FORGET_REQUEST, unexecutedDataChange(it, userAskedForDataChange = true, forgetAsked = asked))
+        }
+        assertNull(unexecutedDataChange("I can't delete memories from here.", userAskedForDataChange = true, forgetAsked = asked))
+        assertNull(unexecutedDataChange("Got it.", userAskedForDataChange = false, forgetAsked = forgetAsked("Forget it", null)))
+    }
 }

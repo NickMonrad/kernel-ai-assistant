@@ -50,7 +50,7 @@ class SaveThatTest {
         coEvery { messages.modelFacingTextsWith(any(), any(), any()) } returns emptyList()
         every { memory.observeEpisodicMemories() } returns flowOf(emptyList())
         coEvery { memory.getAllCoreMemories() } returns emptyList()
-        coEvery { memory.addCoreMemory(content = capture(stored), source = any(), embeddingVector = any()) } returns "id"
+        coEvery { memory.addCoreMemory(content = capture(stored), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) } returns "id"
         every { registry.get("save_memory") } returns
             SaveMemorySkill(memory, embeddings, profile, mockk(relaxed = true), SavedMemoryCheck(messages, memory, profile))
     }
@@ -217,6 +217,6 @@ class SaveThatTest {
         assertNull(after("the green tarp is in the garage", "The user wants to save the information that Nick's bank is Kauri Mutual."))
         assertNull(after("I don't like olives", "The user wants to save that Nick likes olives"))
         assertNull(after("what's a good PIN?", "The user wants to save the information that Nick's PIN is 2019"))
-        coVerify(exactly = 0) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 0) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
     }
 }

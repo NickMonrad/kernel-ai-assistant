@@ -2139,7 +2139,7 @@ class ChatViewModelInitTest {
         every { inferenceEngine.generate(capture(sent)) } returns
             flowOf(GenerationResult.Token("In the barn."), GenerationResult.Complete(durationMs = 1L))
         coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "My trailer is stored in the barn."
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { quickIntentRouter.route(query) } returns QuickIntentRouter.RouteResult.FallThrough(input = query)
 

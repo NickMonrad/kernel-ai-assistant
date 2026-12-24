@@ -124,9 +124,19 @@ class KernelAIToolSet @Inject constructor(
                 block()
             } finally {
                 framedTurnGate = null
+                turnSourceMessageIds = emptyList()
                 turnConversationId = null
             }
         }
+
+    /** The user messages a memory saved by the running generation may come from (#1828). */
+    @Volatile
+    private var turnSourceMessageIds: List<String> = emptyList()
+
+    /** Names the user message of the running generation and the one before it. Call it inside [withFramedTurnGate], which clears it. */
+    fun setTurnSourceMessages(messageIds: List<String>) {
+        turnSourceMessageIds = messageIds
+    }
 
     /** The chat whose generation is running, so a tool can read what the user said in it (#2452). Cleared with the gate. */
     @Volatile
@@ -425,6 +435,12 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolCapability: CapabilityKey? = null
     // The current turn's user message; lets queryWikipedia answer the original question (#1689).
     @Volatile private var turnUserMessage: String? = null
+    // #3053: the turn before and Jandal's reply before that: the calendar gate reads them, nothing else does.
+    @Volatile private var turnPreviousUserMessage: String? = null
+    @Volatile private var turnPreviousAssistantReply: String? = null
+    // #3053: a router hand-off that already asked for an event, for this turn only (set by resetTurnState).
+    @Volatile private var turnCalendarConfirmed = false
+    @Volatile private var turnCalendarRefused = false
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
@@ -505,8 +521,18 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
-    fun resetTurnState(userMessage: String? = null) {
+    fun resetTurnState(
+        userMessage: String? = null,
+        previousUserMessage: String? = null,
+        previousAssistantReply: String? = null,
+        calendarRequestConfirmed: Boolean = false,
+    ) {
         turnUserMessage = userMessage
+        turnPreviousUserMessage = previousUserMessage
+        turnPreviousAssistantReply = previousAssistantReply
+        // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
+        turnCalendarConfirmed = calendarRequestConfirmed
+        turnCalendarRefused = false
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -563,6 +589,9 @@ class KernelAIToolSet @Inject constructor(
 
     fun wasToolCalled(): Boolean = toolCalledInThisTurn
 
+    /** The model searched the memory in this turn, so its answer repeats what is stored (#3050). */
+    fun searchedMemoryInTurn(): Boolean = "search_memory" in turnToolNames
+
     /**
      * True when the last terminal result executed nothing: an unknown-intent hint (#2424) or a refused open_app
      * Settings after a hint (#2463). No device action ran for it, so the turn is not reported as an action that ran.
@@ -576,6 +605,12 @@ class KernelAIToolSet @Inject constructor(
      */
     fun actionRanInTurn(): Boolean =
         if (saveFailedThisTurn) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+
+    /**
+     * True when this turn may have deleted something the user asked to forget (#3040). Only run_intent has actions that
+     * delete (a saved date, a list item): a search_memory or a weather look-up does not make "I've forgotten it" true.
+     */
+    fun deletionMayHaveRunInTurn(): Boolean = actionRanInTurn() && "run_intent" in turnToolNames
 
     /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
     fun saveFailedInTurn(): Boolean = saveFailedThisTurn
@@ -957,6 +992,25 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
 
+        // #3053: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
+        if (resolvedIntentName == "create_calendar_event" && calendarCreateRefused(resolvedIntentName)) {
+            Log.i(TAG, "ToolSet: create_calendar_event refused, the user did not ask for an event")
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            val refusal = CalendarEventRequest.REFUSAL
+            val toolResult = mapOf("status" to "error", "error" to refusal)
+            recordLocalToolResult(
+                diagnosticOrder,
+                "Refused",
+                refusal,
+                toolResult,
+                succeeded = false,
+                directReply = false,
+                deliveredToModel = true,
+            )
+            markCalendarCreateRefused()
+            return toolResult
+        }
+
         val reservedSkillNames = setOf(
             "load_skill",
             "run_intent",
@@ -1016,7 +1070,7 @@ class KernelAIToolSet @Inject constructor(
                 )
                 return toolResult
             }
-            Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.message}")
+            Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.javaClass.simpleName}")
         }
 
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
@@ -1090,6 +1144,35 @@ class KernelAIToolSet @Inject constructor(
         captureTerminalResult("run_intent")
         return result
     }
+
+    /**
+     * #3053: the calendar gate, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel). True when a
+     * create_calendar_event must be refused this turn: the user's turn did not ask for an event and no router hand-off did.
+     */
+    fun calendarCreateRefused(intentName: String?): Boolean {
+        if (intentName != "create_calendar_event") return false
+        if (turnCalendarConfirmed) return false
+        return !CalendarEventRequest.userAsksForCalendarEvent(turnUserMessage, turnPreviousUserMessage, turnPreviousAssistantReply)
+    }
+
+    /** Records a refused create. The refusal is not a terminal result, so the model's own reply is what the user sees. */
+    fun markCalendarCreateRefused() {
+        turnCalendarRefused = true
+        lastToolResult = CalendarEventRequest.REFUSAL
+        // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
+        terminalToolIsNoAction = true
+        recordToolOutcome("run_intent", succeeded = false)
+    }
+
+    /** True when a create was refused this turn (#3053). ChatViewModel uses it for the fallback and the no-claim check. */
+    fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused
+
+    /**
+     * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
+     * The calendar fallback is shown only then.
+     */
+    fun calendarTopicThisTurn(): Boolean =
+        CalendarEventRequest.mentionsCalendar(turnUserMessage) || CalendarEventRequest.mentionsCalendar(turnPreviousAssistantReply)
 
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")
     fun runJs(
@@ -1348,6 +1431,7 @@ class KernelAIToolSet @Inject constructor(
             arguments = args,
             maxToolResultTokens = maxToolResultTokens,
             route = IntentRoute.LLM_TOOL,
+            sourceMessageIds = turnSourceMessageIds,
             conversationId = turnConversationId,
             alreadyChecked = alreadyChecked,
         )

@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills.natives
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -17,6 +18,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "KernelAI"
+
+/** Whose words a save_memory text is (#1828): the model writes its own, every other route passes on the user's. */
+internal fun savedMemoryOrigin(route: IntentRoute): String =
+    if (route == IntentRoute.LLM_TOOL) MemoryOrigin.MODEL_EXTRACTED else MemoryOrigin.USER_STATED
 
 /**
  * Shown when the model's text is not supported by the user's own words (#2452). It must never read as a save. The wording also
@@ -177,6 +182,9 @@ bulk_add_to_list (two or more items) for that instead.
                     content = content,
                     source = "agent",
                     embeddingVector = vector ?: floatArrayOf(),
+                    origin = savedMemoryOrigin(call.route),
+                    sourceMessageIds = call.sourceMessageIds,
+                    statesFact = sourceCheck(call.route, content, userName),
                 )
                 Log.d(TAG, "SaveMemorySkill: stored core memory (len=${content.length})")
                 // Success: action result — LLM narration appropriate

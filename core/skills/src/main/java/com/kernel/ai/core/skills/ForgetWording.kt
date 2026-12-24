@@ -1,0 +1,326 @@
+package com.kernel.ai.core.skills
+
+/**
+ * The ways people ask Jandal to forget something about them (#3040, #2958): "forget I'm allergic to peanuts", "forget
+ * Bubbles", "forget about my old job", "forget what I told you about my ex". [read] says what such a request names, or null.
+ *
+ * It says what a request IS: a statement, a thing that belongs to someone, a birthday or anniversary, or a bare name.
+ * Everything else ("forget it", "forget the milk", "forget to lock up") is no match and keeps its own route.
+ * "Don't forget", "I'll never forget" and "did you forget" never match, because "forget" has to open the request.
+ *
+ * Every pattern is anchored at the start, with bounded or possessive repeats, and runs on Android's ICU engine too
+ * (QuickIntentRouterForgetMemoryDeviceTest).
+ */
+object ForgetWording {
+
+    /** What a request names. [explicit]: it says that Jandal was told or knows it, so "the timer" is a memory too. */
+    data class Request(val query: String, val kind: Kind, val explicit: Boolean)
+
+    enum class Kind { STATEMENT, POSSESSION, DATE, NAME, EVERYTHING }
+
+    /** The query of a request to forget all of it. The forget flow answers it with a fixed line and deletes nothing. */
+    const val EVERYTHING = "everything"
+
+    /** One word with no punctuation that ends a clause. */
+    private const val W = "[^\\s,;:.!?]++"
+    private const val AP = "['\u2019]"
+
+    private fun re(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
+
+    /** Words people start with: "yeah nah, forget X", "um can you like forget X". */
+    private const val FILLER =
+        "(?:(?:um+|uh+|er+|erm|hmm+|like|yeah|yep|yes|nah|no|ok|okay|right|well|so|oh|hey|look|sorry|actually|just|please|also|and|now|then|jandal|" +
+            "(?:can|could|would)\\s+you)\\b,?\\s++)"
+
+    /** "forget X", also "just forget X", "I want you to forget X", "you can forget X" and "stop remembering X". Group 1 is X. */
+    private val HEAD = re(
+        "^$FILLER{0,6}(?:(?:i(?:${AP}d|\\s+would)?\\s+(?:want|need|like)\\s+you\\s+to|you\\s+(?:can|should))\\s++)?" +
+            "$FILLER{0,2}(?:forget|stop\\s+remembering|(?:do\\s+you\\s+|you\\s+)?mind\\s+forgetting)\\s++(\\S.*)$",
+    )
+
+    /** "I want my address forgotten". Group 1 is X. */
+    private val WANT_FORGOTTEN = re("^$FILLER{0,6}i(?:\\s+(?:want|need)|${AP}d\\s+like)\\s++(\\S.{0,80}?)\\s+(?:to\\s+be\\s+)?forgotten$")
+
+    /** Other verbs name a memory only with words that say so: "delete what you know about X", "wipe X from your memory". Group 2 is X. */
+    private val DELETE_HEAD = re("^$FILLER{0,6}(delete|remove|erase|wipe|clear|reset|take|get\\s+rid\\s+of)\\s++(\\S.*)$")
+    private val FROM_MEMORY = re("\\s+(?:from|out\\s+of)\\s+(?:memory|your\\s+(?:memory|memories|records|mind|head))$")
+
+    /** "delete that I'm vegan": a statement about the user is a memory. */
+    private val THAT_I = re("^that\\s+(?:i|i${AP}?m|i${AP}ve|we|my|our)\\s")
+
+    /** "delete what I told you about my job", "get rid of everything about my ex". */
+    private val TOLD_ABOUT = re("^(?:what|whatever|everything|anything|all)\\s+(?:that\\s+)?(?:i|we)(?:${AP}ve)?\\s+(?:(?:just|ever|already)\\s+)?(?:told\\s+you|said|mentioned)\\b")
+    private val ALL_ABOUT = re("^(?:everything|anything|all)\\s+about\\s+\\S")
+
+    /** "the memory that X", "your memory of X", "any memories about X". */
+    private val MEMORY_OF = re("^(?:(?:the|your|my|any|all|that)\\s++){0,3}memor(?:y|ies)\\s++(?:that|about|of|on)\\s++")
+
+    /** "everything", "everything you know about me", "me", "all my memories". */
+    private val ALL_ABOUT_ME = re(
+        "^(?:(?:all\\s+)?(?:about\\s+)?(?:me|myself)|(?:everything|anything|all|what|whatever)\\s+(?:that\\s+)?" +
+            "(?:(?:you(?:${AP}ve|\\s+have)?(?:\\s+(?:know|remember|saved|stored|learned|learnt|got|have))?|i(?:${AP}ve|\\s+have)?\\s+(?:ever\\s+)?(?:told\\s+you|said))\\s+)?" +
+            "(?:about|on)\\s+(?:me|myself|us)|everything\\s+(?:that\\s+)?you(?:${AP}ve|\\s+have)?\\s+(?:know|remember|saved|stored|learned|learnt)|" +
+            "(?:(?:all|the|your|my|of|whole|entire)\\s+){1,4}memor(?:y|ies))(?:\\s+(?:of|about)\\s+me)?$",
+    )
+    private val EVERYTHING_BARE = re("^(?:absolutely\\s+)?everything(?:\\s+(?:that\\s+)?(?:i|we)(?:${AP}ve)?\\s+(?:ever\\s+)?(?:told\\s+you|said|talked\\s+about|discussed))?$")
+
+    /** "Forget about X", "forget all about X". */
+    private val ABOUT = re("^(?:(?:all|everything|anything)\\s++(?:about|on)|about)\\s++")
+
+    /** "what I told you about X", "I said that X", "everything I've mentioned about X". */
+    private val REPORTED = re(
+        "^(?:that\\s++)?(?:(?:what|whatever|everything|anything|all)\\s++(?:that\\s++)?)?(?:i|we)(?:${AP}ve|\\s++have)?\\s++" +
+            "(?:(?:just|ever|already|once)\\s++)?(?:said|told\\s++you|mentioned)\\s++(?:to\\s++you\\s++)?" +
+            "(?:(?:before|earlier|today|yesterday)\\s++)?(?:(?:about|that)\\s++)?",
+    )
+
+    /** "everything you know about X", "what you've saved about X". */
+    private val KNOWN = re(
+        "^(?:what|whatever|everything|anything|all)\\s++(?:that\\s++)?you(?:${AP}ve|\\s++have)?\\s++" +
+            "(?:(?:know|remember|saved|stored|noted|learned|learnt|got|have)\\s++)?(?:saved\\s++)?(?:about|on)\\s++",
+    )
+
+    /** "the fact that X", "the thing about X". */
+    private val THE_FACT = re("^the\\s++(?:(?:fact|detail)\\s++(?:(?:that|about|of)\\s++)?|(?:memory|thing|part|bit)\\s++(?:that|about)\\s++)")
+
+    /** "where I live", "who my boss is": X without the question word. */
+    private val WH_CLAUSE = re("^(?:where|when|who|how|which|what)\\s++(?=(?:\\S+\\s+){0,3}?(?:i|we|my|our|i${AP}m|we${AP}re)\\s)")
+    private val WH_TAIL = re("(?:\\s+(?:is|are|was|were|am))?(?:\\s+called)?$")
+
+
+    /** "how old I am" is "I am old". */
+    private val HOW_I_AM = re("^(\\S+)\\s+i(?:${AP}m|\\s+am)$")
+    private val THAT = re("^that\\s++")
+
+    /** [text] without the sign-offs, "now" and "for me" that end a request: "my birthday now mate" is "my birthday". */
+    internal fun withoutTail(text: String): String {
+        var current = text
+        repeat(MAX_TAILS) {
+            current = withoutSignOff(current).trimEnd { it.isWhitespace() || it in ".!?," }.replaceFirst(TAIL, "")
+        }
+        return current
+    }
+
+    private const val MAX_TAILS = 3
+
+    /** Nothing after it but words that end a request: "my old school mate eh". */
+    private const val SIGN_OFFS_ONLY = "\\b(?=(?:[\\s,]{1,3}(?:eh|aye|mate|bro|now|please|thanks|cheers|ta)\\b){0,3}[\\s,.!?]*$)"
+
+    /** "my best mate", "my old school mate", "Hana's little bro": a person, not a sign-off. With a comma before it, it is one. */
+    private val A_MATE = re(
+        "(?:\\b(?:my|our|his|her|their|your|a|an|the)|${AP}s)\\s+(?:[\\p{L}-]+\\s+){0,2}?" +
+            "(?:best|old|oldest|good|great|new|close|closest|dear|big|little|older|younger|baby|school|primary|college|uni|work|gym|team|class|" +
+            "flat|room|house|rugby|footy|netball|cricket|fishing|drinking|army|childhood|running|surfing|golf)\\s+(?:mate|bro)$SIGN_OFFS_ONLY",
+    )
+    private val AYE_BRO = re("(?<![\\s,])(?:\\s*,\\s*|\\s+)(?:aye|bro)[\\s,.!?]*$")
+    private val OWNED_BRO = re("(?:\\b(?:my|our|his|her|their|your|a|an|the|is|called|named)|${AP}s)\\s+bro$SIGN_OFFS_ONLY")
+
+    private fun withoutSignOff(text: String): String =
+        (A_MATE.find(text) ?: OWNED_BRO.find(text))?.let { text.substring(0, it.range.last + 1) }
+            ?: RouterLeads.stripTrailingSignOffs(text).replaceFirst(AYE_BRO, "")
+    private val TAIL = re("(?<!\\s)\\s+(?:for\\s+me|now)$")
+
+    /** "the accident I told you about", "the address I gave you". */
+    private val TOLD_TAIL = re("\\s+(?:that\\s+)?(?:i|we)(?:${AP}ve)?\\s+(?:told|gave|mentioned|shared|sent)\\b[^.!?]*$")
+
+    private val FIRST_PERSON = re("^(?:(?:i|we)(?:${AP}(?:m|ve|d|ll|re))?|im|ive)\\s++\\S")
+
+    /** "I said anything", "I asked", "I was ever here": about the talk itself, not a fact. */
+    private val ABOUT_THE_TALK = re(
+        "^(?:i|we)(?:${AP}ve)?\\s++(?:(?:just|ever|even)\\s++){0,2}" +
+            "(?:asked|said|told|mentioned|brought|exist|existed|spoke|wrote|typed|did|do|was\\s++(?:ever\\s++)?here)\\b",
+    )
+    private val THIRD_PERSON = re("^(?:he|she|they)(?:${AP}(?:s|re|ve|d|ll))?\\s++\\S")
+    private val OWNED = re("^(?:my|our|his|her|their)\\s++\\S")
+
+    /** "Kiri's phone number", "Mum's maiden name". */
+    private val NAMED_OWNER = re("^(?:$W\\s++){0,3}?(?!(?:let|it|that|there|here|what|who|where|how|he|she)${AP}s\\b)\\p{L}[\\p{L}-]*${AP}s\\s++\\S")
+
+    /** "Max is my dog", "the dog is called Max", "dinner is at six". */
+    private val NAMED_STATEMENT = re(
+        "^(?:$W\\s++){1,4}?(?:is|isn${AP}t|are|aren${AP}t|was|were|has|had|have|lives|lived|works|worked|likes|loves|" +
+            "hates|prefers|got|goes|died|moved|turns|turned)(?:\\s|$)",
+    )
+
+    /** "the name of my dog". */
+    private val THE_OF_MINE = re("^the\\s++(?:\\S++\\s++){1,5}?(?:my|our)\\s++\\S")
+    private val DATE = re("\\b(?:birthdays?|anniversar(?:y|ies))\\b")
+    private val DATE_LIST = re("\\bimportant\\s+(?:dates?|days?)\\b")
+
+    /** A first word that never starts a fact about someone: a pointer, an amount, or Jandal itself. */
+    private val NO_SUBJECT = setOf(
+        "it", "its", "this", "that", "these", "those", "there", "theres", "thats", "lets", "a", "an", "to", "you", "your", "youre",
+        "what", "whats", "who", "whos", "how", "why", "when", "where", "which", "everything", "anything", "something", "nothing", "all", "any",
+        "some", "me", "us", "him", "them", "if", "not",
+    )
+
+    /** Words that no name holds: a phrase with one of these is a clause, a time or a pointer. */
+    private val NOT_IN_A_NAME = NO_SUBJECT + setOf(
+        "i", "we", "he", "she", "they", "my", "our", "his", "her", "their", "for", "from", "with", "in", "on", "at", "of", "by", "about",
+        "as", "so", "than", "then", "or", "but", "because", "do", "does", "did", "be", "please", "ok", "okay", "yes", "no", "never", "mind",
+        "today", "tonight", "tomorrow", "yesterday", "now", "later", "again", "everyone", "someone", "ever",
+    )
+
+    /** Things on the phone or in the talk: not something Jandal was told about the user. */
+    private val NOT_A_MEMORY = re(
+        "\\b(?:alarms?|timers?|reminders?|countdowns?|lists?|calendars?|appointments?|events?|meetings?|notes?|tasks?|" +
+            "wi-?fi|bluetooth|networks?|devices?|internet|messages?|questions?|requests?|repl(?:y|ies)|answers?|chats?|" +
+            "conversations?|context|instructions?|prompts?|rules?|memor(?:y|ies)|facts?|things?|stuff|everyone|weather|time)\\b",
+    )
+    private val NAME_WORD = Regex("\\p{L}[\\p{L}'\u2019.-]*")
+    private const val MAX_NAME_WORDS = 4
+    private const val MAX_DATE_WORDS = 14
+    private val SPACE = Regex("\\s+")
+    private val SENTENCE_END = Regex("(?<!\\b(?:Mr|Ms|Dr|St|Mrs))[.!?;]\\s|,\\s+(?=(?:he|she|they)\\b)")
+
+    private fun words(text: String) = text.split(SPACE).filter { it.isNotEmpty() }
+
+    private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() || it == '-' }
+
+    /** The words after the forget verb, or null when no forget request opens [text] (leads already removed). */
+    private fun afterForget(text: String): String? {
+        val said = text.trim().trimEnd { it.isWhitespace() || it in ".!?," }
+        (HEAD.matchEntire(said) ?: WANT_FORGOTTEN.matchEntire(said))?.let { return it.groupValues[1] }
+        val match = DELETE_HEAD.matchEntire(said) ?: return null
+        val rest = match.groupValues[2]
+        val isObject = NOT_A_MEMORY.containsMatchIn(rest)
+        val isMemory = (!isObject && (TOLD_ABOUT.containsMatchIn(rest) || ALL_ABOUT.containsMatchIn(rest))) || FROM_MEMORY.containsMatchIn(rest) || MEMORY_OF.containsMatchIn(rest) || KNOWN.containsMatchIn(rest) || ALL_ABOUT_ME.matches(rest) || THAT_I.containsMatchIn(rest) ||
+            // "Remove Mum's birthday" is the dates list; "wipe" and "erase" have no other route.
+            (match.groupValues[1].lowercase() in setOf("wipe", "erase") && DATE.containsMatchIn(rest) && !isObject)
+        return rest.takeIf { isMemory }
+    }
+
+    /** What [text] asks to forget, with its leads and sign-offs already removed ([RouterLeads]); null when it names no fact. */
+    fun read(text: String): Request? {
+        val said = afterForget(withoutSignOff(withoutSignOff(text)))?.let(::withoutTail) ?: return null
+        if (ALL_ABOUT_ME.matches(said) || EVERYTHING_BARE.matches(said)) return Request(EVERYTHING, Kind.EVERYTHING, explicit = true)
+        var rest = said.replaceFirst(FROM_MEMORY, "")
+        var explicit = rest != said
+        val report = listOf(KNOWN, REPORTED).firstNotNullOfOrNull { it.find(rest) }
+        val memory = MEMORY_OF.find(rest)
+        if (report != null) {
+            rest = rest.substring(report.value.length)
+            explicit = report.value.trim().endsWith("about", ignoreCase = true) || KNOWN.containsMatchIn(said)
+        } else if (memory != null) {
+            rest = rest.substring(memory.value.length)
+            explicit = true
+        } else {
+            for (lead in listOf(ABOUT, THE_FACT)) rest = rest.replaceFirst(lead, "")
+            if (WH_CLAUSE.containsMatchIn(rest)) rest = rest.replaceFirst(WH_CLAUSE, "").replaceFirst(HOW_I_AM, "I am $1").replaceFirst(WH_TAIL, "")
+        }
+        val fact = THAT.containsMatchIn(rest)
+        rest = rest.replaceFirst(THAT, "").replaceFirst(TAIL, "").trim()
+        if (rest.isEmpty() || DATE_LIST.containsMatchIn(rest)) return null
+        val kind = kindOf(rest, explicit, isFact = fact) ?: return null
+        val query = if (rest.startsWith("the ", ignoreCase = true)) rest.replaceFirst(TOLD_TAIL, "") else rest
+        return Request(query, kind, explicit)
+    }
+
+    private fun kindOf(rest: String, explicit: Boolean, isFact: Boolean): Kind? {
+        val words = words(rest)
+        val first = bare(words.first())
+        // "Forget pizza let's have sushi" goes on talking.
+        if (words.any { bare(it) == "lets" }) return null
+        if (first in NO_SUBJECT || ABOUT_THE_TALK.containsMatchIn(rest)) return null
+        // Who owns a clock item, a list or a message does not make it a memory; a statement about one is ("the alarm code is 12").
+        val isObject = !explicit && NOT_A_MEMORY.containsMatchIn(rest)
+        // A birthday goes with any words around it: "the wedding anniversary", "Mum's birthday is 3 June".
+        if (!isObject && DATE.containsMatchIn(rest) && words.size <= MAX_DATE_WORDS) return Kind.DATE
+        if (FIRST_PERSON.containsMatchIn(rest) || THIRD_PERSON.containsMatchIn(rest)) return Kind.STATEMENT
+        if (NAMED_STATEMENT.containsMatchIn(rest)) return Kind.STATEMENT
+        if (isObject) return null
+        if (OWNED.containsMatchIn(rest) || NAMED_OWNER.containsMatchIn(rest)) return Kind.POSSESSION
+        if (first == "the") {
+            return Kind.POSSESSION.takeIf { explicit || THE_OF_MINE.containsMatchIn(rest) || TOLD_TAIL.containsMatchIn(rest) }
+        }
+        return if (isFact) null else Kind.NAME.takeIf { isName(rest) }
+    }
+
+    /** One to four words, none of them a small word: "Bubbles", "Mr Whiskers", "Bubbles the fish", "Hemi and Mere". */
+    private fun isName(rest: String): Boolean {
+        // "Forget Bubbles. She was my fish." names Bubbles; "forget pizza. I want sushi" goes on talking.
+        val end = SENTENCE_END.find(rest)?.range?.first
+        if (end != null && !rest.first().isUpperCase()) return false
+        val words = words(if (end == null) rest else rest.substring(0, end))
+        if (words.size > MAX_NAME_WORDS || words.any { !NAME_WORD.matches(it) || bare(it) in NOT_IN_A_NAME }) return false
+        return bare(words.last()) !in setOf("the", "and")
+    }
+
+    /** How a user message asks to forget, for the check on the model's reply (#3040). */
+    enum class Asked { NO, IN_PASSING, BESIDE, OUTRIGHT }
+
+    /** "it" on its own is "never mind", and "to" is a task. */
+    private const val NOT_NEVER_MIND = "(?!(?:(?:about\\s+)?it|to|me\\s+not)\\b)"
+
+    /** Something the user told Jandal, whatever the words after it: "forget the fact …", "forget my …". */
+    private val ABOUT_THE_USER = re("^(?:(?:about\\s+)?(?:my|our|him|her|them|i${AP}m|im|i|we)\\b|the\\s+fact\\b|(?:what|which|who|whose|where|when|how)\\b.{0,40}?\\b(?:my|our|i|we)\\b)")
+
+    /** A forget verb where a request starts: at the start, after a stop, or after a word people start with. */
+    private val ANYWHERE = re("(?:^|[.!?,;:]\\s*|\\byou\\s+(?:to|can|should)\\s+|\\bmind\\s+|\\b$FILLER)(?:forget|forgetting)\\s+$NOT_NEVER_MIND\\S")
+
+    /** Another verb for deleting, with what Jandal knows as its object, in one clause. */
+    private val DELETE_KNOWN = re(
+        "(?:^|[.!?,;:]\\s*|\\byou\\s+(?:to|can|should)\\s+|\\b$FILLER)(?:delete|remove|erase|wipe|clear|reset|take|lose|stop\\s+remembering|get\\s+rid\\s+of)\\s+[^.!?,;]{0,60}?" +
+            "\\b(?:you${AP}ve|you\\s+(?:have|know|remember|saved)|told\\s+you|your\\s+(?:memory|memories|mind)|memor(?:y|ies)\\s+(?:of|about|that)|about\\s+me|(?:from|out\\s+of)\\s+memory|that\\s+(?:i|i${AP}?m|my))\\b",
+    )
+    private val STOP_REMEMBERING = re("^$FILLER{0,6}(?:stop\\s+remembering|(?:don${AP}?t|do\\s+not)\\s+remember|unremember|lose\\s+my)\\s")
+    private val TALK_LEAD = re("^(?:that\\s+)?(?:(?:what|everything|anything|all)\\s+)?")
+
+    /** More talk after the request: "forget my car, tell me about the moa". Then a bare "got it" or "it's gone" may be about that. */
+    private val MORE_TALK = Regex("[.!?;,]\\s+\\S+\\s+\\S")
+    private val CLAUSE_END = re("[.!?;,]\\s+|\\s+(?:and|then|but|also)\\s+")
+
+    /**
+     * [Asked.OUTRIGHT]: the whole message asks to forget something about the user. [Asked.IN_PASSING]: it holds such a
+     * request beside other talk, or may only mean "never mind" ("forget the meeting"). [Asked.BESIDE]: a clear request to
+     * forget, and a second request that the reply also answers ("forget my birthday and tell me a joke").
+     */
+    fun asked(message: String): Asked {
+        val lead = RouterLeads.strip(message)
+        val text = RouterLeads.stripTrailingSignOffs(lead.text)
+        val isRequest = WANT_FORGOTTEN.containsMatchIn(text) || STOP_REMEMBERING.containsMatchIn(text)
+        val isPolite = lead.politeQuestion || afterForget(text) != null
+        if (message.trim().endsWith("?") && !isPolite) return Asked.NO
+        if (!isRequest && !(DELETE_HEAD.containsMatchIn(text) && afterForget(text) != null) && !ANYWHERE.containsMatchIn(text) && !DELETE_KNOWN.containsMatchIn(text)) return Asked.NO
+        val rest = afterForget(text) ?: return Asked.IN_PASSING
+        // "I want to forget my ex": their own forgetting.
+        if (message.trim().removeSuffix(lead.text).trim().endsWith(" to", ignoreCase = true)) return Asked.IN_PASSING
+        val (forgets, others) = parts(message)
+        if (others.any { RouterClauses.hasHead(it) || ASKS.containsMatchIn(it) }) {
+            return if (forgets.any { part -> read(part)?.let { it.kind != Kind.NAME } == true }) Asked.BESIDE else Asked.IN_PASSING
+        }
+        if (read(text) != null || isRequest) return Asked.OUTRIGHT
+        val isTalk = ABOUT_THE_TALK.containsMatchIn(rest.replaceFirst(TALK_LEAD, ""))
+        return if (!isTalk && !NOT_A_MEMORY.containsMatchIn(rest) && !MORE_TALK.containsMatchIn(rest) && ABOUT_THE_USER.containsMatchIn(rest)) Asked.OUTRIGHT
+        else Asked.IN_PASSING
+    }
+
+    private val ASKS = re("^(?:what|how|when|where|who|why|which)(?:${AP}s|${AP}re)?\\s")
+
+    /** The parts of [message] that ask to forget, and the others. */
+    private fun parts(message: String): Pair<List<String>, List<String>> =
+        RouterLeads.stripTrailingSignOffs(RouterLeads.strip(message).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }
+            .filter { it.isNotBlank() }.partition { afterForget(it) != null }
+
+    /** Jandal offers to forget something: "Do you want me to forget your address?". Not "a reminder so you don't forget". */
+    private val OFFER = re(
+        "\\b(?:(?:want|like)\\s+me\\s+to|(?:shall|should|can|could|may)\\s+i|i\\s+(?:can|could))\\s+(?:(?:also|just|now|please|go\\s+ahead\\s+and)\\s+){0,2}" +
+            "(?:forget|delete|erase|wipe)\\b[^?]{0,120}\\?",
+    )
+
+    private val MEMORY_WORD = re("\\b(?:memor(?:y|ies)|facts?|things?|stuff)\\b")
+
+    /** True when [reply] asks whether to forget or delete something that Jandal knows, not an alarm or a list item. */
+    fun offersToForget(reply: String): Boolean = OFFER.findAll(reply).any { !NOT_A_MEMORY.containsMatchIn(it.value.replace(MEMORY_WORD, "")) }
+
+    /**
+     * True when [message] joins a request to forget with another command, so neither runs (#3040). [isCommand] says whether
+     * a part is something Jandal would do on the phone ("set a timer"); a question or more talk goes to the model. A bare
+     * name counts only with a capital or when the router has already refused the joined request ([isRefused]).
+     */
+    fun isJoined(message: String, isRefused: Boolean, isCommand: (String) -> Boolean): Boolean {
+        val (forgets, others) = parts(message)
+        val requests = forgets.mapNotNull { read(it) }.filter { it.kind != Kind.EVERYTHING }
+        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any(isCommand))
+    }
+}

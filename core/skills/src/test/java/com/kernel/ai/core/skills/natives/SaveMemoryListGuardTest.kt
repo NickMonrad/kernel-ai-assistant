@@ -129,7 +129,7 @@ class SaveMemoryListGuardTest {
 
         assertInstanceOf(SkillResult.DirectReply::class.java, result)
         assertEquals("Which list should I add these to? Items: apples, bread, cheese.", (result as SkillResult.DirectReply).content)
-        coVerify(exactly = 0) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 0) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
         coVerify(exactly = 0) { f.embeddings.embedDocument(any()) }
         coVerify(exactly = 0) { f.handler.handle(any(), any(), any()) }
     }
@@ -141,7 +141,7 @@ class SaveMemoryListGuardTest {
         val result = f.llm("here is my list: eggs")
 
         assertEquals("Which list should I add this to? Item: eggs.", (result as SkillResult.DirectReply).content)
-        coVerify(exactly = 0) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 0) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
     }
 
     @Test
@@ -158,7 +158,7 @@ class SaveMemoryListGuardTest {
                 IntentRoute.LLM_TOOL,
             )
         }
-        coVerify(exactly = 0) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 0) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
         coVerify(exactly = 0) { f.embeddings.embedDocument(any()) }
     }
 
@@ -169,7 +169,7 @@ class SaveMemoryListGuardTest {
         val result = f.llm("my list is on the fridge, behind the magnets")
 
         assertInstanceOf(SkillResult.Success::class.java, result)
-        coVerify(exactly = 1) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 1) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
         coVerify(exactly = 0) { f.handler.handle(any(), any(), any()) }
     }
 
@@ -180,7 +180,7 @@ class SaveMemoryListGuardTest {
         val result = f.llm("my wifi is in the hall, behind the TV")
 
         assertInstanceOf(SkillResult.Success::class.java, result)
-        coVerify(exactly = 1) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 1) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
     }
 
     @Test
@@ -190,7 +190,26 @@ class SaveMemoryListGuardTest {
         val result = f.router("remember my shopping list is on the fridge, next to the calendar")
 
         assertInstanceOf(SkillResult.Success::class.java, result)
-        coVerify(exactly = 1) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = 1) { f.memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
         coVerify(exactly = 0) { f.handler.handle(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a saved memory records whose words it is and the message it came from`() = runTest {
+        val f = Fixture()
+        fun call(route: IntentRoute) =
+            SkillCall("save_memory", mapOf("content" to "my wifi is in the hall"), route = route, sourceMessageIds = listOf("msg-1"))
+
+        f.skill.execute(call(IntentRoute.LLM_TOOL))
+        f.skill.execute(call(IntentRoute.QUICK_REGEX))
+
+        listOf("model_extracted", "user_stated").forEach { origin ->
+            coVerify(exactly = 1) {
+                f.memory.addCoreMemory(
+                    content = any(), source = any(), embeddingVector = any(), origin = origin, sourceMessageIds = listOf("msg-1"),
+                    statesFact = if (origin == "user_stated") isNull() else any(),
+                )
+            }
+        }
     }
 }

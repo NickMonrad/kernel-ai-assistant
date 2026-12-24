@@ -62,7 +62,9 @@ Usage is limited. Follow these on every Jandal session and worker.
 - Small review fixes: the coordinator checks them against the diff and merges without a re-review. Big fixes get another Opus round.
 - Medium and high risk keep follow-up rounds as needed. High risk: router, inference and model loading, permissions, anything that changes data or sends messages, release and signing.
 - If unsure of the tier, pick the higher one and say so in the PR body.
-- Merge: a clean independent review plus green CI, then squash-merge (promotion and merge-back PRs: merge commit, see runbook Branches). No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Merge: a clean independent review plus green CI, then squash-merge (promotion, merge-back and batch PRs: merge commit, see runbook Branches). No approval comment needed. Phone-tested PRs merge in batches, see below. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Phone tests run per batch, not per PR (owner decision, 24 Dec 2026): combine 10 to 15 reviewed changes that are not really risky in one test app, run one set of checks, merge them together. A really risky change is tested and merged by itself. Rules: "Batch testing" in `.docs/agents/risk-based-evidence-policy.md`.
+- Clear the phone-test queue first: when more than about 15 reviewed PRs wait for a phone, start no new features. Safety fixes and work already under way go on. (Agent default; the owner may change it.)
 
 ## Branches, commits, PRs
 

@@ -11,8 +11,10 @@ import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.dao.MessageMarker
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.MemorySearchResult
+import com.kernel.ai.core.memory.repository.MemoryStatus
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
@@ -128,7 +130,7 @@ class RagRepository @Inject constructor(
         // leaves no row, and the check below drops a vector written before it.
         val rowId = embeddingDao.insertIfModelFacing(entity) ?: return@withContext
         vectorStore.upsert(TABLE, rowId, vector)
-        if (embeddingDao.messageForgetStateById(messageId)?.isNotEmpty() != false) {
+        if (embeddingDao.indexBlockById(messageId)?.isNotEmpty() != false) {
             runCatching { vectorStore.delete(TABLE, rowId) }
             return@withContext
         }
@@ -253,14 +255,14 @@ class RagRepository @Inject constructor(
             if (coreResults.isNotEmpty()) {
                 val coreLog = coreResults.mapIndexed { i, r ->
                     val snippet = if (r.term.isNotEmpty()) "[${r.term}] ${r.definition}" else r.content
-                    "rank=$i term=${r.term} src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} access=${r.lastAccessedAt} snippet=${snippet.take(60)}"
+                    "rank=$i term=${r.term} src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} access=${r.lastAccessedAt} chars=${snippet.length}"
                 }.joinToString(" | ")
                 logVerbose("Long-term candidates (${coreResults.size}): $coreLog")
             }
             if (distilledResults.isNotEmpty()) {
                 val distilledLog = distilledResults.mapIndexed { i, r ->
                     val convId = r.conversationId ?: "none"
-                    "rank=$i conv=$convId src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} snippet=${r.content.take(60)}"
+                    "rank=$i conv=$convId src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} chars=${r.content.length}"
                 }.joinToString(" | ")
                 logVerbose("Distilled candidates (${distilledResults.size}): $distilledLog")
             }
@@ -533,7 +535,7 @@ class RagRepository @Inject constructor(
         runCatching {
             memoryRepository.getAllCoreMemories()
                 .asSequence()
-                .filter { it.category == "user" && (it.source == "user" || it.source == "agent") }
+                .filter { it.status == MemoryStatus.ACTIVE && it.category == "user" && (it.source == "user" || it.source == "agent") }
                 .sortedByDescending { it.lastAccessedAt }
                 .take(limit.coerceAtLeast(1))
                 .map { entity ->
@@ -620,15 +622,17 @@ class RagRepository @Inject constructor(
     /**
      * The ids of every message in a forgotten exchange (#2939). A forgotten message (or a forget command) takes its
      * adjacent reply with it, and the reply's own unmarked row must not return the fact in other words. The exchange partner is
-     * the adjacent message of the other role.
+     * the adjacent message of the other role. A forgotten reply alone takes nothing with it (#3050): the message before it
+     * was read by the same forget and does not state the fact, and it can hold another fact that must still be found.
      */
     private suspend fun forgottenExchangeIds(conversationId: String): Set<String> {
-        // Grouped exactly like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to
-        // the next user message. A forgotten message in it takes every message of it.
+        // Grouped like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to the next
+        // user message. A forgotten user message or a forget command in it takes every message of it.
         val out = HashSet<String>()
         var exchange = mutableListOf<MessageMarker>()
         fun flush() {
-            if (exchange.any { it.forgetState != null }) exchange.forEach { out += it.id }
+            val takesAll = exchange.any { it.forgetState == ForgetState.COMMAND || (it.forgetState != null && it.role == "user") }
+            exchange.filter { takesAll || it.forgetState != null }.forEach { out += it.id }
             exchange = mutableListOf()
         }
         for (marker in messageDao.chatMarkers(conversationId)) {

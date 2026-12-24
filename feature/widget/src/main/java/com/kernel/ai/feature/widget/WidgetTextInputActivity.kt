@@ -79,7 +79,7 @@ class WidgetTextInputActivity : ComponentActivity() {
                     val trimmed = text.trim()
                     if (trimmed.isBlank()) { finish(); return }
                     if (submitJob?.isActive == true) return
-                    Log.d(TAG, "WidgetTextInputActivity: submitting text=\"$trimmed\"")
+                    Log.d(TAG, "WidgetTextInputActivity: submitting textLen=${trimmed.length}")
                     submitJob = this@WidgetTextInputActivity.lifecycleScope.launch {
                         // Always open Actions — ActionsViewModel handles routing + shows result card.
                         navigator.navigateToActions(this@WidgetTextInputActivity, trimmed)
