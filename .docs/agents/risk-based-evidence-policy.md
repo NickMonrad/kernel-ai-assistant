@@ -45,7 +45,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
   - If `level` drops between two checks while `USB powered`, `AC powered` or `Wireless powered` is `true` (except a `status: 3` hold at about 80% from Battery protection), the charger can't keep up. Samsung phones often still report `status: 2` (charging) then. Add a 10-minute idle pause after every 20 minutes of generation and say so in the report.
   - The S23U charges on a wireless pad with Battery protection set to Maximum 80%. A `status: 3` (not charging) near 80% is normal, not a fault.
   - Pauses never let the S23U screen time out: keep it awake as described under **Instrumented runs**.
-  - Heat (battery temperature, tenths of °C), non-speed tests: pause at or above 44 °C (`temperature: 440`); resume below 41 °C (`temperature: 410`).
+  - Heat (battery temperature, tenths of °C), non-speed tests: pause at or above 44 °C (`temperature: 440`); resume below 42.5 °C (`temperature: 425`).
   - Heat (battery temperature, tenths of °C), speed and TTFT tests: pause at or above 42 °C (`temperature: 420`); resume below 39 °C (`temperature: 390`). If a run reports any speed or TTFT figure, use this rule. Heat throttles the GPU and skews timing results.
   - Run long GPU work on one phone at a time per agent, and never on the same phone in back-to-back agents without a charge check.
 - **Wake, lock and unlock over adb** (both phones; screen-off tests may run on the S23U, which has no screen-lock PIN; the examples use the S21 serial, so for the S23U substitute `192.168.31.248:5555` (or `RFCW11265XH` over USB)):

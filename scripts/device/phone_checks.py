@@ -40,9 +40,9 @@ PHONES = {  # .docs/agents/risk-based-evidence-policy.md
     "s23u": {"serial": "192.168.31.248:5555", "hardware": "SM-S918B", "model": "E-4B"},
 }
 LOCK_ROOT = "/tmp"
-HOT, COOL, MIN_BATTERY = 44.0, 41.0, 25
+HOT, COOL, MIN_BATTERY = 44.0, 42.5, 25
 LONGEST_PAUSE = 60 * 60
-QUIET_BEFORE_STOP = 75  # seconds between the last answer and a force-stop
+QUIET_BEFORE_STOP = 75  # seconds between the last answer, or the start of the model, and a force-stop
 MODEL_LOAD = 300
 SUMMARY_LIMIT = 600
 
@@ -368,7 +368,7 @@ class Runner:
         return temp, level
 
     def cool_enough(self):
-        """Before every turn: stops below 25%, pauses at 44 C until it is below 41 C."""
+        """Before every turn: stops below 25%, pauses at 44 C until it is below 42.5 C."""
         waited = 0
         while True:
             temp, level = self.read_battery()
@@ -410,6 +410,7 @@ class Runner:
             self.phone.sh("input", "keyevent", "KEYCODE_HOME")
             if not self.phone.sh("pidof", PACKAGE).strip():
                 self.fresh = True
+                self.last_work = self.clock()
             self.start_intent()
             self.sleep(3)
         raise StopRun("Jandal does not come to the front; nothing was tapped")
@@ -441,9 +442,23 @@ class Runner:
             self.sleep(2)
         raise RowEnd(NOT_VALID, "no text field of a chat on the screen")
 
+    def quiet(self):
+        """Waits until Jandal may be stopped: 75 s after the last answer and after "Engine ready". A stop within a minute
+        of that line makes the next starts run without exact numbers (#3144)."""
+        while True:
+            before = self.log.since, self.log.seen
+            try:
+                self.pull_log()
+            except RowEnd:  # it crashed: nothing to wait for. The next look at the log reads the crash again and fails the row
+                self.log.since, self.log.seen = before
+                return
+            left = QUIET_BEFORE_STOP - (self.clock() - self.last_work)
+            if left <= 0:
+                return
+            self.pause(left)
+
     def restart(self):
-        """Force-stop and start, at least 75 s after the last answer."""
-        self.pause(max(0, QUIET_BEFORE_STOP - (self.clock() - self.last_work)))
+        self.quiet()
         self.phone.sh("am", "force-stop", PACKAGE)
         self.sleep(2)
         self.fresh = True
@@ -459,6 +474,7 @@ class Runner:
             self.model = found.group(1)
         if driver.ENGINE_READY in new:
             self.fresh = False
+            self.last_work = self.clock()
         if CRASH.search(new):
             self.fresh = True
             raise RowEnd(FAIL, "Jandal crashed (see log.txt)")
@@ -559,7 +575,7 @@ class Runner:
             nodes = self.nodes()
             field = composer(nodes)
             got = field["text"] if field else None
-            if got == wanted:
+            if got is not None and got.casefold() == wanted.casefold():  # the keyboard may add a capital
                 return
         raise RowEnd(NOT_VALID, f"the text field holds {got!r}, not {wanted!r}; not sent")
 
@@ -572,7 +588,7 @@ class Runner:
                 button, field = driver.send_button(nodes), composer(nodes)
                 if attempt and field and not field["text"]:
                     return since, log  # taken after all; the database shows whether it arrived
-                if button and button["enabled"] and field and field["text"] == " ".join(text.split()):
+                if button and button["enabled"] and field and field["text"].casefold() == " ".join(text.split()).casefold():
                     break
                 self.sleep(2)
             else:
@@ -832,7 +848,7 @@ class Runner:
     def put(self, key, value):
         if key.startswith("android.permission."):
             if not value:  # a revoke kills the app
-                self.pause(max(0, QUIET_BEFORE_STOP - (self.clock() - self.last_work)))
+                self.quiet()
                 self.fresh = True
             self.phone.sh("pm", "grant" if value else "revoke", PACKAGE, key)
         elif value == "null":
