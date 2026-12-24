@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
@@ -1522,7 +1523,7 @@ internal class OwnLines(reply: String, lines: Collection<String>) {
 
         /** The lines that never change. */
         val FIXED = RefusedCallReply.LINES + UnexecutedDataChange.entries.map { it.honestReply } +
-            listOf(SECRET_NOT_SAVED, FramedTurnGate.SAY_THE_REST_AGAIN, CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD)
+            listOf(SECRET_NOT_SAVED, STATE_NOT_KEPT, FramedTurnGate.SAY_THE_REST_AGAIN, CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD)
 
         private val SAID_BY_NOTHING_ELSE = setOf(
             UnexecutedDataChange.SET.honestReply, UnexecutedDataChange.REMOVE.honestReply, UnexecutedDataChange.NOTHING_DONE.honestReply,

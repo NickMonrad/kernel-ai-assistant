@@ -131,8 +131,37 @@ class UnaskedSecretsTest {
             "my boat code is 6052" to "note: boat six oh five two", "my boat code is six oh five two" to "note: boat 6052", "my boat code is 6052" to "six o five two", "my boat code is 4452" to "double four five two", "my boat code is double four five two" to "4 4 5 2",
             "my boat code is 6052" to "sixty fifty-two", "my boat code is 6052" to "6-0-5-2", "my pin is triple seven two" to "7772", "my wifi password is Bluebird77" to "bluebird77", "my boat code is 6052" to "{\"text\":\"boat\\nsix zero five two\"}",
             "my boat code is 4007" to "four double oh seven", "my boat code is 1943" to "nineteen forty three",
-        )) assertTrue(UnaskedSecrets.isUsedIn(request, UnaskedSecrets.toldIn(said, chat(said))), "$said: $request")
-        for (request in listOf("boat six oh five three", "buy milk", "6 eggs and 52 plates", "")) assertEquals(false, UnaskedSecrets.isUsedIn(request, UnaskedSecrets.toldIn("my boat code is 6052", chat("my boat code is 6052"))), request)
+        )) UnaskedSecrets.toldIn(said, chat(said)).let { assertEquals(it, UnaskedSecrets.usedIn(request, it), "$said: $request") }
+        for (request in listOf("boat:6052", "(6052)", "\"6052\"", "boat 6052, shed 4386", "boat 6052.", "[\"boat 6052\",\"4 eggs\"]", "6, 0, 5, 2", "code=6052, 4 eggs", "boat 6052/shed 4386")) assertEquals(setOf("6052"), UnaskedSecrets.usedIn(request, setOf("6052")), request)
+        for (request in listOf("boat six oh five three", "buy milk", "6 eggs and 52 plates", "", "021 6052 118", "0216052118", "021-605-2118", "021.6052.118", "\$60.52", "60:52", "6052nd", "A6052", "[\"60\",\"52\"]")) {
+            assertEquals(emptySet<String>(), UnaskedSecrets.usedIn(request, setOf("6052")), request)
+        }
+        assertEquals(emptySet<String>(), UnaskedSecrets.usedIn("buy dragonfruit", setOf("dragon")))
+        assertEquals(setOf("dragon"), UnaskedSecrets.usedIn("wifi: Dragon!", setOf("dragon")))
+    }
+
+    /** S23U: "My wifi password is terrible" was saved as a memory, and nobody had asked. */
+    @Test
+    fun `how a password is stays out of a memory unless the user asked`() {
+        for (said in listOf("My wifi password is terrible", "my wifi password is so terrible", "My login is locked again", "my username is locked again", "My password is really weak", "The wifi password is rubbish")) {
+            val told = chat(said)
+            assertEquals("", UnaskedSecrets.withoutStates(said, told), said)
+        }
+        assertEquals("Kiri likes tea.", UnaskedSecrets.withoutStates("Kiri's wifi password is terrible. Kiri likes tea.", chat("My wifi password is terrible. I like tea")))
+        for (asked in listOf("Remember that my wifi password is really terrible", "My wifi password is terrible. Remember that.", "My wifi password is terrible / Jandal: Oh no. / save that")) {
+            assertEquals("Kiri's wifi password is terrible", UnaskedSecrets.withoutStates("Kiri's wifi password is terrible", chat(asked)), asked)
+        }
+        for (other in listOf("My wifi is terrible", "My password is written on the fridge", "My password manager is great", "Kiri's dog is lost")) assertEquals(other, UnaskedSecrets.withoutStates(other, chat(other)), other)
+    }
+
+    @Test
+    fun `a memory keeps a code only as a code`() {
+        for ((memory, code) in listOf(
+            "my ute code is seven seven one nine" to "7719", "My dog is called Max. My ute code is 7719" to "7719", "Kiri's wifi password is Biscuit" to "biscuit", "7719 is the ute code" to "7719",
+        )) assertEquals(setOf(code), UnaskedSecrets.keptIn(memory, setOf(code, "4386")), memory)
+        for ((memory, code) in listOf(
+            "My dog is called Biscuit" to "biscuit", "Kiri was born in 1987" to "1987", "The plumber's number is 021 6052 118" to "6052", "Kiri's ute code is 77190" to "7719", "Kiri's wifi password is dragonfruit" to "dragon",
+        )) assertEquals(emptySet<String>(), UnaskedSecrets.keptIn(memory, setOf(code)), memory)
     }
 
     @Test
