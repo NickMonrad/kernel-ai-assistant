@@ -44,7 +44,9 @@ object ContactLookupRecovery {
 
     private const val GUIDANCE = "Add them in Tools, People and Contacts."
 
-    private val RELATIONSHIP_WORDS = setOf(
+    /** Relationship and family words. Also the family words a call, text or email reads as a command (SavedNameCheck). */
+    val RELATIONSHIP_WORDS: Set<String> = setOf(
+        "koro", "kuia", "whaea", "nonna", "nanna", "poppa", "granddad", "ma", "pa",
         "wife", "husband", "partner", "girlfriend", "boyfriend", "fiance", "fiancee",
         "mum", "mom", "mother", "mam", "mama", "mummy", "mumma",
         "dad", "father", "pop", "papa", "daddy",

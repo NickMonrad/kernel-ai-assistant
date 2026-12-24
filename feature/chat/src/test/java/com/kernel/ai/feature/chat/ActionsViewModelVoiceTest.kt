@@ -172,6 +172,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 
@@ -559,6 +560,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("at bridge to my last", InputMode.Voice)
@@ -597,6 +599,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("and bred to my last", InputMode.Voice)
@@ -628,6 +631,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("and ice cream to my last", InputMode.Voice)
@@ -659,6 +663,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("create a new lust", InputMode.Voice)
@@ -690,6 +695,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("add a bridge to my list", InputMode.Voice)
@@ -745,6 +751,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -798,6 +805,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -831,6 +839,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -865,6 +874,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -935,6 +945,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.Command)
@@ -1096,6 +1107,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -6619,6 +6631,7 @@ class ActionsViewModelVoiceTest {
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
             greetingMatchGate = greetingMatchGate,
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         advanceUntilIdle()
         verify(exactly = 1) { greetingMatchGate.register(gatedViewModel, any()) }

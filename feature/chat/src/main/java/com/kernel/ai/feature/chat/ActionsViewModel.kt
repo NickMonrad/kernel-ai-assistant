@@ -40,7 +40,13 @@ import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.apologisedTimeOfDayQuestion
 import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.completedSlotParams
+import com.kernel.ai.core.skills.slot.isPlaceCancelReply
+import com.kernel.ai.core.skills.slot.isHerePlaceReply
+import com.kernel.ai.core.skills.slot.isPlaceSlot
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommandWithoutLookup
+import com.kernel.ai.core.skills.slot.startsWithCallVerb
 import com.kernel.ai.core.skills.slot.nextMissCount
 import java.time.LocalDateTime
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
@@ -163,6 +169,7 @@ class ActionsViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val savedNameCheck: com.kernel.ai.core.skills.natives.SavedNameCheck,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
 ) : ViewModel() {
@@ -2027,6 +2034,44 @@ class ActionsViewModel @Inject constructor(
             executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
             return
         }
+        // #2979: a destination or weather place question takes the reply's own value ("navigate to Taupo" is "Taupo"), a
+        // cancel phrase ends it, and a reply that is another command drops it and runs as that command, as in chat.
+        val isPlace = isPlaceSlot(pending.request.missingSlot.name)
+        if (isPlace && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
+            if (startsWithCallVerb(text)) {
+                // A call, text or email may name a saved contact: the lookup runs on a coroutine, then the reply carries on.
+                viewModelScope.launch {
+                    val runs = placeReplyRunsOtherCommand(
+                        text, quickIntentRouter.route(text), pending.request.intentName, pending.request.missingSlot.name, savedNameCheck,
+                    )
+                    if (_pendingSlot.value !== pending) return@launch
+                    if (runs) dropPlaceQuestionForCommand(text, replyMode) else answerSlotReply(text, replyMode, pending)
+                }
+                return
+            }
+            if (placeReplyRunsOtherCommandWithoutLookup(
+                    text, quickIntentRouter.route(text), pending.request.intentName, pending.request.missingSlot.name,
+                )
+            ) {
+                dropPlaceQuestionForCommand(text, replyMode)
+                return
+            }
+        }
+        answerSlotReply(text, replyMode, pending)
+    }
+
+    /** #2979: a reply that is another command drops the place question and runs as that command. */
+    private fun dropPlaceQuestionForCommand(text: String, replyMode: InputMode) {
+        Log.d(TAG, "ADB_SLOT_STATE action=dropPlaceQuestion")
+        setSlotReplyAutoRearmArmed(false, "onSlotReplyDropPlace")
+        clearExpectedSlotPromptSpeech()
+        _pendingSlot.value = null
+        executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+    }
+
+    /** The reply answers the open question: the value, the cap, the cancel. */
+    private fun answerSlotReply(text: String, replyMode: InputMode, pending: PendingSlotState) {
+        val isPlace = isPlaceSlot(pending.request.missingSlot.name)
         val reminderReply = scheduleSlotReply(
             pending.request.intentName,
             pending.request.missingSlot.name,
@@ -2036,7 +2081,7 @@ class ActionsViewModel @Inject constructor(
             ?.let { ReminderSlotReply(value = null, schedule = it) }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer ("no thanks"
         // answers the tonight yes/no question). A spoken cancel is confirmed aloud, as the sheet's mode allows.
-        if (reminderReply?.schedule.isNullOrEmpty() && isSlotCancelReply(text)) {
+        if (reminderReply?.schedule.isNullOrEmpty() && (isSlotCancelReply(text) || (isPlace && isPlaceCancelReply(text)))) {
             val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
             return
@@ -2125,13 +2170,18 @@ class ActionsViewModel @Inject constructor(
             completeSlotFill(pending, mergedParams)
             return
         }
+        // #2979: "here" for a weather place is the phone's own place: the weather runs with no place.
+        if (pending.request.missingSlot.name == "location" && isHerePlaceReply(text)) {
+            completeSlotFill(pending, pending.request.existingParams)
+            return
+        }
         val normalizedText = reminderSchedule[pending.request.missingSlot.name]
             ?: if (pending.inputMode == InputMode.Voice) {
                 normalizeVoiceSlotReply(reminderReply?.value ?: text, pending.request.missingSlot.name)
             } else {
                 normalizeSlotReply(reminderReply?.value ?: text, pending.request.missingSlot.name)
             }
-        if (normalizedText.isBlank()) {
+        if (normalizedText.isBlank() && !isPlace) {
             cancelSlotFill()
             return
         }
@@ -2151,6 +2201,12 @@ class ActionsViewModel @Inject constructor(
                 ),
             )
             if (reask == null) {
+                // #2979: the cap ended a place question on a refused value. The question is left (as the chat path does), so
+                // the same refusal does not reopen it.
+                if (isPlace) {
+                    endOpenQuestion(text, SLOT_LEFT_REPLY, pending.inputMode)
+                    return
+                }
                 _pendingSlot.value = null
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
                 return

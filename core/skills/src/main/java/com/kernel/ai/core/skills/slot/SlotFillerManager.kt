@@ -58,9 +58,21 @@ class SlotFillerManager @Inject constructor(
      * routes as a new command. A short "remember the milk" is not dropped: it is taken as the list name.
      */
     fun consumesReplyOrDropsQuestion(conversationId: String, message: String): Boolean {
+        // Every user turn starts here, so a cap-end from the turn before does not reach this turn's routing (#2979).
+        capEndedFor = null
         if (!hasPendingFor(conversationId)) return false
         if (QuickIntentRouter.isRememberSaveClause(message) && dropListQuestionFor(conversationId)) return false
         return true
+    }
+
+    /** Set when the retry cap ended a question on this turn's reply (see [countMiss]); read once by [takeCapEnded]. */
+    private var capEndedFor: String? = null
+
+    /** True when the retry cap ended [conversationId]'s question on the reply this turn is handling. Clears the mark. */
+    fun takeCapEnded(conversationId: String): Boolean {
+        val ended = capEndedFor == conversationId
+        capEndedFor = null
+        return ended
     }
 
     private fun dropListQuestionFor(conversationId: String): Boolean {
@@ -131,7 +143,9 @@ class SlotFillerManager @Inject constructor(
         }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer. "No thanks"
         // answers the tonight yes/no question; a reply that the am/pm question does not take ("stop") still cancels.
-        if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null && isSlotCancelReply(message)) {
+        if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null &&
+            (isSlotCancelReply(message) || (isPlaceSlot(pending.missingSlot.name) && isPlaceCancelReply(message)))
+        ) {
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
@@ -162,9 +176,15 @@ class SlotFillerManager @Inject constructor(
             return answerWithSchedule(conversationId, pending, reminderSchedule)
         }
         alarmSchedule?.let { return answerWithSchedule(conversationId, pending, it) }
+        // #2979: "here", "my location" or "where I am" for a weather place is the phone's own place: the weather runs with no
+        // place, as "what's the weather" does.
+        if (pending.missingSlot.name == "location" && isHerePlaceReply(message)) {
+            dropPending(conversationId)
+            return SlotFillResult.Completed(pending.intentName, pending.existingParams)
+        }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
-        if (normalizedMessage.isBlank()) {
+        if (normalizedMessage.isBlank() && !isPlaceSlot(pending.missingSlot.name)) {
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
@@ -183,7 +203,14 @@ class SlotFillerManager @Inject constructor(
                 promptTemplate = validationResult.errorMessage
                     ?: "Please try again.",
             )
-            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
+            // #2979: a place question the cap ends on this reply is left with "OK, I'll leave that." (the reply does not
+            // reach the model as a turn, and the question does not reopen).
+            val retryRequest = countMiss(conversationId, pending, retrySpec)
+                ?: return if (isPlaceSlot(pending.missingSlot.name)) {
+                    SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+                } else {
+                    SlotFillResult.Abandoned
+                }
             return SlotFillResult.InvalidSlot(retryRequest)
         }
 
@@ -356,6 +383,8 @@ class SlotFillerManager @Inject constructor(
     ): PendingSlotRequest? {
         val next = pending.withMiss(missingSlot)
         if (next == null) {
+            // #2979: the cap ended this question on the reply in hand. Its validator must not reopen the question this turn.
+            capEndedFor = conversationId
             dropPending(conversationId)
             return null
         }

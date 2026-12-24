@@ -97,6 +97,7 @@ class ActionsViewModelTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 

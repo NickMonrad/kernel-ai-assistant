@@ -1274,4 +1274,24 @@ class ContactWordStartMatchTest {
         every { f.contentResolver.query(any(), any(), any(), any(), any()) } throws IllegalStateException("boom")
         assertNotEquals("0299000007", resolveMatch(f, "Nānā")?.phoneNumber)
     }
+
+    /**
+     * #2979 round 4: a call reply to a place question never reaches the handler unless it is "the"/"my"/home/work or an
+     * emergency. The handler accepts one whole word of a contact ("Pizza" dials "Bella Pizza"), so a reply such as "Ring
+     * Pizza" must be read as the place. Made-up contacts are named here, nobody is dialled.
+     */
+    @Test
+    fun `round 4 - a call reply that names a contact by one word is kept as the place`() {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter(
+            intentContractRegistry = com.kernel.ai.core.skills.intent.IntentContractRegistry(),
+        )
+        val replies = listOf(
+            "Phone Repairs", "Phone World", "Ring Pizza", "Call Me Sam", "Ring o' Bells", "Dial Tone Records",
+            "Call Me Maybe Karaoke", "Ring Ring Pizza", "Phone Repairs Plus", "Call Shop", "Ring Fencing",
+        )
+        val reachesHandler = replies.filter {
+            com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommandWithoutLookup(it, router.route(it), "navigate_to", "destination")
+        }
+        assertTrue(reachesHandler.isEmpty(), "these call replies would reach the handler from a place question: $reachesHandler")
+    }
 }

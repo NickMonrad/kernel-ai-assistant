@@ -135,8 +135,7 @@ class SlotValidationRegistry @Inject constructor() {
             nameSlot("add_to_list", "list_name"),
             nameSlot("create_list", "list_name"),
             nameSlot("open_app", "app_name"),
-            // navigate_to has no contract: its question is asked by the router, so the template is kept here.
-            nameSlot("navigate_to", "destination", maxWords = 12, fallback = "Where would you like to go?"),
+            nameSlot("navigate_to", "destination", maxWords = 12),
         )
     }
 
@@ -279,7 +278,8 @@ object AlarmDayValidator : SlotValidator {
 object WeatherLocationValidator : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val trimmed = value.trim()
-        if (trimmed.isBlank()) {
+        // A courtesy word ("no", "ok", "um") answers nothing, as it does for a name (#2979).
+        if (trimmed.isBlank() || COURTESY_REPLY.matches(trimmed)) {
             return SlotValidationResult.invalid("Which city or area would you like the weather for?")
         }
         // Reject single non-letter characters ("?", ".", ",", "1")
