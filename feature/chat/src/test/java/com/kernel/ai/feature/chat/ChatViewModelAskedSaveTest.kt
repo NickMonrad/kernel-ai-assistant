@@ -84,6 +84,45 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         return stored.lastOrNull() ?: "nothing stored"
     }
 
+    /** #3162, S23U: "My wifi password is terrible" was saved, and nobody had asked. It is no code, so the app's line doesn't come either. */
+    @Test
+    fun `how a password is is not saved unasked, and the reply speaks of no save`() = runTest(dispatcher) {
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } returns com.kernel.ai.core.skills.SkillResult.Failure("save_memory", com.kernel.ai.core.skills.natives.STATE_NOT_KEPT)
+        val tools = com.kernel.ai.core.skills.KernelAIToolSet { skillRegistry }
+        for (said in listOf("My wifi password is terrible", "my wifi password is locked again", "My login is locked again")) {
+            for ((reply, expected) in listOf(
+                "That's annoying. Do you want tips for a better one?" to "That's annoying. Do you want tips for a better one?",
+                "That's annoying. I've saved that for you." to "That's annoying.", "I've noted that down." to com.kernel.ai.core.skills.natives.STATE_NOT_KEPT,
+            )) {
+                assertEquals(expected, replyTo(said, reply) { refuse(tools, said) }, "$said, called: $reply")
+                assertEquals(emptyList<String>(), saved, said)
+            }
+            // The model called nothing.
+            every { kernelAIToolSet.saveFailedInTurn() } returns false
+            every { kernelAIToolSet.saveReportInTurn() } returns ""
+            assertEquals("That's annoying.", replyTo(said, "That's annoying."), said)
+            val claimed = replyTo(said, "That's annoying. I've saved that for you.")
+            assertFalse("saved that" in claimed, "$said: $claimed")
+            assertFalse("code or password" in claimed, "$said: $claimed")
+            assertEquals(emptyList<String>(), saved, said)
+            // As text.
+            val text = replyTo(said, """That's annoying. {"name":"save_memory","arguments":{"content":"$said"}}""")
+            assertEquals("That's annoying.", text, said)
+        }
+    }
+
+    /** The real tool set refuses the call, and the chat hears that from its mock. */
+    private fun refuse(tools: com.kernel.ai.core.skills.KernelAIToolSet, said: String) {
+        tools.resetTurnState(said)
+        tools.setTurnConversation("conv-existing")
+        tools.saveMemory(said)
+        val (failed, report) = tools.saveFailedInTurn() to tools.saveReportInTurn()
+        assertTrue(failed)
+        assertFalse(tools.codeRefusedInTurn())
+        every { kernelAIToolSet.saveFailedInTurn() } returns failed
+        every { kernelAIToolSet.saveReportInTurn() } returns report
+    }
+
     private val requests = listOf(
         // Allergies and food
         "my son is allergic to eggs, keep that in mind" to "Nick's son is allergic to eggs",
