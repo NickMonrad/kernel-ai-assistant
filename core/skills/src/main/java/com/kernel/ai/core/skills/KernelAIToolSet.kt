@@ -544,6 +544,8 @@ class KernelAIToolSet @Inject constructor(
     private var attemptTerminalToolCalled = false
     /** Successful action-tool results in the current attempt, in call order (#2473). */
     private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
+    /** The confirmations of the actions that succeeded in any attempt of this turn. */
+    private val turnActionConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val turnToolNames = mutableListOf<String>()
     /** The requests of the actions the model called in this turn, whatever came of them. A lookup is none (#3135). */
     private val actionRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -637,6 +639,7 @@ class KernelAIToolSet @Inject constructor(
         lastSaveRefusal = null
         savedThisTurn.clear()
         actionToolSucceededThisTurn = false
+        turnActionConfirmations.clear()
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
         lastToolName = null
@@ -848,6 +851,9 @@ class KernelAIToolSet @Inject constructor(
      */
     fun actionSuccessTextInCurrentAttempt(): String? =
         attemptActionSuccesses.map { it.text }.takeIf { it.isNotEmpty() }?.joinToString("\n")
+
+    /** What each action that worked in this turn said, in call order. */
+    fun actionConfirmationsInTurn(): List<String> = turnActionConfirmations.distinct()
 
     /**
      * The user-facing result of the turn's last read-only tool, when that tool's result is meant for the user (#2595).
@@ -1062,6 +1068,7 @@ class KernelAIToolSet @Inject constructor(
                 attemptTerminalToolOutcome.isSuccess() &&
                 !lastToolWasDirectReply
             lastToolResult?.takeIf { succeededAction && it.isNotBlank() }?.let {
+                turnActionConfirmations += it
                 attemptActionSuccesses += ActionSuccess(
                     text = it,
                     spokenSummary = lastToolSpokenSummary,
@@ -1420,7 +1427,13 @@ class KernelAIToolSet @Inject constructor(
      * The user said yes to the app's offer to add an event, and this turn created none (#3178): whatever the reply says, the app says so.
      * Not when another action worked, which may be what the yes was for.
      */
-    fun calendarAgreedNotMade(): Boolean = !turnCalendarCreated && !actionToolSucceededThisTurn && CalendarEventRequest.agreesToOffer(turnUserMessage, turnPreviousAssistantReply)
+    fun calendarAgreedNotMade(): Boolean = calendarOfferedNotMade() && !actionToolSucceededThisTurn && UnaskedSecrets.isYes(turnUserMessage.orEmpty())
+
+    /**
+     * The reply before this turn ended with the app's offer to add an event, and this turn created none (#3178). A reply that states something
+     * about a calendar is then about that event, whatever the user's words were and whatever else ran. Not after a clear no.
+     */
+    fun calendarOfferedNotMade(): Boolean = !turnCalendarCreated && CalendarEventRequest.endsWithOffer(turnPreviousAssistantReply) && !UnaskedSecrets.isNo(turnUserMessage.orEmpty())
 
     /**
      * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.

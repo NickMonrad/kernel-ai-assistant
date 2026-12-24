@@ -130,9 +130,9 @@ object CalendarEventRequest {
             }
         }
 
-    /** [previousReply] ends with the app's own offer to add an event and [userText] is a clear yes and nothing else, so the user counts on one (#3178). */
-    fun agreesToOffer(userText: String?, previousReply: String?): Boolean =
-        previousReply != null && NOT_ADDED in previousReply && previousReply.trimEnd().endsWith(OFFER_TO_ADD) && UnaskedSecrets.isYes(userText.orEmpty())
+    /** [previousReply] ends with the app's own offer to add an event (#3178). */
+    fun endsWithOffer(previousReply: String?): Boolean =
+        previousReply != null && NOT_ADDED in previousReply && previousReply.trimEnd().endsWith(OFFER_TO_ADD)
 
     private val NEW_CLAUSE = Regex("""[;,:]+|\s[-\u2013\u2014]+\s|\s(?:and|but|so)\s""")
     private val OWN_SUBJECT = Regex("""^\s*(?:(?:and|but|so|or) )?(?:you|i|i'm|i've|it|it's|your|the|that|that's|this|we|there)\b""")
