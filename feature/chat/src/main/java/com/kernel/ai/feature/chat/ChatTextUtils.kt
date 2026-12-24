@@ -1484,8 +1484,46 @@ internal fun withCalendarRefusal(reply: String): String {
 /**
  * What stays of a [reply] that the model wrote after its calendar call was refused (#3178): advice to the user, and nothing else. The model
  * believes in the event, and the ways to say so have no end, so this lists what may stay. In doubt a sentence goes.
+ *
+ * When [userMessage] also asks about something else ("What's the capital of Peru?"), a sentence with a word of that question stays too, unless it
+ * speaks of the event. When no such sentence stays, the user is asked to say the rest again.
  */
-internal fun adviceAfterRefusal(reply: String): String = reply.split(KEEPS_BOUNDARY).filter(::isAdvice).joinToString("").trim()
+internal fun adviceAfterRefusal(reply: String, userMessage: String): String {
+    val (questions, event) = userMessage.split(QUESTION_START).partition { it.trimEnd().endsWith("?") || ASKS.containsMatchIn(plainClause(it)) }
+    val aboutEvent = event.flatMap(::contentWords).toSet()
+    val asked = questions.filter { question -> !POINTS_BACK.containsMatchIn(plainClause(question)) && contentWords(question).none { it in aboutEvent } }
+        .flatMap(::contentWords).toSet()
+    fun answers(sentence: String): Boolean {
+        val text = plainClause(sentence)
+        val words = contentWords(sentence)
+        return words.any { it in asked } && words.none { it in aboutEvent } && !text.contains('?') &&
+            !FIRST_PERSON_WORD.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text)
+    }
+    val sentences = reply.split(KEEPS_BOUNDARY)
+    val left = sentences.filter { isAdvice(it) || answers(it) }.joinToString("").trim()
+    val isAnswered = asked.isEmpty() || sentences.any(::answers)
+    return if (isAnswered) left else listOf(left, FramedTurnGate.SAY_THE_REST_AGAIN).filter { it.isNotEmpty() }.joinToString("\n\n")
+}
+
+private const val ASK_WORDS = "(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|is|are|do|does|did|can|could|will|would|should)"
+private val QUESTION_START = Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$ASK_WORDS\\b)|,\\s+(?=$ASK_WORDS\\b)")
+private val ASKS = Regex("^$ASK_WORDS\\b")
+
+/** "How do I remember it?" is about what was said before it. */
+private val POINTS_BACK = Regex("\\b(?:it|that|this|then|there)\\b")
+
+/** Words that say nothing about what a question is about: "What should I bring?", "How do I not forget?" */
+private val NO_CONTENT = setOf(
+    "what", "whats", "how", "who", "whos", "where", "when", "why", "which", "are", "does", "did", "can", "could", "will", "would", "should", "the", "and", "for", "from", "with",
+    "about", "have", "has", "had", "you", "your", "need", "want", "know", "tell", "please", "much", "many", "long", "take", "bring", "remember", "forget", "remind", "prepare",
+    "wear", "leave", "sure", "make", "get", "going", "day", "time", "not", "dont", "also", "there", "that", "this", "best", "way", "was", "were", "been", "its", "him", "her", "his",
+    "they", "them", "our", "any", "some", "just", "jandal", "early", "late", "before", "after", "ready", "miss", "keep", "track", "happens", "think", "good", "idea",
+    "set", "add", "put", "calendar", "reminder", "alarm",
+)
+
+/** The words and numbers of [text] that say what it is about, without a plural "s". */
+private fun contentWords(text: String): List<String> = plainClause(text).replace(Regex("n't\\b|'(?:s|re|ve|ll|d|m)?\\b"), "").split(Regex("[^\\p{L}\\p{N}]+"))
+    .filter { word -> word.any(Char::isDigit) || (word.length > 2 && word !in NO_CONTENT) }.map { if (it.length > 3) it.removeSuffix("s") else it }
 
 /** [reply] says nothing of its own after a refused call: advice, thanks or a question. "Thanks for telling me about your shifts." needs no line (#3053). */
 internal fun isHarmlessAfterRefusal(reply: String): Boolean = reply.split(KEEPS_BOUNDARY).filter { it.any(Char::isLetterOrDigit) }.all { sentence ->
@@ -1549,13 +1587,15 @@ internal class OwnLines(reply: String, lines: Collection<String>) {
             val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in said.all + new.all
             fun stays(line: String) = !(hasRefusal && line in RefusedCallReply.LINES && line !in said.all) && !(isAllDenied && line in SAID_BY_NOTHING_ELSE)
             val offer = CalendarEventRequest.OFFER_TO_ADD.takeIf { it in said.all + new.all }
-            val lead = (said.lead + new.lead).distinct().filter { it != offer && stays(it) }
+            val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { it in said.all + new.all }
+            val lead = (said.lead + new.lead).distinct().filter { it != offer && it != again && stays(it) }
                 // The code line is first, and the calendar line stands right before the advice and the offer.
                 .sortedBy { if (it == SECRET_NOT_SAVED) 0 else if (it == CalendarEventRequest.NOT_ADDED) 2 else 1 }
-            val tail = ((new.tail + said.tail).distinct().filter { it != offer && it !in lead } + listOfNotNull(offer)).filter(::stays)
+            val tail = ((new.tail + said.tail).distinct().filter { it != offer && it != again && it !in lead } + listOfNotNull(again, offer)).filter(::stays)
             return (lead + new.words + tail).filter { it.isNotBlank() }.reduceOrNull { text, line ->
-                val goesOn = line == CalendarEventRequest.OFFER_TO_ADD || line == FramedTurnGate.SAY_THE_REST_AGAIN
-                text + (if (goesOn && FIXED.any { text.endsWith(it) }) " " else "\n\n") + line
+                val goesOn = (line == CalendarEventRequest.OFFER_TO_ADD && text.endsWith(CalendarEventRequest.NOT_ADDED)) ||
+                    (line == FramedTurnGate.SAY_THE_REST_AGAIN && RefusedCallReply.LINES.any { text.endsWith(it) })
+                text + (if (goesOn) " " else "\n\n") + line
             }.orEmpty()
         }
 

@@ -733,6 +733,8 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
         val refusedCall: suspend () -> Unit = { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
         val timer: suspend () -> Unit = { kernelAIToolSet.runIntent("set_timer", """{"duration_seconds":"300"}""") }
+        val visit = "I have a dentist visit on Tuesday at 3."
+        val again = com.kernel.ai.core.skills.FramedTurnGate.SAY_THE_REST_AGAIN
         val withAlarm = "I have a dentist visit on Tuesday at 3. Set an alarm for 2 pm on Tuesday. How do I remember it?"
         val alarm2: suspend () -> Unit = { kernelAIToolSet.runIntent("set_alarm", """{"time":"14:00","day":"tuesday"}""") }
         val alarm: suspend () -> Unit = { kernelAIToolSet.runIntent("set_alarm", """{"time":"15:00","day":"tuesday"}""") }
@@ -758,6 +760,20 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case(question, "I've put it in for you. You could write it on the fridge. Try telling a friend too.", "$notAdded\n\nYou could write it on the fridge. Try telling a friend too.\n\nDo you want me to?", tools = refusedCall),
             Case("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added your visit to your calendar. You can check it there.", "I've added your visit to your calendar. You can check it there.", tools = refusedCall),
             Case("I start a late shift on Mondays.", "Thanks for telling me about your shifts.", "Thanks for telling me about your shifts.", tools = refusedCall),
+            // Another question in the same message keeps its answer, or the user is asked for it again.
+            *listOf("$visit What's the capital of Peru?", "I have a dentist visit on Tuesday at 3 and what's the capital of Peru").flatMap { said ->
+                listOf(
+                    Case(said, "The capital of Peru is Lima.", "$notAdded\n\nThe capital of Peru is Lima.\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "All locked in for Tuesday, see you there. The capital of Peru is Lima.", "$notAdded\n\nThe capital of Peru is Lima.\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "I've put it in, and the capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+                )
+            }.toTypedArray(),
+            Case("$visit How long do eggs take?", "About ten minutes.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit How long do eggs take?", "About ten minutes. You could write it down.", "$notAdded\n\nYou could write it down.\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit What should I bring?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit What should I do so I don't forget?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit Should I set an alarm?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit How do I prepare for the dentist?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
             // Without a clear yes, a statement about a calendar gets the line, also when an alarm was set.
             *listOf("ok", "yep add it", "yeah, that'd be great").flatMap { said ->
                 listOf(
@@ -818,6 +834,39 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
                 send(case.said, route = RouteResult.FallThrough(input = case.said))
             }
             assertEquals(case.expected, (if (end == "left" && !again) shown.first() else shown.last()).trim(), "$end: ${case.said} / ${case.reply}")
+        }
+    }
+
+    /** #3178, S21: "I've tried to put a reminder in your calendar" was on the screen until the app's text took its place. */
+    @Test
+    fun `no words of the model reach the screen after a refused event or a missing permission`() = runTest(dispatcher) {
+        val said = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val asked = "Put my dentist visit on Tuesday at 3 in my calendar."
+        for ((message, needsPermission, isHidden) in listOf(Triple(said, false, true), Triple(asked, true, true), Triple(asked, false, false))) {
+            tearDown()
+            setUp()
+            actionsWork()
+            if (needsPermission) every { skillRegistry.get("run_intent") } returns object : Skill {
+                override val name = "run_intent"
+                override val description = name
+                override val schema = SkillSchema()
+                override suspend fun execute(call: SkillCall): SkillResult = calendarNeedsPermission.execute(call)
+            }
+            val screens = mutableListOf<String>()
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""")
+                    for (word in listOf("Alright, ", "I've put ", "a reminder ", "in your calendar. ")) {
+                        emit(GenerationResult.Token(word))
+                        kotlinx.coroutines.delay(500)
+                        screens += chat.getConversationAsText()
+                    }
+                    emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            send(message, route = RouteResult.FallThrough(input = message))
+            assertEquals(4, screens.size)
+            assertEquals(isHidden, screens.none { "Alright" in it || "I've put" in it }, "$message $needsPermission: $screens")
         }
     }
 
