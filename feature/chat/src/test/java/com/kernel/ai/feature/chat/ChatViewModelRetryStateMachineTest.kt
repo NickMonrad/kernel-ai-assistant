@@ -256,7 +256,7 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `issue3053 a refused calendar create shows the model's reply with the app's line and creates nothing`() = runTest(dispatcher) {
+    fun `issue3053 a refused calendar create shows the model's reply and creates nothing`() = runTest(dispatcher) {
         val skill = setupCalendarCreate()
         val statement = "I start a late shift on Mondays at the warehouse."
         routeAsFallThrough(statement)
@@ -272,13 +272,12 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        // #3178: the app's line is there whatever the reply says.
-        assertEquals("I haven't added anything to your calendar.\n\nThanks for telling me about your shifts.\n\nDo you want me to?", savedContents.last())
+        assertEquals("Thanks for telling me about your shifts.", savedContents.last())
     }
 
     /** From the S21: the model called for an event nobody asked for, and claimed it in words that no list had. */
     @Test
-    fun `issue3178 a refused calendar create is always said, finished or stopped, and yes adds the event`() = runTest(dispatcher) {
+    fun `issue3178 a refused calendar create is said when the reply speaks of one, finished or stopped, and yes adds the event`() = runTest(dispatcher) {
         val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
         val call = """{"title":"Dentist visit","date":"tuesday","time":"15:00"}"""
         val line = CalendarEventRequest.FALLBACK_REPLY
@@ -287,8 +286,11 @@ class ChatViewModelRetryStateMachineTest {
         for ((reply, expected) in listOf(
             phone to line,
             "$phone You could set a reminder the day before." to around("You could set a reminder the day before."),
-            "You could set a reminder the day before." to around("You could set a reminder the day before."),
-            "Your visit is locked in for 3 p.m. on Tuesday." to around("Your visit is locked in for 3 p.m. on Tuesday."),
+            "Your appointment is locked in for 3 p.m. on Tuesday." to around("Your appointment is locked in for 3 p.m. on Tuesday."),
+            "The booking is all sorted." to around("The booking is all sorted."),
+            // Nobody speaks of a calendar.
+            "You could set a reminder the day before." to "You could set a reminder the day before.",
+            "I've scheduled your visit for Tuesday." to line,
             "You could write it down. Would you like me to add it to your calendar?" to around("You could write it down."),
             "I haven't put it in your calendar. You could write it down." to around("You could write it down."),
             line to line,
@@ -310,11 +312,11 @@ class ChatViewModelRetryStateMachineTest {
             advanceUntilIdle()
             if (stopped) viewModel.cancelGeneration()
             advanceUntilIdle()
-            assertEquals(expected, savedContents.last(), "$reply stopped=$stopped")
+            assertEquals(expected, savedContents.last().trim(), "$reply stopped=$stopped")
             assertTrue(viewModel.getConversationAsText().trim().endsWith(expected), viewModel.getConversationAsText())
             coVerify(exactly = 0) { skill.execute(any()) }
 
-            if (!stopped) {
+            if (!stopped && "calendar" in expected) {
                 routeAsFallThrough("yes")
                 coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("Done, it's in your calendar."), chain = { realToolSet.runIntent("create_calendar_event", call) })
                 viewModel.onInputChanged("yes")
@@ -346,7 +348,7 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        // The claim is never shown. This turn does not speak of a calendar, so the generic honest failure stands.
+        // The claim is never shown. The reply speaks of a calendar, so the app says that nothing was added (#3178).
         assertFalse(savedContents.last().contains("Done, I've added"))
         assertFalse(savedContents.last().contains("added the bin day"))
     }
@@ -402,7 +404,7 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        assertEquals("I haven't added anything to your calendar.\n\nSorry, could you tell me more about your shifts?\n\nDo you want me to?", savedContents.last())
+        assertEquals("Sorry, could you tell me more about your shifts?", savedContents.last())
     }
 
     @Test

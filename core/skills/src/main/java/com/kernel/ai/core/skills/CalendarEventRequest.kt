@@ -109,6 +109,14 @@ object CalendarEventRequest {
         IN_YOUR_CALENDAR.containsMatchIn(sentence) || EVENT_MADE.containsMatchIn(sentence) ||
             (CLAIMED_CHANGE.containsMatchIn(sentence) && (CALENDAR_WORD.containsMatchIn(sentence) || CALENDAR_VERB.containsMatchIn(sentence)))
 
+    /** True when the text speaks of a calendar, an event or an appointment (#3053: gates the calendar fallback). */
+    fun mentionsCalendar(text: String?): Boolean = text != null && CALENDAR_WORD.containsMatchIn(normalize(text))
+
+    /** The model's [reply] speaks of a calendar, an event, an appointment or a booking, so a refused event is its topic (#3178). */
+    fun isTopicOf(reply: String): Boolean = mentionsCalendar(reply) || BOOKING.containsMatchIn(normalize(reply))
+
+    private val BOOKING = Regex("""\bbookings?\b""")
+
     private fun createRequestTurn(text: String): Boolean {
         if (!CALENDAR_WORD.containsMatchIn(text) && !TIME_CUE.containsMatchIn(text)) return false
         return splitClauses(text).any { clause ->

@@ -392,6 +392,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
     private fun calendarCreateRefused() {
         every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
+        every { kernelAIToolSet.calendarTopicThisTurn() } returns true
     }
 
     @Test
