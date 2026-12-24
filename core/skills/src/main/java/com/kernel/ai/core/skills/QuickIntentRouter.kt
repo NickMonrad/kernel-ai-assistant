@@ -6541,7 +6541,7 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
-        val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
+        val main = guardTalkedAbout(input, guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input))))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         if (isJoinedDeviceList(input, main)) {
@@ -7017,6 +7017,54 @@ class QuickIntentRouter(
     private fun playJoinedToCommand(input: String): Boolean {
         val text = RouterLeads.strip(input).text.trim()
         return PLAY_START_RE.containsMatchIn(text) && PLAY_JOINED_COMMAND_RE.containsMatchIn(text)
+    }
+
+    private val PLAY_WORD_RE = Regex("""\bplay\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * #2938: "play" where it asks for media. It starts the request, after small words at most ("ok now play …"), or a new part of
+     * it (", play …"), or it follows a request to Jandal ("can you …", "I'd like you to …", "let's …") or the speaker's own
+     * wish ("I want to …"). After any other words someone plays: "if you already play the guitar", "my son will play footy".
+     */
+    private val PLAY_REQUEST_RE = run {
+        val small = """(?:and|but|now|then|also|just|maybe|please|actually|instead|yes|yeah|yep|no|nah|well|ok|okay|cool|sweet|great|thanks|cheers|righto|right|alright|all\s+right|so|um|hey|mate|jandal|go|go\s+on|go\s+ahead\s+and)"""
+        val request = """(?:(?:can|could|would|will|won't|can't|couldn't)\s+(?:you|ya|u|i|we)|why\s+don't\s+you|you\s+to|let's|lets|let\s+us""" +
+            """|(?:i|we)\s+(?:want\s+to|wanna|need\s+to|have\s+to|would\s+(?:like|love)\s+to)|(?:i|we)'d\s+(?:like|love)\s+to|please)"""
+        Regex("""(?:^|[.,;:!?\u2026\u2013\u2014]\s*|\b$request\s+)(?:$small[\s,]+)*play\b""", RegexOption.IGNORE_CASE)
+    }
+
+    /** #2938: an instrument, a sport or a game as the whole object of "play". "Guitar music" and "cricket highlights" are media. */
+    private val PLAY_ACTIVITY_RE = Regex(
+        """\bplay\s+(?:(?:the|a|an|some|my|our|any)\s+)?(?:(?:electric|acoustic|bass|board|card|video|computer|touch|beach|indoor|social|mini|table)\s+)?""" +
+            """(?:guitar|piano|drums?|violin|viola|cello|bass|ukulele|uke|flute|recorder|clarinet|saxophone|sax|trumpet|trombone|cornet|keyboard|harmonica|accordion|banjo|bagpipes|harp|organ|instruments?""" +
+            """|golf|tennis|squash|cricket|footy|football|soccer|rugby|league|netball|basketball|volleyball|hockey|bowls|badminton|softball|baseball|darts|pool|snooker""" +
+            """|games?|cards|chess|draughts|checkers|scrabble|monopoly|poker|bingo|trivia|catch|tag|hide\s+and\s+seek)""" +
+            """(?=\s*(?:[.,;:!?]|$)|\s+(?:with|at|in|for|on|against|well|better|again|properly|together|outside|tomorrow|tonight|today|this|next|every|after|before|when|while|and|or|but|instead)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2938: the patterns find "play" and "weather" anywhere in a sentence. Talk about playing something, or about the weather that
+     * was, asks for nothing, so it goes to the model. After a lead ("can you play chess", "I want to play golf tomorrow") an
+     * instrument, a sport or a game is not media either; a plain "play the drums" keeps its route.
+     */
+    private fun guardTalkedAbout(input: String, result: RouteResult): RouteResult {
+        val intentName = when (result) {
+            is RouteResult.RegexMatch -> result.intent.intentName
+            is RouteResult.NeedsSlot -> result.intent.intentName
+            is RouteResult.ClassifierMatch -> result.intent.intentName
+            else -> return result
+        }
+        val isTalk = when {
+            intentName == "get_weather" -> PastWeather.isOnlyTold(input)
+            intentName.startsWith("play_") -> {
+                val text = input.replace('\u2019', '\'').trim()
+                PLAY_WORD_RE.containsMatchIn(text) && (!PLAY_REQUEST_RE.containsMatchIn(text) ||
+                    (intentName == "play_media" && !PLAY_START_RE.containsMatchIn(stripWakeLead(text)) && PLAY_ACTIVITY_RE.containsMatchIn(text)))
+            }
+            else -> false
+        }
+        return if (isTalk) RouteResult.FallThrough(input = input.trim()) else result
     }
 
     private val PLAY_DEVICE_TITLE_RE = Regex(

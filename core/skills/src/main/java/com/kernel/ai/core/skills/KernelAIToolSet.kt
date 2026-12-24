@@ -450,6 +450,8 @@ class KernelAIToolSet @Inject constructor(
             return previous[b.length]
         }
 
+        private const val PAST_WEATHER_TOLD = "No weather was looked up: the user told you about past weather and did not ask for any. Answer what they said."
+
         /** The source of a call that waits for a yes (#3141). */
         const val HELD_CLOCK_SOURCE = "clock_hold"
         private const val CLOCK_STOPPED = "Nothing was set. Answer the user's message normally and do not say that anything was set. The app asks about it itself."
@@ -1518,6 +1520,11 @@ class KernelAIToolSet @Inject constructor(
         }
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("get_weather", request, arguments)
+        }
+        // #2938: told to the model only, so its answer to the user is kept.
+        if (turnUserMessage?.let(PastWeather::isOnlyTold) == true) {
+            Log.i(TAG, "ToolSet: get_weather not run, the user told about past weather")
+            return mapOf("result" to PAST_WEATHER_TOLD)
         }
         val diagnosticOrder = recordToolCall("get_weather", request, arguments)
         Log.d(TAG, "ToolSet: getWeather(locationLen=${location.length}, forecastDays=$forecastDays)")

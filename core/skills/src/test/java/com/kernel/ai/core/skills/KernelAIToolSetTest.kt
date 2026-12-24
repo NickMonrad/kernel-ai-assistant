@@ -174,6 +174,20 @@ class KernelAIToolSetTest {
         assertEquals("get_weather", toolSet.lastToolName())
     }
 
+    // #2938
+    @Test
+    fun `getWeather looks nothing up when the user only told about past weather`() {
+        val skill = mockk<Skill>()
+        every { registry.get("get_weather_gps") } returns skill
+        toolSet.resetTurnState(userMessage = "The hills behind the town were green after the rain, and the streams were running fast")
+
+        val result = toolSet.getWeather("", "0")
+
+        assertTrue(result["result"].orEmpty().startsWith("No weather was looked up"), result.toString())
+        assertFalse(toolSet.wasToolCalled())
+        coVerify(exactly = 0) { skill.execute(any()) }
+    }
+
     private fun weatherArgsSentFor(userMessage: String, modelForecastDays: String): Map<String, String> {
         val skill = mockk<Skill>()
         val sent = slot<SkillCall>()
