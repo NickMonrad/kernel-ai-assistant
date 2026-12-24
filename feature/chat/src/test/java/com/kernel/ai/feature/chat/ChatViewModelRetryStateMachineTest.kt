@@ -3373,7 +3373,7 @@ class ChatViewModelRetryStateMachineTest {
         sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        assertEquals("\u2713 Saved: \"apples\".\nCould not set the alarm.", savedContents.last())
+        assertEquals("\u2713 Saved: \"apples\".\nCould not turn it on.", savedContents.last())
     }
 
     @Test
