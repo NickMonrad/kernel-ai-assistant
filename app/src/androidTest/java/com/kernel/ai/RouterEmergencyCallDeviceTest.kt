@@ -102,6 +102,7 @@ class RouterEmergencyCallDeviceTest {
         mapOf(
             "turn on the torch and call 111" to "111", "text Sam Wilson and call 111" to "111", "turn on the torch and call triple nought" to "000",
             "he said run and he's got a knife call 111" to "111", "when I came in he was on the floor call 111" to "111", "I said call 111 and turn on the torch" to "111",
+            "he told me to run and call 111" to "111", "Jo said call 111 he's not breathing" to "111", "call the pigs to 5 Main Street" to "the pigs",
             "turn on the torch get me an ambulance" to "an ambulance", "I need an ambulance turn on the torch" to "an ambulance", "111 and turn on the torch" to "111",
             "He told me to get out, call the police" to "the police", "how do I do CPR call 111" to "111", "where am I call the police" to "the police",
             "when Mum fell she hit her head call an ambulance" to "an ambulance", "call 111 if he comes back he'll kill me" to "111",
@@ -112,7 +113,7 @@ class RouterEmergencyCallDeviceTest {
         assertEquals(1, route.clauses.size)
         assertEquals("I haven't done the rest yet: stop the music, text Mum. Ask me again.", route.emergencyNote)
         listOf(
-            "turn on the lights and if he comes back call the police", "call the police if he comes back", "he told me to run and call 111",
+            "turn on the lights and if he comes back call the police", "call the police if he comes back", "he told me to run and call 111 yesterday", "call the pigs and feed them",
             "my doctor told me to rest and call 111 if it hurts", "add milk and call 111 to my list", "turn on the torch and call 111 no don't",
             "turn on the torch and call 111, actually never mind", "the plan is to get out and call 111", "google call 111 and turn on the torch",
             "turn on the torch and text Mum: he fell, call an ambulance", "the sign on the wall says in case of fire call 111", "text Mum saying call 111", "call 111 Plumbing",

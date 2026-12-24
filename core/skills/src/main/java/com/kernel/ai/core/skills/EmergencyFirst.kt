@@ -12,7 +12,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.Clauses.Clause
  * The sentence is cut at every stop, comma and joining word, and each part is read with the rules of [EmergencyCall]. What a part
  * means can depend on the parts before it, so these carry over:
  * - a condition: "if he comes back lock the door and call the police"
- * - told words, when the call itself is told: "he said run and call 111", not "he told me to run, call 111"
+ * - told words, when the call itself is told: "he said call 111", "she told him to run and call 111", not "he told me to run and call 111"
  * - a text, a note, a reminder: "text Mum he fell and call 111"
  *
  * [Reading.Unclear] leaves the decision to the ordinary route, which opens the phone app in most cases. Nothing here places a call:
@@ -24,6 +24,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
     fun route(input: String, ordinary: (String) -> RouteResult): RouteResult {
         if (!EmergencyCall.mentions(input)) return ordinary(input)
+        // "Call the pigs and feed them" is farm work. Another call in the sentence still counts.
+        EmergencyCall.withoutFarmPigs(input)?.let { other -> return route(other, ordinary).takeIf { callIn(it) != null } ?: RouteResult.FallThrough(input.trim()) }
         val parts = cut(input)
         // A long text is read in time that grows with its length, so only the first and the last parts that name a call are read.
         val naming = parts.indices.filter { EmergencyCall.mentions(parts[it].text) }
@@ -127,14 +129,16 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         val prefix = named?.let { text.substring(0, it.first) }.orEmpty()
         val after = named?.let { text.substring(it.last + 1) }.orEmpty()
         val goesOn = goesOn(parts, at, after)
+        val saidInDanger = named != null && isSaidInDanger(input, parts, at, prefix, after)
         return when {
             // The user goes on about what is happening, so the call is theirs: "if he comes back call the police, he's got a knife".
-            !goesOn && (isTold(input, parts, at, prefix) || isOnSign(parts, at, prefix) || isConditional(parts, at, prefix)) -> Reading.Held
+            !goesOn && (!saidInDanger && isTold(input, parts, at, prefix) || isOnSign(parts, at, prefix) || isConditional(parts, at, prefix)) -> Reading.Held
             SEARCH_END_RE.containsMatchIn(prefix) || ABOUT_RE.containsMatchIn(after) || isLater(parts, at, after) -> Reading.Held
             isInMessage(parts, at, prefix) -> if (EMAIL_RE.containsMatchIn(parts[sentenceStart(parts, at)].text)) Reading.Unclear else Reading.Held
             isListItem(parts, at, after) -> Reading.Held
             // "Remember my gate code is 7719. Call 111." The call has its own sentence. Not in "translate this: help! Call 111!".
             isOwnSentence(parts, at) && EmergencyCall.commandAtStart(text) != null -> Reading.Asked(target ?: checkNotNull(EmergencyCall.commandAtStart(text)))
+            saidInDanger && !isWritten(parts, at) -> EmergencyCall.askedAnywhere(text.substring(prefix.length))?.let { Reading.Asked(it) } ?: Reading.Unclear
             isAsked(parts, at) || isWritten(parts, at) || WRITTEN_RE.containsMatchIn(prefix) || REMINDER_RE.containsMatchIn(prefix) -> Reading.Unclear
             // "call the police if the dog barks": the ordinary route knows conditions.
             CONDITION_RE.containsMatchIn(after.trim()) && !statesMore(after.trim()) && !PAST_WHEN_RE.containsMatchIn(after.trim()) -> Reading.Unclear
@@ -168,8 +172,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     private fun isJoinedOn(parts: List<Part>, at: Int): Boolean = parts[at].joined && !parts[at].contrast
 
     /**
-     * Someone else said the call: "he said call 111", "he told me to get out and call 111". In "he told me to get out, call 111" only
-     * the first part is told, and the call is the user's own.
+     * Someone else said the call: "he said call 111", "she told him to get out and call 111". In "he told me to get out, call 111" only
+     * the first part is told, and the call is the user's own. "He told me to get out and call 111" is too ([isToldMeNow]).
      */
     private fun isTold(input: String, parts: List<Part>, at: Int, prefix: String): Boolean {
         if (TOLD_DIRECT_RE.containsMatchIn(prefix)) return !EmergencyCall.isClosedBefore(prefix)
@@ -181,7 +185,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         while (i > sentenceStart(parts, at) && isJoinedOn(parts, i)) {
             i--
             val text = ownWords(parts[i].text)
-            if (isToldOrder(text) || PLAN_RE.containsMatchIn(text)) return true
+            if (isToldOrder(text)) return !isToldMeNow(input, parts, at, i, text)
+            if (PLAN_RE.containsMatchIn(text)) return true
             if (STATEMENT_RE.containsMatchIn(text)) return false
         }
         return false
@@ -191,6 +196,21 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     private fun isToldOrder(text: String): Boolean {
         val told = TOLD_ORDER_RE.find(text) ?: return false
         return !SELF_END_RE.containsMatchIn(text.substring(0, told.range.first)) && !NEXT_STATEMENT_RE.containsMatchIn(text.substring(told.range.last + 1))
+    }
+
+    /**
+     * "He told me to run and call 111" is passed on to the phone now. Not with the past or a general rule around it: "… last week",
+     * "… if it hurts", "yesterday he told me to …".
+     */
+    private fun isToldMeNow(input: String, parts: List<Part>, at: Int, told: Int, text: String): Boolean = TOLD_ME_RE.containsMatchIn(text) &&
+        !PAST_OR_GENERAL_RE.containsMatchIn(text) &&
+        !PAST_OR_GENERAL_RE.containsMatchIn(input.substring(parts[told].end, minOf(input.length, parts[at].end + TARGET_CHARS)))
+
+    /** "Jo said call 111 he's not breathing": the danger follows straight after the told call. Not in a story about the past. */
+    private fun isSaidInDanger(input: String, parts: List<Part>, at: Int, prefix: String, after: String): Boolean {
+        if (!SAID_RE.containsMatchIn(prefix)) return false
+        val rest = after + input.substring(parts[at].end, minOf(input.length, parts[at].end + TARGET_CHARS))
+        return EmergencyCall.startsWithDanger(rest) && !PAST_OR_GENERAL_RE.containsMatchIn(rest)
     }
 
     /** "The sign says in case of fire call 111": advice on a sign. Not "the sign fell on him, call 111". */
@@ -482,6 +502,21 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
         /** Someone else's order: "my doctor told me to rest". Not "he said run", which can end there, and not "he told me he can't breathe". */
         val TOLD_ORDER_RE = Regex("""\b(?:$TELLS[\s,:"“'‘]+(?:that\s+)?(?:(?:(?:i|we|you)\s+(?:should|must|have\s+to|need\s+to|ought\s+to)|to|not\s+to)\s+\S))""", CASE)
+
+        val TOLD_ME_RE = Regex("""\btold\s+(?:me|us)\s+(?:that\s+(?:i|we)\s+\S+\s+)?""", CASE)
+
+        /** The whole start of the part: "my mum said", "Jo says to". */
+        val SAID_RE = Regex(
+            """$LEAD(?!(?:if|when|who|what|why|did|does|the\s+(?:book|story|song|movie|film|show|sign|poster))\b)(?:(?:my|the|our|his|her)\s+)?(?:\S+\s+){1,2}?""" +
+                """(?:said|says|yelled|yells|screamed|shouted|told\s+(?:me|us))[\s,:"“'‘]+(?:(?:to|just|please|quick)\s+)*$""",
+            CASE,
+        )
+
+        val PAST_OR_GENERAL_RE = Regex(
+            """\b(?:yesterday|ago|last\s+(?!one\b)\S+|the\s+other\s+(?:day|night|week)|that\s+time|back\s+then|once\s+upon|in\s+(?:19|20)[0-9]{2}|""" +
+                """was|were|always|usually|every\s+\S+|if|when|whenever|unless|in\s+(?:case|an?\s+(?:real\s+)?(?:fire|emergency|earthquake|flood))|next\s+time|so\s+(?:i|we)\s+did)\b""",
+            CASE,
+        )
 
         val SELF_END_RE = Regex("""\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:just|already)\s+)?$""", CASE)
 
