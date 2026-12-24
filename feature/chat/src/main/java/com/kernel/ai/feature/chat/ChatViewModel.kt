@@ -2097,6 +2097,8 @@ class ChatViewModel @Inject constructor(
     /** The finished [reply] to [message]: no false claim of a removal, a save or a clock, and one true line for what was not done. */
     private fun honestReply(reply: String, claims: ClaimChecks): String {
         if (!kernelAIToolSet.calendarCreateRefusedThisTurn()) return withoutUnmadeChanges(reply, claims)
+        // Nobody spoke of a calendar: "I start a late shift on Mondays" gets no line about one, only a claim is replaced (#3053).
+        if (!isCalendarTopic(reply)) return calendarRefusalReply(reply) ?: withoutUnmadeChanges(reply, claims)
         val checked = withoutUnmadeChanges(withoutCalendarClaims(reply), claims)
         // "I haven't done anything else." says it already.
         if (FramedTurnGate.NOTHING_ELSE_DONE in checked) return checked
@@ -2707,9 +2709,11 @@ class ChatViewModel @Inject constructor(
             null
         }
 
+    private fun isCalendarTopic(modelReply: String): Boolean = kernelAIToolSet.calendarTopicThisTurn() || CalendarEventRequest.isTopicOf(modelReply)
+
     /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
     private fun calendarRefusalFallback(): String? =
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) {
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn()) {
             CalendarEventRequest.FALLBACK_REPLY
         } else {
             null

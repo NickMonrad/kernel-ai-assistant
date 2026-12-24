@@ -1375,6 +1375,13 @@ class KernelAIToolSet @Inject constructor(
     /** True when a create was refused this turn (#3053) and no event was created after all (#3178). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused && !turnCalendarCreated
 
+    /**
+     * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
+     * The calendar fallback is shown only then, or when the model's reply speaks of one (#3178).
+     */
+    fun calendarTopicThisTurn(): Boolean =
+        CalendarEventRequest.mentionsCalendar(turnUserMessage) || CalendarEventRequest.mentionsCalendar(turnPreviousAssistantReply)
+
     @Tool(description = "Run a JS-backed skill. Call loadSkill first to learn which skills are available and what parameters each needs.")
     fun runJs(
         @ToolParam(description = "A JSON object with skill_name (the JS skill to run) and data (a JSON object with the skill's parameters). Call loadSkill to learn the exact format.") parameters: String,
