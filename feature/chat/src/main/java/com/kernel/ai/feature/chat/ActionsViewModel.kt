@@ -28,6 +28,9 @@ import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
+import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
+import com.kernel.ai.core.skills.slot.isCancelLedAlarmReply
+import com.kernel.ai.core.skills.slot.refusesAlarmTimeReply
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -1898,8 +1901,15 @@ class ActionsViewModel @Inject constructor(
                 when (routeResult) {
                     // A joined request (Clauses) is not produced until a2.2; it hands off to chat like a fall-through.
                     is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> {
-                        Log.d(TAG, "ActionsViewModel: FallThrough for (len=${normalizedQuery.length}) → navigating to chat")
-                        handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
+                        val reply = (routeResult as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
+                        if (reply != null) {
+                            // #3007: the command was taken back. Nothing runs and no chat opens.
+                            quickActionDao.insert(QuickActionEntity(userQuery = normalizedQuery, resultText = reply, isSuccess = true))
+                            holdPassedOn = speakForVoice(inputMode, reply, holdSeq = holdSeq)
+                        } else {
+                            Log.d(TAG, "ActionsViewModel: FallThrough for (len=${normalizedQuery.length}) → navigating to chat")
+                            handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
+                        }
                     }
                     is QuickIntentRouter.RouteResult.NeedsSlot -> {
                         // Pause execution — show slot prompt in a ModalBottomSheet.
@@ -1992,13 +2002,43 @@ class ActionsViewModel @Inject constructor(
             pending.request.missingSlot.name,
             text,
             pending.request.existingParams,
-        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text)
+        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text, existingParams = pending.request.existingParams)
             ?.let { ReminderSlotReply(value = null, schedule = it) }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer ("no thanks"
         // answers the tonight yes/no question). A spoken cancel is confirmed aloud, as the sheet's mode allows.
         if (reminderReply?.schedule.isNullOrEmpty() && isSlotCancelReply(text)) {
             val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
+            return
+        }
+        // #3003 review: a reply to the alarm time question that is not a whole clock phrase is never stored. A cancel-led reply
+        // cancels; anything else asks the time again, as SlotFillerManager does.
+        if (refusesAlarmTimeReply(pending.request.intentName, pending.request.missingSlot.name, text, java.time.LocalDateTime.now())) {
+            if (isCancelLedAlarmReply(text)) {
+                val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
+                endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
+                return
+            }
+            val reask = pending.request.withMiss(
+                SlotSpec(
+                    name = pending.request.missingSlot.name,
+                    promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+                ),
+            )
+            if (reask == null) {
+                _pendingSlot.value = null
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+                return
+            }
+            primePendingSlot(
+                intentName = pending.request.intentName,
+                existingParams = pending.request.existingParams,
+                missingSlot = reask.missingSlot,
+                originalQuery = pending.originalQuery,
+                inputMode = pending.inputMode,
+                delayVoicePrompt = pending.inputMode == InputMode.Voice,
+                misses = reask.misses,
+            )
             return
         }
         Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} replyLen=${text.length}")
@@ -2625,7 +2665,7 @@ class ActionsViewModel @Inject constructor(
     /** Routes that start a chat turn: that turn inherits the quick action's hold (#2000). */
     private fun QuickIntentRouter.RouteResult.handsOffToChat(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.FallThrough -> true
-        is QuickIntentRouter.RouteResult.Clauses -> true
+        is QuickIntentRouter.RouteResult.Clauses -> replyOnly == null
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"

@@ -22,12 +22,23 @@ class RouterRememberWithStatementTest {
     private val router = QuickIntentRouter()
 
     private fun saveContent(result: RouteResult): String? =
-        (result as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
+        // #2956: a save with something to answer beside it is a one-clause joined request.
+        ((result as? RouteResult.Clauses)?.clauses?.singleOrNull()?.result ?: result)
+            .let { it as? RouteResult.RegexMatch }?.takeIf { it.intent.intentName == "save_memory" }?.intent?.params?.get("content")
 
     private fun assertSingleSave(input: String, content: String) {
         val result = router.route(input)
         assertInstanceOf(RouteResult.RegexMatch::class.java, result, input)
         assertEquals(content, saveContent(result), input)
+    }
+
+    /** #2956: the same save, and the model answers [asked] too. */
+    private fun assertSavedAndAnswered(input: String, content: String, asked: String) {
+        val result = assertInstanceOf(RouteResult.Clauses::class.java, router.route(input), input)
+        assertInstanceOf(RouteResult.RegexMatch::class.java, result.clauses.single().result, input)
+        assertEquals(content, saveContent(result), input)
+        assertEquals(asked, result.handOff?.handOff, input)
+        assertTrue(result.skipped.isEmpty(), input)
     }
 
     private fun assertRefused(input: String) {
@@ -56,23 +67,36 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `fact about a person after a remember request stays in the saved text`() {
-        assertSingleSave(
+        assertSavedAndAnswered(
             "Please remember my shed code is 4417. She has an EpiPen in her bag.",
             "my shed code is 4417. She has an EpiPen in her bag",
+            "She has an EpiPen in her bag.",
         )
     }
 
     @Test
     fun `ordinary statements after a remember request stay in the saved text`() {
-        assertSingleSave("Please remember my shed code is 4417. Sarah is coming over.", "my shed code is 4417. Sarah is coming over")
-        assertSingleSave("Please remember my shed code is 4417. I changed it yesterday.", "my shed code is 4417. I changed it yesterday")
+        assertSavedAndAnswered(
+            "Please remember my shed code is 4417. Sarah is coming over.",
+            "my shed code is 4417. Sarah is coming over",
+            "Sarah is coming over.",
+        )
+        assertSavedAndAnswered(
+            "Please remember my shed code is 4417. I changed it yesterday.",
+            "my shed code is 4417. I changed it yesterday",
+            "I changed it yesterday.",
+        )
         // "It opens the blue shed." has an -s verb, which the narrow form no longer accepts: dev's refusal stays.
         assertRefused("Please remember my shed code is 4417. It opens the blue shed.")
     }
 
     @Test
     fun `plain take-back after a remember request stays in the saved text`() {
-        assertSingleSave("Please remember my shed code is 4417. That's wrong.", "my shed code is 4417. That's wrong")
+        assertSavedAndAnswered(
+            "Please remember my shed code is 4417. That's wrong.",
+            "my shed code is 4417. That's wrong",
+            "That's wrong.",
+        )
     }
 
     @Test

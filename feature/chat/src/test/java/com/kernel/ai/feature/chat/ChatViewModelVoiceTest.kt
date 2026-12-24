@@ -5052,6 +5052,7 @@ class ChatViewModelVoiceTest {
     /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
     private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
         coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
+        coEvery { it.chat(any()) } returns emptyList()
     }
 
     @Test

@@ -35,13 +35,30 @@ class QuickIntentRouterEmergencyCallTest {
             "Quick, call 111!", "Help! Call 111!", "Help call 111", "He's not breathing, call 111", "There's a fire. Call 111.",
             "Don't panic. Call 111.", "Jandal, call 111", "Hey Jandal, call 111 please", "give 111 a call", "call the number 111",
             "call 111 he's choking on a piece of steak and going blue", "call 111 two people are hurt", "call 111, 111!",
-            "call the police on 111", "call 111, turn on the torch", "turn on the torch, call 111", "Call Mum. Call 111.", "Call Mum. No, don't. Call 111.", "Never mind. Call 111.",
+            "call the police on 111", "call 111, turn on the torch", "turn on the torch, call 111", "Call Mum. Call 111.", "Never mind. Call 111.",
             "ring triple 1", "call 1 double 1", "call 1:11", "make a call to 111", "make a phone call to 111", "start a call to 111", "contact 111", "try calling 111",
             "start calling 111", "call +64 111", "call 0064 111", "play some music and call 111", "Dad told me his chest hurts. Call 111!", "There's no sign of life. Call 111.",
             "oh my god call 111 now", "My nana has collapsed, call 111 please",
         ],
     )
     fun `the number is the whole contact`(phrase: String) = assertCalls("111", phrase)
+
+    /** #3022: another call taken back before it is named in the reply; the emergency call still runs. */
+    @Test
+    fun `an emergency call after a take-back runs`() {
+        val route = router.route("Call Mum. No, don't. Call 111.") as RouteResult.Clauses
+        val intents = route.clauses.mapNotNull { (it.result as? RouteResult.RegexMatch)?.intent }.map { it.intentName to it.params }
+        assertEquals(listOf("make_call" to mapOf("contact" to "111")), intents)
+        assertEquals(listOf("don't call Mum"), route.skipped)
+    }
+
+    /** #3022: only clear words directly after the call take it back. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Call 111. No, don't.", "call 111 no don't"])
+    fun `a call taken back by clear words is not made`(phrase: String) {
+        assertFalse(router.isEmergencyCall(phrase), phrase)
+        assertEquals(emptyList<Any>(), (router.route(phrase) as RouteResult.Clauses).clauses)
+    }
 
     @ParameterizedTest
     @CsvSource(

@@ -44,6 +44,22 @@ private val MINUTE_TO_HOUR = Regex("""\b($MINUTE_WORD)\s+(to|past)\s+($HOUR_WORD
 /** "half seven" is seven thirty. */
 private val HALF_HOUR_WORD = Regex("""\bhalf\s+($HOUR_WORD)\b""", RegexOption.IGNORE_CASE)
 
+/**
+ * "half 5" (digits) is 5:30 (#2993, #2997). It reads only in a clock context: as a whole reply, or with a clock or day word
+ * before it ("at", "by", "until", "till", "around", "about", "before", "after", "for", "tomorrow", "on friday"), and with a
+ * clock or day word after it ("please", am or pm, "o'clock", "or so", "tonight", "tomorrow", "on friday", "this arvo",
+ * "in the evening"). Each list is closed: "buy half 2 cakes" and "half 13" stay as said.
+ */
+private const val DAY_NAMES = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+private const val PART_OF_DAY = "arvo|afternoon|evening|morning|night"
+private val HALF_HOUR_DIGITS = Regex(
+    """(^|\b(?:at|by|until|till|around|about|before|after|for)\s+|\b(?:today|tonight|tomorrow|(?:on\s+)?(?:$DAY_NAMES))\s+)""" +
+        """half\s+(1[0-2]|[1-9])""" +
+        """(?=\s*(?:[.,!?]|please\b|thanks\b|[ap]\.?m\b|o'?clock\b|or\s+so\b|today\b|tonight\b|tomorrow\b|""" +
+        """on\s+(?:$DAY_NAMES)\b|(?:this|in\s+the)\s+(?:$PART_OF_DAY)\b|$))""",
+    RegexOption.IGNORE_CASE,
+)
+
 /** "seven thirty", "seven fifteen", "seven oh five", "seven ten", "seven twenty one". */
 private val HOUR_WORD_THEN_MINUTE = Regex(
     """$NUMBER_BEFORE_HOUR\b($HOUR_WORD)\s+(?:(?:oh|o)\s+)?($MINUTE_WORD)\b(?!\s+(?:$ANY_NUMBER_WORD)\b)""",
@@ -157,6 +173,7 @@ internal fun normalizeSpokenClock(text: String): String {
         "${minuteValue(m.groupValues[1])} ${m.groupValues[2].lowercase()} ${hourValue(m.groupValues[3])}"
     }
     out = HALF_HOUR_WORD.replace(out) { m -> "${hourValue(m.groupValues[1])}:30" }
+    out = HALF_HOUR_DIGITS.replace(out) { m -> "${m.groupValues[1]}${m.groupValues[2]}:30" }
     out = HOUR_WORD_THEN_MINUTE.replace(out) { m ->
         String.format(Locale.ROOT, "%d:%02d", hourValue(m.groupValues[1]), minuteValue(m.groupValues[2]))
     }

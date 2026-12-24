@@ -1937,6 +1937,28 @@ class ActionsViewModelVoiceTest {
         coVerify(exactly = 1) { voiceOutputController.openStreamingSession(any()) }
     }
 
+    /** #3007 */
+    @Test
+    fun `a command that is taken back is answered in place, typed or spoken`() = runTest(dispatcher) {
+        val said = "Delete all my alarms. No, don't."
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter().route(said) }
+        val entries = mutableListOf<QuickActionEntity>()
+        coEvery { quickActionDao.insert(capture(entries)) } just Runs
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+
+        viewModel.executeAction(said, InputMode.Text)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), streamedReplies)
+        viewModel.executeAction(said, InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "OK, I haven't done anything." }
+        assertEquals(List(2) { "OK, I haven't done anything." }, entries.map { it.resultText })
+        assertEquals(emptyList<ActionsViewModel.UiEvent>(), events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>())
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
     @Test
     fun `voice FallThrough says where the answer will be when speak replies to voice questions is off`() = runTest(dispatcher) {
         every { voiceOutputPreferences.autoSpeak } returns flowOf(false)

@@ -126,7 +126,7 @@ abstract class ChatViewModelTestFixture {
     protected val skillExecutor: SkillExecutor = mockk(relaxed = true)
     protected open val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     protected val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
-    protected val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
+    protected open val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     protected val toolProvider: ToolProvider = mockk(relaxed = true)
     protected val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
     protected val voiceInputController: VoiceInputController = mockk(relaxed = true)
