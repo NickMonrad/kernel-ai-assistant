@@ -44,9 +44,14 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
     private fun isAction(intent: String) =
         intent != "run_js" && contracts.kindOf(intent).let { it != null && it != IntentKind.INFO } && contracts.mutates(intent)
 
-    /** The words of a text or an email are told to someone else. They are the longest run of words that the call holds. */
-    private fun withoutBody(text: String, sent: String): String {
-        if (sent.isEmpty()) return text
+    /**
+     * The words of a text or an email are told to someone else. They are the longest run of words that the call holds, or the
+     * second longest after a long name: "Text Mary Jane Watson I'm late".
+     */
+    private fun withoutBody(text: String, sent: String): String =
+        if (sent.isEmpty()) text else withoutRun(withoutRun(text, sent, minWords = 1), sent, minWords = 2)
+
+    private fun withoutRun(text: String, sent: String, minWords: Int): String {
         val words = text.split(SPACE)
         var body = IntRange.EMPTY
         for (from in words.indices) {
@@ -57,7 +62,7 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
                 if (to - from > body.last - body.first) body = from..to
             }
         }
-        return words.filterIndexed { i, _ -> i !in body }.joinToString(" ")
+        return if (body.count() < minWords) text else words.filterIndexed { i, _ -> i !in body }.joinToString(" ")
     }
 
     /** A second part is taken to say more, unless it is one of the [listed] items, a detail like "11 minutes", or one of several [calls] holds it. */
@@ -79,40 +84,47 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
 
     private fun letters(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
-    private companion object {
+    companion object {
+        /**
+         * What a reply without a call card stores about a text or an email (#2922), or null for any other intent. It has no result,
+         * so the chat shows no card for it.
+         */
+        fun messageCall(intent: String, params: Map<String, String>): String? =
+            if (intent in SENDS) JSONObject(mapOf("skillName" to intent, "requestJson" to params.toString())).toString() else null
+
         /** A save holds a fact, also when it failed. */
-        val SAVES = setOf("save_memory", "save_important_date")
-        val SENDS = setOf("send_sms", "send_email")
-        val LISTS = setOf("add_to_list", "bulk_add_to_list")
-        val INTENT_NAME = Regex("intent_?name[\"']?\\s*[=:]\\s*[\"']?([A-Za-z_]+)", RegexOption.IGNORE_CASE)
+        private val SAVES = setOf("save_memory", "save_important_date")
+        private val SENDS = setOf("send_sms", "send_email")
+        private val LISTS = setOf("add_to_list", "bulk_add_to_list")
+        private val INTENT_NAME = Regex("intent_?name[\"']?\\s*[=:]\\s*[\"']?([A-Za-z_]+)", RegexOption.IGNORE_CASE)
 
         /** Longer messages are pasted text. */
-        const val MAX_LENGTH = 1_000
-        val SMALL_WORDS = setOf("the", "and", "for", "off", "please")
-        val NOT_LETTER = Regex("[^\\p{L}\\p{N}]+")
-        val SPACE = Regex("\\s+")
-        val BREAK = Regex("[.,;:!?]+(?:\\s+|$)|\\s+[\u2013\u2014-]\\s+")
+        private const val MAX_LENGTH = 1_000
+        private val SMALL_WORDS = setOf("the", "and", "for", "off", "please")
+        private val NOT_LETTER = Regex("[^\\p{L}\\p{N}]+")
+        private val SPACE = Regex("\\s+")
+        private val BREAK = Regex("[.,;:!?]+(?:\\s+|$)|\\s+[\u2013\u2014-]\\s+")
 
         /** "Hey Jandal, can you ...", "I'd like a ...". */
-        val LEAD = Regex(
+        private val LEAD = Regex(
             "^(?:(?:hey|hi|jandal|ok|okay|please|yes|no|and|now|just|(?:can|could|would|will|may) (?:you|i|we)|" +
                 "i(?:'d| would)? (?:want|need|like|love)(?= (?:an?|the|some|you|\\d)\\b))\\b[,.!]?\\s*)+",
             RegexOption.IGNORE_CASE,
         )
 
-        val LIST_NAME = Regex("\\s(?:to|on|onto|into|from|off) (?:my|the|our) .{0,30}\\blist\\b", RegexOption.IGNORE_CASE)
+        private val LIST_NAME = Regex("\\s(?:to|on|onto|into|from|off) (?:my|the|our) .{0,30}\\blist\\b", RegexOption.IGNORE_CASE)
 
         /** Any sign of a statement: a subject, "call me Bex", a verb form that needs one, a reason, or a second phrase with no comma before it. */
-        val STATEMENT = Regex(
+        private val STATEMENT = Regex(
             "\\b(?:i|we|he|she|they|it's|that's|there's|is|are|was|were|am|has|had|who|because|cos|since|so|but)\\b|n't\\b|\\b(?:call|text) me\\b|" +
                 // "Wake me at 6" and "a timer for me", but not "call centres make me anxious".
                 "(?<!^\\p{L}{1,12} )(?<!\\b(?:for|to|with|wake|remind) )\\bme\\b|" +
                 "\\b(?:that|as) (?:my|our|the)\\b|\\b(?:\\d+ ?(?:[ap]m)?|today|tomorrow|tonight|(?:the|my|our|an?|some) \\p{L}+) (?:my|our|his|her|the)\\b",
             RegexOption.IGNORE_CASE,
         )
-        val PERSON = Regex("\\b(?:me|my|us|our|him|his|her|it|its|them|their)\\b", RegexOption.IGNORE_CASE)
+        private val PERSON = Regex("\\b(?:me|my|us|our|him|his|her|it|its|them|their)\\b", RegexOption.IGNORE_CASE)
 
         /** "..., 11 minutes", "..., please". */
-        val DETAIL = Regex("^\\s*(?:\\d\\S*(?:\\s+\\S+){0,2}\\s*$|(?:please|thanks?|jandal)\\b)", RegexOption.IGNORE_CASE)
+        private val DETAIL = Regex("^\\s*(?:\\d\\S*(?:\\s+\\S+){0,2}\\s*$|(?:please|thanks?|jandal)\\b)", RegexOption.IGNORE_CASE)
     }
 }

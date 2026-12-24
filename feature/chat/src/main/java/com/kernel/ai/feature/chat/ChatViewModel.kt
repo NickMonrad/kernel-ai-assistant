@@ -81,6 +81,7 @@ import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.OutsideContent
+import com.kernel.ai.core.skills.natives.StoredRequestTurns
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
@@ -2341,6 +2342,23 @@ class ChatViewModel @Inject constructor(
     /** [OutsideContent.runs] when the last reply was stored. A run after it belongs to the next reply. */
     private val outsideRunsStored = java.util.concurrent.atomic.AtomicLong(OutsideContent.runs())
 
+    /** The call the router, a recovery or a slot answer ran in this turn, until a reply is stored. */
+    private var ranCall: Pair<String, Map<String, String>>? = null
+
+    /**
+     * The text or email that a reply without a call card is about: one that ran, or one that waits for an answer. Stored with the
+     * reply, so the chat summary knows which of the user's words are told to someone else (#2922). The chat does not show it.
+     */
+    private fun messageCallOf(convId: String): String? {
+        val ran = ranCall
+        ranCall = null
+        val open = slotFillerManager.pendingRequestFor(convId)?.let { it.intentName to it.existingParams }
+        val offered = pendingConfirmationIntent?.let { it.intentName to it.params }
+        val held = if (LockedActionGate.isHeldIn(convId)) LockedActionGate.pendingCall(convId) else null
+        val heldCall = held?.let { (LockedActionGate.intentNameOf(it) ?: it.skillName) to it.arguments }
+        return listOfNotNull(ran, open, offered, heldCall).firstNotNullOfOrNull { (intent, params) -> StoredRequestTurns.messageCall(intent, params) }
+    }
+
     /** Stores a reply. Every assistant row goes through here, so a reply that may hold outside content is always marked (#2452). */
     private suspend fun storeReply(
         convId: String,
@@ -2351,9 +2369,10 @@ class ChatViewModel @Inject constructor(
     ): String {
         val runs = OutsideContent.runs()
         val outside = outsideRunsStored.get() != runs
+        val storedCall = toolCallJson ?: messageCallOf(convId)
         val savedId = conversationRepository.addMessage(
             convId, "assistant", content, thinking,
-            toolCallJson = if (outside) OutsideContent.marked(toolCallJson) else toolCallJson,
+            toolCallJson = if (outside) OutsideContent.marked(storedCall) else storedCall,
             messageId = messageId,
         )
         // After the write: when it is cancelled or fails, the mark goes to the next reply. A lost mark is the unsafe side.
@@ -4476,6 +4495,7 @@ class ChatViewModel @Inject constructor(
             }
             forgetCountAtTurnStart = conversationRepository.forgetCount()
             activeReplyIsMemorySearchAnswer = false
+            ranCall = null
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,
@@ -4666,6 +4686,7 @@ class ChatViewModel @Inject constructor(
                         // #2965: a completed slot fill is validated before it runs, as every other dispatch is. A rejected value re-asks.
                         if (!validateBeforeDispatch(fillResult.intentName, callParams, convId, recoveryOrigin = isRecoveryFill)) return true
                         if (skill != null) {
+                            ranCall = fillResult.intentName to callParams
                             val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL, sourceMessageIds = listOf(userMsgId))
                             when (skillResult) {
                                 is SkillResult.SlotQuestion -> {
@@ -5056,6 +5077,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     Log.d("KernelAI", "RecoveryOrchestrator.Execute: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
                                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
+                                    ranCall = recovery.intentName to callParams
                                     val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY, sourceMessageIds = listOf(userMsgId))
                                     when (skillResult) {
                                         is SkillResult.SlotQuestion -> {
@@ -5220,6 +5242,7 @@ class ChatViewModel @Inject constructor(
                     if (skill != null) {
                         Log.d("KernelAI", "NativeIntentHandler.handle: intent=${UnknownIntentReplies.loggableName(matchedIntent.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
                         if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_params: intent=${matchedIntent.intentName} params=$callParams")
+                        ranCall = matchedIntent.intentName to callParams
                         val skillResult = SkillOutcomeEvents.execute(
                             skill,
                             callParams,
@@ -8425,6 +8448,7 @@ class ChatViewModel @Inject constructor(
             )
         }
         if (skill == null) return ClauseOutcome.HandOff
+        ranCall = intent.intentName to callParams
         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX, sourceMessageIds = listOf(userMsgId))
         placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routed) }
         return when (skillResult) {

@@ -29,7 +29,8 @@ class StoredRequestTurnsTest {
         return when (val route = router.route(text)) {
             is RouteResult.RegexMatch -> listOf(ran(route.intent))
             is RouteResult.ClassifierMatch -> listOf(ran(route.intent))
-            is RouteResult.NeedsSlot -> listOf(message("assistant", "What time?", excluded = true))
+            is RouteResult.NeedsSlot ->
+                listOf(message("assistant", "What time?", StoredRequestTurns.messageCall(route.intent.intentName, route.intent.params), excluded = true))
             is RouteResult.Clauses -> route.clauses.mapNotNull { (it.result as? RouteResult.RegexMatch)?.intent?.let(::ran) }
                 .ifEmpty { listOf(message("assistant", "Okay, I haven't done anything.", excluded = true)) }
             is RouteResult.FallThrough -> null
@@ -55,13 +56,12 @@ class StoredRequestTurnsTest {
 
     @Test
     fun `a request with a tool call is left out`() {
-        // The router asks for the subject first, so nothing says yet which words are the email.
-        assertEquals(listOf("Email Tom I'm sick today"), keptOf(requests))
+        assertEquals(emptyList<String>(), keptOf(requests))
     }
 
     @Test
     fun `a later request with a tool call is left out`() {
-        assertEquals(listOf("Email Sue I'll send the form tomorrow"), keptOf(laterRequests))
+        assertEquals(emptyList<String>(), keptOf(laterRequests))
     }
 
     @Test
@@ -74,6 +74,18 @@ class StoredRequestTurnsTest {
     fun `a later turn that says more stays whole`() {
         // The first is the text to Ana, as the router stored it. For the others it plays music and starts a call.
         assertEquals(setOf("Text Ana that I'm late. My car is a Corolla.", "Play therapist at a school", "Call options trader for a bank"), lostOf(laterFacts))
+    }
+
+    @Test
+    fun `a text to a long name is left out, and a fact beside it stays`() {
+        fun reply(contact: String, message: String) =
+            listOf(message("assistant", "SMS composer opened.", StoredRequestTurns.messageCall("send_sms", mapOf("contact" to contact, "message" to message))))
+        assertEquals(true, isLeftOut("Text Stephen Haleworth I'm running late", reply("Stephen Haleworth", "I'm running late")))
+        assertEquals(true, isLeftOut("Text Mary Jane Watson I'm late", reply("Mary Jane Watson", "I'm late")))
+        assertEquals(true, isLeftOut("Text Mary Jane Watson that we won", reply("Mary Jane Watson", "we won")))
+        assertEquals(false, isLeftOut("Text Mary Jane Watson I'm late, she's my boss", reply("Mary Jane Watson", "I'm late")))
+        assertEquals(false, isLeftOut("Text Ana I'm late, I'm a nurse", reply("Ana", "I'm late")))
+        assertEquals(null, StoredRequestTurns.messageCall("set_alarm", mapOf("time" to "05:00")))
     }
 
     @Test
