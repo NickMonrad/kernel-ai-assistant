@@ -180,6 +180,22 @@ bulk_add_to_list (two or more items) for that instead.
         }
     }
 
+    /**
+     * Answers "save that" without the model (#3143): the user's clear statement before it is saved, or Jandal says that nothing is when
+     * there is nothing to save. Null when the message before may hold a fact that only the model can read.
+     */
+    suspend fun saveThat(request: String, conversationId: String, sourceMessageIds: List<String>): SkillResult? {
+        val hasStatement = withContext(Dispatchers.IO) { savedMemoryCheck.statementBeforeSaveThat(conversationId) } != null
+        if (!hasStatement) {
+            if (!withContext(Dispatchers.IO) { savedMemoryCheck.nothingBeforeSaveThat(conversationId) }) return null
+            return SkillResult.Failure(name, SAVE_NOT_SUPPORTED, technicalDetail = SAVE_NOT_SUPPORTED_DETAIL)
+        }
+        // [execute] reads the statement again from [request], with every check of a model's call.
+        return SkillOutcomeEvents.execute(
+            this, SkillCall(name, mapOf("content" to request), route = IntentRoute.LLM_TOOL, sourceMessageIds = sourceMessageIds, conversationId = conversationId),
+        )
+    }
+
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
             ?: return SkillResult.Failure(name, "Missing 'content' argument")

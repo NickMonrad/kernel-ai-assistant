@@ -27,7 +27,8 @@ class SavedMemoryCheck @Inject constructor(
         if (conversationId == null) return SavedMemoryVerdict.NOT_SAID
         val messages = messageDao.getModelFacingByConversation(conversationId)
         val confirmed = confirmedReply(messages)
-        val said = messages.filter { it.role == "user" }.map { it.content } + listOfNotNull(confirmed?.text)
+        // "Yes, remember that" states nothing, so it supports no memory: "User agreed to remember that" (#3146).
+        val said = messages.filter { it.role == "user" && !SaveRequest.isOnlyAsk(it.content) }.map { it.content } + listOfNotNull(confirmed?.text)
         val grounding = SavedMemoryGrounding(content, said, userName, confirmed?.picked.orEmpty())
         val older = buildList {
             memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }
@@ -75,6 +76,12 @@ class SavedMemoryCheck @Inject constructor(
     /** The fact in the user's last [message], which asks to keep it, or why there is none (#3135). */
     internal suspend fun askedFact(message: String, conversationId: String): AskedFact.Reading = AskedFact.read(message).let { reading ->
         if (reading != AskedFact.Reading.Before) reading else statementBeforeSaveThat(conversationId)?.let(AskedFact::own) ?: AskedFact.Reading.Unclear()
+    }
+
+    /** The user said nothing before "save that", or only a question or a command: there is nothing of theirs to save (#3143). */
+    suspend fun nothingBeforeSaveThat(conversationId: String): Boolean {
+        val said = messageDao.getByConversation(conversationId).filter { it.role == "user" }.dropLast(1)
+        return said.isEmpty() || SaveThat.holdsNoFact(said.last().content)
     }
 
     /**
