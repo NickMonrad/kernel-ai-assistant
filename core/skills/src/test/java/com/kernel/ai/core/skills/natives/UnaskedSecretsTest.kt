@@ -51,7 +51,7 @@ class UnaskedSecretsTest {
         )
         assertEquals(emptyList<String>(), lost.filter(::isAllOf))
         // A word that can be a password, and codes of letters and digits.
-        val told = listOf("The class code is MATH101", "The password is bluebird", "The unit code is HIST210", "My team code is WARRIORS", "The booking code is QZX7PL", "The room code is B204", "My friend code is KIWI77")
+        val told = listOf("The class code is MATH101", "The password is bluebird", "The unit code is HIST210", "My team code is WARRIORS", "The booking code is QZX7PL", "The room code is B204", "My friend code is KIWI77", "My password is ancient", "Our team password was funny")
         assertEquals(told, lost.filter { UnaskedSecrets.toldIn(it, chat(it)).isNotEmpty() })
     }
 
@@ -116,9 +116,10 @@ class UnaskedSecretsTest {
     fun `a word for how a password is gets no line, a word that can be one does`() {
         for (said in listOf(
             "My wifi password is rubbish", "my password is terrible", "The wifi password is unreadable", "My password is embarrassing", "My passcode is ridiculous", "my password is hopeless", "Our password is shared", "my password is silly.",
-            "my username is locked again", "My username is taken", "my login is blocked", "my password is so dumb", "my password is kinda weird", "My password is compromised, what now?", "My PIN isn't working", "What's my gate code?",
+            "my username is locked again", "My username is taken", "my login is blocked", "my password is so dumb", "my password is kinda weird", "My password is compromised, what now?", "my password is horrible", "My password is unmemorable", "my password is guessable", "my passcode is awful", "my password is useless", "my login is disabled", "my password is hacked", "my password is leaked", "my password is expired", "my password is outdated", "my username is forgotten", "My PIN isn't working", "What's my gate code?",
         )) assertEquals(emptySet<String>(), UnaskedSecrets.toldIn(said, chat(said)), said)
         for (said in listOf(
+            "My wifi password is seaweed", "my password is vegetable", "my password is timetable", "the wifi password is linseed", "my password is speed", "my password is wireless", "my password is famous",
             "my password is dragon", "my password is monkey", "the wifi password is Rubbish", "the wifi password is \"rubbish\"", "my password is rubbish77", "my password is alfred", "My gate code is 7719", "My password is rubbish and my gate code is 7719",
         )) assertTrue(UnaskedSecrets.toldIn(said, chat(said)).isNotEmpty(), said)
         assertEquals("", kept("my password is rubbish", "Kiri's password is rubbish"))
