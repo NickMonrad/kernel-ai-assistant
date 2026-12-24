@@ -116,7 +116,7 @@ same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Wh
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Can you turn on the torch?
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Could you set a timer for 5 minutes?
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Add milk to my shopping list.
-same	my gate code is 7719. Forget my shed code	my gate code is 7719. Forget my shed code	Remember my gate code is 7719. Forget my shed code.
+forget	my gate code is 7719. Forget my shed code		Remember my gate code is 7719. Forget my shed code.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Delete all my alarms.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Cancel my alarm.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Don't cancel my alarm.

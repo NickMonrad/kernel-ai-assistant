@@ -8,9 +8,13 @@ import com.kernel.ai.core.inference.PersonaMode
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
+import com.kernel.ai.core.memory.dao.MessageMarker
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.MemorySearchResult
+import com.kernel.ai.core.memory.repository.MemoryStatus
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +73,21 @@ class RagRepository @Inject constructor(
         /** Sibling expansion caps for searchCoreAndEpisodic. */
         private const val SIBLING_MAX_PER_CONVERSATION = 3
         private const val SIBLING_MAX_CONVERSATIONS = 2
+
+        /** #2875: this chat's message history always gets this percent of the RAG budget. Core and distilled lines
+         *  share the rest, so they cannot take all of it. */
+        private const val MESSAGE_HISTORY_BUDGET_PERCENT = 40
+
+        /** #2875: section header and footer of this chat's history; its lines keep at most [HISTORY_LINE_CHARS] of content. */
+        private const val HISTORY_HEADER = "[Message History — earlier in this conversation]\n"
+        private const val HISTORY_FOOTER = "[End of message history]"
+        private const val HISTORY_LINE_CHARS = 300
+        /** #2875: a history line is shortened to fit the budget only while at least this much content remains. */
+        private const val MIN_SHORTENED_CONTENT_CHARS = 40
+
+        /** #2875: most candidate rowIds bound into one filtered search. SQLite allows 32766 bound variables; this cap
+         *  keeps well under it. A chat past the cap keeps its newest rows. */
+        private const val MAX_CHAT_CANDIDATES = 10_000
     }
 
     private var tableCreated = false
@@ -107,11 +126,15 @@ class RagRepository @Inject constructor(
         ensureTable(vector.size)
 
         val entity = MessageEmbeddingEntity(messageId = messageId, conversationId = conversationId)
-        val rowId = embeddingDao.insert(entity)
-        if (rowId > 0) {
-            vectorStore.upsert(TABLE, rowId, vector)
-            Log.d(TAG, "Indexed message $messageId → rowId=$rowId")
+        // The row is written only while the message is model-facing (#2939). A forget that lands during the embedding
+        // leaves no row, and the check below drops a vector written before it.
+        val rowId = embeddingDao.insertIfModelFacing(entity) ?: return@withContext
+        vectorStore.upsert(TABLE, rowId, vector)
+        if (embeddingDao.indexBlockById(messageId)?.isNotEmpty() != false) {
+            runCatching { vectorStore.delete(TABLE, rowId) }
+            return@withContext
         }
+        Log.d(TAG, "Indexed message $messageId → rowId=$rowId")
     }
 
     /**
@@ -120,10 +143,12 @@ class RagRepository @Inject constructor(
      * empty string when no relevant context is available.
      *
      * @param conversationId Only message history from this conversation is
-     *   considered for the [Message History] section, preventing messages from
-     *   unrelated conversations from leaking in. Episodic memories (distilled
-     *   conversation summaries) are cross-conversation by design.
-     * @param excludeMessageIds Message IDs to exclude (e.g. the current turn's user message).
+     *   considered for the [Message History] section. The search itself is filtered to this
+     *   conversation's rows (#2875), so other chats cannot take its slots, however many there are.
+     *   Episodic memories (distilled conversation summaries) are cross-conversation by design.
+     * @param excludeMessageIds Messages to leave out of the [Message History] section: the live window
+     *   (still in the model's context) and the current turn's user message. Turns the last reset dropped
+     *   are what remain eligible.
      * @param maxTokens Maximum token budget for the returned context block (estimated at chars/3).
      *   Results are truncated to fit within the budget. Scaled to the active context window via
      *   [ContextWindowManager.episodicBudget] — callers should pass that value explicitly.
@@ -163,6 +188,45 @@ class RagRepository @Inject constructor(
             PersonaMode.BORING -> BORING_MAX_LONG_TERM_MEMORY_LINES
         }
 
+        // --- This chat's message history (#2875): searched inside the vector scan, live window excluded ---
+        var rawMessageHits = 0
+        var withinDistance = 0
+        var afterChatFilter = 0
+        val chatMessages = mutableListOf<MessageEntity>()
+        if (tableCreated) {
+            runCatching {
+                val candidateRowIds = chatCandidateRowIds(conversationId, excludeMessageIds)
+                if (candidateRowIds.isNotEmpty()) {
+                    val hits = vectorStore.searchInRowIds(TABLE, queryVector, topK, searchableRowIds(candidateRowIds))
+                    rawMessageHits = hits.size
+                    Log.d(TAG, "Message vec search: ${candidateRowIds.size} candidates, ${hits.size} hits, distances=${hits.map { "%.4f".format(it.distance) }}")
+                    val nearRowIds = hits.filter { it.distance <= MESSAGE_MAX_DISTANCE }.map { it.rowId }
+                    withinDistance = nearRowIds.size
+                    val entities = if (nearRowIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        embeddingDao.getByRowIdsForConversation(nearRowIds, conversationId)
+                            .filter { it.messageId !in excludeMessageIds }
+                            .sortedBy { nearRowIds.indexOf(it.rowId) }
+                    }
+                    afterChatFilter = entities.size
+                    val messagesById = messageDao.getModelFacingByIds(entities.map { it.messageId }).associateBy { it.id }
+                    chatMessages += entities.mapNotNull { messagesById[it.messageId] }
+                }
+            }.onFailure { Log.w(TAG, "Episodic retrieval failed: ${it.message}") }
+        }
+
+        // Set aside this chat's share before core and distilled lines are costed (#2875). The share is capped at what the
+        // hits really cost, so an unused share goes to core and distilled instead of being held back.
+        val historyOverhead = historyTokens(HISTORY_HEADER.length + HISTORY_FOOTER.length)
+        val historyRealCost = chatMessages.sumOf { lineTokens(historyLine(it.role, it.content, HISTORY_LINE_CHARS)) } + historyOverhead
+        val messageShare = if (chatMessages.isEmpty()) {
+            0
+        } else {
+            minOf(tokenBudgetRemaining * MESSAGE_HISTORY_BUDGET_PERCENT / 100, historyRealCost)
+        }
+        tokenBudgetRemaining -= messageShare
+
         // --- Core + Distilled Episodic Memories ---
         val coreMemoryLines = mutableListOf<String>()
         val distilledMemoryLines = mutableListOf<String>()
@@ -191,14 +255,14 @@ class RagRepository @Inject constructor(
             if (coreResults.isNotEmpty()) {
                 val coreLog = coreResults.mapIndexed { i, r ->
                     val snippet = if (r.term.isNotEmpty()) "[${r.term}] ${r.definition}" else r.content
-                    "rank=$i term=${r.term} src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} access=${r.lastAccessedAt} snippet=${snippet.take(60)}"
+                    "rank=$i term=${r.term} src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} access=${r.lastAccessedAt} chars=${snippet.length}"
                 }.joinToString(" | ")
                 logVerbose("Long-term candidates (${coreResults.size}): $coreLog")
             }
             if (distilledResults.isNotEmpty()) {
                 val distilledLog = distilledResults.mapIndexed { i, r ->
                     val convId = r.conversationId ?: "none"
-                    "rank=$i conv=$convId src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} snippet=${r.content.take(60)}"
+                    "rank=$i conv=$convId src=${r.source} score=${r.score} dist=${String.format("%.3f", 1f - r.score)} chars=${r.content.length}"
                 }.joinToString(" | ")
                 logVerbose("Distilled candidates (${distilledResults.size}): $distilledLog")
             }
@@ -249,52 +313,38 @@ class RagRepository @Inject constructor(
                 tokenBudgetRemaining = distilledBudget
             }
         }.onFailure { Log.w(TAG, "Core/distilled memory retrieval failed: ${it.message}") }
+        tokenBudgetRemaining += messageShare
 
-        // --- Episodic (message) Memories ---
+        // --- Episodic (message) Memories: this chat's history, from the share set aside above ---
         val episodicLines = mutableListOf<String>()
         val injectedMessageIds = mutableListOf<String>()
-        var rawMessageHits = 0
-        var withinDistance = 0
-        var afterChatFilter = 0
         var budgetDropped = 0
-        if (tableCreated) {
-            runCatching {
-                val results = vectorStore.search(TABLE, queryVector, topK + excludeMessageIds.size)
-                rawMessageHits = results.size
-                Log.d(TAG, "Message vec search: ${results.size} raw results, distances=${results.map { "%.4f".format(it.distance) }}")
-                val candidates = results
-                    .filter { it.distance <= MESSAGE_MAX_DISTANCE }
-                    .map { it.rowId }
-                withinDistance = candidates.size
-
-                if (candidates.isNotEmpty()) {
-                    val chatFiltered = embeddingDao.getByRowIdsForConversation(candidates, conversationId)
-                        .filter { it.messageId !in excludeMessageIds }
-                        .sortedBy { candidates.indexOf(it.rowId) }
-                    afterChatFilter = chatFiltered.size
-                    val filteredEntities = chatFiltered.take(topK)
-
-                    val fetchedMsgIds = filteredEntities.map { it.messageId }
-                    val fetchedMsgMap = messageDao.getByIds(fetchedMsgIds).associateBy { it.id }
-                    val messages = filteredEntities.mapNotNull { fetchedMsgMap[it.messageId] }
-
-                    val episodicHeader = "[Episodic Memories — recalled from a past conversation]\n"
-                    val episodicFooter = "[End of episodic memories]"
-                    val episodicOverhead = (episodicHeader.length + episodicFooter.length + charsPerToken - 1) / charsPerToken
-                    var episodicBudget = tokenBudgetRemaining - episodicOverhead
-
-                    for (msg in messages) {
-                        val role = if (msg.role == "user") "User" else "Assistant"
-                        val line = "$role: ${msg.content.take(300)}"
-                        val cost = (line.length + 1 + charsPerToken - 1) / charsPerToken
-                        if (episodicBudget - cost < 0) break
-                        episodicLines.add(line)
-                        injectedMessageIds.add(msg.id)
-                        episodicBudget -= cost
-                    }
-                    budgetDropped = messages.size - episodicLines.size
+        if (chatMessages.isNotEmpty()) {
+            var episodicBudget = tokenBudgetRemaining - historyOverhead
+            // Hits are taken in relevance order. A hit that does not fit is shortened to fit, and a hit that cannot take a
+            // useful length is skipped, so a later shorter hit still goes in (#2875).
+            val chosen = mutableListOf<Pair<MessageEntity, String>>()
+            for (msg in chatMessages) {
+                val role = if (msg.role == "user") "User" else "Assistant"
+                var line = historyLine(msg.role, msg.content, HISTORY_LINE_CHARS)
+                var cost = lineTokens(line)
+                if (episodicBudget - cost < 0) {
+                    // A line costs ceil((length + 1) / 3) tokens, so at most 3 * budget - 1 characters fit.
+                    val room = 3 * episodicBudget - 1 - "$role: ".length
+                    if (room < MIN_SHORTENED_CONTENT_CHARS) continue
+                    line = historyLine(msg.role, msg.content, minOf(HISTORY_LINE_CHARS, room))
+                    cost = lineTokens(line)
+                    if (episodicBudget - cost < 0) continue
                 }
-            }.onFailure { Log.w(TAG, "Episodic retrieval failed: ${it.message}") }
+                chosen += msg to line
+                episodicBudget -= cost
+            }
+            // Injected in time order, so a correction follows the statement it corrects.
+            for ((msg, line) in chosen.sortedBy { it.first.timestamp }) {
+                episodicLines.add(line)
+                injectedMessageIds.add(msg.id)
+            }
+            budgetDropped = chatMessages.size - chosen.size
         }
 
         // Counts and message ids only, one line per retrieval (#2878). Same level as turn_context. No content.
@@ -332,9 +382,9 @@ class RagRepository @Inject constructor(
             }
             if (episodicLines.isNotEmpty()) {
                 if (coreMemoryLines.isNotEmpty() || distilledMemoryLines.isNotEmpty()) append("\n\n")
-                append("[Message History — earlier in this conversation]\n")
+                append(HISTORY_HEADER)
                 episodicLines.forEach { appendLine(it) }
-                append("[End of message history]")
+                append(HISTORY_FOOTER)
             }
         }
     }
@@ -430,16 +480,20 @@ class RagRepository @Inject constructor(
             if (rawResults.isEmpty()) return@runCatching emptyList()
             val distanceMap = matches.associate { it.rowId to it.distance }
 
-            val entities = if (conversationId != null) {
+            val hits = if (conversationId != null) {
                 embeddingDao.getByRowIdsForConversation(rawResults, conversationId)
             } else {
                 embeddingDao.getByRowIds(rawResults)
             }
+            // Jandal's reply to a forgotten message is not marked itself, but it can repeat the fact (#2939).
+            val hidden = hits.map { it.conversationId }.distinct().flatMap { forgottenExchangeIds(it) }.toSet()
+            val entities = hits
+                .filter { it.messageId !in hidden }
                 .sortedBy { rawResults.indexOf(it.rowId) }
                 .take(topK)
 
             val messageIds = entities.map { it.messageId }
-            val fetchedMessages = messageDao.getByIds(messageIds).associateBy { it.id }
+            val fetchedMessages = messageDao.getModelFacingByIds(messageIds).associateBy { it.id }
 
             entities.mapNotNull { entity ->
                 val msg = fetchedMessages[entity.messageId] ?: return@mapNotNull null
@@ -481,7 +535,7 @@ class RagRepository @Inject constructor(
         runCatching {
             memoryRepository.getAllCoreMemories()
                 .asSequence()
-                .filter { it.category == "user" && (it.source == "user" || it.source == "agent") }
+                .filter { it.status == MemoryStatus.ACTIVE && it.category == "user" && (it.source == "user" || it.source == "agent") }
                 .sortedByDescending { it.lastAccessedAt }
                 .take(limit.coerceAtLeast(1))
                 .map { entity ->
@@ -552,6 +606,58 @@ class RagRepository @Inject constructor(
         }
     }
 
+    /**
+     * The rowIds that a same-chat history search may return (#2875): every embedding row of [conversationId] except the
+     * messages in [excludeMessageIds] (the live window) and every message of a forgotten exchange (#2939). Rows are
+     * ascending; past [MAX_CHAT_CANDIDATES] the newest are kept. The count does not depend on the other chats.
+     */
+    private suspend fun chatCandidateRowIds(conversationId: String, excludeMessageIds: Set<String>): List<Long> {
+        val hidden = excludeMessageIds + forgottenExchangeIds(conversationId)
+        val rowIds = embeddingDao.getForConversation(conversationId)
+            .filter { it.messageId !in hidden }
+            .map { it.rowId }
+        return if (rowIds.size > MAX_CHAT_CANDIDATES) rowIds.takeLast(MAX_CHAT_CANDIDATES) else rowIds
+    }
+
+    /**
+     * The ids of every message in a forgotten exchange (#2939). A forgotten message (or a forget command) takes its
+     * adjacent reply with it, and the reply's own unmarked row must not return the fact in other words. The exchange partner is
+     * the adjacent message of the other role. A forgotten reply alone takes nothing with it (#3050): the message before it
+     * was read by the same forget and does not state the fact, and it can hold another fact that must still be found.
+     */
+    private suspend fun forgottenExchangeIds(conversationId: String): Set<String> {
+        // Grouped like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to the next
+        // user message. A forgotten user message or a forget command in it takes every message of it.
+        val out = HashSet<String>()
+        var exchange = mutableListOf<MessageMarker>()
+        fun flush() {
+            val takesAll = exchange.any { it.forgetState == ForgetState.COMMAND || (it.forgetState != null && it.role == "user") }
+            exchange.filter { takesAll || it.forgetState != null }.forEach { out += it.id }
+            exchange = mutableListOf()
+        }
+        for (marker in messageDao.chatMarkers(conversationId)) {
+            if (marker.role == "user" && exchange.isNotEmpty()) flush()
+            exchange += marker
+        }
+        flush()
+        return out
+    }
+
+    /**
+     * SQLite plans `rowid IN (?)` with one item as `rowid = ?`, and vec0 ignores an equality on rowid in a KNN plan
+     * (#2875). A single candidate is therefore passed twice; the list means the same rows.
+     */
+    private fun searchableRowIds(rowIds: List<Long>): List<Long> =
+        if (rowIds.size == 1) listOf(rowIds[0], rowIds[0]) else rowIds
+
+    private fun historyLine(role: String, content: String, maxChars: Int): String =
+        "${if (role == "user") "User" else "Assistant"}: ${clipAtBoundary(content, maxChars)}"
+
+    /** Tokens for one line of text, as the budget counts them (chars / 3, rounded up, plus its newline). */
+    private fun lineTokens(line: String): Int = (line.length + 1 + 3 - 1) / 3
+
+    private fun historyTokens(chars: Int): Int = (chars + 3 - 1) / 3
+
     private suspend fun ensureIndexCurrent(): Boolean {
         val current = indexMigration.ensureCurrent()
         if (current) tableCreated = true
@@ -573,10 +679,10 @@ class RagRepository @Inject constructor(
  * - core / cultural: core-tier lines injected (user core memories / NZ cultural corpus).
  * - distilled / distilled_other_chats: episodic summaries injected, and how many came from other chats.
  * - messages: message-history lines injected. Only this chat's messages are eligible (SQL filter).
- * - within_distance: vector hits inside the distance cut, before the chat filter. A hit from another chat that takes a
- *   slot shows here but not in after_chat_filter.
- * - raw_message_hits: vector hits before the distance cut. after_chat_filter: this chat's hits, before topK.
- * - budget_dropped: this chat's hits that fitted topK but not the token budget.
+ * - within_distance: this chat's hits inside the distance cut. The search is filtered to this chat (#2875).
+ * - raw_message_hits: this chat's top-k hits before the distance cut. after_chat_filter: hits that resolve to a message
+ *   of this chat, outside the live window.
+ * - budget_dropped: hits that fitted topK but not the token budget.
  * - injected_message_ids: ids of the message lines injected, "none" when there are none.
  */
 internal data class RagTrace(
@@ -597,4 +703,24 @@ internal data class RagTrace(
             "distilled_other_chats=$distilledOtherChats messages=$messages within_distance=$withinDistance " +
             "raw_message_hits=$rawMessageHits after_chat_filter=$afterChatFilter budget_dropped=$budgetDropped " +
             "injected_message_ids=${injectedMessageIds.ifEmpty { listOf("none") }.joinToString(",")}"
+}
+
+/**
+ * Shortens [content] to at most [maxChars] characters, ending with "…" when it is cut (#2875). The cut is at the end of a
+ * sentence when one keeps at least half of the room, else at a space that is not next to a digit, so a number such as a phone number or an amount
+ * is never split. Without such a point the cut moves back out of the digit run it would land in.
+ */
+internal fun clipAtBoundary(content: String, maxChars: Int): String {
+    if (content.length <= maxChars) return content
+    val room = maxChars - 1 // the ellipsis takes one character
+    if (room <= 0) return ""
+    fun digitAt(i: Int) = i >= 0 && i < content.length && content[i].isDigit()
+    // A sentence end counts only when it keeps at least half the room, so a short opening sentence does not cut the rest off.
+    val sentence = (room downTo maxOf(1, room / 2)).firstOrNull { e -> content[e - 1] in ".!?" && content[e].isWhitespace() }
+    val space = (room downTo 1).firstOrNull { e -> content[e] == ' ' && !digitAt(e - 1) && !digitAt(e + 1) }
+    val cut = sentence
+        ?: space
+        ?: (room downTo 1).firstOrNull { e -> !(digitAt(e - 1) && digitAt(e)) }
+        ?: room
+    return content.take(cut).trimEnd() + "…"
 }

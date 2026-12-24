@@ -3,20 +3,27 @@ package com.kernel.ai.core.memory
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.KiwiMemoryDao
+import com.kernel.ai.core.memory.dao.MemorySourceDao
+import com.kernel.ai.core.memory.dao.SourceMessage
+import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepositoryImpl
 import com.kernel.ai.core.memory.vector.VectorStore
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.entity.MemorySourceEntity
 import com.kernel.ai.core.memory.vector.VectorSearchResult
+import androidx.room.withTransaction
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
@@ -34,6 +41,11 @@ class MemoryRepositoryImplTest {
     private val kiwiMemoryDao: KiwiMemoryDao = mockk()
     private val vectorStore: VectorStore = mockk()
     private val indexMigration: EmbeddingIndexMigration = mockk()
+    private val db: com.kernel.ai.core.memory.KernelDatabase = mockk()
+    private val messageDao: com.kernel.ai.core.memory.dao.MessageDao = mockk()
+    private val messageEmbeddingDao: com.kernel.ai.core.memory.dao.MessageEmbeddingDao = mockk()
+
+    private val memorySourceDao: MemorySourceDao = mockk(relaxUnitFun = true)
 
     private lateinit var repository: MemoryRepositoryImpl
 
@@ -42,7 +54,17 @@ class MemoryRepositoryImplTest {
         coEvery { indexMigration.ensureCurrent() } returns true
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
         coEvery { episodicDao.getRowIdById(any()) } returns 1L
-        repository = MemoryRepositoryImpl(episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore)
+        coEvery { coreDao.getActiveRowIds(any()) } returns ACTIVE_CORE
+        coEvery { episodicDao.getActiveRowIds(any()) } returns ACTIVE_EPISODIC
+        coEvery { coreDao.getIdsReplacedBy(any()) } returns emptyList()
+        coEvery { episodicDao.getIdsReplacedBy(any()) } returns emptyList()
+        every { db.memorySourceDao() } returns memorySourceDao
+        mockkStatic("androidx.room.RoomDatabaseKt")
+        val block = slot<suspend () -> Any?>()
+        coEvery { db.withTransaction(capture(block)) } coAnswers { block.captured.invoke() }
+        repository = MemoryRepositoryImpl(
+            episodicDao, coreDao, kiwiMemoryDao, indexMigration, vectorStore, db, messageDao, messageEmbeddingDao,
+        )
     }
 
     /**
@@ -123,6 +145,7 @@ class MemoryRepositoryImplTest {
     fun `searchMemories — returns empty list when vec tables throw (no embeddings stored yet)`() = runTest {
         // Both tables don't exist yet → search throws "no such table" → runCatching swallows it
         every { vectorStore.search(any(), any(), any()) } throws RuntimeException("no such table")
+        every { vectorStore.searchInRowIds(any(), any(), any(), any()) } throws RuntimeException("no such table")
 
         val result = repository.searchMemories(floatArrayOf(0.1f, 0.2f, 0.3f))
 
@@ -137,6 +160,7 @@ class MemoryRepositoryImplTest {
 
         assertTrue(result.isEmpty())
         verify(exactly = 0) { vectorStore.search(any(), any(), any()) }
+        verify(exactly = 0) { vectorStore.searchInRowIds(any(), any(), any(), any()) }
     }
     @Test
     fun `searchMemories applies independent calibrated cutoffs to all memory consumers`() = runTest {
@@ -180,7 +204,7 @@ class MemoryRepositoryImplTest {
             ),
         )
 
-        every { vectorStore.search("core_memories_vec", query, 6) } returns listOf(
+        every { vectorStore.searchInRowIds("core_memories_vec", query, 6, ACTIVE_CORE) } returns listOf(
             VectorSearchResult(1, 0.789f),
             VectorSearchResult(6, 0.700f),
             VectorSearchResult(2, 0.790f),
@@ -188,7 +212,7 @@ class MemoryRepositoryImplTest {
             VectorSearchResult(4, 0.765f),
             VectorSearchResult(5, 0.001f),
         )
-        every { vectorStore.search("episodic_memories_vec", query, 2) } returns listOf(
+        every { vectorStore.searchInRowIds("episodic_memories_vec", query, 2, ACTIVE_EPISODIC) } returns listOf(
             VectorSearchResult(7, 0.666f),
             VectorSearchResult(8, 0.667f),
         )
@@ -267,8 +291,8 @@ class MemoryRepositoryImplTest {
     @Test
     fun `searchMemories — a memory whose chat is gone is not recalled even when its vector still matches`() = runTest {
         // A vector delete can fail and leave the vec row behind. Recall reads Room, and the Room row is already gone.
-        every { vectorStore.search("episodic_memories_vec", any(), any()) } returns listOf(VectorSearchResult(9L, 0.1f))
-        every { vectorStore.search("core_memories_vec", any(), any()) } returns emptyList()
+        every { vectorStore.searchInRowIds("episodic_memories_vec", any(), any(), any()) } returns listOf(VectorSearchResult(9L, 0.1f))
+        every { vectorStore.searchInRowIds("core_memories_vec", any(), any(), any()) } returns emptyList()
         coEvery { coreDao.getAll() } returns emptyList()
         coEvery { episodicDao.getLiveByRowIds(listOf(9L)) } returns emptyList()
 
@@ -295,7 +319,8 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `prune — orphan Room rows are removed while the index is not current, without vector deletes`() = runTest {
+    fun `prune — orphan vectors are deleted even while the index is not current`() = runTest {
+        // Regression for #2940 review B5: a vector outlives its row unless the delete is always attempted.
         coEvery { indexMigration.ensureCurrent() } returns false
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(31L)
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
@@ -306,7 +331,7 @@ class MemoryRepositoryImplTest {
         repository.prune()
 
         coVerify(exactly = 1) { episodicDao.deleteOrphansReturningRowIds() }
-        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 31L) }
     }
 
     @Test
@@ -346,14 +371,25 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `deleteCoreMemory — skips vec delete while index is not current`() = runTest {
+    fun `deleteCoreMemory — still deletes the vector while the index is not current`() = runTest {
+        // Regression for #2940 review B5: a rebuild running at delete time must not leave the vector of deleted text.
         coEvery { indexMigration.ensureCurrent() } returns false
         coEvery { coreDao.getRowIdAndDelete("core-1") } returns 9L
 
         repository.deleteCoreMemory("core-1")
 
         coVerify(exactly = 1) { coreDao.getRowIdAndDelete("core-1") }
-        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 9L) }
+    }
+
+    @Test
+    fun `deleteEpisodicMemory — still deletes the vector while the index is not current`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { episodicDao.getRowIdAndDelete("episode-1") } returns 17L
+
+        repository.deleteEpisodicMemory("episode-1")
+
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 17L) }
     }
 
     @Test
@@ -380,6 +416,30 @@ class MemoryRepositoryImplTest {
     }
 
     // ─────────────────────────────── clearEpisodicMemories ───────────────────────────
+
+    @Test
+    fun `clearEpisodicMemories — deletes every vector while the index is not current`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { episodicDao.getRowIdsOlderThan(Long.MAX_VALUE) } returns listOf(1L, 2L)
+        coEvery { episodicDao.deleteOlderThan(Long.MAX_VALUE) } just Runs
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.clearEpisodicMemories()
+
+        verify(exactly = 2) { vectorStore.delete("episodic_memories_vec", any()) }
+    }
+
+    @Test
+    fun `clearEpisodicMemories — one failing vector delete does not stop the rest`() = runTest {
+        coEvery { episodicDao.getRowIdsOlderThan(Long.MAX_VALUE) } returns listOf(1L, 2L)
+        coEvery { episodicDao.deleteOlderThan(Long.MAX_VALUE) } just Runs
+        every { vectorStore.delete("episodic_memories_vec", 1L) } throws RuntimeException("vec gone")
+        every { vectorStore.delete("episodic_memories_vec", 2L) } just Runs
+
+        repository.clearEpisodicMemories()
+
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 2L) }
+    }
 
     @Test
     fun `clearEpisodicMemories — fetches rowIds then deletes Room rows and vec entries`() = runTest {
@@ -448,35 +508,40 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
-    fun `prune — deletes excess core memories beyond 200 limit`() = runTest {
+    fun `prune — a 201st core memory deletes nothing`() = runTest {
+        // Regression for #2940: core memories the user saved were evicted above 200.
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
         coEvery { episodicDao.deleteOlderThan(any()) } just Runs
         coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 250   // 50 over the 200 limit
-        coEvery { coreDao.getOldestRowIdsAndDelete(50) } returns listOf(3L, 4L, 5L)
-        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { coreDao.count() } returns 201
 
         repository.prune()
-
-        coVerify(exactly = 1) { coreDao.getOldestRowIdsAndDelete(50) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 3L) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 4L) }
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 5L) }
+        verify(exactly = 0) { vectorStore.delete("core_memories_vec", any()) }
     }
 
     @Test
-    fun `prune — a failing core vec delete does not throw out of prune`() = runTest {
+    fun `prune — 500 core memories delete nothing and keep their vectors`() = runTest {
         coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
         coEvery { episodicDao.deleteOlderThan(any()) } just Runs
         coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 201   // 1 over the 200 limit
-        coEvery { coreDao.getOldestRowIdsAndDelete(1) } returns listOf(7L, 8L)
-        every { vectorStore.delete("core_memories_vec", 7L) } throws RuntimeException("vec gone")
-        every { vectorStore.delete("core_memories_vec", 8L) } just Runs
+        coEvery { coreDao.count() } returns 500
 
         repository.prune()
+        verify(exactly = 0) { vectorStore.delete("core_memories_vec", any()) }
+    }
 
-        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 8L) }
+    @Test
+    fun `saving a core memory above 200 keeps every row`() = runTest {
+        coEvery { coreDao.insert(any()) } returns 201L
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        coEvery { coreDao.markVectorized(any()) } just Runs
+        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
+        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
+        coEvery { episodicDao.count() } returns 0
+        coEvery { coreDao.count() } returns 201
+
+        repository.addCoreMemory("content", "user", floatArrayOf(0.1f), "", "", "", "", 1, "{}")
     }
 
     @Test
@@ -489,7 +554,6 @@ class MemoryRepositoryImplTest {
         repository.prune()
 
         coVerify(exactly = 0) { episodicDao.getOldestRowIdsByLRU(any()) }
-        coVerify(exactly = 0) { coreDao.getOldestRowIdsAndDelete(any()) }
         verify(exactly = 0) { vectorStore.delete(any(), any()) }
     }
 
@@ -554,5 +618,111 @@ class MemoryRepositoryImplTest {
         repository.deleteEpisodicMemory("ep-orphan")
 
         verify(exactly = 0) { vectorStore.delete(any(), any()) }
+    }
+
+    // ─────────────────────────────── where a memory came from (#1828) ────────────────
+
+    @Test
+    fun `addCoreMemory links the messages it came from and takes the date from the newest`() = runTest {
+        val saved = slot<CoreMemoryEntity>()
+        val links = slot<List<MemorySourceEntity>>()
+        coEvery { coreDao.insert(capture(saved)) } returns 7L
+        coEvery { memorySourceDao.insertAll(capture(links)) } just Runs
+        // The DAO leaves out a reply, a forgotten message and a message that was never stored.
+        coEvery { messageDao.getMemorySources(listOf("m1", "m2", "gone")) } returns
+            listOf(SourceMessage("m1", "chat-a", 100L, "I keep bees"), SourceMessage("m2", "chat-b", 200L, "Two hives"))
+        stubPrune()
+
+        val id = repository.addCoreMemory(
+            "keeps bees", "agent", floatArrayOf(),
+            origin = MemoryOrigin.MODEL_EXTRACTED, sourceMessageIds = listOf("m1", "m2", "m1", "gone"),
+        )
+
+        assertEquals(200L, saved.captured.saidAt)
+        assertEquals(MemoryOrigin.MODEL_EXTRACTED, saved.captured.origin)
+        assertEquals(
+            listOf(
+                MemorySourceEntity(coreMemoryId = id, messageId = "m1", conversationId = "chat-a", saidAt = 100L),
+                MemorySourceEntity(coreMemoryId = id, messageId = "m2", conversationId = "chat-b", saidAt = 200L),
+            ),
+            links.captured,
+        )
+    }
+
+    @Test
+    fun `with a check only the newest message that states the fact is linked, and none leaves the date unknown`() = runTest {
+        val saved = mutableListOf<CoreMemoryEntity>()
+        val links = mutableListOf<List<MemorySourceEntity>>()
+        coEvery { coreDao.insert(capture(saved)) } returns 7L
+        coEvery { memorySourceDao.insertAll(capture(links)) } just Runs
+        coEvery { messageDao.getMemorySources(any()) } returns listOf(
+            SourceMessage("m1", "chat-a", 100L, "I keep bees"),
+            SourceMessage("m2", "chat-a", 200L, "My bees are calm"),
+            SourceMessage("m3", "chat-a", 300L, "Remember that"),
+        )
+        stubPrune()
+
+        listOf("bees", "goats").forEach { word ->
+            repository.addCoreMemory(
+                "keeps $word", "agent", floatArrayOf(), origin = MemoryOrigin.MODEL_EXTRACTED,
+                sourceMessageIds = listOf("m1", "m2", "m3"), statesFact = { word in it },
+            )
+        }
+
+        assertEquals(listOf(200L, null), saved.map { it.saidAt })
+        assertEquals(listOf(listOf("m2"), emptyList()), links.map { l -> l.map { it.messageId } })
+    }
+
+    @Test
+    fun `addCoreMemory without a message dates only what the user stated`() = runTest {
+        val saved = mutableListOf<CoreMemoryEntity>()
+        coEvery { coreDao.insert(capture(saved)) } returns 7L
+        stubPrune()
+
+        repository.addCoreMemory("typed", "user", floatArrayOf(), origin = MemoryOrigin.USER_STATED)
+        repository.addCoreMemory("model text", "agent", floatArrayOf(), origin = MemoryOrigin.MODEL_EXTRACTED)
+        repository.addCoreMemory("no origin given", "agent", floatArrayOf())
+
+        assertEquals(listOf(saved[0].createdAt, null, null), saved.map { it.saidAt })
+        assertEquals(MemoryOrigin.UNKNOWN, saved[2].origin)
+        assertTrue(saved.all { it.status == "active" && it.lastConfirmedAt == null })
+    }
+
+    @Test
+    fun `a forget drops the links to the forgotten messages when it marks them`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("core-1") } returns 1L
+        coEvery { messageEmbeddingDao.getRowIdsForMessages(any()) } returns emptyList()
+        coEvery { messageEmbeddingDao.deleteForMessages(any()) } just Runs
+        coEvery { messageDao.markForgetState(any(), any()) } returns 1
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m1", "m1"))
+
+        coVerify(exactly = 1) { coreDao.getRowIdAndDelete("core-1") }
+        coVerifyOrder {
+            messageDao.markForgetState(listOf("m1"), "forgotten")
+            memorySourceDao.deleteForMessages(listOf("m1"))
+        }
+    }
+
+    @Test
+    fun `a delete follows the replaced chain through both tables`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("new") } returns 1L
+        coEvery { coreDao.getIdsReplacedBy(listOf("new")) } returns listOf("old")
+        coEvery { coreDao.getRowIdAndDelete("old") } returns 2L
+        coEvery { episodicDao.getIdsReplacedBy(listOf("old")) } returns listOf("oldest")
+        coEvery { episodicDao.getRowIdAndDelete("oldest") } returns 3L
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.deleteCoreMemory("new")
+
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 1L) }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 2L) }
+        verify(exactly = 1) { vectorStore.delete("episodic_memories_vec", 3L) }
+    }
+
+    private companion object {
+        val ACTIVE_CORE = listOf(6L, 5L, 4L, 3L, 2L, 1L)
+        val ACTIVE_EPISODIC = listOf(9L, 8L, 7L)
     }
 }

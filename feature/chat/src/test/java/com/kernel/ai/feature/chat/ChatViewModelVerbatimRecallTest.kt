@@ -144,7 +144,7 @@ class ChatViewModelVerbatimRecallTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -246,7 +246,7 @@ class ChatViewModelVerbatimRecallTest {
     }
 
     private fun memories(vararg contents: String) {
-        coEvery { ragRepository.getAllUserCoreMemories(limit = 200) } returns contents.map {
+        coEvery { ragRepository.getAllUserCoreMemories(limit = Int.MAX_VALUE) } returns contents.map {
             MemorySearchResult(id = it.hashCode().toString(), content = it, source = "core", score = 1f)
         }
     }

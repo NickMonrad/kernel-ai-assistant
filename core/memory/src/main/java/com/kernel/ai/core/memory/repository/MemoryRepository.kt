@@ -6,10 +6,19 @@ import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import kotlinx.coroutines.flow.Flow
 
 interface MemoryRepository {
-    /** Store a volatile, conversation-scoped memory. */
-    suspend fun addEpisodicMemory(conversationId: String, content: String, embeddingVector: FloatArray): String
+    /** Store a volatile, conversation-scoped memory that no single message states. [origin] is a [MemoryOrigin]. */
+    suspend fun addEpisodicMemory(
+        conversationId: String,
+        content: String,
+        embeddingVector: FloatArray,
+        origin: String = MemoryOrigin.UNKNOWN,
+    ): String
     suspend fun hasEpisodicMemory(conversationId: String, content: String): Boolean
-    /** Store a permanent cross-conversation memory. */
+    /**
+     * Store a permanent cross-conversation memory. [origin] is a [MemoryOrigin]. [sourceMessageIds] are the messages it came
+     * from (#1828): those that are stored user messages and not forgotten are linked, in the transaction that saves it.
+     * With [statesFact], only the newest of them whose text passes it is linked; without one, the date said stays unknown.
+     */
     suspend fun addCoreMemory(
         content: String,
         source: String = "user",
@@ -20,6 +29,9 @@ interface MemoryRepository {
         triggerContext: String = "",
         vibeLevel: Int = 1,
         metadataJson: String = "{}",
+        origin: String = MemoryOrigin.UNKNOWN,
+        sourceMessageIds: List<String> = emptyList(),
+        statesFact: ((String) -> Boolean)? = null,
     ): String
     /** Search BOTH tiers; core ranked above episodic. Agent identity memories use separate topK.
      *  Kiwi (NZ corpus) entries are also searched and merged into the result (using [kiwiTopK]). */
@@ -30,7 +42,7 @@ interface MemoryRepository {
         identityTopK: Int = 5,
         kiwiTopK: Int = 10,
     ): List<MemorySearchResult>
-    /** Delete a specific core memory. */
+    /** Delete a core memory, every memory it replaced, and their source links (#1828). */
     suspend fun deleteCoreMemory(id: String)
     /** Delete all episodic memories. */
     suspend fun clearEpisodicMemories()
@@ -44,13 +56,13 @@ interface MemoryRepository {
     suspend fun recordCoreMemoryAccess(ids: List<String>)
     /** Observe all episodic memories ordered by most recent first (for UI). */
     fun observeEpisodicMemories(): Flow<List<EpisodicMemoryEntity>>
-    /** Delete a single episodic memory and its vector entry. */
+    /** Delete an episodic memory, every memory it replaced, their source links and their vector entries (#1828). */
     suspend fun deleteEpisodicMemory(id: String)
     /** Prune: episodic older than 30 days or count > 500; core capped at 200. */
     suspend fun prune()
-    /** Update the content of an existing core memory, optionally updating its vector. */
+    /** The user edited a core memory: saves the text, drops the source links of the old text (#1828), optionally updates its vector. */
     suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray? = null)
-    /** Update the content of an existing episodic memory and re-embed it. */
+    /** The user edited an episodic memory: saves the text, drops the source links of the old text (#1828), and re-embeds it. */
     suspend fun updateEpisodicMemory(id: String, newContent: String, newVector: FloatArray)
     /** Count core memories by source (e.g. "jandal_persona"). Used to detect stale seeded flag. */
     suspend fun countCoreMemoriesBySource(source: String): Int
@@ -77,4 +89,48 @@ interface MemoryRepository {
     fun observeAllKiwiMemories(): Flow<List<KiwiMemoryEntity>>
     /** Return all kiwi memories as a snapshot list. */
     suspend fun getAllKiwiMemories(): List<KiwiMemoryEntity>
+
+    /**
+     * Messages the forget intent may match: not forgotten and not forget commands (#2939). [excludeMessageId] is the
+     * request being handled; it is left out by id.
+     */
+    suspend fun messagesForForgetMatching(excludeMessageId: String?): List<ForgetMessageSource>
+
+    /** Counts forgets run in this process. A distillation that read before a forget does not store (#2939). */
+    fun forgetEpoch(): Long
+
+    /**
+     * A forget question was asked. Counted like a forget, so a distillation that read before the question does not
+     * store the fact while the user is still deciding (#2939).
+     */
+    fun forgetAsked()
+
+    /**
+     * Stores distilled [memories] and stamps the chat, in one transaction, unless a forget ran since [forgetEpochAtRead] or
+     * marked one of [sourceMessageIds]. Returns false, with nothing stored, when either holds. Vectors are written after
+     * the commit. Each memory is linked to every user message of the run: which of them a sentence rests on is not known
+     * (#1828). The messages are marked as distilled in the same transaction.
+     */
+    suspend fun storeDistillation(
+        conversationId: String,
+        sourceMessageIds: List<String>,
+        forgetEpochAtRead: Long,
+        memories: List<Pair<String, FloatArray>>,
+        distilledAtMs: Long,
+    ): Boolean
+
+    /**
+     * Forgets the given core and episodic memories, with every memory they replaced and their source links, removes every
+     * other memory's link to [messageIds], and marks [messageIds] as forgotten, in one Room transaction, so a
+     * crash cannot leave a memory deleted while its message stays searchable (#2939). Vectors go after the commit.
+     */
+    suspend fun forgetMemoriesAndMessages(coreIds: List<String>, episodicIds: List<String>, messageIds: List<String>)
 }
+
+/** A chat message the forget intent can match, with the text it states (#2939). */
+data class ForgetMessageSource(
+    val id: String,
+    val conversationId: String,
+    val role: String,
+    val content: String,
+)

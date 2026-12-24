@@ -89,7 +89,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         coEvery { skillExecutor.execute(any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
         every { skillRegistry.get("save_memory") } returns saveSkill
         coEvery { userProfileRepository.getName() } returns "Kiri"
-        coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any()) } returns "assistant-msg"
+        coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any(), any()) } returns "assistant-msg"
         // Each speech is one session, opened with its whole text.
         coEvery { voiceOutputController.speak(any()) } coAnswers {
             spoken += firstArg<VoiceSpeakRequest>().text

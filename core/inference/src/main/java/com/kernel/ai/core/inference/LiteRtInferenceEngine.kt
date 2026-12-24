@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.inference.diagnostics.EngineActivation
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
@@ -2330,8 +2331,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         TAG,
                                         "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=callback " +
                                             "channels=${message.channels.keys.sorted()} " +
-                                            "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
-                                            "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
+                                            (if (DebugVerboseLog.active()) "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " + "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " else "thoughtLen=${channelDelta.orEmpty().length} rawLen=${raw.length} ") +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
                                     lastCallbackMs.set(clockMs())
@@ -3424,7 +3424,7 @@ class LiteRtInferenceEngine @Inject constructor(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),
             maxNumTokens = config.maxTokens,
-            cacheDir = context.cacheDir.absolutePath,
+            cacheDir = engineCacheDir(context.cacheDir, File(config.modelPath)),
             activationDataType = attempt.activation,
         )
         // MTP speculative decoding must be enabled BEFORE Engine.initialize() —

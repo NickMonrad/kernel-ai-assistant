@@ -76,8 +76,25 @@ interface EpisodicMemoryDao {
     @Query("SELECT rowId FROM episodic_memories WHERE id = :id LIMIT 1")
     suspend fun getRowIdById(id: String): Long?
 
-    @Query("UPDATE episodic_memories SET content = :content, vectorized = 0 WHERE id = :id")
-    suspend fun updateContent(id: String, content: String)
+    /**
+     * The user's edit of a saved text (#1828). New text is the user's own, and the old said date is not its date. Saving the
+     * same text again only confirms it. Call it through the repository, which also drops the source links of the old text.
+     */
+    @Query(
+        "UPDATE episodic_memories SET content = :content, vectorized = 0, last_confirmed_at = :confirmedAt, " +
+            "said_at = CASE WHEN content = :content THEN said_at END, " +
+            "origin = CASE WHEN content != :content THEN 'user_edited' " +
+            "WHEN origin IN ('user_stated', 'user_edited') THEN origin ELSE 'user_confirmed' END WHERE id = :id",
+    )
+    suspend fun updateContent(id: String, content: String, confirmedAt: Long)
+
+    /** The rows a search may return, newest first: a replaced or archived memory takes no place in the results (#1828). */
+    @Query("SELECT rowId FROM episodic_memories WHERE status = 'active' ORDER BY rowId DESC LIMIT :limit")
+    suspend fun getActiveRowIds(limit: Int): List<Long>
+
+    /** Ids of the memories that any of [ids] replaced (#1828). */
+    @Query("SELECT id FROM episodic_memories WHERE superseded_by IN (:ids)")
+    suspend fun getIdsReplacedBy(ids: List<String>): List<String>
 
     @Transaction
     suspend fun getRowIdAndDelete(id: String): Long? {
@@ -86,14 +103,18 @@ interface EpisodicMemoryDao {
         return rowId
     }
 
+    @Query("SELECT rowId FROM episodic_memories WHERE vectorized = 0")
+    suspend fun getUnvectorizedRowIds(): List<Long>
+
     @Query("SELECT * FROM episodic_memories WHERE vectorized = 0")
     suspend fun getUnvectorized(): List<EpisodicMemoryEntity>
 
     @Query("UPDATE episodic_memories SET vectorized = 1 WHERE rowId = :rowId")
     suspend fun markVectorized(rowId: Long)
 
+    /** Active memories only: recall adds these to a hit from the same chat. */
     // Caller must ensure list is non-empty — Room generates invalid SQL for IN () with empty lists.
-    @Query("SELECT * FROM episodic_memories WHERE conversationId IN (:conversationIds) ORDER BY createdAt DESC")
+    @Query("SELECT * FROM episodic_memories WHERE conversationId IN (:conversationIds) AND status = 'active' ORDER BY createdAt DESC")
     suspend fun getByConversationIds(conversationIds: List<String>): List<EpisodicMemoryEntity>
 
     /**
@@ -113,12 +134,19 @@ interface EpisodicMemoryDao {
      */
     @Query(
         """
-        INSERT INTO episodic_memories (id, conversationId, content, createdAt, accessCount, lastAccessedAt, vectorized)
-        SELECT :id, :conversationId, :content, :createdAt, 0, 0, 0
+        INSERT INTO episodic_memories (id, conversationId, content, createdAt, accessCount, lastAccessedAt, vectorized, said_at, origin)
+        SELECT :id, :conversationId, :content, :createdAt, 0, 0, 0, :saidAt, :origin
         WHERE EXISTS (SELECT 1 FROM conversations WHERE id = :conversationId)
         """,
     )
-    suspend fun insertIfConversationExists(id: String, conversationId: String, content: String, createdAt: Long)
+    suspend fun insertIfConversationExists(
+        id: String,
+        conversationId: String,
+        content: String,
+        createdAt: Long,
+        saidAt: Long?,
+        origin: String,
+    )
 
     /**
      * Insert for a live conversation, returning the new row id, or null when the conversation is gone (#2941).
@@ -126,7 +154,7 @@ interface EpisodicMemoryDao {
      */
     @Transaction
     suspend fun insertIfConversationLive(entity: EpisodicMemoryEntity): Long? {
-        insertIfConversationExists(entity.id, entity.conversationId, entity.content, entity.createdAt)
+        insertIfConversationExists(entity.id, entity.conversationId, entity.content, entity.createdAt, entity.saidAt, entity.origin)
         return getRowIdById(entity.id)
     }
 
@@ -146,4 +174,30 @@ interface EpisodicMemoryDao {
         if (rowIds.isNotEmpty()) deleteOrphans()
         return rowIds
     }
+
+    /** True when at least one episodic row has a vector (#2940: tells a lost index from a fresh one). */
+    @Query("SELECT EXISTS(SELECT 1 FROM episodic_memories WHERE vectorized = 1)")
+    suspend fun hasVectorized(): Boolean
+
+    @Query("UPDATE episodic_memories SET vectorized = 0")
+    suspend fun markAllUnvectorized()
+
+    /** Every rowId in the table, whether or not it has a vector (#2940 integrity check). */
+    @Query("SELECT rowId FROM episodic_memories")
+    suspend fun getAllRowIds(): List<Long>
+
+    /** rowIds of the rows Room says have a vector (#2940 integrity check). */
+    @Query("SELECT rowId FROM episodic_memories WHERE vectorized = 1")
+    suspend fun getVectorizedRowIds(): List<Long>
+
+    @Query("UPDATE episodic_memories SET vectorized = 0 WHERE rowId IN (:rowIds)")
+    suspend fun markUnvectorizedByRowIds(rowIds: List<Long>)
+
+    /** Marks the row vectorized only if its text is still the text the vector was made from (#2940). Returns rows updated. */
+    @Query("UPDATE episodic_memories SET vectorized = 1 WHERE rowId = :rowId AND content = :content")
+    suspend fun markVectorizedIfContent(rowId: Long, content: String): Int
+
+    /** The row's current text, or null when the row is gone (#2940). */
+    @Query("SELECT content FROM episodic_memories WHERE rowId = :rowId")
+    suspend fun getContentByRowId(rowId: Long): String?
 }
