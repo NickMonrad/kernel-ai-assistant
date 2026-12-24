@@ -405,7 +405,11 @@ class KernelAIToolSet @Inject constructor(
             return previous[b.length]
         }
 
-        internal fun resolveRunIntentName(
+        /** The source of a call that waits for a yes (#3141). */
+        const val HELD_CLOCK_SOURCE = "clock_hold"
+        private const val CLOCK_STOPPED = "Nothing was set. Answer the user's message normally and do not say that anything was set. The app asks about it itself."
+
+        fun resolveRunIntentName(
             intentName: String,
             callableIntents: List<String> = RunIntentSkill.MODEL_CALLABLE_INTENTS,
         ): String {
@@ -451,6 +455,10 @@ class KernelAIToolSet @Inject constructor(
     // #3053: a router hand-off that already asked for an event, for this turn only (set by resetTurnState).
     @Volatile private var turnCalendarConfirmed = false
     @Volatile private var turnCalendarRefused = false
+    // #3141: an alarm, timer or reminder that was not run this turn, and the question for it.
+    @Volatile private var turnClockStopped = false
+    @Volatile private var turnClockQuestion = ""
+    @Volatile private var turnHeldClock: QuickIntentRouter.MatchedIntent? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
@@ -545,6 +553,9 @@ class KernelAIToolSet @Inject constructor(
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
         turnCalendarConfirmed = calendarRequestConfirmed
         turnCalendarRefused = false
+        turnClockStopped = false
+        turnClockQuestion = ""
+        turnHeldClock = null
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -1202,6 +1213,16 @@ class KernelAIToolSet @Inject constructor(
             return toolResult
         }
 
+        // #3141: the same check runs for a text tool call (ChatViewModel).
+        if (clockCallStopped(resolvedIntentName, args)) {
+            Log.i(TAG, "ToolSet: $resolvedIntentName not run, asked=${turnHeldClock != null}")
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            val toolResult = mapOf("status" to "stopped", "error" to CLOCK_STOPPED)
+            recordLocalToolResult(
+                diagnosticOrder, "Stopped", CLOCK_STOPPED, toolResult, succeeded = false, directReply = false, deliveredToModel = true,
+            )
+            return toolResult
+        }
         val result = executeSkill("run_intent", args, diagnosticOrder)
         lastToolResult = result["result"] ?: result["error"]
         captureTerminalResult("run_intent")
@@ -1226,6 +1247,39 @@ class KernelAIToolSet @Inject constructor(
         terminalToolIsNoAction = true
         recordToolOutcome("run_intent", succeeded = false)
     }
+
+    /**
+     * #3141: true when this alarm, timer or reminder must not run now. The app then asks [clockQuestion] after the model's answer.
+     * The first held call of a turn waits for the yes, and the question says that another one isn't set.
+     */
+    fun clockCallStopped(intentName: String, args: Map<String, String>): Boolean {
+        if (!ClockRequest.isClockIntent(intentName)) return false
+        val decision = ClockRequest.decide(intentName, args - "intent_name", turnUserMessage, turnPreviousAssistantReply)
+        if (decision == ClockRequest.Decision.Run) return false
+        if (decision is ClockRequest.Decision.Ask) {
+            val held = turnHeldClock
+            if (held == null) {
+                turnHeldClock = QuickIntentRouter.MatchedIntent(intentName, decision.held, source = HELD_CLOCK_SOURCE)
+                turnClockQuestion = decision.question
+            } else if (held.intentName != intentName || held.params != decision.held) {
+                turnClockQuestion = "I haven't set ${decision.what}. Ask me again for that one.\n\n$turnClockQuestion"
+            }
+        }
+        turnClockStopped = true
+        lastToolResult = CLOCK_STOPPED
+        terminalToolIsNoAction = true
+        recordToolOutcome("run_intent", succeeded = false)
+        return true
+    }
+
+    /** True when an alarm, timer or reminder was stopped this turn, after a no or for a question. */
+    fun clockStoppedInTurn(): Boolean = turnClockStopped
+
+    /** The question for [heldClockCall]. Empty after a no. */
+    fun clockQuestion(): String = turnClockQuestion
+
+    /** The exact call that a yes to [clockQuestion] runs. */
+    fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock
 
     /** True when a create was refused this turn (#3053). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused

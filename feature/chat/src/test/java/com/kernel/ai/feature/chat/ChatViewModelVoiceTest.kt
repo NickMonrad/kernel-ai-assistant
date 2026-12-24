@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
@@ -2070,6 +2071,50 @@ class ChatViewModelVoiceTest {
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    /** A one-shot voice turn in which an alarm is held, up to the end of the spoken question (#3141). */
+    private suspend fun TestScope.spokenAlarmQuestion(spoken: String = "Want me to set an alarm for 3 pm today?") {
+        every { quickIntentRouter.route("I'm tired") } returns QuickIntentRouter.RouteResult.FallThrough(input = "I'm tired")
+        every { kernelAIToolSet.clockStoppedInTurn() } returns true
+        every { kernelAIToolSet.clockQuestion() } returns "Want me to set an alarm for 3 pm today?"
+        every { kernelAIToolSet.heldClockCall() } returns
+            QuickIntentRouter.MatchedIntent("set_alarm", mapOf("time" to "15:00"), source = KernelAIToolSet.HELD_CLOCK_SOURCE)
+        every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns null
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "I'm tired", captureSessionId = 1L))
+        advanceUntilIdle()
+        assertTrue(viewModel.getConversationAsText().endsWith(spoken), viewModel.getConversationAsText())
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(spoken))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        repeat(2) {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `issue3141 a one-shot mic reopens once after the question about an alarm`() = runTest(dispatcher) {
+        spokenAlarmQuestion()
+        coVerify(exactly = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `issue3141 on a locked phone the question about an alarm says to unlock and opens no mic`() = runTest(dispatcher) {
+        var micOpens = 0
+        LockedActionGate.install(locked = { true }, optIn = { true }, openAnswerMic = { micOpens++; true })
+        try {
+            spokenAlarmQuestion("Want me to set an alarm for 3 pm today? Unlock your phone to answer.")
+            assertEquals(0, micOpens)
+            coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        } finally {
+            LockedActionGate.install(locked = { false }, optIn = { true })
+        }
     }
 
     @Test

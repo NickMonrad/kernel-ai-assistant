@@ -121,7 +121,8 @@ object CalendarEventRequest {
     )
     // A sentence that says a change was made: "I've added", "I booked", "it has been scheduled".
     private val CLAIMED_CHANGE = Regex(
-        """\b(?:i(?:'ve| have)? (?:added|booked|scheduled|saved|created|put|popped|pencilled|blocked|slotted|stuck|reserved)|""" +
+        """\b(?:i(?:'ve| have)? (?:added|booked|scheduled|saved|created|put|popped|pencilled|blocked|slotted|stuck|reserved|""" +
+            """tried to (?:add|book|schedule|save|create|put|pop|reserve))|""" +
             """(?:added|booked|scheduled|pencilled|blocked|saved|created|reserved) (?:it|that|this|your|the|a|an|for you)|""" +
             """(?:has|have) been (?:added|booked|scheduled|pencilled|blocked|saved|created))\b""",
     )
