@@ -6105,16 +6105,19 @@ class QuickIntentRouter(
         val intents = when (routed) {
             is RouteResult.RegexMatch -> listOf(routed.intent)
             is RouteResult.Clauses -> routed.clauses.mapNotNull { (it.result as? RouteResult.RegexMatch)?.intent }
+            is RouteResult.FallThrough -> emptyList()
             else -> return routed
         }
         if (intents.any { it.intentName == "save_memory" && ForgetWording.isHeldInSave(it.params["content"].orEmpty()) }) {
             return if (ForgetWording.isJoined(input, isRefused = true, ::isDeviceCommand)) joined else routed
         }
-        if (routed !is RouteResult.RegexMatch || routed.intent.intentName != "forget_memory") return routed
+        val isRefused = (routed as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses
+        if (!isRefused && (routed !is RouteResult.RegexMatch || routed.intent.intentName != "forget_memory")) return routed
         val beside = ForgetWording.questionBeside(input) ?: return routed
         return when {
             // "Forget my shed code. Is that ok?" asks about the request itself.
             !beside.isOther -> routeSingle(beside.request).takeIf { (it as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" } ?: routed
+            isRefused -> routed
             // "Forget Paris. How much is Rome?" goes on talking: a bare name beside a question is left to the model, as after a comma.
             beside.kind == ForgetWording.Kind.NAME -> RouteResult.FallThrough(input = input.trim())
             else -> joined

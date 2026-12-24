@@ -321,9 +321,19 @@ object ForgetWording {
      */
     fun isJoined(message: String, isRefused: Boolean, isCommand: (String) -> Boolean): Boolean {
         val (forgets, others) = parts(message)
+        if (isToldTo(message)) return false
         val requests = forgets.mapNotNull { read(it) }.filter { it.kind != Kind.EVERYTHING }
-        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } && (requests.size > 1 || others.any { (isCommand(it) && !goesOn(it, forgets)) || SAVE_THAT.matches(it) }) ||
+        return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } &&
+            (requests.size > 1 || others.any { (isCommand(it) && !goesOn(it, forgets)) || SAVE_THAT.matches(it) } || opensWithFact(message)) ||
             questionBeside(message)?.let { it.isOther && it.kind != Kind.NAME && it.kind != Kind.EVERYTHING } == true
+    }
+
+    /** "My gate code is 7719. Forget my shed code.": the router saves such a fact with no "remember" in it. */
+    private val OWN_FACT = re("^my\\s+.{3,60}\\s+is\\s+\\S")
+
+    private fun opensWithFact(message: String): Boolean {
+        val text = RouterLeads.strip(message).text
+        return OWN_FACT.containsMatchIn(text.substring(0, CLAUSE_END.find(text)?.range?.first ?: text.length))
     }
 
     /** "Save that and forget my shed code": a save of what was just said is a command too. */
@@ -340,16 +350,26 @@ object ForgetWording {
 
     private val SAVE_HEAD = re("^(?:(?:can|could|would)\\s+you\\s+|please\\s+)*(?:remember|save|note)\\s+(?:that\\s+)?")
 
+    /** What joins a request to forget to the words before it. */
+    private fun forgetJoiner(text: String): MatchResult? = JOINER.findAll(text).firstOrNull { FORGET_VERB.containsMatchIn(text.substring(it.range.last + 1)) }
+
+    /** "Mum wants me to relax and forget Dave": what someone else asks of the user, not a request to Jandal. */
+    private val TOLD_TO = re("\\b(?:wants?|wanted|needs?|needed|expects?|expected|asked|asks|told|tells|likes?)\\s+(?:me|us|him|her|them)\\s+to\\b")
+
+    private fun isToldTo(message: String): Boolean =
+        forgetJoiner(message)?.let { it.groupValues[1].isEmpty() && TOLD_TO.containsMatchIn(message.substring(0, it.range.first)) } == true
+
     /** True when [message] saves one fact in which "forget" is what someone does: "remember I get tired and forget my keys". */
     internal fun isHabit(message: String): Boolean {
-        val head = SAVE_HEAD.find(message) ?: return false
+        val head = SAVE_HEAD.find(message)?.takeIf { !REMEMBER_WHEN.containsMatchIn(message) } ?: return false
         val content = message.substring(head.range.last + 1)
-        val joiner = JOINER.findAll(content).firstOrNull { FORGET_VERB.containsMatchIn(content.substring(it.range.last + 1)) } ?: return false
-        return joiner.groupValues[1].isEmpty() && HABIT.containsMatchIn(content.substring(0, joiner.range.first))
+        val joiner = forgetJoiner(content) ?: return false
+        val fact = content.substring(0, joiner.range.first)
+        return joiner.groupValues[1].isEmpty() && HABIT.containsMatchIn(fact) && (joiner.groupValues[2].isEmpty() || CONDITION.containsMatchIn(fact))
     }
 
-    /** A joiner before a request to forget. Group 1 ends a sentence, group 2 is "then", group 3 a comma, else a bare "and". */
-    private val JOINER = re("([.!?;]\\s+(?:(?:and|then|also)\\s+){0,2})|((?:,\\s*|\\s+)(?:and\\s+)?then\\s+)|(,\\s*(?:(?:and|also)\\s+)?)|\\s+and\\s+(?:also\\s+)?")
+    /** A joiner before a request to forget. Group 1 ends a sentence, group 2 is "then", group 3 a comma or "also", else a bare "and" or "but". */
+    private val JOINER = re("([.!?;]\\s+(?:(?:and|but|then|also)\\s+){0,2})|((?:,\\s*|\\s+)(?:(?:and|but)\\s+)?then\\s+)|(,\\s*(?:and\\s+)?(?:also\\s+)?(?!but\\s)|\\s+(?:and|but)\\s+also\\s+)|,?\\s+(?:and|but)\\s+")
     private val FORGET_VERB = re("^(?:(?:please|now|just|also)\\s+){0,2}(?:forget|stop\\s+remembering|delete|remove|erase|wipe)\\s")
 
     /** A verb of what is so, or a past: "I like tea, then forget X" is no habit. "I get tired, then forget my keys" is one. */
@@ -358,6 +378,7 @@ object ForgetWording {
         "\\b(?:(?:i|we|you|they|people|kids)\\s+(?!$STATE)\\p{L}|(?:if|when|whenever|once|can|could|will|would|may|might|must|should|do|does|did|" +
             "don${AP}t|doesn${AP}t|says?|said|told|asked|goes|let|lets|makes?)\\b|(?:tends?|wants?|likes?|has|have|needs?|used|going|trying|is)\\s+to\\b)",
     )
+    private val CONDITION = re("^\\s*(?:if|when|whenever|once)\\b")
     private val PERSON = re("\\b(?:i|we|you|they)(?:${AP}\\p{L}+)?\\b")
     private val ONE_THING_IS = re("(?:\\b(?:is|was|has|likes|loves|hates|lives|works|prefers)\\b|\\p{L}${AP}s\\s)")
 
@@ -377,8 +398,11 @@ object ForgetWording {
         when {
             request.kind == Kind.EVERYTHING -> false
             isStop || fact.isBlank() -> true
+            TOLD_TO.containsMatchIn(fact) -> false
+            // "I drive to work, then forget my car": "then" starts the next request, except after "if" or "when".
+            isThen -> !CONDITION.containsMatchIn(fact)
             HABIT.containsMatchIn(fact) -> false
-            isThen || joiner.groupValues[3].isNotEmpty() -> true
+            joiner.groupValues[3].isNotEmpty() -> true
             else -> ONE_THING_IS.containsMatchIn(fact) && !PERSON.containsMatchIn(fact)
         }
     }
@@ -392,6 +416,9 @@ object ForgetWording {
     )
     private val ABOUT_THE_REQUEST = re(
         "^(?:(?:is|was|would)\\s+(?:that|this|it)\\s+(?:be\\s+)?(?:ok|okay|alright|all\\s+right|fine|possible)|(?:can|could|will|would)\\s+you(?:\\s+please)?(?:\\s+do\\s+(?:that|this|it))?|" +
+            "(?:is|are|was|were|has|have)\\s+(?:that|this|it|they|you)\\s+(?:(?:all|now|really|been|already)\\s+)*(?:done|gone|forgotten|deleted|removed|erased|permanent)(?:\\s+(?:that|it|this))?(?:\\s+(?:now|already|yet|forever))?|" +
+            "(?:can|could|will|would|do|did|should)\\s+(?:i|you|that|this|it)\\s+(?:(?:still|always|really)\\s+)?(?:change|undo|reverse|restore|get|bring|add|save|tell|know|remember|forget|delete|work)" +
+            "(?:\\s+(?:that|this|it|you|back|again|later|now|afterwards|then|properly|forever|ok|okay))*|are\\s+you\\s+sure|" +
             "got\\s+(?:it|that)|did\\s+you\\s+get\\s+that|understood|ok|okay|alright|all\\s+good|please|yeah|right|cool)(?:\\s+(?:please|for\\s+me|with\\s+you|mate|jandal))?[\\s?!.]*$",
     )
 
