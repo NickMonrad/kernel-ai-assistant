@@ -172,6 +172,26 @@ class UnaskedCodesForAnythingTest {
     }
 
     @Test
+    fun `a code is kept only for a clear request`() {
+        val refusals = listOf(
+            "don't save that", "please don't remember that", "do not store it", "never save that", "no need to remember that", "you don't have to save it", "I don't want you to keep that",
+            "I don't want that saved", "don't save or remember that", "don't go and save it", "I'd rather you did not note that", "forget it", "it's not for you to remember", "you must never write that down",
+        )
+        val said = listOf("My gate code is 7719", "The caravan code is 5160").flatMap { code -> refusals.flatMap { listOf("$code, $it", "$code. $it.", "$code $it") } }
+        assertEquals(emptyList<String>(), said.filter { "7719" in kept(it) || "5160" in kept(it) || saved(it) != null })
+        val clear = listOf(
+            "I don't have a pen, remember my gate code is 7719", "I don't have a pen can you remember my gate code is 7719", "My gate code is 7719, don't you ever forget it", "Remember my gate code is 7719 in case I forget",
+        )
+        assertEquals(emptyList<String>(), clear.filter { "7719" !in kept(it) })
+    }
+
+    @Test
+    fun `an ordinary fact is saved as before`() {
+        val said = listOf("My dog is called Max and I don't want to keep the farm", "My plan is to sell, I don't want to keep the farm.", "My dog's name is Max, never forget it")
+        assertEquals(said, said.map(::saved))
+    }
+
+    @Test
     fun `asking for one code does not keep another`() {
         val said = "My caravan code is 5160. My boat code is 3302."
         val chat = listOf(said, "Save the boat code.").map { UnaskedSecrets.Said(byUser = true, it) }

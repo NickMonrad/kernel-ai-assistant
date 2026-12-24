@@ -11,7 +11,6 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
-import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
@@ -462,63 +461,12 @@ class SaveMemoryGroundingSkillTest {
         assertTrue(toolSet.actionRanInTurn())
     }
 
-    /** #3162: every way a turn can end in a save: the router's, the model's own call and the save the app makes for a request. */
-    private suspend fun runTurn(message: String, modelSaves: String): List<String> {
-        chat("user" to message)
-        val saved = mutableListOf<String>()
-        coEvery { memory.addCoreMemory(content = capture(saved), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) } returns "id"
-        fun saves(route: QuickIntentRouter.RouteResult): List<Map<String, String>> = when (route) {
-            is QuickIntentRouter.RouteResult.RegexMatch -> listOfNotNull(route.intent.params.takeIf { route.intent.intentName == "save_memory" })
-            is QuickIntentRouter.RouteResult.Clauses -> route.clauses.flatMap { saves(it.result) }
-            else -> emptyList()
+    @Test
+    fun `an unclear request for a code says that it is not saved`() = runTest {
+        listOf("i don't know why they changed it just remember the gate code is 7719", "Never mind the old one just remember my gate code is 7719").forEach { said ->
+            chat("user" to said)
+            assertEquals(SECRET_NOT_SAVED, (skill.saveAsked(said, "chat") as? SkillResult.Failure)?.error, said)
         }
-        val route = QuickIntentRouter().route(message)
-        val routed = saves(route)
-        // A turn with a frame is read-only for the model (FramedTurnGate).
-        val isReadOnly = (route as? QuickIntentRouter.RouteResult.FallThrough)?.frame != null
-        routed.forEach { skill.execute(SkillCall("save_memory", it, conversationId = "chat")) }
-        if (routed.isEmpty() && !isReadOnly) {
-            skill.execute(SkillCall("save_memory", mapOf("content" to modelSaves), route = IntentRoute.LLM_TOOL, conversationId = "chat"))
-            skill.saveAsked(message, "chat")
-        }
-        return saved.map { if (routed.isEmpty()) "model: $it" else it }
-    }
-
-    @Test
-    fun `a command beside a refused fact still runs`() {
-        val route = QuickIntentRouter().route("My dog is called Max. Don't remember that. Turn on the torch.")
-        val ran = (route as? QuickIntentRouter.RouteResult.Clauses)?.clauses?.map { (it.result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName }
-        assertEquals(listOf("toggle_flashlight_on"), ran)
-    }
-
-    private val refusals = listOf(
-        "don't save that", "please don't remember that", "do not store it", "never save that", "no need to remember that", "you don't have to save it", "I don't want you to keep that",
-        "stop, don't write that down", "but I don't want that saved", "don't bother remembering it", "don't remember that",
-    )
-
-    @Test
-    fun `nothing is saved when the user says not to`() = runTest {
-        val facts = listOf(
-            "My gate code is 7719" to "Nick's gate code is 7719", "The caravan code is 5160" to "The caravan code is 5160",
-            "My dog is called Max" to "Nick's dog is called Max", "My favourite colour is green" to "Nick's favourite colour is green",
-            "The spare key is in the shed" to "The spare key is in the shed",
-        )
-        val said = facts.flatMap { (fact, model) -> refusals.flatMap { no -> listOf("$fact, $no", "$fact. ${no.replaceFirstChar(Char::uppercase)}.").map { it to model } } }
-        assertEquals("", said.map { (message, model) -> message to runTurn(message, model) }.filter { it.second.isNotEmpty() }.joinToString("\n"))
-    }
-
-    @Test
-    fun `don't forget and I never remember are no refusal`() = runTest {
-        assertFalse(SaveRequest.isRefused("The gate code is 7719. I don't have a pen, can you remember it?"))
-        assertFalse(SaveRequest.isOnlyRefused("The key is in the shed, don't save that. Remember that I'm vegan."))
-        val rows = listOf(
-            "My gate code is 7719. Remember that." to "Nick's gate code is 7719.",
-            "My gate code is 7719. Don't forget that." to "Nick's gate code is 7719.",
-            "My dog's name is Biscuit, never forget it" to "Nick's dog's name is Biscuit, never forget it",
-            "My shoe size is 11, I can never remember it" to "Nick's shoe size is 11, Nick can never remember it",
-            "My son is a vegan and we don't keep the meat here" to "Nick's son is a vegan and we don't keep the meat here",
-            "My son is a vegan and doesn't keep pets" to "Nick's son is a vegan and doesn't keep pets",
-        )
-        assertEquals(rows.joinToString("\n"), rows.map { (message, _) -> message to runTurn(message, "unused").joinToString(" | ") }.joinToString("\n"))
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 }

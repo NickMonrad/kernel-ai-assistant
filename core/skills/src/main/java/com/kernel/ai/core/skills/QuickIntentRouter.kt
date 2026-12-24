@@ -1,6 +1,5 @@
 package com.kernel.ai.core.skills
 
-import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
@@ -5461,7 +5460,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, raw ->
-                mapOf("content" to SaveRequest.withoutAsk(raw))
+                mapOf("content" to UnaskedSecrets.withoutAsk(raw))
             },
             requiredSlots = slotContract("save_memory"),
             // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
@@ -6303,23 +6302,7 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return emergencyCallFirst(input, RouteResult.FallThrough(input = input.trim()))
-        return emergencyCallFirst(input, besideForget(input, withoutRefusedSave(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))))
-    }
-
-    /**
-     * #3162: "My dog is called Max, don't save that." The router saves such a statement on its own, but not against the user's will: it is
-     * left to the model, read-only like any refusal. A command beside it still runs. After "Remember X" [takenBack] reads the refusal.
-     */
-    private fun withoutRefusedSave(input: String, routed: RouteResult): RouteResult {
-        fun savesStatement(text: String, result: RouteResult) = isMemorySave(result) && !RouterClauses.isExplicitSave(RouterLeads.strip(text).text)
-        val refused = RouteResult.FallThrough(input = input.trim(), frame = FallThroughFrame.Negation)
-        return when {
-            !savesStatement(input, routed) && (routed as? RouteResult.Clauses)?.clauses?.any { savesStatement(it.text, it.result) } != true -> routed
-            RememberTurn.isRememberHead(RouterLeads.strip(input).text) || !SaveRequest.isRefused(input) -> routed
-            routed is RouteResult.Clauses -> routed.clauses.filterNot { savesStatement(it.text, it.result) }
-                .let { left -> if (left.isEmpty()) refused else routed.copy(clauses = left) }
-            else -> refused
-        }
+        return emergencyCallFirst(input, besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)))
     }
 
     /**

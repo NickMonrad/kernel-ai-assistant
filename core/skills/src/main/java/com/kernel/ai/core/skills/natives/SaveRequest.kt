@@ -1,10 +1,5 @@
 package com.kernel.ai.core.skills.natives
 
-private const val REFUSED_KEEPING =
-    "(?: (?:to|you|want|need|have|bother|please|me|us|ever|even|just|go|dare|think|should|be|like|it|that|this|them|any|anything|of|for|jandal|worry|about)){0,7}" +
-        " (?:remember(?:ed|ing)?|sav(?:e|ed|ing)|stor(?:e|ed|ing)|not(?:e|ed|ing)|keep(?:ing)?|kept|memori[sz](?:e|ed|ing)|record(?:ed|ing)?|writ(?:e|ing)|written)" +
-        "(?: (?:down|any(?: of)?|either of))?(?: (?:that|this|it|them|these|those|any|anything|my|the)\\b| ?[.,;!?]|$)"
-
 /** Did the user ask for a memory, and did a short answer confirm what Jandal just said (#2452)? */
 object SaveRequest {
 
@@ -76,31 +71,6 @@ object SaveRequest {
 
     /** [text] only asks for a save and holds no fact: "save that", "yes, remember that", "save that recipe". */
     internal fun isOnlyAsk(text: String): Boolean = isBareSave(words(plain(text)))
-
-    /**
-     * "Don't save that", "I don't want you to keep it", "no need to remember that". The "don't" must belong to the request: "I don't have a
-     * pen, can you remember it?" asks for the save, and so does "don't forget that". "I can never remember it" is about the user.
-     */
-    private val REFUSAL = Regex(
-        "(?<!\\b(?:i|we) )(?<!\\bthey )(?<!\\bi can )(?<!\\bi could )\\b(?:don't|dont|do not|didn't|never|no need|not to|needn't|shouldn't|mustn't|stop)$REFUSED_KEEPING" +
-            "|\\bi (?:don't|dont|do not) (?:want|need|think|like)$REFUSED_KEEPING",
-    )
-
-    /** The user says not to keep it (#3162). */
-    internal fun isRefused(text: String): Boolean = REFUSAL.containsMatchIn(plain(text))
-
-    /** The user says not to keep it, and asks for nothing else to be kept. */
-    internal fun isOnlyRefused(text: String): Boolean =
-        isRefused(text) && AskedFact.read(REFUSAL.replace(plain(text), " ")) == AskedFact.Reading.NotAsked
-
-    private val PART = Regex("(?<=[.,;!?])\\s+")
-
-    /** [text] without its "remember that" (#3162): "My gate code is 7719. Remember that." is "My gate code is 7719." */
-    internal fun withoutAsk(text: String): String {
-        val parts = text.trim().split(PART)
-        val facts = parts.filterNot(::isOnlyAsk)
-        return if (facts.isEmpty() || facts.size == parts.size || isRefused(text)) text.trim() else facts.joinToString(" ").trimEnd(',', ';')
-    }
 
     /**
      * "Save that" that the app answers without the model (#3143). Not "can you write it", which asks for something else. Not
