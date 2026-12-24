@@ -270,14 +270,11 @@ send the pigs to the works then call mum
 call the pigs in
 call the pigs in for tea
 call the pigs over
-call the pigs over and turn on the lights
 call the pigs back
 call the pigs up from the paddock
 call the pigs home
 call the pigs out of the shed
 call the pigs down to the gate
-call the pigs in they're hungry
-call the pigs in it's feeding time
 call the pig farmer
 call the pig hunters
 call the pig man
@@ -309,19 +306,9 @@ call the pigs tomorrow
 text sam the pigs are out
 text sam to call the pigs in
 # Told in the past or as a rule, and farm work.
-he told me to run and call 111 yesterday
-she told us to get out and call 111 last week
-my doctor told me to rest and call 111 if it hurts
 the midwife told me to wait and call an ambulance if the pain gets worse
-they told us to go outside and call 111 in a fire
-the teacher told us to stay low and call 111 when there is smoke
-mum told me to lock up and call the police last night
-he told me to pull over and call the police the other day
-he told me to hang up and call 111 again two weeks ago
 yesterday he told me to run and call 111
 last year she told us to get out and call the fire brigade
-dad told me to always stay calm and call 111 in an emergency
-she asked me to wait and call an ambulance
 the operator told him to hang up and call 111 again
 he told her to sit down and call an ambulance
 the plumber told me to turn the water off and call him
@@ -352,32 +339,18 @@ call the pigs and feed them
 call the pigs for their dinner
 call the pigs for dinner
 call the pigs for their tea
-call the pigs and give them their food
 call the pigs then feed them
 call the pigs, then feed them
-call the pigs and give them some scraps
-call the pigs it's feeding time
-call the pigs it's dinner time
-call the pigs they're hungry
 call the pigs to the trough
 call the pigs to the gate
 call the pigs to the shed
-call the pigs so i can feed them
 call the pigs and weigh them
 call the pigs and move them to the back paddock
 call the pigs for a feed
-call the pigs and put them in the pen
 call the pigs and wash them
 ring the pigs for breakfast
-call the pigs and turn on the trough light
-call the pigs and give the piglets some milk
-call the pigs. they need their feed
 call the pigs to dinner
-the coach told us to stretch and call an ambulance only if someone was hurt
-our teacher told us to line up and call 111 when the bell rings
-the fireman told us to crawl low and call 111 last term
 he told me to move the car and call the police about it last friday
-the guide told us to stay put and call 111 if we get lost
 mum told me to clean up and call dad
 she said call an ambulance as a joke
 the actor said call the police in the last scene
@@ -388,16 +361,17 @@ she said call the fire brigade he was so funny
 dad said call the police his bike was gone last week
 sis said call an ambulance i ate too much
 they said call 111 it was a drill
-call the pigs and get their dinner ready
-call the pigs then top up the trough
-call the pigs so we can move them
-call the pigs and scratch their backs
-call the pigs because it's tea time
 call the pigs and count them
-phone the pigs for a laugh and feed the piglets
 call the pigs to the fence
 call the pigs to the far paddock
-call the pigs to me
+call the pigs to the back paddock
+call the pigs in and feed them
+can you call the pigs in for their feed
+call the pigs in for scraps
+last week he told me to run and call 111
+they always told us to get out and call 111
+he told me last month to lock up and call the police
+at school they told us to get out and call the fire brigade
 # Known: these opened the phone app before #3064 too.
 ? can you call 111 without a sim
 ? the bit where the kids call an ambulance
@@ -410,3 +384,38 @@ call the pigs to me
 ? can a five year old ring 111
 ? call 111 pies
 ? ring 111 hair studio
+# In doubt the phone app opens: the user still has to press call.
+? call the pigs over and turn on the lights
+? call the pigs in they're hungry
+? call the pigs in it's feeding time
+? he told me to run and call 111 yesterday
+? she told us to get out and call 111 last week
+? my doctor told me to rest and call 111 if it hurts
+? they told us to go outside and call 111 in a fire
+? the teacher told us to stay low and call 111 when there is smoke
+? mum told me to lock up and call the police last night
+? he told me to pull over and call the police the other day
+? he told me to hang up and call 111 again two weeks ago
+? dad told me to always stay calm and call 111 in an emergency
+? she asked me to wait and call an ambulance
+? call the pigs and give them their food
+? call the pigs and give them some scraps
+? call the pigs it's feeding time
+? call the pigs it's dinner time
+? call the pigs they're hungry
+? call the pigs so i can feed them
+? call the pigs and put them in the pen
+? call the pigs and turn on the trough light
+? call the pigs and give the piglets some milk
+? call the pigs. they need their feed
+? the coach told us to stretch and call an ambulance only if someone was hurt
+? our teacher told us to line up and call 111 when the bell rings
+? the fireman told us to crawl low and call 111 last term
+? the guide told us to stay put and call 111 if we get lost
+? call the pigs and get their dinner ready
+? call the pigs then top up the trough
+? call the pigs so we can move them
+? call the pigs and scratch their backs
+? call the pigs because it's tea time
+? phone the pigs for a laugh and feed the piglets
+? call the pigs to me

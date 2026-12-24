@@ -24,8 +24,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
     fun route(input: String, ordinary: (String) -> RouteResult): RouteResult {
         if (!EmergencyCall.mentions(input)) return ordinary(input)
-        // "Call the pigs and feed them" is farm work. Another call in the sentence still counts.
-        EmergencyCall.withoutFarmPigs(input)?.let { other -> return route(other, ordinary).takeIf { callIn(it) != null } ?: RouteResult.FallThrough(input.trim()) }
+        if (EmergencyCall.isFarmCall(input)) return RouteResult.FallThrough(input.trim())
         val parts = cut(input)
         // A long text is read in time that grows with its length, so only the first and the last parts that name a call are read.
         val naming = parts.indices.filter { EmergencyCall.mentions(parts[it].text) }
@@ -173,7 +172,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
     /**
      * Someone else said the call: "he said call 111", "she told him to get out and call 111". In "he told me to get out, call 111" only
-     * the first part is told, and the call is the user's own. "He told me to get out and call 111" is too ([isToldMeNow]).
+     * the first part is told, and the call is the user's own. "He told me to get out and call 111" is too ([isToldOrder]).
      */
     private fun isTold(input: String, parts: List<Part>, at: Int, prefix: String): Boolean {
         if (TOLD_DIRECT_RE.containsMatchIn(prefix)) return !EmergencyCall.isClosedBefore(prefix)
@@ -185,32 +184,29 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         while (i > sentenceStart(parts, at) && isJoinedOn(parts, i)) {
             i--
             val text = ownWords(parts[i].text)
-            if (isToldOrder(text)) return !isToldMeNow(input, parts, at, i, text)
+            if (isToldOrder(text)) return true
             if (PLAN_RE.containsMatchIn(text)) return true
             if (STATEMENT_RE.containsMatchIn(text)) return false
         }
         return false
     }
 
-    /** "he said run". Not "I told him to lie down", and not "he said run he's got a knife", which goes on with what is happening. */
+    /**
+     * An order that is not for the user now: "she told him to run", "last week he told me to run", "they always told us to get out".
+     * "He told me to run", "she yelled at me to run" and "he said to run" are passed on to the phone, so they hold nothing. Only the
+     * words of the order count, not what is said after it. Not "I told him to lie down".
+     */
     private fun isToldOrder(text: String): Boolean {
         val told = TOLD_ORDER_RE.find(text) ?: return false
-        return !SELF_END_RE.containsMatchIn(text.substring(0, told.range.first)) && !NEXT_STATEMENT_RE.containsMatchIn(text.substring(told.range.last + 1))
+        if (SELF_END_RE.containsMatchIn(text.substring(0, told.range.first)) || NEXT_STATEMENT_RE.containsMatchIn(text.substring(told.range.last + 1))) return false
+        return TOLD_OTHERS_RE.containsMatchIn(told.value) || PAST_OR_GENERAL_ORDER_RE.containsMatchIn(text.substring(0, told.range.last + 1))
     }
-
-    /**
-     * "He told me to run and call 111" is passed on to the phone now. Not with the past or a general rule around it: "… last week",
-     * "… if it hurts", "yesterday he told me to …".
-     */
-    private fun isToldMeNow(input: String, parts: List<Part>, at: Int, told: Int, text: String): Boolean = TOLD_ME_RE.containsMatchIn(text) &&
-        !PAST_OR_GENERAL_RE.containsMatchIn(text) &&
-        !PAST_OR_GENERAL_RE.containsMatchIn(input.substring(parts[told].end, minOf(input.length, parts[at].end + TARGET_CHARS)))
 
     /** "Jo said call 111 he's not breathing": the danger follows straight after the told call. Not in a story about the past. */
     private fun isSaidInDanger(input: String, parts: List<Part>, at: Int, prefix: String, after: String): Boolean {
         if (!SAID_RE.containsMatchIn(prefix)) return false
         val rest = after + input.substring(parts[at].end, minOf(input.length, parts[at].end + TARGET_CHARS))
-        return EmergencyCall.startsWithDanger(rest) && !PAST_OR_GENERAL_RE.containsMatchIn(rest)
+        return EmergencyCall.startsWithDanger(rest) && !LONG_AGO_RE.containsMatchIn(rest)
     }
 
     /** "The sign says in case of fire call 111": advice on a sign. Not "the sign fell on him, call 111". */
@@ -444,7 +440,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
          * A condition. Not "if you can hear me" and "if possible", which ask for the call, and not a question ("when will they come").
          */
         val CONDITION_RE = Regex(
-            """$LEAD(?:maybe\s+)?(?:if(?!\s+(?:(?:you|anyone|anybody|someone|somebody)(?:\s+(?:can|could|hear|are|is|have|would|there|listening|get|understand|see\s+this|read\s+this)|['’](?:re|s|d))\b|possible\b|not\b))|""" +
+            """$LEAD(?:maybe\s+)?(?:if(?!\s+(?:(?:you|anyone|anybody|someone|somebody)(?:\s+(?:can|could|hear|are|is|have|would|there|listening|get|understand|see\s+this|read\s+this)|['’](?:re|s|d))\b|(?:i|we)\s+(?:can|could)\b(?!\s+(?:not|smell|see|hear|find|get|feel))|possible\b|not\b))|""" +
                 """when(?!['’]s|s\b|\s+(?:is|are|will|do|does|did|should|can|could|would|was|were)\b)|whenever|unless|until|once|as\s+soon\s+as|as\s+long\s+as|""" +
                 """in\s+(?:the\s+)?case(?!\s+you\b)|in\s+an\s+emergency|next\s+time|the\s+(?:next\s+time|moment|minute|second))\b""",
             CASE,
@@ -491,6 +487,9 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
             """(?:please\s+|just\s+|always\s+)?(?:don['’]?t|do\s+not|never|run|rest|wait|get|go|stop|stay|call|ring|phone|dial|hurry|leave|lock|lie|sit|stand|drink|take|keep|be|""" +
                 """hide|grab|open|close|turn|press|hold|check|put|use|hang|find|send|calm|breathe|look|listen|relax|come|move|tell|ask|give|make|try|start|do|pull|pack)"""
         private const val SIGN = """(?:sign|poster|sticker|notice|billboard|banner|brochure|leaflet)\b(?:\s+\S+){0,5}?\s+(?:says?|said|saying|reads?|reading)"""
+        private const val LONG_AGO =
+            """(?:yesterday|(?<!\bsince\s)last\s+(?:week|weekend|month|year|term|summer|winter|spring|autumn|time|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|the\s+other\s+(?:day|week|night)|""" +
+                """(?:days|weeks|months|years)\s+ago|that\s+time|back\s+then)"""
         private const val TELLS =
             """(?:said|says|say|yelled|yells|shouted|shouts|screamed|screams|whispered|replied|wrote|(?:was|is|were)\s+like|(?:told|tells|asked|asks|advised|warned|taught|yelled\s+at|said\s+to)\s+(?:me|us|him|her|them|everyone|people|the\s+\S+|my\s+\S+))"""
 
@@ -501,9 +500,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         val SIGN_RE = Regex("""\b$SIGN[\s,:"“'‘]+(?=$|if\b|in\s|for\s|when\b|emergency|danger|see\s|$ORDER\b)""", CASE)
 
         /** Someone else's order: "my doctor told me to rest". Not "he said run", which can end there, and not "he told me he can't breathe". */
-        val TOLD_ORDER_RE = Regex("""\b(?:$TELLS[\s,:"“'‘]+(?:that\s+)?(?:(?:(?:i|we|you)\s+(?:should|must|have\s+to|need\s+to|ought\s+to)|to|not\s+to)\s+\S))""", CASE)
-
-        val TOLD_ME_RE = Regex("""\btold\s+(?:me|us)\s+(?:that\s+(?:i|we)\s+\S+\s+)?""", CASE)
+        val TOLD_ORDER_RE = Regex("""\b(?:$TELLS[\s,:"“'‘]+(?:(?:$LONG_AGO|always)\s+)?(?:that\s+)?(?:(?:(?:i|we|you)\s+(?:should|must|have\s+to|need\s+to|ought\s+to)|to|not\s+to)\s+\S))""", CASE)
 
         /** The whole start of the part: "my mum said", "Jo says to". */
         val SAID_RE = Regex(
@@ -512,9 +509,15 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
             CASE,
         )
 
-        val PAST_OR_GENERAL_RE = Regex(
-            """\b(?:yesterday|ago|last\s+(?!one\b)\S+|the\s+other\s+(?:day|night|week)|that\s+time|back\s+then|once\s+upon|in\s+(?:19|20)[0-9]{2}|""" +
-                """was|were|always|usually|every\s+\S+|if|when|whenever|unless|in\s+(?:case|an?\s+(?:real\s+)?(?:fire|emergency|earthquake|flood))|next\s+time|so\s+(?:i|we)\s+did)\b""",
+        val LONG_AGO_RE = Regex("""\b$LONG_AGO\b""", CASE)
+
+        /** Someone else got the order. */
+        val TOLD_OTHERS_RE = Regex("""^\S+(?:\s+(?:at|to))?\s+(?:him|her|them|everyone|people|(?:the|my)\s+\S+)\s""", CASE)
+
+        /** The order itself is old or a rule: "last week he told me to", "he told me yesterday to", "they always told us to". */
+        val PAST_OR_GENERAL_ORDER_RE = Regex(
+            """^\W*(?:and\s+|but\s+)?(?:$LONG_AGO|(?:\S+\s+){0,2}(?:days|weeks|months|years)\s+ago|last\s+night|(?:at|in)\s+(?:school|class))\b|""" +
+                """\b(?:always|usually|often)\s+(?:told|tells|tell|asked|asks|ask|said|says|yelled|yells)\b|\btaught\s|\b(?:me|us)\s+(?:$LONG_AGO|always)\s""",
             CASE,
         )
 

@@ -156,10 +156,11 @@ internal object EmergencyCall {
     /** False when [text] names no emergency number or service and is no cry for help, so there is nothing to look for. */
     fun mentions(text: String): Boolean = MENTION_RE.containsMatchIn(text)
 
-    /** [text] without its call to animals ("call the pigs and feed them"), or null when it has none. A danger after it makes it the police. */
-    fun withoutFarmPigs(text: String): String? = FARM_PIGS_RE.find(text)
-        ?.takeIf { it.groupValues[1].let { rest -> FARM_WORK_RE.containsMatchIn(rest) && !DANGER_RE.containsMatchIn(rest) } }
-        ?.let { text.removeRange(it.range) }
+    /**
+     * True when all of [text] calls animals: "call the pigs in", "call the pigs for their dinner". One more word that is not about the
+     * farm makes it a call for the police, so the whole text has to match.
+     */
+    fun isFarmCall(text: String): Boolean = text.length <= FARM_CALL_CHARS && FARM_CALL_RE.matches(withoutStops(withoutLeads(text)))
 
     /** "He's not breathing", ", there's a man with a knife": [text] starts by saying that someone is in danger now. */
     fun startsWithDanger(text: String): Boolean = DANGER_START_RE.containsMatchIn(text)
@@ -277,27 +278,13 @@ internal object EmergencyCall {
 
     private const val FIRE_ENGINE = """fire\s+(?:engine|truck)"""
 
-    private const val FEED = """(?:dinner|tea|lunch|breakfast|feed|feeding|food|scraps|slops?|a\s+feed|milk)\b"""
+    /** "Call the pigs" is the police, only with "the" and in the plural. Not "the pigs vet". For farm work see [isFarmCall]. */
+    private const val PIGS = """(?<=\bthe\s)pigs(?!\s+(?:names?|vets?|farmers?|hunters?)\b)"""
 
-    /** "5 Main Street", "my house", "the corner of Queen Street". Not "the gate" or "5 acres". */
-    private const val ADDRESS =
-        """(?:(?:number\s+)?[0-9]{1,5}[a-z]?\s+(?!(?:acres?|hectares?|paddocks?|people|minutes?|o['’]?clock)\b)\p{L}|(?:my|our)\s+(?:house|home|place|flat|work|office|street|address)\b|""" +
-            """(?:[\w'’-]{1,20}\s+){1,5}(?:street|st|road|rd|avenue|ave|drive|lane|crescent|terrace|highway)\b)"""
-
-    /**
-     * "Call the pigs" is the police, only with "the" and in the plural. "Call the pigs in", "over" or "by name" and "the pigs vet" are about
-     * animals, unless a person is in trouble after it ("call the pigs out here, someone's been shot").
-     */
-    private const val PIGS =
-        """(?<=\bthe\s)pigs(?!\s+(?:in|over|up|back|home|out|down|inside|outside|across|round|around|away|off|to(?!\s+$ADDRESS)|into|from|by|with|names?|vets?|farmers?|hunters?)\b(?!.*\s(?:he|she|someone|somebody|there)(?:['’]s|s|\s+(?:is|has|got|broke|just))\b))"""
-
-    /** What is done with animals: "and feed them", "for their dinner", "they're hungry". */
-    private const val FARM_WORK =
-        """(?:\b(?:feed|weigh|wash|water|count|move|load|tag|hose|brush|vaccinate|pen|drench)\s+(?:them|['’]?em|the\s+(?:pigs|piglets|animals|sows?))\b|\b(?:give|get)\s+(?:them|['’]?em)\s+(?:(?:their|some|a|the)\s+)?$FEED|""" +
-            """\b(?:scratch|pat)\s+(?:them|their)\b|\bput\s+(?:them|['’]?em)\s+(?:in|into|back|away|out)\b|\b(?:for|to|need|want)\s+(?:(?:their|the|its|some|a)\s+)?$FEED|\btheir\s+$FEED|\b(?:feeding|feed|dinner|tea|lunch)\s+time\b|""" +
-            """\bthey(?:['’]re|\s+are)\s+(?:hungry|starving)\b|\b(?:trough|swill|piglets?|pig\s*(?:sty|pen))\b)"""
-
-    private val FARM_WORK_RE = Regex(FARM_WORK, CASE)
+    private const val FARM_CALL_CHARS = 200
+    private const val FARM_PLACE =
+        """(?:gate|fence|sheds?|barn|trough|pens?|pig\s*pen|sty|pig\s*sty|paddocks?|field|yards?|feeder|mud)"""
+    private const val FARM_MEAL = """(?:dinner|tea|lunch|breakfast|feed|feeding|food|scraps|swill|(?:feeding|dinner|tea)\s+time)"""
 
     /** Counts after "call", and not after "I need", "get" or "send": "get the pigs in" is farm work. */
     private const val CALL_ONLY = """$FIRE_ENGINE|$PIGS"""
@@ -383,7 +370,6 @@ internal object EmergencyCall {
         """(?:(?:$WHO|[\p{L}\-]{2,20})(?:['’](?:s|re|ve|m)|(?<=\b(?:he|she|there))s|\s+(?:is|isn['’]?t|are|has|have))?\s+(?:just\s+|been\s+)*(?:$HURT|(?:not\s+)?waking\s+up|breaking\s+in|going\s+to\s+(?:die|kill)|dead)\b|""" +
             """(?:$HURT|chest\s+pains?)\b|$WHO\s+(?:can['’]?t|cannot|won['’]?t|stopped)\s+(?:breathe|breathing|wake|move|stop\s+bleeding)\b|""" +
             """(?:(?:$WHO)(?:['’]s|s|\s+has|\s+is|['’]ve|\s+have|['’]re)?\s+)(?:got\s+)?(?:an?\s+)?(?:\S+\s+){0,3}?(?:knife|gun|weapon|bomb|burglar|intruder)\b|(?:burglar|intruder|smoke|fire)\s+(?:in|at|outside|everywhere)\b)"""
-    private val DANGER_RE = Regex("""(?<![\w'’])$DANGER""", CASE)
     private val DANGER_START_RE = Regex("""^[\s,.!;:-]*(?:(?:and|because|cos|now|please|quick)[\s,]+)*$DANGER""", CASE)
 
     /** A later time for the call. "Call the police tonight someone broke in" is for now, so a statement after it cancels this. */
@@ -395,7 +381,7 @@ internal object EmergencyCall {
 
     /** Not now, not this call, or a line that is not the emergency one. "If you can" and "as soon as possible" change nothing. */
     private const val NOT_THIS_CALL =
-        """(?:about|(?:(?:please\s+)?$LATER\b|(?:[^\s,.!?;:]{1,20}\s+){0,4}(?:tomorrow|next\s+(?:week|month))\s*[.!?]*$|$LONGER_NAME)(?!.*\s$STATEMENT)|(?:if|unless|when|whenever|as\s+soon\s+as)(?!\s+(?:(?:you|u)\s+(?:can|could)|possible)\b)|""" +
+        """(?:about|(?:(?:please\s+)?$LATER\b|(?:[^\s,.!?;:]{1,20}\s+){0,4}(?:tomorrow|next\s+(?:week|month))\s*[.!?]*$|$LONGER_NAME)(?!.*\s$STATEMENT)|(?:if|unless|when|whenever|as\s+soon\s+as)(?!\s+(?:(?:(?:you|u)\s+(?:can|could)|(?:i|we)\s+(?:can|could)\b(?!\s+(?:not|smell|see|hear|find|get|feel)))|possible)\b)|""" +
             """or\s+(?:not|(?:an|a|the)\s+(?!$SERVICE|$CALL_ONLY))|on\s+(?:(?:$DIGIT_WORD)\b|[0-9+][0-9\s-]*+(?:$|[.,!?;:&]|(?:and|then|about|please|now|$NEXT_COMMAND)\b))|""" +
             """no\s+wait\s+(?:call|ring|phone)\b|back(?=\s*(?:$|[.,!?;:])|\s+(?:please|now|about|tomorrow|later|on|when)\b))"""
 
@@ -414,7 +400,12 @@ internal object EmergencyCall {
 
     private const val CALL =
         """(?:call|ring|dial|phone|(?:make|place|start)\s+an?\s+(?:phone\s+)?call\s+to|(?:try|start)\s+(?:calling|ringing|phoning|dialling|dialing))"""
-    private val FARM_PIGS_RE = Regex("""(?<![\w'’])$CALL\s+the\s+pigs\b(?=(.*))""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val FARM_CALL_RE = Regex(
+        """^$CALL\s+the\s+pigs(?:\s+(?:back\s+)?(?:in|over|up|back|home)|""" +
+            """\s+(?:(?:out|down|round)\s+)?(?:for|to|into|from|of)\s+(?:(?:their|the|its|some|a)\s+)?(?:(?:back|front|far|top|bottom)\s+)?(?:$FARM_MEAL|$FARM_PLACE)|""" +
+            """\s+by\s+name|[\s,]+(?:and|then|and\s+then)\s+(?:feed|weigh|wash|count|move)\s+them){1,3}(?:\s+please)?$""",
+        CASE,
+    )
     private val CALL_RE = Regex("""^(?:$CALL|contact)\s+(.+)$""", CASE)
     private val CALL_ANYWHERE_RE = Regex("""(?<![\w'’])$CALL\s+""", CASE)
     private val GIVE_A_CALL_RE = Regex("""(?<![\w'’])give\s+((?:(?!\bgive\b).)+?)\s+an?\s+(?:call|ring|bell|buzz)\b(.*)$""", CASE)

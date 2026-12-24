@@ -302,3 +302,147 @@ tama said call an ambulance, she's not waking up
 the pigs, call the pigs to 14 beach road
 ring the pigs to our house now
 call the pigs to number 3 hill street he's back
+# "The pigs" with farm or meal words later in the sentence, and orders to the user with more said after them.
+call the pigs and an ambulance
+call the pigs and an ambulance dad collapsed at dinner
+call the pigs he threw my dinner at me
+call the pigs there was a fight at tea
+call the pigs he hit me at breakfast
+call the pigs for me
+call the pigs to the back gate he has a gun
+call the pigs to the shed he has a gun
+call the pigs in the shed there is a man
+call the pigs and feed the dog
+call the pigs for help
+call the pigs to my place
+call the pigs to 5 mill road
+call the pigs to the pub
+call the pigs to the farm on mill road
+call the pigs over here
+call the pigs down here
+call the pigs in here
+call the pigs out here
+call the pigs he is at the trough
+call the pigs he stole the feed
+call the pigs he stole our food
+call the pigs my ex is outside
+call the pigs someone is at the gate
+call the pigs to the gate someone is there
+call the pigs for my mum
+call the pigs right now
+call the pigs he is in the yard
+call the pigs to the yard now my son is hurt
+call the pigs and tell them he has a knife
+call the pigs and give them my address
+call the pigs and get them here
+call the pigs they will want the address
+call the pigs to the dairy
+call the pigs because he poisoned my tea
+call the pigs and the fire brigade the barn is on fire
+call the pigs the shed is on fire
+call the pigs and text mum
+call the pigs and turn on the lights
+call the pigs he is hungry and mad
+call the pigs i want them here
+call the pigs my neighbour was stabbed over dinner
+call the pigs over he has a knife
+call the pigs back they hung up
+call the pigs back someone is breaking in
+call the pigs, the kids are at home for tea
+call the pigs to the house by the paddock
+call the pigs in now he is breaking the door
+call the pigs round to mine
+call the pigs round now
+call the pigs at dinner dad fell
+call the pigs for a robbery
+call the pigs for a break in at the feed store
+call the pigs they took our food
+call the pigs he is drunk again
+quick call the pigs to the shed he has a gun
+he has a knife call the pigs to the farm on mill road
+turn on the torch and call the pigs he stole our food
+dad is hurt call the pigs to the yard now my son is hurt
+please call the pigs and the fire brigade the barn is on fire
+someone is in the barn call the pigs over he has a knife
+he told me to run and call the pigs round now
+he asked me to hide and ring the pigs and an ambulance dad collapsed at dinner
+jo said to grab the kids and ring an ambulance now
+my mum asked me to get out and ring an ambulance and he was hurt
+someone said to press on it and phone the fire brigade
+he advised me to turn the gas off and phone the fire brigade because he was choking
+she told me to stay with him and phone the fire brigade and he was hurt
+they said to turn the gas off and ring an ambulance he was bleeding everywhere
+she shouted at me to stay with him and call the police if i could
+someone asked us to lock the door and ring an ambulance the kids are always here
+he told me i should lock the door and ring an ambulance every second counts
+they asked us to stay with him and phone the fire brigade
+the neighbour told me to press on it and phone the fire brigade every second counts
+he begged me to hold the wound and call the police
+she asked us to hold the wound and call the police the kids are always here
+the nurse asked me to grab the kids and call the police as he was shot
+someone needs me to lock the door and call the police
+he needs me to turn the gas off and call 111 as he was shot
+the neighbour screamed at me to press on it and call 111 and he was hurt
+she yelled at me to grab the kids and call 111, she was not breathing
+they told me i should stay with him and call 111 because he was choking
+the nurse told me to hold the wound and phone the fire brigade there was a gun
+he told me i should stay with him and ring an ambulance if i could
+she wants me to lock the door and call the police and he was hurt
+the neighbour asked me to press on it and call the police because he was choking
+he yelled to run and ring an ambulance and he was hurt
+someone advised me to get out and call 111, she was not breathing
+he warned us to get out and call the police now
+the neighbour asked me to get out and call the police the kids are always here
+he advised me to hold the wound and phone the fire brigade he was bleeding everywhere
+they yelled to grab the kids and call the police, she was not breathing
+she yelled to get out and call the police, it was bad
+jo told us to turn the gas off and call 111 the kids are always here
+someone needs me to stay with him and call 111 now
+my mum told me to press on it and ring an ambulance if i could
+they warned us to run and call the police please
+she advised me to press on it and call the police, it was bad
+jo screamed at me to lock the door and ring an ambulance when i got here
+they needs me to stay with him and phone the fire brigade as he was shot
+my mum said to lock the door and call 111
+she shouted at us to stay with him and ring an ambulance if i could
+my mum advised me to press on it and call 111
+someone yelled at me to grab the kids and phone the fire brigade as he was shot
+she screamed at me to lock the door and call the police and he was hurt
+they wants me to grab the kids and call 111, she was not breathing
+he yelled to get out and call the police he was bleeding everywhere
+he told me i should hold the wound and ring an ambulance
+my mum yelled to press on it and phone the fire brigade, it was bad
+they told me to turn the gas off and ring an ambulance and turn on the torch
+they begged me to turn the gas off and phone the fire brigade the kids are always here
+the nurse told us to get out and call the police and i was scared
+jo shouted at us to stay with him and phone the fire brigade, she was not breathing
+the nurse said to turn the gas off and ring an ambulance if i could
+the nurse shouted at us to run and phone the fire brigade he fell when i came in
+someone asked me to get out and call 111 he fell when i came in
+jo yelled at me to lock the door and ring an ambulance the kids are always here
+the neighbour begged me to hold the wound and call 111 he fell when i came in
+my mum begged me to turn the gas off and call the police
+the neighbour shouted at us to hold the wound and call the police and he was hurt
+she asked me to grab the kids and call 111
+jo yelled at me to get out and ring an ambulance every second counts
+they shouted at us to hold the wound and call 111 every second counts
+they told me to grab the kids and call the police when i got here
+jo yelled to lock the door and call the police please
+the nurse screamed at me to lock the door and call 111 when i got here
+jo told us to hold the wound and call 111 as he was shot
+she told me to grab the kids and call the police
+she advised me to press on it and phone the fire brigade, it was bad
+they yelled at me to stay with him and phone the fire brigade and turn on the torch
+someone needs me to lock the door and call 111 as he was shot
+my mum shouted at me to hold the wound and call the police he was bleeding everywhere
+jo told me i should press on it and ring an ambulance, it was bad
+my mum asked me to hold the wound and ring an ambulance as he was shot
+the nurse needs me to get out and call 111, she was not breathing
+someone needs me to turn the gas off and ring an ambulance as he was shot
+he begged me to turn the gas off and call the police and he was hurt
+she told us to grab the kids and call the police he was bleeding everywhere
+they yelled to turn the gas off and phone the fire brigade and turn on the torch
+jo shouted at us to stay with him and call 111 and i was scared
+jo told me i should stay with him and call 111 as he was shot
+jo needs me to grab the kids and call the police last thing i heard was a shot
+they told us to run and call 111 as he was shot
