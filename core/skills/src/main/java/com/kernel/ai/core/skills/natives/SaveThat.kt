@@ -54,7 +54,6 @@ internal object SaveThat {
     private val REQUEST_WORDS = setOf(
         "the", "a", "this", "that", "it", "these", "those", "what", "they", "them", "their", "i", "me", "you", "user", "user's", "just", "said", "says", "to", "in", "for", "is", "be",
         "want", "wants", "wanted", "asked", "requested", "confirmed", "has", "have", "been", "provided", "given", "shared", "some", "prefers", "likes", "would", "like", "save", "saved", "saving", "remember", "remembered", "store", "stored",
-        "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "please", "jandal", "can", "could", "and", "note", "keep", "mind", "asking", "saying", "told", "replied",
         "memory", "later", "important", "conversation", "exchange", "message", "chat", "information", "info", "fact", "statement", "something", "thing", "things",
     )
 
@@ -63,13 +62,13 @@ internal object SaveThat {
         val text = content.trim().trim('"').replace('’', '\'').trim()
         val name = userName?.trim()?.takeIf { it.isNotEmpty() }
         val user = "(?:the user|user|they${name?.let { "|" + Regex.escape(it) }.orEmpty()})"
-        pointsBack(text, user, name)?.let { return it }
+        pointsBack(text, user)?.let { return it }
         val lead = Regex("^$user$REQUEST", RegexOption.IGNORE_CASE).find(text) ?: return Reading(content)
         val rest = text.substring(lead.range.last + 1)
         val what = INFORMATION.find(rest) ?: return Reading("", mayUseStatement = true)
         val (noun, link, colon) = what.destructured
         val body = rest.substring(what.value.length).replace(TAIL, "").trim().trim('"', '\'').trim()
-        pointsBack(body, user, name)?.let { return it }
+        pointsBack(body, user)?.let { return it }
         val fact = when {
             link.lowercase() in ABOUT -> asSentence(body).takeIf { noun.isNotEmpty() || link.lowercase() == "about" }
             noun.isNotEmpty() && (link.isNotEmpty() || colon.isNotEmpty()) -> body
@@ -82,12 +81,10 @@ internal object SaveThat {
         return Reading("", mayUseStatement = true, topic = body)
     }
 
-    private fun pointsBack(text: String, user: String, name: String?): Reading? {
+    private fun pointsBack(text: String, user: String): Reading? {
         val said = text.replace(Regex("^$user (?:just )?said:?\\s+", RegexOption.IGNORE_CASE), "").trimEnd('.', '!').trim()
         POINTS_BACK.find(said)?.let { return Reading("", mayUseStatement = true, topic = it.groupValues[1]) }
-        // The user's name can stand anywhere: "remember that Nick said Yes, remember that" (#3146).
-        val unnamed = name?.let { said.replace(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE), " ") } ?: said
-        val words = unnamed.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+        val words = said.replace(Regex("^$user\\b", RegexOption.IGNORE_CASE), "").lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
         val isEmpty = UNRESOLVED.containsMatchIn(said) || SaveRequest.isSaveThat(said) || words.all { it in REQUEST_WORDS }
         return if (isEmpty) Reading("", mayUseStatement = true) else null
     }

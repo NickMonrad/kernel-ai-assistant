@@ -27,7 +27,8 @@ class SavedMemoryCheck @Inject constructor(
         if (conversationId == null) return SavedMemoryVerdict.NOT_SAID
         val messages = messageDao.getModelFacingByConversation(conversationId)
         val confirmed = confirmedReply(messages)
-        val said = messages.filter { it.role == "user" }.map { it.content } + listOfNotNull(confirmed?.text)
+        // "Yes, remember that" states nothing, so it supports no memory: "User agreed to remember that" (#3146).
+        val said = messages.filter { it.role == "user" && !SaveRequest.isOnlyAsk(it.content) }.map { it.content } + listOfNotNull(confirmed?.text)
         val grounding = SavedMemoryGrounding(content, said, userName, confirmed?.picked.orEmpty())
         val older = buildList {
             memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }
@@ -66,18 +67,6 @@ class SavedMemoryCheck @Inject constructor(
         val at = earlier.indexOfLast { it.role == "user" }
         if (at < 0 || earlier[at].forgetState != null || answersQuestion(earlier, at)) return null
         return SaveThat.statement(earlier[at].content)
-    }
-
-    /**
-     * The user only said "save that" or "yes, remember that", and "that" is Jandal's reply (#3146). It is not a statement of the
-     * user's own, so a text that names no fact is not saved, and Jandal says so.
-     */
-    suspend fun pointsAtReply(conversationId: String?): Boolean {
-        if (conversationId == null) return false
-        val messages = messageDao.getByConversation(conversationId)
-        val last = messages.indexOfLast { it.role == "user" }
-        return last > 0 && messages[last - 1].role == "assistant" && SaveRequest.isSaveThat(messages[last].content) &&
-            statementBeforeSaveThat(conversationId) == null
     }
 
     /**

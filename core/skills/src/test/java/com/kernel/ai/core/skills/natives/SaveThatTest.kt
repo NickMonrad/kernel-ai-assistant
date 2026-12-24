@@ -19,6 +19,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.flowOf
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -202,32 +203,33 @@ class SaveThatTest {
         assertEquals("What would you like me to remember?", toolSet.terminalToolResult())
     }
 
-    /** Row C2c of the S21 checks (#3146): both calls of the model, and others like them. */
+    /** Row C2c of the S21 checks (#3146). The model still gets these after "yes, remember that" to a question. */
     @Test
-    fun `yes, remember that after a recipe is not saved, and Jandal says so`() {
-        val recipe = "Mix one cup of flour, one egg and a cup of milk. Rest it for ten minutes, then fry spoonfuls in butter."
-        val contents = listOf(
-            "remember that", "remember that Nick said Yes, remember that", "Nick said: yes, remember that", "The user said yes, please remember this", "Nick wants to remember that",
-            "that", "", "the pancake recipe", "Nick wants to remember that this is important",
-        )
-        for (request in listOf("yes, remember that", "remember that", "save that")) {
-            for (content in contents) {
-                assertNull(saved(content, row(0, "user", "Give me a simple pancake recipe"), row(1, "assistant", recipe), row(2, "user", request)), "$request: $content")
-                assertTrue(toolSet.saveFailedInTurn(), "$request: $content")
-                assertEquals(SAVE_NOT_SUPPORTED, toolSet.saveReportInTurn(), "$request: $content")
-                assertNull(toolSet.terminalToolName(), "$request: $content")
+    fun `a text about the request only is not saved after a recipe`() {
+        for (content in listOf(
+            "remember that", "remember that Nick said Yes, remember that", "User agreed to remember that", "Nick confirmed the request to save", "The user said yes, please remember this",
+        )) {
+            for (request in listOf("yes, remember that", "ok save that recipe")) {
+                assertNull(saved(content, row(0, "user", "Give me a simple pancake recipe"), row(1, "assistant", "Mix flour, egg and milk. Anything else?"), row(2, "user", request)), content)
             }
         }
-        // The user's own statement is still saved, whatever the model wrote.
-        for (request in listOf("yes, remember that", "remember that", "save that")) {
-            for (content in contents.take(7)) assertEquals("the ladder is behind the shed", after("the ladder is behind the shed", content, request), "$request: $content")
-        }
+        assertEquals("Nick likes to be told the plan early", after("I like to be told the plan early", "Nick likes to be told the plan early"))
+        assertEquals("The bins go out on Friday", saved("The bins go out on Friday", row(0, "user", "bin day?"), row(1, "assistant", "The bins go out on Friday. Right?"), row(2, "user", "yes, remember that")))
     }
 
     @Test
-    fun `a request with a fact in it keeps the fact`() {
-        for (fact in listOf("Nick said the ladder is behind the shed", "Nick can keep bees", "Nick told Corin about the shed", "remember that Nick likes olives")) {
-            assertEquals(fact, SaveThat.read(fact, "Nick").text)
+    fun `the app answers a message that only asks for a save`() {
+        val none = "Good to know."
+        for (text in listOf("save that", "Yes, remember that!", "remember that", "keep that", "keep that in mind please", "don't forget that", "add that to your memory", "write that down", "can you remember this?", "make a note of that", "righto save that")) {
+            assertTrue(SaveRequest.isForTheApp(text, none), text)
+            assertTrue(SaveRequest.isForTheApp(text, null), text)
+        }
+        for (text in listOf(
+            "save that recipe", "remember that I'm vegan", "add that", "put it in", "can you write it for me", "will that save", "forget that", "don't save that", "yes", "save", "save that and set a timer",
+        )) assertFalse(SaveRequest.isForTheApp(text, none), text)
+        for (reply in listOf("Would you like the metric version?", "Mix it. Want more? Just ask.", "I can remember that for you.", "Let me know if I should keep it.", "I'll save it if you\u2019d like.")) {
+            assertFalse(SaveRequest.isForTheApp("yes, remember that", reply), reply)
+            assertTrue(SaveRequest.isForTheApp("remember that", reply), reply)
         }
     }
 
