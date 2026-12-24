@@ -272,7 +272,7 @@ bulk_add_to_list (two or more items) for that instead.
                 )
                 Log.d(TAG, "SaveMemorySkill: stored core memory (len=${content.length})")
                 // Success: action result — LLM narration appropriate
-                SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
+                SkillResult.Success("✓ Saved: \"${content.take(100)}\".", savedText = content)
             } catch (e: Exception) {
                 Log.e(TAG, "SaveMemorySkill failed: ${e.javaClass.simpleName}")
                 SkillResult.unexpected(name)

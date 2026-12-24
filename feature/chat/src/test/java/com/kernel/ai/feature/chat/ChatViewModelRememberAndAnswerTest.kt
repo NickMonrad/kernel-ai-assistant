@@ -751,6 +751,63 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3162, S23U: the memory had the code, and the same reply said that the code isn't saved. */
+    @Test
+    fun `a code that a memory of this turn holds is not called unsaved, whoever stored it`() = runTest(dispatcher) {
+        val first = "Remember my dog is called Max. My ute code is 7719."
+        val all = "My dog is called Max. My ute code is 7719"
+        fun lines() = (shown.joinToString("\n").split("code or password isn't saved").size - 1) to (spoken.joinToString("\n").split("code or password isn't saved").size - 1)
+        fun reset() { contents.clear(); shown.clear(); spoken.clear() }
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
+        for (voice in listOf(false, true)) {
+            // The router's clause, then the model. It may save the code again, or repeat the line from the chat.
+            for ((reply, again) in listOf("Cheers." to null, "$SECRET_NOT_SAVED Cheers." to null, "Cheers." to "Kiri's ute code is 7719")) {
+                reset()
+                model(reply) { again?.let { kernelAIToolSet.saveMemory(it) } }
+                send(first, voice)
+                assertTrue(contents.any { "7719" in it }, "$contents")
+                assertEquals(0 to 0, lines(), "$shown $spoken")
+                assertTrue("Cheers." in shown.last(), "$shown")
+            }
+            // Stopped after the clause saved it.
+            reset()
+            every { inferenceEngine.generate(any()) } answers { flow { emit(GenerationResult.Token("Cheers.")); chat.cancelGeneration() } }
+            send(first, voice)
+            assertTrue(contents.any { "7719" in it }, "$contents")
+            assertEquals(0 to 0, lines(), "$shown $spoken")
+            // The model's own save, as a tool call and as text, in digits and in words. The text the tool stored counts, not the text it was given.
+            for ((stored, count) in listOf(all to 0, "Kiri's ute code is seven seven one nine" to 0, "Kiri's dog is called Max" to 1)) for (asText in listOf(false, true)) {
+                reset()
+                saveResult = { SkillResult.Success("Saved.", savedText = stored) }
+                if (asText) model("""{"name":"save_memory","arguments":{"content":"$all"}}""") else model("Cheers.") { kernelAIToolSet.saveMemory(all) }
+                send(first, voice, route = RouteResult.FallThrough(input = first))
+                assertEquals(count to if (voice) count else 0, lines(), "$stored asText=$asText: $shown $spoken")
+            }
+            saveResult = { SkillResult.Success("Saved: \"$it\".") }
+            // The app's own save, when the model called nothing.
+            for ((stored, count) in listOf(all to 0, "Kiri's dog is called Max" to 1)) {
+                reset()
+                every { skillRegistry.get("save_memory") } returns mockk<SaveMemorySkill>(relaxed = true) { coEvery { saveAsked(any(), any()) } returns SkillResult.Success("\u2713 Saved: \"$stored\".", savedText = stored) }
+                model("Cheers.")
+                send(first, voice, route = RouteResult.FallThrough(input = first))
+                assertEquals(count to if (voice) count else 0, lines(), "$stored: $shown $spoken")
+                assertTrue("\u2713 Saved: \"$stored\"." in shown.last(), "$shown")
+            }
+            every { skillRegistry.get("save_memory") } returns saveSkill
+            // Two codes and one of them stored.
+            reset()
+            model("Cheers.") { kernelAIToolSet.saveMemory("Kiri's ute code is 7719") }
+            send("My ute code is 7719. My boat code is 4386. Any tips for a trip?", voice)
+            assertEquals(1 to if (voice) 1 else 0, lines(), "$shown $spoken")
+            // The code first: the router saves the dog alone, and the reply names that and nothing else.
+            reset()
+            model("Cheers.")
+            send("My ute code is 7719. Remember my dog is called Max.", voice)
+            assertEquals(listOf("my dog is called Max"), contents)
+            assertEquals(listOf("Saved: \"my dog is called Max\"."), shown)
+        }
+    }
+
     @Test
     fun `a model that may save cannot save what was taken back, on either tool path`() = runTest(dispatcher) {
         val input = "Remember my gate code is 7719. Don't save that. My baby is choking."

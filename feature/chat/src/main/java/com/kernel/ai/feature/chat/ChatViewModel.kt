@@ -2173,6 +2173,8 @@ class ChatViewModel @Inject constructor(
      */
     private fun finalReplyText(reply: String, isModelText: Boolean = true): String {
         val checked = if (isModelText) checkedModelText(reply) else reply
+        // The model repeats the line from the chat, also when the code is kept.
+        if (kernelAIToolSet.toldCodeKeptInTurn() && SECRET_NOT_SAVED in checked) return checked.replace(SECRET_NOT_SAVED, "").trim().ifEmpty { SAVE_STANDS_REPLY }
         if (!kernelAIToolSet.codeToldInTurn()) return checked
         // The report on what the user did ask to keep already says that nothing was saved.
         if (askedSaveReport?.let { it == ForgetMemoryReplies.JOINED || "isn't saved" in it } == true) return checked
@@ -2220,6 +2222,7 @@ class ChatViewModel @Inject constructor(
         }
         Log.i("KernelAI", "asked_save: ${outcome.javaClass.simpleName}")
         askedSaveReport = report
+        kernelAIToolSet.noteKept("save_memory", null, "", outcome)
         return withSaveOutcome(reply, report, saved = outcome is SkillResult.Success)
     }
 
@@ -6056,6 +6059,7 @@ class ChatViewModel @Inject constructor(
                 calendarRequestConfirmed = turnCalendarConfirmed,
                 codesToldUnasked = if (safeRunIntentTest) emptySet() else codesToldFor(text, modelText),
                 codesUntilSave = saysYesToCodeLine(text),
+                savedBefore = turnGate?.savedMemory,
             )
             if (!runPreSendWindowCheck()) return@launch
 
@@ -7502,6 +7506,7 @@ class ChatViewModel @Inject constructor(
         }
         if (clockTextCallStopped(extracted)) return null
         val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
+        Regex("\"name\"\\s*:\\s*\"([^\"]*)\"").find(extracted)?.let { kernelAIToolSet.noteKept(it.groupValues[1], calendarIntent, extracted, result) }
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }

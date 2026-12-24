@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import android.util.Log
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
@@ -108,7 +109,8 @@ internal class VoicePresynthesis(
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
         if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
-            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked) != null || withoutSaveDenials(text, savedMemory) != text
+            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked) != null || withoutSaveDenials(text, savedMemory) != text ||
+                SECRET_NOT_SAVED.substringBefore('.') in text
         ) {
             disableForTurn()
             return
