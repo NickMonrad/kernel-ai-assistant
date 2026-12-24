@@ -36,6 +36,11 @@ const val REST_NOT_SUPPORTED =
     "The rest isn't saved, because I couldn't match it to what you've said in this chat. " +
         "Tell me the whole fact in one message so I can save it."
 
+/** Shown when the model tried to save a code, PIN or password that the user did not ask to keep (#2981), if the reply needs it. */
+const val SECRET_NOT_SAVED =
+    "That code or password isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+private const val SECRET_NOT_SAVED_DETAIL = "Nothing was saved: the user did not ask to keep this code or password."
 private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
 
 /**
@@ -106,22 +111,28 @@ bulk_add_to_list (two or more items) for that instead.
     """.trimIndent()
 
     /**
-     * True when the check refuses [modelContent], so that the tool set can answer the model without ending the turn (#2452). A text that
-     * [execute] answers with a question or adds to a list is not refused.
+     * What the user is told when the check refuses [modelContent], or null when it does not, so that the tool set can answer the
+     * model without ending the turn (#2452). A text that [execute] answers with a question or adds to a list is not refused.
      */
-    suspend fun refuses(modelContent: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refusal(modelContent: String, conversationId: String?): String? = withContext(Dispatchers.IO) {
         val userName = userProfileRepository.getName()
-        val content = factToSave(modelContent, conversationId, userName)
-        clarificationPromptForSaveMemory(content, userName) == null &&
-            dictatedListIntent(listRouter, content, userName) == null &&
-            savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
+        val content = factToSave(modelContent, conversationId, userName) ?: return@withContext SECRET_NOT_SAVED
+        SAVE_NOT_SUPPORTED.takeIf {
+            clarificationPromptForSaveMemory(content, userName) == null &&
+                dictatedListIntent(listRouter, content, userName) == null &&
+                savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
+        }
     }
 
-    /** The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103). */
-    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String {
+    /**
+     * The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103).
+     * Codes and passwords that the user did not ask to keep are taken out; null when nothing else is left (#2981).
+     */
+    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String? {
         val reading = SaveThat.read(modelContent, userName)
-        if (!reading.mayUseStatement) return reading.text
-        return savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text
+        val fact = if (reading.mayUseStatement) savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text else reading.text
+        if (!SecretText.mayBeIn(fact)) return fact
+        return UnaskedSecrets.without(fact, savedMemoryCheck.chat(conversationId)).ifBlank { null }
     }
 
     override suspend fun execute(call: SkillCall): SkillResult {
@@ -130,7 +141,12 @@ bulk_add_to_list (two or more items) for that instead.
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()
-                val rawContent = if (call.route == IntentRoute.LLM_TOOL) factToSave(givenContent, call.conversationId, userName) else givenContent
+                val rawContent = if (call.route == IntentRoute.LLM_TOOL) {
+                    factToSave(givenContent, call.conversationId, userName)
+                        ?: return@withContext SkillResult.Failure(name, SECRET_NOT_SAVED, technicalDetail = SECRET_NOT_SAVED_DETAIL)
+                } else {
+                    givenContent
+                }
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }

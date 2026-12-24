@@ -1,0 +1,227 @@
+package com.kernel.ai.core.skills.natives
+
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.usecase.SummaryFilter
+import com.kernel.ai.core.skills.natives.KeepRequest.Target
+import com.kernel.ai.core.skills.natives.SecretText.Token
+import javax.inject.Inject
+
+/**
+ * Takes the codes, PINs and passwords out of a text that the user did not ask to keep (#2981). Used for the model's save_memory,
+ * the chat summary and the intro profile text. The rest of the text stays.
+ */
+object UnaskedSecrets {
+
+    /** One message of the chat. */
+    class Said(val byUser: Boolean, val text: String)
+
+    /** [text] without the unasked secrets, judged by the messages of [chat]. The same text when there are none; empty when nothing is left. */
+    fun without(text: String, chat: List<Said>): String {
+        val tokens = SecretText.tokens(text)
+        val secrets = SecretText.secrets(tokens)
+        val asks = Asks(chat, secrets.map { it.text }.toSet())
+        val repeated = SecretText.mentions(tokens, asks.unasked).filter { SecretText.speaksOfSecret(tokens, clauseAt(tokens, it.first), it) }
+        val held = secrets.filter { it.text !in asks.asked }.map { it.span } + repeated
+        return if (held.isEmpty()) text else rest(tokens, held)
+    }
+
+    /** [message], on its own, says a secret without asking to keep it. */
+    fun isIn(message: String): Boolean = without(message, listOf(Said(byUser = true, message))) != message
+
+    /** What is left of [tokens] without the sentences of [held]. A clause beside the secret stays when it is a statement of its own. */
+    private fun rest(tokens: List<Token>, held: List<IntRange>): String {
+        val dropped = held.flatten().toSet()
+        val hit = dropped.map { tokens[it].sentence }.toSet()
+        return tokens.indices.groupBy { tokens[it].sentence }.values.mapNotNull { sentence ->
+            if (tokens[sentence.first()].sentence !in hit) return@mapNotNull sentence.joinToString(" ") { tokens[it].raw }
+            clauses(tokens, sentence).filter { clause -> clause.none { it in dropped } }
+                .mapNotNull { clause -> SaveThat.statement(clause.joinToString(" ") { tokens[it].raw }.trimEnd(',', ';', ':', ' ')) }
+                .joinToString(" ") { it.trimEnd('.', '!') + "." }.ifEmpty { null }
+        }.joinToString(" ")
+    }
+
+    private fun clauses(tokens: List<Token>, sentence: List<Int>): List<List<Int>> {
+        val out = mutableListOf(mutableListOf<Int>())
+        for (i in sentence) {
+            if (tokens[i].word in CONNECTORS) {
+                out += mutableListOf<Int>()
+                continue
+            }
+            out.last() += i
+            if (tokens[i].breaks) out += mutableListOf<Int>()
+        }
+        return out.filter { it.isNotEmpty() }
+    }
+
+    private fun clauseAt(tokens: List<Token>, at: Int): List<Int> {
+        fun ends(i: Int) = tokens[i].breaks || tokens[i].word in CONNECTORS
+        var from = at
+        while (from > 0 && at - from < WINDOW && !ends(from - 1) && tokens[from - 1].sentence == tokens[at].sentence) from--
+        var to = at
+        while (to < tokens.size - 1 && to - at < WINDOW && !ends(to) && tokens[to + 1].sentence == tokens[at].sentence) to++
+        return (from..to).toList()
+    }
+
+    /** One message, with the secrets it names and the places where it says one of the values [looksFor] without a name. */
+    private class Message(val byUser: Boolean, text: String, looksFor: Set<String>) {
+        val tokens = SecretText.tokens(text)
+        val nouns = SecretText.nouns(tokens)
+        val secrets = SecretText.secrets(tokens).let { named ->
+            named + SecretText.mentions(tokens, looksFor - named.map { it.text }.toSet()).map { SecretText.Secret(SecretText.textAt(tokens, it), it, it.first, it.last) }
+        }
+        val sentences = tokens.indices.groupBy { tokens[it].sentence }
+        private val nounAt = nouns.flatMap { noun -> noun.range.map { it to noun } }.toMap()
+        private val secretAt = secrets.flatMap { secret -> secret.value.map { it to secret } }.toMap()
+
+        /** The words at [at], with "that" for what [isIt] accepts, so that "store my gate code 4821" reads as "store that". */
+        fun plain(at: Iterable<Int>, isIt: (SecretText.Noun?, String?) -> Boolean = { _, _ -> true }): String {
+            val out = StringBuilder()
+            var wasIt = false
+            for (i in at) {
+                val token = tokens[i]
+                val noun = nounAt[i]
+                val secret = secretAt[i]
+                val isThat = (noun != null && isIt(noun, null)) || (secret != null && isIt(null, secret.text)) || token.word == "something"
+                if (token.word !in FILLERS && !(isThat && wasIt)) {
+                    if (out.isNotEmpty()) out.append(' ')
+                    out.append(if (isThat) "that" else token.word)
+                }
+                if (token.breaks) out.append(token.raw.last { !it.isLetterOrDigit() && it != '"' && it != '\'' && it != ')' }.takeIf { it in ".?!" } ?: ',')
+                wasIt = isThat && !token.breaks
+            }
+            return out.toString()
+        }
+
+        fun isSecret(at: Int) = at in secretAt
+
+        /** False when nothing in the message asks to keep anything, so that most messages need no closer look. */
+        val mayAsk by lazy { KeepRequest.mayAsk(plain(tokens.indices)) }
+        val isUnwanted by lazy { NOT_WANTED.containsMatchIn(plain(tokens.indices)) }
+    }
+
+    /** Which secrets of a chat the user asked to keep. When the request is clear but its object is not, the secret counts as asked. */
+    private class Asks(private val chat: List<Said>, looksFor: Set<String>) {
+        val asked = mutableSetOf<String>()
+        private val messages = chat.map { Message(it.byUser, it.text, looksFor) }
+        private val user = messages.indices.filter { messages[it].byUser }
+        private val names = user.flatMap { i -> messages[i].secrets.mapNotNull { it.name } }.distinctBy { it.describe() }
+        private val laterAsks = user.filter { i -> messages[i].let { it.nouns.isNotEmpty() && it.secrets.isEmpty() && it.mayAsk } }
+        val unasked: Set<String>
+
+        init {
+            val all = mutableSetOf<String>()
+            for ((k, at) in user.withIndex()) {
+                val before = user.getOrNull(k - 1)?.let(messages::get)
+                val next = user.getOrNull(k + 1)
+                val message = messages[at]
+                val isAnswer = before != null && isShortAnswer(message, before)
+                // "4821" on its own answers "What's the code?" after "save my gate code".
+                if (isAnswer) SecretText.secrets(SecretText.tokens("PIN " + chat[at].text)).forEach { asked += it.text }
+                for (secret in message.secrets.distinctBy { it.text to it.name?.describe() }) {
+                    all += secret.text
+                    if (secret.text in asked) continue
+                    if (isAnswer || asksWithin(message, secret) || (next != null && asksNext(at, next, secret)) || asksLater(at, message, secret)) asked += secret.text
+                }
+            }
+            unasked = all - asked
+        }
+
+        /** [noun] in a request means [secret], and no other secret of the chat fits it better. */
+        private fun means(noun: SecretText.Noun, secret: SecretText.Secret): Boolean {
+            val name = secret.name ?: return true
+            if (noun.fits(name)) return noun.hasHeadOf(name) || names.none { noun.hasHeadOf(it) && noun.fits(it) }
+            return name.fits(noun) && names.none { noun.fits(it) }
+        }
+
+        private fun Message.plainFor(at: Iterable<Int>, secret: SecretText.Secret) =
+            plain(at) { noun, value -> if (noun != null) means(noun, secret) else value == secret.text }
+
+        /** The message only gives the value, after the user asked to keep something: "save my PIN", "What is it?", "4821". */
+        private fun isShortAnswer(message: Message, before: Message): Boolean {
+            if (message.tokens.size > SHORT_ANSWER || before.secrets.isNotEmpty() || !before.mayAsk) return false
+            return (before.nouns.isNotEmpty() || before.tokens.any { it.word == "something" }) && pointsBack(before, before.plain(before.tokens.indices))
+        }
+
+        private fun asksWithin(message: Message, secret: SecretText.Secret): Boolean {
+            if (!message.mayAsk || message.isUnwanted) return false
+            val sentence = message.tokens[secret.value.first].sentence
+            val first = message.tokens[secret.span.first].sentence
+            // "Remember my PIN is 4821", but not "remember that Mum is vegan and text her the gate code 4821".
+            val lead = (first..sentence).flatMap { message.sentences[it].orEmpty() }.filter { it <= secret.value.last }.takeLast(WINDOW)
+            val clauses = KeepRequest.clauses(message.plainFor(lead, secret))
+            val ask = clauses.indexOfLast { KeepRequest.of(it) != Target.OTHER }
+            if (ask >= 0 && clauses.drop(ask).none { SENDS.containsMatchIn(it) }) return true
+            // "My PIN is 4821, can you remember that?", up to the next statement.
+            for (s in sentence..sentence + NEXT_SENTENCES) {
+                val near = message.sentences[s].orEmpty().filter { it > secret.value.last - WINDOW && it < secret.value.last + WINDOW }
+                val text = message.plainFor(near, secret)
+                val after = KeepRequest.clauses(text)
+                val fact = if (s > sentence) after.indexOfFirst(KeepRequest::isFact) else -1
+                if ((if (fact >= 0) after.take(fact) else after).any { KeepRequest.of(it) == Target.SECRET }) return true
+                if (fact >= 0) break
+            }
+            // "Remember this. My PIN is 4821." Not "My PIN is 7730. Remember it. My gate code is 4821."
+            var intro = first - 1
+            while (first - intro < MAX_LISTED && message.saysSecret(intro)) intro--
+            if (message.saysSecret(intro - 1)) return false
+            val previous = KeepRequest.clauses(message.plainFor(message.sentences[intro].orEmpty().take(WINDOW), secret))
+            return previous.isNotEmpty() && KeepRequest.of(previous.first()) == Target.SECRET
+        }
+
+        private fun Message.saysSecret(sentence: Int) = sentences[sentence].orEmpty().take(WINDOW).any(::isSecret)
+
+        /** The user's next message, [next], says "save that", or yes to an offer to save it. */
+        private fun asksNext(at: Int, next: Int, secret: SecretText.Secret): Boolean {
+            val message = messages[next]
+            val reply = messages.subList(at + 1, next).lastOrNull()
+            val namesIt = reply != null && (reply.nouns.any { means(it, secret) } || SecretText.mentions(reply.tokens, setOf(secret.text)).isNotEmpty())
+            // "That" is Jandal's answer when the user also asked about something else.
+            if (reply != null && !namesIt && asksOther(messages[at], secret)) return false
+            val text = message.plainFor(message.tokens.indices.take(WINDOW), secret)
+            if (reply != null && KeepRequest.accepts(text) && offers(reply, secret)) return true
+            if (message.secrets.isNotEmpty() || (message.nouns.isNotEmpty() && message.nouns.none { means(it, secret) })) return false
+            return message.mayAsk && pointsBack(message, text)
+        }
+
+        private fun offers(reply: Message, secret: SecretText.Secret): Boolean = reply.sentences.values
+            .filter { sentence -> reply.tokens[sentence.last()].raw.endsWith("?") }
+            .any { sentence -> KeepRequest.clauses(reply.plainFor(sentence, secret)).any { KeepRequest.ofOffer(it) == Target.SECRET } }
+
+        private fun asksOther(message: Message, secret: SecretText.Secret): Boolean =
+            KeepRequest.clauses(message.plainFor(message.tokens.indices.take(WINDOW), secret)).any { OTHER_QUESTION.containsMatchIn(it) && !POINTS.containsMatchIn(it) }
+
+        /** A later message names it: "save the gate code". */
+        private fun asksLater(at: Int, message: Message, secret: SecretText.Secret): Boolean = laterAsks.any { i ->
+            i > at && messages[i].nouns.any { means(it, secret) } && pointsBack(messages[i], messages[i].plainFor(messages[i].tokens.indices.take(WINDOW), secret))
+        }
+
+        /** The message asks to keep something it only points at or names, and adds no fact first. */
+        private fun pointsBack(message: Message, text: String): Boolean =
+            !message.isUnwanted && KeepRequest.clauses(text).takeWhile { !KeepRequest.isFact(it) }.any { KeepRequest.of(it) == Target.SECRET }
+    }
+
+    private const val SHORT_ANSWER = 6
+    private const val NEXT_SENTENCES = 3
+    private const val MAX_LISTED = 10
+
+    /** The most words read on each side of a secret, so that a long list of codes stays cheap. */
+    private const val WINDOW = 80
+    private val CONNECTORS = setOf("and", "but", "so")
+    private val FILLERS = setOf("also", "quickly", "kindly", "maybe", "always", "number")
+
+    // Checked on the phone's ICU engine too: SavedMemoryGroundingDeviceTest.
+    private val POINTS = Regex("\\b(?:that|this|it|these|those)\\b")
+    private val OTHER_QUESTION = Regex("^(?:what|what's|whats|how|how's|when|when's|where|where's|who|who's|why|which|is|are|does|do|tell me)\\b")
+    private val SENDS = Regex("^(?:(?:please|can|could|will|would|you|just)\\s+)*(?:text|send|tell|message|email|call|ring|give|share|forward|let(?!')|read)\\b")
+    private val NOT_WANTED = Regex(
+        "(?<!\\bi )\\b(?:don't|dont|do not|no need to|needn't|shouldn't)\\s+(?:you\\s+)?(?:(?:need|have) to\\s+|ever\\s+)?(?:remember|save|store|note|keep|memori[sz]e|write)\\s+(?:that|this|it|them)\\b",
+    )
+}
+
+/** The chat summary's side of [UnaskedSecrets]. */
+class UnaskedSecretsFilter @Inject constructor() : SummaryFilter {
+    override fun keep(sentences: List<String>, messages: List<MessageEntity>): List<String> {
+        val chat = messages.map { UnaskedSecrets.Said(it.role == "user", it.content) }
+        return sentences.map { UnaskedSecrets.without(it, chat) }.filter { it.isNotBlank() }
+    }
+}

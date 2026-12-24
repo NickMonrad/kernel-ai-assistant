@@ -155,7 +155,7 @@ class SaveMemoryGroundingSkillTest {
         coEvery { messages.getModelFacingByConversation("chat") } returns turns.mapIndexed { i, (role, text) ->
             MessageEntity(id = "$i", conversationId = "chat", role = role, content = text, thinkingText = null, timestamp = i.toLong(), toolCallJson = tools[i])
         }
-        !skill.refuses(memoryText, "chat")
+        skill.refusal(memoryText, "chat") == null
     }
 
     @Test
@@ -233,6 +233,37 @@ class SaveMemoryGroundingSkillTest {
         toolSet.setTurnConversation("chat")
         toolSet.saveMemory("Nick's cat sleeps on the sofa")
         coVerify(exactly = 1) { messages.getModelFacingByConversation("chat") }
+    }
+
+    private fun nativeSave(vararg contents: String): List<String?> {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        return contents.map { toolSet.saveMemory(it)["result"] }
+    }
+
+    @Test
+    fun `an unasked code is not saved, the model is told so, and no log holds it`() = runTest {
+        chat("user" to "the gate code is 4821, can you text it to Mum")
+        assertEquals(listOf(KernelAIToolSet.SECRET_REFUSED_FOR_MODEL), nativeSave("Nick's gate code is 4821"))
+        assertTrue(toolSet.saveFailedInTurn())
+        assertEquals(SECRET_NOT_SAVED, toolSet.saveReportInTurn())
+        // The text form of the call.
+        assertEquals(SECRET_NOT_SAVED, (save("Nick's gate code is 4821") as SkillResult.Failure).error)
+        verifySaves(0)
+        assertTrue(logs.isNotEmpty())
+        logs.forEach { assertFalse(it.contains("4821"), it) }
+    }
+
+    @Test
+    fun `an asked code is saved, and beside an unasked one the other facts are`() = runTest {
+        chat("user" to "remember my gate code is 4821")
+        assertEquals(listOf("✓ Saved: \"Nick's gate code is 4821\"."), nativeSave("Nick's gate code is 4821"))
+
+        chat("user" to "The gate code is 4821, text it to Mum. She likes olives, remember that.")
+        assertEquals(listOf("✓ Saved: \"Nick's mum likes olives.\"."), nativeSave("The gate code is 4821. Nick's mum likes olives."))
+        // The user asked for the olives only, so the refused code adds no line.
+        nativeSave("Nick's mum likes olives", "The gate code is 4821")
+        assertEquals("✓ Saved: \"Nick's mum likes olives\".", toolSet.saveReportInTurn())
     }
 
     @Test

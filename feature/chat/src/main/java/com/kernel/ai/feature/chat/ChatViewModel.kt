@@ -81,6 +81,8 @@ import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.toSpokenSummary
@@ -1969,7 +1971,7 @@ class ChatViewModel @Inject constructor(
 
     /** The reply after a text-form save_memory call was refused, or null for any other failure (#2452). The words around the call are the answer. */
     private fun refusedTextSaveReply(raw: String, failure: SkillResult.Failure): String? {
-        if (failure.error != SAVE_NOT_SUPPORTED) return null
+        if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED) return null
         val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
         return if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
     }
@@ -2730,13 +2732,20 @@ class ChatViewModel @Inject constructor(
                     val result = if (IntroChat.isSkip(text)) {
                         IntroChat.SKIP_REPLY to false
                     } else {
+                        // A code or password goes into the profile only when the user asks for it (#2981).
+                        val toKeep = UnaskedSecrets.without(text, listOf(UnaskedSecrets.Said(byUser = true, text)))
                         val combined = IntroChat.combined(
                             existing = userProfileRepository.get(),
-                            reply = text,
+                            reply = toKeep,
                             maxLength = userProfileRepository.maxLength,
                         )
-                        val ok = saveIntroText(combined)
-                        val message = if (ok) IntroChat.savedReply(userProfileRepository.getName()) else IntroChat.SAVE_FAILED_REPLY
+                        val ok = toKeep.isNotBlank() && saveIntroText(combined)
+                        val message = when {
+                            toKeep.isBlank() -> SECRET_NOT_SAVED
+                            !ok -> IntroChat.SAVE_FAILED_REPLY
+                            toKeep != text -> IntroChat.savedReply(userProfileRepository.getName()) + "\n\n" + SECRET_NOT_SAVED
+                            else -> IntroChat.savedReply(userProfileRepository.getName())
+                        }
                         message to ok
                     }
                     storeReply(convId, result.first, messageId = replyId)
@@ -2763,7 +2772,7 @@ class ChatViewModel @Inject constructor(
                 }
             }
             val (reply, saved) = outcome ?: return@launch
-            speakAssistantReplyIfNeeded(reply, if (saved) IntroChat.SAVED_SPOKEN else null)
+            speakAssistantReplyIfNeeded(reply, IntroChat.SAVED_SPOKEN.takeIf { saved && SECRET_NOT_SAVED !in reply })
         }
     }
 

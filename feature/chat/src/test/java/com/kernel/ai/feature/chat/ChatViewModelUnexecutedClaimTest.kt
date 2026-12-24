@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.WikipediaVisibleResult
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
@@ -322,7 +323,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
     @Test
     fun `the refusal wording passes the checks for false claims`() {
-        for (text in listOf(SAVE_NOT_SUPPORTED, REST_NOT_SUPPORTED)) {
+        for (text in listOf(SAVE_NOT_SUPPORTED, REST_NOT_SUPPORTED, SECRET_NOT_SAVED)) {
             assertFalse(looksLikeToolConfirmation(text), text)
             assertEquals(null, unexecutedDataChange(text, userAskedForDataChange = true), text)
         }
