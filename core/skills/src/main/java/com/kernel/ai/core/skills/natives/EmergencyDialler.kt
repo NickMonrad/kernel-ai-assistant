@@ -6,11 +6,16 @@ import android.net.Uri
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.kernel.ai.core.skills.EmergencyCall
+import com.kernel.ai.core.skills.EmergencyTalk
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.LockedActionGate
 
 /** #3031: opens the dialler for an emergency number. Nothing here ever places a call. */
 internal class EmergencyDialler(private val context: Context) {
+
+    init {
+        EmergencyTalk.lookUpNumber = ::localNumber
+    }
 
     /**
      * Opens the dialler with [number] filled in. Android does not let an app call an emergency number, so the reply says what the

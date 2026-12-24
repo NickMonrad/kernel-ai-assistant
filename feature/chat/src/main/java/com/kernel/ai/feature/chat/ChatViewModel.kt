@@ -768,6 +768,9 @@ class ChatViewModel @Inject constructor(
 
     /** What the commands of a turn did, when the model answers the words after them (#3167). [speakAssistantReplyIfNeeded] says it first. */
     private var pendingLeadSpeech = ""
+
+    /** Reads this turn's reply for calls and messages that never were (#3187). */
+    private var callClaims = CallClaimCheck(emptyList()) { emptyList() }
     private var awaitingWeatherLocationSettingsReturn = false
     private val denialClassifier = PermissionDenialClassifier()
     val microphoneState: StateFlow<MicrophoneState?> = _microphoneState.asStateFlow()
@@ -2028,13 +2031,31 @@ class ChatViewModel @Inject constructor(
             ?: "I lost my train of thought there — could you say that again?"
 
     /**
-     * [reply] beside a command that ran (#3167). After a refused call the app's own line comes first, then the model's words without
-     * claims of something done. Blank when nothing is left. The same text on every other route.
+     * [reply] without what was not done. After a refused call (#3167, #3183) the app's own line comes first, then the model's words
+     * without claims of something done; blank when nothing is left. In any other turn only claims of a call or a message go (#3187).
      */
-    private fun replyBesideRefusal(reply: String, gate: FramedTurnGate?): String {
-        if (gate?.besideCommand != true || kernelAIToolSet.gateRefusalsInTurn().isEmpty()) return reply
+    private fun honestReply(reply: String, gate: FramedTurnGate?): String {
+        val checked = callClaims.whole(reply)
+        val refused = kernelAIToolSet.gateRefusalsInTurn()
+        // Refused because the clause already ran: what the model says about it is true (#2956).
+        if (gate == null || refused.isEmpty() || gate.ranIntents.containsAll(refused)) return checked
         val own = RefusedCallReply.withoutClaims(reply)
-        return if (own.isBlank()) "" else "${RefusedCallReply.line(kernelAIToolSet.gateRefusalsInTurn(), reply)}\n\n$own"
+        if (callClaims.claimsHelp) return listOf(callClaims.line, own).filter { it.isNotBlank() }.joinToString("\n\n")
+        // For anything but a call or a message, a turn that ran nothing keeps its usual words (#3183).
+        val line = RefusedCallReply.line(refused, reply).let { if (it == FramedTurnGate.NOTHING_ELSE_DONE && !gate.besideCommand) FramedTurnGate.REFUSAL else it }
+        return if (own.isBlank()) "" else "$line\n\n$own"
+    }
+
+    /** The requests of the calls and messages that this chat started or left ready, in this turn or an earlier one (#3187). */
+    private fun startedContacts(): List<String> =
+        (_messages.value.mapNotNull { it.toolCall }.filter { it.isSuccess }.map { it.requestJson } + kernelAIToolSet.succeededRequestsInTurn())
+            .filter { request -> CONTACT_INTENTS.any { it in request } }
+
+    /** The reply after a refused call when the model has no words of its own (#3167, #3183), or null when none was refused. */
+    private fun replyWithoutText(gate: FramedTurnGate?): String? {
+        if (gate?.besideCommand == true) return replyBesideCommandWithoutText(gate)
+        val refused = kernelAIToolSet.gateRefusalsInTurn()
+        return if (gate == null || refused.isEmpty()) null else if (gate.ranIntents.containsAll(refused)) FramedTurnGate.ALREADY_DONE else FramedTurnGate.REFUSAL
     }
 
     /** The reply beside a command when the model has no words for the rest (#3167), or null on another route. */
@@ -5763,6 +5784,8 @@ class ChatViewModel @Inject constructor(
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn, lead = pendingLeadSpeech)
                 hallucinationRetryAttempted = false
+                val asked = _messages.value.filter { it.role == ChatMessage.Role.USER }.map { it.content }
+                callClaims = CallClaimCheck((if (asked.lastOrNull() == text) asked else asked + text).takeLast(4), ::startedContacts)
                 askedSaveReport = null
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5950,8 +5973,12 @@ class ChatViewModel @Inject constructor(
                                 terminalToolStartOffset = accumulatedContent.length
                             }
                             accumulatedContent.append(result.text)
+                            // #3187: a sentence is checked before it is shown or spoken. A claim ends the streamed speech, and the reply
+                            // is then spoken from its start, with the app's line.
+                            val checkedStream = callClaims.streamed(accumulatedContent.toString())
+                            if (callClaims.hasClaim) voicePresynthesis.retry()
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
-                                text = accumulatedContent.toString(),
+                                text = checkedStream,
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = toolTouchedReply(),
                             )
@@ -5978,10 +6005,10 @@ class ChatViewModel @Inject constructor(
                             val showStreamed = when {
                                 rawStreamed -> ""
                                 // #3167: no claim is seen while it is written.
-                                turnGate?.besideCommand == true -> RefusedCallReply.wholeSentences(streamed).let { shown ->
-                                    replyBesideRefusal(shown, turnGate).takeIf { it != shown } ?: RefusedCallReply.withoutClaims(shown)
+                                turnGate != null -> RefusedCallReply.wholeSentences(streamed).let { shown ->
+                                    honestReply(shown, turnGate).takeIf { it != shown } ?: RefusedCallReply.withoutClaims(shown)
                                 }
-                                else -> streamed
+                                else -> checkedStream
                             }
                             _messages.update { msgs ->
                                 msgs.map { msg ->
@@ -6024,7 +6051,18 @@ class ChatViewModel @Inject constructor(
                             if (cutAfterText) Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
                             val streamedReply = withoutRepeatedSave(accumulatedContent.toString(), turnGate).let {
                                 // A call in text form that is still in the reply is handled in tryExecuteToolCall.
-                                if (looksLikeUnambiguousToolCall(it)) it else replyBesideRefusal(it, turnGate)
+                                if (looksLikeUnambiguousToolCall(it)) return@let it
+                                val honest = honestReply(it, turnGate)
+                                // "Done! I've texted Sam": the model is asked once more, and may then really do it (#487).
+                                val isRetried = !callClaims.claimsHelp && !hallucinationRetryAttempted && kernelAIToolSet.gateRefusalsInTurn().isEmpty()
+                                if (isRetried && looksLikeToolConfirmation(it, turnGate?.savedMemory)) it else honest
+                            }
+                            val callClaimRemoved = callClaims.hasClaim && streamedReply != accumulatedContent.toString()
+                            if (callClaimRemoved) {
+                                Log.w("KernelAI", "call_claim_removed")
+                                voicePresynthesis.discard()
+                                terminalToolStartOffset = 0
+                                afterTurnReplayReason = "unexecutedClaimReplaced"
                             }
                             // #2452: after a refused save, the reply loses the model's claims of a save and keeps its answer.
                             // #3135: a fact the user asked to keep is saved here when the model did not call the tool.
@@ -6169,7 +6207,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
                                     val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback()
-                                        ?: replyBesideCommandWithoutText(turnGate) ?: blankReplyText())
+                                        ?: replyWithoutText(turnGate) ?: blankReplyText())
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
@@ -6429,7 +6467,7 @@ class ChatViewModel @Inject constructor(
                                     unexecutedDataChange(fullContent, userAskedForDataChange = false, forgetAsked = forgetTurn) != null
                                 // Its text is already checked when the turn has a save report, which may quote the user (#3135).
                                 // After a refused call the claims are gone already, part by part (#3167).
-                                val isHallucination = askedSaveReport == null && !claimsForgotten && kernelAIToolSet.gateRefusalsInTurn().isEmpty() && looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
+                                val isHallucination = askedSaveReport == null && !claimsForgotten && kernelAIToolSet.gateRefusalsInTurn().isEmpty() && !callClaimRemoved && looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
                                 val isRawToolCall = if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
@@ -6569,6 +6607,7 @@ class ChatViewModel @Inject constructor(
                                 // so we can skip it too if a device tool was called during inference.
                                 if (savedAssistantMsgId != null &&
                                     !claimReplaced &&
+                                    !callClaimRemoved &&
                                     !isHallucination &&
                                     !isRawToolCall &&
                                     !isDeviceActionExchange &&
@@ -6587,7 +6626,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                 } else if (savedAssistantMsgId != null) {
                                     leaveOutOfIndex(savedAssistantMsgId)
-                                    if (claimReplaced || isHallucination || isRawToolCall || kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) keepFailedTurnIndexable(convId, text)
+                                    if (claimReplaced || callClaimRemoved || isHallucination || isRawToolCall || kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -6865,7 +6904,7 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = activeStreamingContent.toString()
+        val partialContent = callClaims.whole(activeStreamingContent.toString())
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
@@ -6874,7 +6913,7 @@ class ChatViewModel @Inject constructor(
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
-                if (msg.isStreaming) msg.copy(isStreaming = false) else msg
+                if (msg.isStreaming) msg.copy(isStreaming = false, content = if (msg.content.isBlank()) msg.content else partialContent) else msg
             }
         }
 
@@ -7211,10 +7250,10 @@ class ChatViewModel @Inject constructor(
                 )
                 showSettingsActionsFor(result)
                 // #3167: the words around a call that the framed gate refused are the answer.
-                val besideRefusal = result.takeIf { framedTurnGate?.besideCommand == true && it.error in FramedTurnGate.REFUSALS }?.let {
+                val besideRefusal = result.takeIf { framedTurnGate != null && it.error in FramedTurnGate.REFUSALS }?.let {
                     kernelAIToolSet.markGateRefusal(ToolCallExtractor.intentName(extracted) ?: result.skillName)
-                    replyBesideRefusal(ToolCallExtractor.withoutCall(raw), framedTurnGate)
-                        .ifBlank { replyBesideCommandWithoutText(framedTurnGate) }
+                    honestReply(ToolCallExtractor.withoutCall(raw), framedTurnGate)
+                        .ifBlank { replyWithoutText(framedTurnGate) }
                 }
                 Pair(toolCall, besideRefusal ?: refusedTextSaveReply(raw, result) ?: failureChatReply(result))
             }
@@ -7299,7 +7338,7 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = activeStreamingContent.toString()
+        val content = callClaims.whole(activeStreamingContent.toString())
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
@@ -8511,6 +8550,9 @@ private const val CALENDAR_REFUSAL_RETRY_CORRECTION =
 private const val GATE_REFUSAL_RETRY_CORRECTION =
     "[System: You cannot do anything on the phone in this reply. Answer the user's message in plain words. " +
         "If someone may be hurt or in danger, say what to do now. Do not call a tool, and do not say that anything was done.]"
+
+/** The intents that reach another person (#3187). */
+private val CONTACT_INTENTS = listOf("make_call", "send_sms", "send_email")
 
 /** #2956: how much of a stored memory the model's hand-off note quotes. */
 private const val SAVED_MEMORY_NOTE_CHARS = 300

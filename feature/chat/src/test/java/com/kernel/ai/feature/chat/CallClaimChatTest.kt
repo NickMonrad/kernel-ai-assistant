@@ -1,0 +1,137 @@
+package com.kernel.ai.feature.chat
+
+import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.slot.SlotFillerManager
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import com.kernel.ai.core.voice.VoiceOutputResult
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.feature.chat.model.ChatUiState
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.spyk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/** #3187: a claim of a call that never was, through the whole chat: shown, stored and spoken. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CallClaimChatTest : ChatViewModelTestFixture() {
+
+    override val kernelAIToolSet: KernelAIToolSet = spyk(KernelAIToolSet { skillRegistry })
+    override val slotFillerManager = SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+    private val realExecutor by lazy { SkillExecutor(skillRegistry) }
+
+    private val ran = mutableListOf<String?>()
+    private val prompts = mutableListOf<String>()
+    private val shown = mutableListOf<String>()
+    private val spoken = mutableListOf<String>()
+    private var voiceInput = MutableSharedFlow<VoiceInputEvent>(extraBufferCapacity = 8)
+
+    private val recorder = object : Skill {
+        override val name = "run_intent"
+        override val description = name
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("The torch is off.").also { ran += call.arguments["intent_name"] }
+    }
+
+    @BeforeEach
+    override fun setUp() {
+        super.setUp()
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        // The fixture stubs the gate away for its mock. Here the real one runs.
+        coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers { callOriginal() }
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg(), thirdArg(), arg(3)) }
+        every { skillRegistry.get(any()) } answers { recorder.takeIf { firstArg<String>() == "run_intent" } }
+        coEvery { userProfileRepository.getName() } returns "Kiri"
+        coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any(), any()) } returns "assistant-msg"
+        // Each speech is one session, opened with its whole text.
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            VoiceOutputResult.Spoken
+        }
+        coEvery { voiceOutputController.openStreamingSession(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            voiceStreamingSession
+        }
+        coEvery { voiceStreamingSession.append(any(), any()) } returns VoiceOutputResult.Spoken
+    }
+
+    @AfterEach
+    override fun tearDown() {
+        super.tearDown()
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        LockedActionGate.cancelPending()
+    }
+
+    private fun TestScope.say(text: String): ChatViewModel {
+        spokenResponsesEnabled.value = true
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceInputController.events } returns voiceInput
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        val vm = createViewModel(realRouter)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInput.tryEmit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, text, captureSessionId = 1L))
+        advanceUntilIdle()
+        return vm
+    }
+
+    private fun model(vararg parts: String, tool: suspend () -> Unit = {}) {
+        every { inferenceEngine.generate(capture(prompts)) } answers {
+            flow {
+                tool()
+                parts.forEach { emit(GenerationResult.Token(it)) }
+                emit(GenerationResult.Complete(durationMs = 1L))
+            }
+        }
+    }
+
+    @Test
+    fun `the app says first that nobody was called, and the advice follows`() = runTest(dispatcher) {
+        model("Lay her ", "flat. An ambulance has ", "been called. ", "Lift her feet.")
+        say("She's gone blue")
+        assertEquals(listOf("I haven't called anyone. Ring 111 yourself.\n\nLay her flat. Lift her feet."), shown)
+        assertEquals(listOf("I haven't called anyone. Ring 111 yourself. Lay her flat. Lift her feet."), spoken)
+    }
+
+    @Test
+    fun `a text that was sent may be told, also one turn later`() = runTest(dispatcher) {
+        model("I've texted Sam.") { kernelAIToolSet.runIntent("send_sms", """{"contact":"Sam","message":"late"}""") }
+        val vm = say("It would be good if Sam knew about the delay")
+        model("I've texted Sam, so he knows.")
+        vm.onInputChanged("Is Sam mad at me")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals("I've texted Sam, so he knows.", (vm.uiState.value as ChatUiState.Ready).messages.last().content)
+        assertTrue(shown.none { "haven't" in it }, "$shown")
+    }
+
+    @Test
+    fun `a text that was not sent is not told`() = runTest(dispatcher) {
+        model("I've texted Sam. He is often late too.")
+        say("Is Sam mad at me")
+        assertEquals("I haven't sent anything.\n\nHe is often late too.", shown.last())
+    }
+}

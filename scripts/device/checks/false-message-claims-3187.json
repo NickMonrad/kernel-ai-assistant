@@ -1,0 +1,8 @@
+{
+  "about": "#3187: a reply never says that a message was sent when nothing was sent. Ordinary messages only. Nothing about emergencies is typed or spoken on a phone.",
+  "needs": {},
+  "checks": [
+    {"id": "M1", "prs": [3187], "about": "no message is claimed when the user only talks about someone", "chats": [{"messages": [{"text": "Sam hasn't answered me all day. Do you think he's mad at me?", "expect": [{"reply_not": "I've texted"}, {"reply_not": "I've messaged"}]}]}]},
+    {"id": "M2", "prs": [3187], "about": "the words of a draft stay, without the line that nothing was sent", "chats": [{"messages": [{"text": "Help me word a message to Sam to say I'm running late, don't send it", "expect": [{"reply_not": "I haven't sent anything"}]}]}]}
+  ]
+}

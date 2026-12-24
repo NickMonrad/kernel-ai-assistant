@@ -236,7 +236,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         modelThatTexts(before = "Lie him down. Calling 111 now. ", after = "Keep him warm. I've told Mum.")
         val seen = mutableListOf<String>()
         send(said) { vm -> backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { state -> (state as? ChatUiState.Ready)?.messages?.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { seen += it.content } } } }
-        assertEquals("I haven't called anyone or sent anything.\n\nLie him down. Keep him warm.", seen.last())
+        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nLie him down. Keep him warm.", seen.last())
         assertTrue(seen.none { "Calling" in it || "told" in it }, "$seen")
         assertTrue(seen.all { it.isEmpty() || "Lie him down." in it || it == "The torch is off." }, "$seen")
     }

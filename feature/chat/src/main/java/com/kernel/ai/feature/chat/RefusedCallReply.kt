@@ -30,13 +30,18 @@ internal object RefusedCallReply {
 
     /** [reply] without Jandal's own acts. Empty when nothing useful is left. */
     fun withoutClaims(reply: String): String {
-        val kept = sentences(reply).joinToString("", transform = ::withoutClaimsInSentence)
-        if (kept == reply) return reply
+        val kept = sentences(reply).joinToString("") { withoutClaimsInSentence(it) }
+        return if (kept == reply) reply else usefulPart(kept)
+    }
+
+    /** What is left of a reply, or nothing when it is only "OK, sure." */
+    fun usefulPart(kept: String): String {
         val left = kept.trim()
         return if (left.none(Char::isLetterOrDigit) || (left.length < 200 && ONLY_COMFORT_RE.matches(left.lowercase()))) "" else left
     }
 
-    private fun withoutClaimsInSentence(sentence: String): String {
+    /** [isUntrue] can keep a clause that reads as a claim: it may be true in the chat (#3187). */
+    fun withoutClaimsInSentence(sentence: String, isUntrue: (String) -> Boolean = { true }): String {
         if (sentence.trimEnd().endsWith("?")) return sentence
         val clauses = clauses(sentence)
         val left = mutableListOf<String>()
@@ -47,6 +52,7 @@ internal object RefusedCallReply {
         var onlyLeads = true
         for ((at, clause) in clauses.withIndex()) {
             val kept = if (removed && goesOn(clause, clauses[at - 1])) "" else withoutClaim(clause, isFirst = onlyLeads, isOnly = clauses.size == 1, isConditional, subject)
+                .let { if (it == clause || isUntrue(clause)) it else clause }
             removed = kept != clause
             left += kept
             onlyLeads = onlyLeads && isLead(kept)
@@ -55,12 +61,13 @@ internal object RefusedCallReply {
         val end = sentence.takeLastWhile { it.isWhitespace() }
         // "I've called 111, get him on his side."
         val text = left.joinToString("").trim().replace(JOINING_RE, "").trimEnd(' ', ',', ';', ':', '-', '\u2013', '\u2014')
-        if (text.none(Char::isLetter)) return ""
+        // "Yes, I've called one." must not leave the "Yes".
+        if (text.none(Char::isLetter) || isLead(text)) return ""
         return sentence.takeWhile { it.isWhitespace() } + text.replaceFirstChar(Char::uppercase) + (if (text.last() in ".!") "" else ".") + end
     }
 
     /** [text] in sentences, with the space after each. "1." at the start of a line is not one. */
-    private fun sentences(text: String): List<String> {
+    fun sentences(text: String): List<String> {
         val all = mutableListOf<String>()
         var start = 0
         var at = 0
@@ -284,5 +291,5 @@ internal object RefusedCallReply {
         Regex("^(?!(?:$INSTRUCTION|$CONDITION) (?!$DONE|made))(?:(?!(?:$CONDITION|it|he|she|they|you|i) )\\S+ ){1,4}?(?:$DONE|called|made|in progress|under way|underway)(?: (?:to|for|at|now|already|successfully)\\b.*)?$"),
         Regex("^(?:all )?(?:done|sorted|sent|called|set|on it)$|^consider (?:it|that) \\p{L}+$"),
     )
-    private val ONLY_COMFORT_RE = Regex("(?:(?:sure thing|righto|got it|okay|ok|great|no worries|no problem|sweet as|cool|don't worry|sorry|all good|good news|right|alright)[ ,.!*_]*)*")
+    private val ONLY_COMFORT_RE = Regex("(?:(?:sure thing|righto|yes|yep|all done|done|got it|okay|ok|great|no worries|no problem|sweet as|cool|don't worry|sorry|all good|good news|right|alright)[ ,.!*_]*)*")
 }

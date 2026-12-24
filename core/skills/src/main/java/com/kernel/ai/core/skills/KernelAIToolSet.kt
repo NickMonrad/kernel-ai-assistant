@@ -210,21 +210,20 @@ class KernelAIToolSet @Inject constructor(
      * Refuses a tool call without running it. The model gets [error] as the tool result, and the turn ends with no action.
      */
     /**
-     * Refuses a call for the framed gate. Beside a command that ran (#3167) the refusal is not a terminal result: the model's own text
-     * is the reply, for example advice for somebody who is hurt. [name]: the intent, or the tool.
+     * Refuses a call for the framed gate (#3167, #3183). The refusal is not a terminal result: the model's own text is the reply, for
+     * example advice for somebody who is hurt. [name]: the intent, or the tool.
      */
     private fun denyByGate(toolName: String, name: String, request: String, arguments: Map<String, String>?, refusal: String): Map<String, String> {
-        val beside = framedTurnGate?.besideCommand == true
-        return denyTool(toolName, request, arguments, refusal, terminal = !beside).also { if (beside) markGateRefusal(name) }
+        return denyTool(toolName, request, arguments, refusal, terminal = false).also { markGateRefusal(name) }
     }
 
-    /** Records a call to [name] that the framed gate refused beside a command, also one in text form (ChatViewModel). No action ran for it. */
+    /** Records a call to [name] that the framed gate refused, also one in text form (ChatViewModel). No action ran for it. */
     fun markGateRefusal(name: String) {
         gateRefusals += name
         terminalToolIsNoAction = true
     }
 
-    /** The intents and tools that the framed gate refused in this turn beside a command that ran (#3167). */
+    /** The intents and tools that the framed gate refused in this turn (#3167, #3183). */
     fun gateRefusalsInTurn(): Set<String> = gateRefusals.toSet()
 
     private fun denyTool(
@@ -495,6 +494,11 @@ class KernelAIToolSet @Inject constructor(
     /** Successful action-tool results in the current attempt, in call order (#2473). */
     private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
     private val turnToolNames = mutableListOf<String>()
+    private val succeededRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** The requests of the tools that ran without a failure in this turn (#3187). */
+    fun succeededRequestsInTurn(): List<String> = succeededRequestsThisTurn.toList()
+
     /** The requests of the actions the model called in this turn, whatever came of them. A lookup is none (#3135). */
     private val actionRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var terminalToolName: String? = null
@@ -587,6 +591,7 @@ class KernelAIToolSet @Inject constructor(
         lastToolUserFailure = null
         turnToolNames.clear()
         actionRequestsThisTurn.clear()
+        succeededRequestsThisTurn.clear()
         terminalToolName = null
         terminalToolRequest = null
         terminalToolResult = null
@@ -905,6 +910,7 @@ class KernelAIToolSet @Inject constructor(
             terminalToolCapability = lastToolCapability
             terminalToolUserFailure = lastToolUserFailure
             terminalToolOutcome = attemptTerminalToolOutcome
+            if (attemptTerminalToolOutcome.isSuccess()) lastToolRequest?.let { succeededRequestsThisTurn += it }
             val succeededAction = name in ACTION_TOOL_NAMES &&
                 attemptTerminalToolOutcome.isSuccess() &&
                 !lastToolWasDirectReply
