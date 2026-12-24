@@ -154,6 +154,28 @@ internal object SaveThat {
         return text.takeIf { sentences.isNotEmpty() && sentences.all(::isFact) }
     }
 
+    // Few forms on purpose: a message they do not cover goes to the model, which may find a fact in it (#3143).
+    private const val POLITE_LEAD = "^(?:(?:hey jandal|jandal|please|ok|okay|so),? ){0,2}"
+    private val QUESTION = Regex(
+        "$POLITE_LEAD(?:(?:who|what|where|when|why)(?:'s| (?:is|are|was|were|do|does|did|can|could|should|would|will))" +
+            "|how(?: (?!i |he |she |it |we |they |you )[a-z]+){0,2} (?:is|are|was|were|do|does|did|can|could|should|would|will))(?: (?:i|we))? ",
+    )
+    private val COMMAND = Regex(
+        "$POLITE_LEAD(?:(?:can|could|would) you (?:please )?)?(?:(?:give|tell|show|read|find|get) me |set (?:a|an|the|my) (?:[a-z]+ )?(?:timer|alarm)\\b|turn (?:on|off) |(?:write|sing) (?:a|an) |(?:translate|explain|describe|define|summari[sz]e) )",
+    )
+
+    /** What can carry a fact beside the question or command: "what can I cook, I'm vegan", "give me a recipe that my son can eat". */
+    private val MAY_STATE = Regex(
+        "[,;:.!?\\n\u2013\u2014]|'(?:s|m|ve|re|d)\\b|\\b(?:i|we|my|our|mine|ours|that|who|which|because|cos|since|as|if|when|while|and|but|so|know|told|is|are|was|were|has|have|had|always|never|allergic|vegan|vegetarian)\\b| - ",
+    )
+
+    /** [message] is only a question or a command, so there is nothing in it to save. False when in doubt. */
+    fun holdsNoFact(message: String): Boolean {
+        val text = message.lowercase().replace('\u2019', '\'').trim().trimEnd('?', '.', '!', ' ')
+        val head = QUESTION.find("$text ") ?: COMMAND.find("$text ") ?: return false
+        return !MAY_STATE.containsMatchIn(text.drop(head.value.length))
+    }
+
     private fun isFact(sentence: String): Boolean {
         val clause = sentence.trim().trimEnd('.', '!').replace(THERES, "there is")
         if (UNCLEAR_SUBJECT.containsMatchIn(clause)) return false

@@ -1983,13 +1983,13 @@ class ChatViewModel @Inject constructor(
         return SaveRequest.isAsked(messages[asked].content, messages.take(asked).lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content)
     }
 
-    /** "Save that" and nothing else is answered here, before the model (#3143). False when [text] is any other message. */
+    /** "Save that" and nothing else is answered here, before the model (#3143). False when the model must read it. */
     private suspend fun answerSaveThat(convId: String, text: String): Boolean {
         val earlier = _messages.value.dropLast(1)
         if (!SaveRequest.isForTheApp(text, earlier.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.content)) return false
         val skill = skillRegistry.get("save_memory") as? SaveMemorySkill ?: return false
         val statedIn = listOfNotNull(earlier.lastOrNull { it.role == ChatMessage.Role.USER }?.id)
-        val result = skill.saveThat(text, convId, statedIn)
+        val result = skill.saveThat(text, convId, statedIn) ?: return false
         if (result is SkillResult.Failure) {
             result.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return true }
             appendAssistantMessage(convId, result.error, shouldIndex = false, spokenSummary = result.error)

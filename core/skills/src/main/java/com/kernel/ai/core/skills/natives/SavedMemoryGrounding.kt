@@ -69,6 +69,12 @@ class SavedMemoryCheck @Inject constructor(
         return SaveThat.statement(earlier[at].content)
     }
 
+    /** The user said nothing before "save that", or only a question or a command: there is nothing of theirs to save (#3143). */
+    suspend fun nothingBeforeSaveThat(conversationId: String): Boolean {
+        val said = messageDao.getByConversation(conversationId).filter { it.role == "user" }.dropLast(1)
+        return said.isEmpty() || SaveThat.holdsNoFact(said.last().content)
+    }
+
     /**
      * The message at [at] only fills in what Jandal asked: "I'm running late" after "What should the text say?". The chat notes
      * these ([SlotAnswers]) while the app runs. The model asks such questions too, so a reply that is only one short question

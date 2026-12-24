@@ -24,8 +24,8 @@ object SaveRequest {
     private val POLITE = setOf("please", "thanks", "thank", "you", "jandal", "hey", "great", "cool", "awesome", "perfect", "nice", "good", "righto", "alright", "cheers", "ta", "sweet", "then", "now", "actually", "can", "could", "will", "would", "just", "and", "for", "me")
     private val AGREEING = setOf("that's", "thats", "that", "it", "it's", "is", "i", "do", "am", "have", "of", "the", "them", "we", "are", "totally", "spot", "on", "to", "quite")
     private val SAVING = setOf("remember", "save", "store", "note", "memorise", "memorize", "keep", "bear", "forget", "write", "add", "commit", "put")
-    /** The words of [SAVING] that ask for a memory on their own. "Add it", "put it" and "write it" do not. */
-    private val KEEPING = SAVING - setOf("write", "add", "commit", "put")
+    /** The words of [SAVING] that ask for a memory on their own. "Keep it", "add it" and "write it" do not. */
+    private val CLEAR_SAVING = setOf("remember", "save", "note", "memorise", "memorize", "forget")
     private val ASKS_OR_OFFERS = Regex("\\?|\\bif you(?:'d| would)? (?:like|want|prefer)\\b|\\blet me know\\b|\\bi (?:can|could) (?:also )?(?:remember|save|note|keep)\\b")
     private val POINTING = setOf("that", "this", "it", "these", "those")
     private val SAVED_KIND = setOf(
@@ -74,13 +74,15 @@ object SaveRequest {
 
     /**
      * "Save that" that the app answers without the model (#3143). Not "can you write it", which asks for something else. Not
-     * "yes, save that" when Jandal's [previousReply] asks or offers something: the yes belongs to that.
+     * "yes, save that" when Jandal's [previousReply] asks or offers something, nor any answer to an offer to save.
      */
     fun isForTheApp(text: String, previousReply: String?): Boolean {
         val words = words(plain(text))
-        val verb = words.indexOfFirst { it in KEEPING }
-        if (!isSaveThat(text) || (verb < 0 && words.none { it == "memory" } && !(words.containsAll(listOf("write", "down")))) || words.drop(verb + 1).none { it in POINTING }) return false
-        return words.none { it in YES } || previousReply == null || !ASKS_OR_OFFERS.containsMatchIn(plain(previousReply))
+        val verb = words.indexOfFirst { it in CLEAR_SAVING }
+        val isClear = verb >= 0 || "memory" in words || "mind" in words || words.containsAll(listOf("write", "down"))
+        if (!isClear || !isSaveThat(text) || words.drop(verb + 1).none { it in POINTING }) return false
+        val reply = plain(previousReply ?: return true)
+        return !OFFER.containsMatchIn(reply) && (words.none { it in YES } || !ASKS_OR_OFFERS.containsMatchIn(reply))
     }
 
     private fun isBareSave(words: List<String>): Boolean {

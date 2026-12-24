@@ -105,7 +105,7 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
 
     @Test
     fun `save that after an answer gets the honest text without a model turn`() = runTest(dispatcher) {
-        for (request in listOf("Save that", "yes, remember that", "remember that", "keep that", "Can you remember that?")) {
+        for (request in listOf("Save that", "yes, remember that", "remember that", "keep that in mind", "Can you remember that?")) {
             for ((question, answer) in listOf("How old is the oldest tree?" to "I don't have that.", "Give me a simple pancake recipe" to "Mix flour, egg and milk. Fry it in butter.")) {
                 assertEquals(SAVE_NOT_SUPPORTED to 0, replyAfter(question, answer, request), "$question / $request")
                 assertTrue(saved.isEmpty(), request)
@@ -123,9 +123,17 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `save that goes to the model when the message before may hold a fact`() = runTest(dispatcher) {
+        for (said in listOf("My passport expires in March", "I start work at seven", "Bin day changed to Thursday", "What can I cook tonight, I'm vegan", "thanks")) {
+            assertTrue(replyAfter(said, "Good to know.", "save that").second > 0, said)
+        }
+    }
+
+    @Test
     fun `a yes to a question and a message with its own content go to the model as before`() = runTest(dispatcher) {
         for ((answer, request) in listOf(
             "Mix flour, egg and milk. Shall I keep it for you?" to "yes, remember that",
+            "Mix flour, egg and milk." to "keep it down",
             "Mix flour, egg and milk." to "save that recipe",
             "Mix flour, egg and milk." to "remember that and tell me about crepes",
         )) {
