@@ -14,11 +14,13 @@ import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.feature.chat.model.ChatUiState
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.spyk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -133,5 +135,40 @@ class CallClaimChatTest : ChatViewModelTestFixture() {
         model("I've texted Sam. He is often late too.")
         say("Is Sam mad at me")
         assertEquals("I haven't sent anything.\n\nHe is often late too.", shown.last())
+    }
+
+    /** Each text of the reply on screen, for [parts] that come one by one. */
+    private fun TestScope.screen(said: String, vararg parts: String): List<String> {
+        every { inferenceEngine.generate(any()) } answers {
+            flow {
+                parts.forEach { emit(GenerationResult.Token(it)); delay(1_000) }
+                emit(GenerationResult.Complete(durationMs = 1L))
+            }
+        }
+        val vm = createViewModel(realRouter)
+        val seen = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect { state -> (state as? ChatUiState.Ready)?.messages?.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.let { seen += it.content } }
+        }
+        advanceUntilIdle()
+        vm.onInputChanged(said)
+        vm.sendMessage()
+        advanceUntilIdle()
+        return seen.filter { it.isNotEmpty() }.fold(emptyList()) { all, text -> if (all.lastOrNull() == text) all else all + text }
+    }
+
+    /** As on `dev`: each part of the reply is on screen as soon as it is there. */
+    @Test
+    fun `a plain reply is written word by word`() = runTest(dispatcher) {
+        val parts = arrayOf("Kiwi ", "are ", "birds. ", "They ", "can", "not ", "fly. ", "They ", "sleep ", "by day.")
+        assertEquals(parts.indices.map { parts.take(it + 1).joinToString("") }, screen("What are kiwi like", *parts))
+    }
+
+    @Test
+    fun `a sentence about a text is held halfway, and the claim is never seen`() = runTest(dispatcher) {
+        assertEquals(
+            listOf("He ", "He is late. ", "He is late. I've ", "I haven't sent anything.\n\nHe is late.", "I haven't sent anything.\n\nHe is late. Ask him."),
+            screen("Is Sam mad at me", "He ", "is late. ", "I've ", "texted ", "Sam. ", "Ask him."),
+        )
     }
 }

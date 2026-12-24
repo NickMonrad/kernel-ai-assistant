@@ -5973,19 +5973,19 @@ class ChatViewModel @Inject constructor(
                                 terminalToolStartOffset = accumulatedContent.length
                             }
                             accumulatedContent.append(result.text)
-                            // #3187: a sentence is checked before it is shown or spoken. A claim ends the streamed speech, and the reply
-                            // is then spoken from its start, with the app's line.
-                            val checkedStream = callClaims.streamed(accumulatedContent.toString())
+                            // #3187: a claim of a call is not shown or spoken. It ends the streamed speech, and the reply is then spoken
+                            // from its start, with the app's line.
+                            val streamed = accumulatedContent.toString()
+                            val checkedStream = callClaims.onScreen(streamed)
                             if (callClaims.hasClaim) voicePresynthesis.retry()
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
-                                text = callClaims.speakable(accumulatedContent.toString()),
+                                text = callClaims.speakable(streamed),
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = toolTouchedReply(),
                             )
                             // #2583: a streamed raw call keeps the bubble in its working state. The shape-only check runs on
                             // every turn (#2609); the full check only on tool turns. After a terminal tool call only the
                             // shape is checked, so a source line does not blank the reply (#2589).
-                            val streamed = accumulatedContent.toString()
                             val streamedAfterTool = if (terminalToolStartOffset in 0..streamed.length) {
                                 streamed.substring(terminalToolStartOffset)
                             } else {
@@ -6005,7 +6005,7 @@ class ChatViewModel @Inject constructor(
                             val showStreamed = when {
                                 rawStreamed -> ""
                                 // #3167: no claim is seen while it is written.
-                                turnGate != null -> RefusedCallReply.wholeSentences(streamed).let { shown ->
+                                turnGate?.besideCommand == true || (turnGate != null && kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) -> RefusedCallReply.wholeSentences(streamed).let { shown ->
                                     honestReply(shown, turnGate).takeIf { it != shown } ?: RefusedCallReply.withoutClaims(shown)
                                 }
                                 else -> checkedStream

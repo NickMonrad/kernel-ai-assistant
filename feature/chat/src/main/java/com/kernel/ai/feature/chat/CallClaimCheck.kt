@@ -18,7 +18,12 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
     private val asked = userTexts.lastOrNull().orEmpty().takeIf(ASKED_RE::containsMatchIn)
     private val isReported = userTexts.takeLast(4).any(::reportsHelp)
 
+    /** In these turns only whole sentences are shown. In any other turn the reply is seen word by word. */
+    private val isHeldFromStart = isDanger || asked != null || userTexts.lastOrNull().orEmpty().let { WANTS_CONTACT_RE.containsMatchIn(it) && !ASKS_ABOUT_RE.containsMatchIn(it) }
+
     private var read = ""
+    private var open = ""
+    private var openShown = 0
     private val kept = StringBuilder()
     private var call = false
     private var message = false
@@ -37,7 +42,21 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
             else -> "I haven't sent anything."
         }
 
-    /** What can be shown and spoken of [text] so far: whole sentences, without false claims, the app's line first. */
+    /**
+     * What the screen shows of [text] so far: the checked sentences and the open one as it is written. From the first word about a call,
+     * a message or a helper, the open sentence waits until it has ended and is checked. What is on screen of it stays.
+     */
+    fun onScreen(text: String): String {
+        advance(text)
+        if (isHeldFromStart) return shown(kept.toString())
+        val now = text.substring(read.length)
+        if (!now.startsWith(open)) openShown = 0
+        open = now
+        openShown = maxOf(openShown, if (isStory) now.length else candidateAt(now) ?: now.length)
+        return shown(kept.toString() + now.take(openShown))
+    }
+
+    /** What can be spoken of [text] so far: whole sentences, without false claims, the app's line first. */
     fun streamed(text: String): String {
         advance(text)
         return shown(kept.toString())
@@ -75,10 +94,13 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
             if (HELPER_RE.containsMatchIn(asked) || isDanger) claimsHelp = true else if (MESSAGE_RE.containsMatchIn(asked.lowercase())) message = true else call = true
             return@joinToString ""
         }
-        // Quoted words are somebody else's.
-        val isCandidate = (TOPIC_RE.containsMatchIn(sentence) || COMING_RE.containsMatchIn(sentence)) && sentence.trimStart(' ', '*', '-').take(1).none { it in QUOTES }
-        if (isCandidate) RefusedCallReply.withoutClaimsInSentence(sentence, ::isUntrue) else sentence
+        if (candidateAt(sentence) != null) RefusedCallReply.withoutClaimsInSentence(sentence, ::isUntrue) else sentence
     }
+
+    /** Where [sentence] starts to be about a call, a message or a helper. Quoted words are somebody else's. */
+    private fun candidateAt(sentence: String): Int? =
+        if (sentence.trimStart(' ', '*', '-').take(1).any { it in QUOTES }) null
+        else listOfNotNull(TOPIC_RE.find(sentence), COMING_RE.find(sentence)).minOfOrNull { it.range.first }
 
     private fun isUntrue(clause: String): Boolean {
         val said = clause.lowercase().replace('\u2019', '\'')
@@ -153,6 +175,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         val ASKS_ABOUT_RE = Regex("^\\W*(?:how (?:do|does|did)|what (?:time|do|is|are|does|did|was)|what's|who|why|when (?:was|did)|tell me about|explain)\\b", RegexOption.IGNORE_CASE)
 
         val ASKED_RE = Regex("\\b(?:have|did) you (?:already |just )?(?:(?:call|ring|rung|rang|phone|text|email|messag|contact|sent|send|alert)\\w*|let|told|tell|get)\\b", RegexOption.IGNORE_CASE)
+        val WANTS_CONTACT_RE = Regex("\\b(?:call|ring|phone|dial|text|message|email|contact|notify|alert|send|let \\S{1,30} know|tell(?! me\\b| us\\b))\\b", RegexOption.IGNORE_CASE)
         val YES_RE = Regex(
             "(?:yes|yep|yeah|i did|i have|i sure did|sure did|done|already done|of course)" +
                 "(?:[ ,]+(?:i did|i have|just now|already|now|it's done|done|(?:a|one) (?:minute|moment|second) ago|a few minutes ago))*[ .!]*",

@@ -75,6 +75,41 @@ class CallClaimCheckTest {
         assertFalse("ambulance" in check.speakable("Keep him still. An ambulance has been called. Stay"))
     }
 
+    private fun steps(said: String, vararg parts: String): List<String> {
+        val check = CallClaimCheck(listOf(said)) { emptyList() }
+        return parts.indices.map { check.onScreen(parts.take(it + 1).joinToString("")) }
+    }
+
+    @Test
+    fun `a sentence is held from the word about a call, and what is on screen stays`() {
+        assertEquals(
+            listOf("He is late. ", "He is late. I", "He is late. I've ", "He is late. I've ", "I haven't sent anything.\n\nHe is late.", "I haven't sent anything.\n\nHe is late. Ask him"),
+            steps("Is Sam mad at me", "He is late. ", "I", "'ve ", "texted Sam", " now. ", "Ask him"),
+        )
+        // Not in the list of dangers, so it is written word by word, and still no claim is seen.
+        assertEquals(listOf("An ", "An ", "I haven't called anyone. Ring 111 yourself."), steps("She's gone blue", "An ", "ambulance has been ", "called. "))
+        // A true sentence comes back whole. "sent" was the start of another word.
+        assertEquals(listOf("You could ", "You could ", "You could call him. "), steps("Is Sam mad at me", "You could ", "call", " him. "))
+        assertEquals(listOf("The ", "The ", "The sentence"), steps("Is this right", "The ", "sent", "ence"))
+    }
+
+    @Test
+    fun `whole sentences only in a danger, after a question about a call, and when one is asked for`() {
+        listOf("He's not breathing", "Did you text Sam?", "Text Sam I'm late", "Let Sam know I'm late", "Tell Sam I'm late", "Can you ring Mum").forEach { said ->
+            assertEquals(listOf("", "Keep calm. "), steps(said, "Keep ", "calm. "), said)
+        }
+        listOf("How are you", "Tell me about kiwi", "What do you call a baby goat", "He called me names").forEach { said ->
+            assertEquals(listOf("Keep ", "Keep calm. "), steps(said, "Keep ", "calm. "), said)
+        }
+    }
+
+    @Test
+    fun `a new try of the model does not show the words of a claim`() {
+        val check = CallClaimCheck(listOf("Is Sam mad at me")) { emptyList() }
+        assertEquals("He may be a bit cross", check.onScreen("He may be a bit cross"))
+        assertEquals("I've ", check.onScreen("I've texted Sam"))
+    }
+
     private companion object {
         val HELPERS = listOf(
             "She's gone blue" to "An ambulance has been called.",
