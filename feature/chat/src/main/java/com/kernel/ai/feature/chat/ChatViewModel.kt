@@ -6807,6 +6807,10 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** What a turn that ends early keeps of its reply. Text after a hint was never shown, and may claim what did not happen (#3178). */
+    private fun unfinishedReplyToStore(): String =
+        if (kernelAIToolSet.terminalToolIsModelHint()) "" else activeStreamingContent.toString()
+
     fun cancelGeneration() {
         setIntroPending(false)
         pendingStopSpeech = ""
@@ -6819,7 +6823,7 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = activeStreamingContent.toString()
+        val partialContent = unfinishedReplyToStore()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
@@ -7247,7 +7251,7 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = activeStreamingContent.toString()
+        val content = unfinishedReplyToStore()
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {

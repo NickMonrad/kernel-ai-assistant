@@ -283,6 +283,7 @@ class KernelAIToolSet @Inject constructor(
         internal val LIST_INTENTS = setOf("add_to_list", "bulk_add_to_list", "create_list")
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
         private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
+        private val LOOK_UP_WORDS = setOf("get", "search", "query", "lookup", "find", "weather", "wikipedia")
         /** Read-only tools whose result is shown to the user if their pass is cut after the tool ran (#2595). */
         private val VISIBLE_READ_RESULT_TOOL_NAMES = setOf("query_wikipedia")
         private val SAFE_IDENTIFIER_ARG = Regex("\"(skill_name|intent_name)\":\"([^\"]*)\"")
@@ -455,6 +456,10 @@ class KernelAIToolSet @Inject constructor(
     /** #3178: the last tool's error is a hint for the model (see [SkillResult.Failure.modelHint]), and nothing ran. */
     @Volatile private var lastToolIsModelHint = false
     @Volatile private var terminalToolIsModelHint = false
+    /** #3178: the last tool call was meant to do something, so a look-up is no substitute for it. */
+    @Volatile private var lastCallIsAction = false
+    /** #3178: a call that was meant to do something got a hint in this turn, and no action has succeeded since. */
+    @Volatile private var actionHintPending = false
     // The terminal tool's access need and failure message (#3120). load_skill never overwrites them.
     @Volatile private var terminalToolCapability: CapabilityKey? = null
     @Volatile private var terminalToolUserFailure: String? = null
@@ -562,6 +567,7 @@ class KernelAIToolSet @Inject constructor(
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         terminalToolIsModelHint = false
+        actionHintPending = false
         actionExecutedThisTurn = false
         saveFailedThisTurn = false
         lastSaveRefusal = null
@@ -636,16 +642,17 @@ class KernelAIToolSet @Inject constructor(
     /**
      * True when the last terminal result was a hint for the model (#3178): a wrong name, or a missing or malformed parameter.
      * [terminalToolResult] is then the line for the user, never the hint. It replaces the model's text, unless a later tool succeeds.
+     * After a call that was meant to do something, that has to be an action: a look-up does not back up "Alarm set".
      */
     fun terminalToolIsModelHint(): Boolean = terminalToolIsModelHint
 
     /**
      * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
      * if a later call was a no-action result (#2424, #2463). Otherwise: a tool was called and the terminal result executed something.
-     * After a save that failed, only an action tool's success counts: a search after it must not back up "I've saved that" (#2452).
+     * After a save that failed, or an action that got a hint (#3178), only an action tool's success counts: a search after it must not back up "I've saved that" (#2452).
      */
     fun actionRanInTurn(): Boolean =
-        if (saveFailedThisTurn) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
+        if (saveFailedThisTurn || actionHintPending) actionToolSucceededThisTurn else actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
 
     /**
      * True when this turn may have deleted something the user asked to forget (#3040). Only run_intent has actions that
@@ -699,6 +706,10 @@ class KernelAIToolSet @Inject constructor(
     }
 
     private fun isAction(intentName: String) = RouterIntentClassifications.map[intentName]?.mutates != false
+
+    /** An invented or misplaced name for a look-up: "query_wikipedia", "get_calendar", "web_search" (#3178). */
+    private fun namesLookUp(intentName: String) = intentName !in RouterIntentClassifications.map &&
+        (intentName in FramedTurnGate.READ_ONLY_SKILLS || intentName.split('_').any { it in LOOK_UP_WORDS })
 
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
@@ -932,6 +943,10 @@ class KernelAIToolSet @Inject constructor(
      * so the turn-level outcome survives resetAttemptState(). */
     private fun captureTerminalResult(name: String) {
         if (name != LOAD_SKILL_NAME) {
+            val succeeded = attemptTerminalToolOutcome.isSuccess()
+            if (lastCallIsAction && (lastToolIsModelHint || succeeded)) actionHintPending = lastToolIsModelHint
+            // #3178: a look-up that succeeds does not do what the refused action was meant to do, so that result stays.
+            if (actionHintPending && succeeded) return
             terminalToolIsNoAction = lastToolIsModelHint
             terminalToolIsModelHint = lastToolIsModelHint
             terminalToolName = lastToolName
@@ -970,6 +985,7 @@ class KernelAIToolSet @Inject constructor(
     private fun setLastToolCall(name: String, request: String) {
         lastToolName = name
         lastToolRequest = request
+        lastCallIsAction = name == "save_memory"
         lastToolResult = null
         lastToolPresentation = null
         lastToolSpokenSummary = null
@@ -1116,6 +1132,7 @@ class KernelAIToolSet @Inject constructor(
         val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         if (isAction(resolvedIntentName)) actionRequestsThisTurn += request
+        lastCallIsAction = isAction(resolvedIntentName) && !namesLookUp(resolvedIntentName)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
 
         // #3053: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
@@ -1541,8 +1558,7 @@ class KernelAIToolSet @Inject constructor(
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
-            val isActionSuccess = succeeded && skillName in ACTION_TOOL_NAMES
-            if (isActionSuccess) actionToolSucceededThisTurn = true
+            if (succeeded && lastCallIsAction) actionToolSucceededThisTurn = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }

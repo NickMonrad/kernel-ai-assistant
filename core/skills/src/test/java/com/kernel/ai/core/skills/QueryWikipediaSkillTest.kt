@@ -312,7 +312,7 @@ class QueryWikipediaSkillTest {
 
         assertEquals("query_wikipedia", failure.skillName)
         assertEquals(
-            "I couldn't do that one. Try asking another way.",
+            "Wikipedia lookup failed for 'Andy Samberg': JS skill 'query-wikipedia' timed out after 15s",
             failure.error,
         )
     }
@@ -325,7 +325,7 @@ class QueryWikipediaSkillTest {
         val failure = assertInstanceOf(SkillResult.Failure::class.java, runQuery("Andy Samberg"))
 
         assertEquals(
-            "I couldn't do that one. Try asking another way.",
+            "Wikipedia lookup failed for 'Andy Samberg': The JS renderer was interrupted; please try again.",
             failure.error,
         )
     }

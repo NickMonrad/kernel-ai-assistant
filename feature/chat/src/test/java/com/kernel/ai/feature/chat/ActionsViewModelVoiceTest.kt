@@ -260,7 +260,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 1) { voiceOutputController.stop() }
@@ -280,7 +280,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 1) { voiceOutputController.stop() }
@@ -366,7 +366,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 0) { voiceOutputController.stop() }
@@ -398,7 +398,7 @@ class ActionsViewModelVoiceTest {
 
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Chat reply about dinner."))
         runCurrent()
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 0) { voiceOutputController.stop() }
@@ -454,7 +454,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 1) { voiceOutputController.stop() }
@@ -1680,7 +1680,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("bad action", InputMode.Voice)
         advanceUntilIdle()
 
-        assertStreamedReplyOnce { it == "That didn't work. Check the action history for details." }
+        assertStreamedReplyOnce { it == "I couldn't do that one. Try asking another way." }
     }
 
     @Test

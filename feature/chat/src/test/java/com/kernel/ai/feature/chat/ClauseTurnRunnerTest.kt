@@ -1,11 +1,15 @@
 package com.kernel.ai.feature.chat
 
+import android.util.Log
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -13,10 +17,21 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /** ADR 0023 step 2 safety invariants at the runner level. Each clause goes through a fake executor. */
 class ClauseTurnRunnerTest {
+
+    @BeforeEach
+    fun setUp() {
+        mockkStatic(Log::class)
+        every { Log.e(any(), any(), any()) } returns 0
+    }
+
+    @AfterEach
+    fun tearDown() = unmockkStatic(Log::class)
 
     private val timerClause = RouteResult.Clauses.Clause(
         "set a timer for 5 minutes",
@@ -262,7 +277,7 @@ class ClauseTurnRunnerTest {
         val runner = ClauseTurnRunner()
         val report = runner.run("boom", clauses(timerClause, torchClause), exec)!!
         assertEquals(listOf("set_timer", "toggle_flashlight_on"), exec.calls)
-        assertEquals(ClauseOutcome.Failed("set_timer", "alarm service down"), report.ran[0])
+        assertEquals(ClauseOutcome.Failed("set_timer", "I couldn't do that one. Try asking another way."), report.ran[0])
         assertEquals(setOf("set_timer"), report.failedIntents)
         assertEquals(setOf("toggle_flashlight_on"), report.ranIntents)
         assertNull(runner.run("boom", clauses(timerClause, torchClause), exec))

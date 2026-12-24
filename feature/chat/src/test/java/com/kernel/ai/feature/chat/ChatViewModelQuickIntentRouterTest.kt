@@ -804,7 +804,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
 
         assertTrue(
             viewModel.getConversationAsText().contains(
-                "I couldn't do that one. Try asking another way.",
+                "Wikipedia lookup failed for 'Flight of the Conchords': The JS renderer was interrupted; please try again.",
             ),
         )
     }

@@ -3731,6 +3731,53 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `issue3178 a look-up after a refused action does not let the claim stand`() = runTest(dispatcher) {
+        val search = mockk<Skill>()
+        coEvery { search.execute(any()) } returns SkillResult.Success("The dentist is on Tuesday.")
+        every { skillRegistry.get("search_memory") } returns search
+        for (answer in listOf("Alarm set for 7:00 AM.", null)) {
+            val turn = hintTurn(before = null, "Invalid parameters", call = {
+                realToolSet.runIntent("set_alarm", "7am, work").also { realToolSet.searchMemory("dentist") }
+            }, after = listOfNotNull(answer))
+            assertEquals(honestLine, turn.stored)
+            assertTrue(turn.shown.none { it.contains("Alarm set") }, turn.shown.toString())
+        }
+    }
+
+    @Test
+    fun `issue3178 a turn that ends early after a hint never stores the claim`() = runTest(dispatcher) {
+        val onCleared = ChatViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }
+        for (end in listOf<(ChatViewModel) -> Unit>({ it.cancelGeneration() }, { onCleared.invoke(it) })) {
+            for (hinted in listOf(true, false)) {
+                savedContents.clear()
+                val question = "wake me at 7"
+                routeAsFallThrough(question)
+                val stopped = kotlinx.coroutines.CompletableDeferred<Unit>()
+                every { inferenceEngine.cancelGeneration() } answers { stopped.complete(Unit) }
+                coEvery { inferenceEngine.generate(any()) } returns flow {
+                    if (hinted) realToolSet.runIntent("set_alarm", "7am, work")
+                    emit(GenerationResult.Token("Alarm set for 7:00 AM."))
+                    stopped.await()
+                }
+                val viewModel = createViewModel()
+                advanceUntilIdle()
+                viewModel.onInputChanged(question)
+                viewModel.sendMessage()
+                advanceUntilIdle()
+
+                end(viewModel)
+                stopped.complete(Unit)
+                advanceUntilIdle()
+
+                assertEquals(!hinted, savedContents.any { it.contains("Alarm set") }, savedContents.toString())
+                if (hinted) assertFalse(viewModel.getConversationAsText().contains("Alarm set"))
+                viewModel.viewModelScope.cancel()
+                advanceUntilIdle()
+            }
+        }
+    }
+
+    @Test
     fun `issue3178 no answer after a hint gets the honest line`() = runTest(dispatcher) {
         for ((hint, call) in modelHintCalls()) {
             for (before in listOf(null, "Let me see.")) {

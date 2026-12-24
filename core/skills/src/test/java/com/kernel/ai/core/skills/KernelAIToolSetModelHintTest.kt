@@ -128,11 +128,52 @@ class KernelAIToolSetModelHintTest {
     @Test
     fun `a hint does not mark the next call`() {
         toolSet.runIntent("forget_memory", "{}")
-        toolSet.runIntent("get_stopwatch_status", "{}")
+        toolSet.runIntent("set_alarm", "{}")
 
         assertFalse(toolSet.terminalToolIsModelHint())
         assertEquals("ok", toolSet.terminalToolResult())
         assertNull(toolSet.terminalToolUserFailureInCurrentAttempt())
+    }
+
+    @Test
+    fun `a look-up does not stand in for an action that got a hint, an action does`() {
+        skill("search_memory", SkillResult.Success("The dentist is on Tuesday."))
+        for (action in listOf("set_alarm" to "7am, work", "forget_memory" to "{}", "unknown_action" to "{}")) {
+            toolSet.resetTurnState("x")
+            val hint = toolSet.runIntent(action.first, action.second).getValue("error")
+            for (lookUp in listOf({ toolSet.searchMemory("dentist") }, { toolSet.runIntent("get_stopwatch_status", "{}") })) {
+                lookUp()
+                assertTrue(toolSet.terminalToolIsModelHint() && toolSet.terminalToolFailed(), hint)
+                assertEquals(honest, toolSet.terminalToolResult(), hint)
+                assertFalse(toolSet.actionRanInTurn(), hint)
+            }
+
+            toolSet.runIntent("set_alarm", "{}")
+
+            assertFalse(toolSet.terminalToolIsModelHint() || toolSet.terminalToolFailed(), hint)
+            assertEquals("ok", toolSet.terminalToolResult(), hint)
+        }
+    }
+
+    @Test
+    fun `a look-up stands after a look-up that got a hint`() {
+        skill("search_memory", SkillResult.Success("The dentist is on Tuesday."))
+        val lookUps = listOf(
+            { toolSet.runIntent("query_wikipedia", "{}") },
+            { toolSet.runIntent("get_calendar", "{}") },
+            { toolSet.runIntent("get_stopwatch_status", "none") },
+            { toolSet.runJs("{}") },
+        )
+        for (hinted in lookUps) {
+            toolSet.resetTurnState("x")
+            val hint = hinted().getValue("error")
+            assertTrue(toolSet.terminalToolIsModelHint(), hint)
+
+            toolSet.searchMemory("dentist")
+
+            assertFalse(toolSet.terminalToolIsModelHint(), hint)
+            assertEquals("The dentist is on Tuesday.", toolSet.terminalToolResult(), hint)
+        }
     }
 
     @Test
@@ -207,8 +248,10 @@ class KernelAIToolSetModelHintTest {
         val raw = MAIN_SOURCES.flatMap { file ->
             file.readLines().filter { Regex("""SkillResult\.Failure\(.*\b(?:e|result)\.message""").containsMatchIn(it) }
         }
-        // ListMutationBlockedException carries a sentence for the user.
-        assertEquals(listOf("This Nextcloud list is read-only."), raw.map { it.substringAfterLast("?: \"").substringBefore('"') })
+        // ListMutationBlockedException carries a sentence for the user. A Wikipedia failure says it took too long or was interrupted.
+        val allowed = listOf("This Nextcloud list is read-only.", "Wikipedia lookup failed for '")
+        assertEquals(allowed.size, raw.size, raw.toString())
+        assertTrue(raw.all { line -> allowed.any { it in line } }, raw.toString())
     }
 
     @Test
