@@ -1030,9 +1030,8 @@ class ContactWordStartMatchTest {
             contactId = "1",
             phoneNumber = "0211000001",
         ))
-        val match = resolveEmailMatch(f, "boss")
-        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
-        assertEquals("Marama Hill", match?.displayName)
+        // The nickname points at a person, so the other one is not even asked about: the reply says there is no address.
+        assertNull(resolveEmailMatch(f, "boss"))
     }
 
     private val numberA = "0299000002"

@@ -300,6 +300,23 @@ class EmergencyCallHandlerTest {
         assertDiallerOnly(call("the police"), "111")
     }
 
+    /** #2994 beside #3125: two copies with one number are one person for an ordinary call. For a call for help it stays a doubt. */
+    @ParameterizedTest
+    @ValueSource(strings = ["police", "the police", "the police now", "the police please", "the cops", "the coppers", "the police, he's got a knife"])
+    fun `a contact named like the service and saved twice does not take the call`(words: String) {
+        allPermissions()
+        contacts = listOf("Police" to "0210000001", "Police" to "0210000001")
+        assertDiallerOnly(call(words), "111")
+    }
+
+    @Test
+    fun `an ordinary contact saved twice with one number is still called`() {
+        allPermissions()
+        contacts = listOf("Ambo Dave" to "0210000001", "Ambo Dave" to "0210000001")
+        call("Ambo Dave")
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["Police Station Levin", "Policeman Pat", "Ambulance Bay Cafe"])
     fun `a contact whose name only contains the service is not called`(name: String) {

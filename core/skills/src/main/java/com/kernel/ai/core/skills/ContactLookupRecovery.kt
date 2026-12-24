@@ -220,8 +220,9 @@ object ContactLookupRecovery {
         return text
     }
 
+    /** Words of letters. A letter that is not a-z stays, so "Pał" is not "pa". */
     private fun tokenise(text: String): List<String> =
-        stripMarks(text.lowercase()).split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+        stripMarks(text.lowercase()).split(Regex("[^\\p{L}\\p{M}]+")).filter { it.isNotEmpty() }
 
     private fun stripMarks(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")

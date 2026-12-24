@@ -1076,7 +1076,7 @@ class NativeIntentHandlerTest {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Alex One")
+        } answers { contactNameCursor("Alex One") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns emailCursor(
@@ -1097,7 +1097,7 @@ class NativeIntentHandlerTest {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Alex One")
+        } answers { contactNameCursor("Alex One") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns emailCursor()
@@ -1115,7 +1115,7 @@ class NativeIntentHandlerTest {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Sam Lee")
+        } answers { contactNameCursor("Sam Lee") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns phoneCursor(
@@ -1136,7 +1136,7 @@ class NativeIntentHandlerTest {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Alex One")
+        } answers { contactNameCursor("Alex One") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns emailCursor(
@@ -1157,7 +1157,7 @@ class NativeIntentHandlerTest {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Sam Lee")
+        } answers { contactNameCursor("Sam Lee") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns phoneCursor()
@@ -1332,7 +1332,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `resolveContactEmail falls back to alias display name when contact id has no email`() {
+    fun `a nickname whose contact has no email never uses another contact with its name`() {
         coEvery { contactAliasRepository.lookup("My wife") } returns
             AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
@@ -1371,7 +1371,7 @@ class NativeIntentHandlerTest {
         ).apply { isAccessible = true }
         val resolved = method.invoke(handler, "My wife") as String?
 
-        assertEquals("alice@example.com", resolved)
+        assertNull(resolved)
     }
 
     @Test
