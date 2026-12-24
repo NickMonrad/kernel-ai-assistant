@@ -278,6 +278,15 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `set_alarm with a day that is not clear asks and sets nothing (#3141)`() {
+        val question = "Should that be for Friday?"
+        val result = handleIntent("set_alarm", mapOf("time" to "15:00", "day_conflict" to question))
+
+        assertEquals(SkillResult.DirectReply(question), result)
+        coVerify(exactly = 0) { clockRepository.createAlarm(any()) }
+    }
+
+    @Test
     fun `create_note schedules title generation for untitled native notes`() {
         coEvery { noteDao.getMaxActiveDisplayOrder() } returns 0.0
         coEvery { noteDao.insertNote(any()) } returns NOTE_ID

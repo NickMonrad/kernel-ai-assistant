@@ -35,7 +35,7 @@ internal const val DAY_CUE_PARAM = "day_cue"
 
 /**
  * Param set when a reminder's weekday and its date disagree ("next wednesday the 5th"). The handler answers with the
- * question in it and saves nothing (#2698 review).
+ * question in it and saves nothing (#2698 review). Also set when it is not clear which day a model's alarm or reminder is for (#3141).
  */
 internal const val DAY_CONFLICT_PARAM = "day_conflict"
 

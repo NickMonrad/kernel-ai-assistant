@@ -10,6 +10,7 @@ import com.kernel.ai.core.voice.SpeechLinkText
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.SpeechTerminalPunctuation
 import com.kernel.ai.core.skills.RawToolCallNames
+import com.kernel.ai.core.skills.RunIntentSkill
 import com.kernel.ai.core.skills.isFactualWikipediaQuestion
 import com.kernel.ai.core.voice.PronunciationWords
 import com.kernel.ai.feature.chat.model.ToolCallInfo
@@ -1450,6 +1451,29 @@ internal fun looksLikeUnfinishedCallLine(streamed: String): Boolean {
  * Checked on the unstripped text, so a fenced JSON call is caught too.
  */
 private val JSON_TOOL_CALL_NAME_REGEX = Regex("""\{\s*"name"\s*:\s*"(?:$TOOL_NAME_ALTERNATION)"""")
+
+/** Names of Jandal's tools and phone actions as the model writes them: `run_intent`, `runIntent`, `set_alarm`. */
+private val INTERNAL_NAME: String =
+    "`{0,2}\\b(?:" + (RawToolCallNames.all + RunIntentSkill.MODEL_CALLABLE_INTENTS.filter { '_' in it }).sortedByDescending { it.length }.joinToString("|") +
+        ")\\b(?:\\([^()\\n]*\\))?`{0,2}(?: (?:tool|skill|function|intent|command|action)\\b)?"
+private val ANY_INTERNAL_NAME = Regex(INTERNAL_NAME)
+private val YOU_USE_NAME_TO = Regex("(\\byou (?:(?:can|could|should|may|might|need to|have to|would) )?(?:(?:also|just|simply) )?)(?:use|call|run|invoke) (?:the |my )?$INTERNAL_NAME to ", RegexOption.IGNORE_CASE)
+private val USE_NAME_TO = Regex("\\b(?:use|call|run|invoke) (?:the |my )?$INTERNAL_NAME to (?=\\w)")
+private val ARTICLE_NAME = Regex("(?:\\b(?:the|my|a) )?$INTERNAL_NAME", RegexOption.IGNORE_CASE)
+
+/**
+ * [reply] without the names of Jandal's own tools (#3141): "You should use `run_intent` to set a reminder" becomes "You should ask me
+ * to set a reminder". A tool call is left for the raw-call checks, and a reply with a code block is left as it is. Returns
+ * [reply] itself when nothing changes. Runs on every streamed token, so it looks for a name first.
+ */
+internal fun withoutToolNames(reply: String): String {
+    if (!ANY_INTERNAL_NAME.containsMatchIn(reply) || "```" in reply || looksLikeToolCallShape(reply) || looksLikeRawToolCall(reply)) return reply
+    val asked = reply.replace(YOU_USE_NAME_TO, "$1ask me to ").replace(USE_NAME_TO, "")
+    return ARTICLE_NAME.replace(asked) { name ->
+        val before = asked.substring(0, name.range.first).trimEnd(' ')
+        if (before.isEmpty() || before.last() in ".!?\n") "One of my tools" else "one of my tools"
+    }
+}
 
 /**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.
