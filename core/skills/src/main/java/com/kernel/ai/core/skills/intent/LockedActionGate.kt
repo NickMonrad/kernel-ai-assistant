@@ -2,6 +2,9 @@ package com.kernel.ai.core.skills.intent
 
 import androidx.annotation.VisibleForTesting
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_KEYS
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.SkillCall
@@ -81,7 +84,8 @@ object LockedActionPolicy {
     fun questionFor(intentName: String, arguments: Map<String, String>): String {
         fun arg(vararg keys: String): String? =
             keys.firstNotNullOfOrNull { key -> arguments[key]?.trim()?.takeIf { it.isNotEmpty() } }
-        val who = arg("contact") ?: "that person"
+        // #2980: after a did-you-mean yes, the bound contact is named (contact_choice_name), not the word that was said.
+        val who = arg("contact_choice_name", "contact") ?: "that person"
         val message = arg("message", "body")?.let { " \u201C$it\u201D" }.orEmpty()
         return when (intentName) {
             "make_call" -> "Call $who? Say yes to call."
@@ -389,10 +393,23 @@ object LockedActionGate {
      * passes [voiceHandoffQuery] (its own text): a HIGH call it makes is then held for the chat it hands over to, which
      * asks the question and takes the spoken answer (see [adoptHandoff]). Other callers outside chat get [LockedActionReplies.OPEN_CHAT].
      */
-    fun check(call: SkillCall, outsideChat: Boolean = false, voiceHandoffQuery: String? = null): SkillResult? {
+    fun check(
+        incoming: SkillCall,
+        outsideChat: Boolean = false,
+        voiceHandoffQuery: String? = null,
+        /** The lock state the caller read once (review r2 H2). Null reads the device now. */
+        lockedNowOverride: Boolean? = null,
+    ): SkillResult? {
+        // Review r2 H6: a model call never carries a did-you-mean choice; only our own question sets one, so these are
+        // stripped before the gate holds the call, paired or not.
+        val call = if (incoming.route == IntentRoute.LLM_TOOL) {
+            incoming.copy(arguments = incoming.arguments - CONTACT_CHOICE_KEYS)
+        } else {
+            incoming
+        }
         val intent = intentNameOf(call)
         val risk = riskOf(call, intent)
-        val locked = lockedNow()
+        val locked = lockedNowOverride ?: lockedNow()
         val raw = LockedActionPolicy.decide(
             intentName = intent,
             risk = risk,
@@ -418,7 +435,14 @@ object LockedActionGate {
         return when (decision) {
             is LockedActionDecision.Run -> null
             is LockedActionDecision.AskByVoice -> {
-                val question = LockedActionPolicy.questionFor(intent ?: call.skillName, call.arguments)
+                // A model-route call never names a contact, and a choice id without its name is no choice (#2980, review r1 H6).
+                val pairedChoice = call.arguments[CONTACT_CHOICE_ID] != null && call.arguments[CONTACT_CHOICE_NAME] != null
+                val questionArgs = if (call.route == IntentRoute.LLM_TOOL || !pairedChoice) {
+                    call.arguments - CONTACT_CHOICE_KEYS
+                } else {
+                    call.arguments
+                }
+                val question = LockedActionPolicy.questionFor(intent ?: call.skillName, questionArgs)
                 if (outsideChat && voiceHandoffQuery != null) {
                     // A voice quick action: held for the chat it hands over to. It replaces any older hold.
                     clearHold()
