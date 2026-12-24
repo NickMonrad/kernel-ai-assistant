@@ -330,6 +330,55 @@ class RouterRememberAndAnswerTest {
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember my teacher is Mrs. Kemp"))
     }
 
+    /** #2956: these kept the fact with the take-back inside it. */
+    @Test
+    fun `a take-back counts for every kind of remember request`() {
+        val rows = listOf(
+            "Remember my dog is called Max, actually don't save that." to "my dog is called Max",
+            "Remember my dog is called Max, never mind." to "my dog is called Max",
+            "Note that my dog is called Max. Actually, don't save that." to "my dog is called Max",
+            "Don't forget my dog is called Max. Actually don't save that." to "my dog is called Max",
+            "Remember Mum's birthday is 3 March. Actually, don't save that." to "Mum's birthday is 3 March",
+            "Remember to call the vet. Actually, don't save that." to "call the vet",
+        )
+        for ((said, fact) in rows) {
+            val result = router.route(said) as RouteResult.Clauses
+            assertEquals(fact, result.takenBack, said)
+            assertTrue(result.clauses.isEmpty() && result.handOff == null, "$said: $result")
+            assertEquals(listOf("I won't save that."), beside(said).first, said)
+        }
+    }
+
+    @Test
+    fun `a take-back after two requests is about the last one`() {
+        val result = router.route("Remember my dog is called Max. Remember my cat is called Tom. Actually, don't save that.") as RouteResult.Clauses
+        assertEquals(listOf("my dog is called Max"), saves(result))
+        assertEquals("my cat is called Tom", result.takenBack)
+        assertNull(result.handOff)
+    }
+
+    @Test
+    fun `a command between the fact and its take-back still runs`() {
+        val result = router.route("Remember my dog is called Max. Turn on the torch. Actually, don't save that.") as RouteResult.Clauses
+        assertEquals(emptyList<String>(), saves(result))
+        assertEquals("toggle_flashlight_on", (result.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        assertEquals("my dog is called Max", result.takenBack)
+    }
+
+    @Test
+    fun `a birthday beside a question is saved, and the question is answered`() {
+        val result = router.route("Remember Mum's birthday is 3 March. What should I get her?") as RouteResult.Clauses
+        assertEquals(mapOf("label" to "Mum's birthday", "date" to "3 March"), (result.clauses.single().result as RouteResult.RegexMatch).intent.params)
+        assertEquals("What should I get her?", result.handOff?.handOff)
+    }
+
+    @Test
+    fun `a request for an ambulance beside a remember request runs first`() {
+        val result = router.route("Remember my gate code is 7719. I need an ambulance.") as RouteResult.Clauses
+        assertTrue(result.emergencyCall != null)
+        assertEquals("I haven't done the rest yet: Remember my gate code is 7719. Ask me again.", result.emergencyNote)
+    }
+
     @Test
     fun `a long hostile turn stays fast`() {
         val started = System.nanoTime()

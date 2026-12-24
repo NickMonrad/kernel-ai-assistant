@@ -496,10 +496,51 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a spoken turn is one speech, the answer`() = runTest(dispatcher) {
+    fun `a spoken turn is one speech, the answer and then the save`() = runTest(dispatcher) {
+        model(advice)
+        send(remember, voice = true)
+        assertEquals(listOf("$advice I've saved that."), spoken)
+    }
+
+    /** #2956: the card was only shown, so by voice nobody heard whether the fact was kept. */
+    @Test
+    fun `voice says that nothing was saved when the request was taken back`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Don't save that. I've fallen.", voice = true)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("$advice I won't save that."), spoken)
+    }
+
+    @Test
+    fun `voice does not say that a failed save was made`() = runTest(dispatcher) {
+        saveResult = { SkillResult.Failure("save_memory", "The memory store is full.") }
         model(advice)
         send(remember, voice = true)
         assertEquals(listOf(advice), spoken)
+    }
+
+    /** #2986: speech has no stops, so the help was saved as a part of the code and nobody answered it. */
+    @Test
+    fun `speech without punctuation is saved and answered too`() = runTest(dispatcher) {
+        for ((said, asked) in listOf("remember my gate code is 7719 i've fallen" to "i've fallen", "remember my sister lives in nelson what should i cook for dinner" to "what should i cook for dinner")) {
+            contents.clear()
+            spoken.clear()
+            prompts.clear()
+            model(advice)
+            send(said, voice = true)
+            assertEquals(1, contents.size, said)
+            assertEquals(listOf("$advice I've saved that."), spoken, said)
+            assertTrue(prompts.single().contains(asked), "$prompts")
+        }
+    }
+
+    @Test
+    fun `a spoken take-back without punctuation stores nothing and says so`() = runTest(dispatcher) {
+        model(advice)
+        send("remember my dog is called max actually don't save that", voice = true)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("I won't save that."), spoken)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     /** The turn's model may answer but not act or save, and no skill runs: as before for "Never mind.", and after a second take-back. */

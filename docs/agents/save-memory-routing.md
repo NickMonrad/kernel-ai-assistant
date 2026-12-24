@@ -22,3 +22,5 @@ A chat summary leaves out a turn that only asked for an action (`StoredRequestTu
 A question, a request or another statement beside "remember X" no longer stops the save (#2951, `besideRefusedSave`): X is saved with the statements and corrections straight after it, and the model answers the rest. A second save, a command the router runs, a request to forget or a "don't" beside it keeps the old refusal, except a call for help, which comes first.
 
 Speech has no full stops. `SpokenRemember` adds one after a whole fact when a take-back, a question, a call for help or a sentence with its own subject starts there (#2986). A command in the same breath ("remember my gate code is 7719 turn on the torch") stays in the memory and never runs.
+
+A take-back ("actually, don't save that") counts after a comma, after "note that …" and "don't forget …", and for a birthday or a to-do. After two requests it is about the last one (#2956). When the model answers the rest of the turn, voice says after the answer whether the fact was saved.

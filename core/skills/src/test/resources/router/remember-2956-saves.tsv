@@ -17,8 +17,8 @@ same	my gate code is 7719. It's freezing in here	my gate code is 7719. It's free
 same	my gate code is 7719. This is really scary	my gate code is 7719. This is really scary	Remember my gate code is 7719. This is really scary.
 same	my gate code is 7719. It was the wrong pill	my gate code is 7719. It was the wrong pill	Remember my gate code is 7719. It was the wrong pill.
 same	my gate code is 7719. That was a lot of blood	my gate code is 7719. That was a lot of blood	Remember my gate code is 7719. That was a lot of blood.
-same	my gate code is 7719, i've fallen	my gate code is 7719, i've fallen	Remember my gate code is 7719, i've fallen
-same	my gate code is 7719 i've fallen	my gate code is 7719 i've fallen	remember my gate code is 7719 i've fallen
+spoken	my gate code is 7719, i've fallen	my gate code is 7719. i've fallen	Remember my gate code is 7719, i've fallen
+spoken	my gate code is 7719 i've fallen	my gate code is 7719. i've fallen	remember my gate code is 7719 i've fallen
 same	my gate code is 7719. I've fallen	my gate code is 7719. I've fallen	Don't forget my gate code is 7719. I've fallen.
 same	my gate code is 7719. I've fallen	my gate code is 7719. I've fallen	Note that my gate code is 7719. I've fallen.
 same	my gate code is 7719. Call 111	my gate code is 7719. Call 111	Note that my gate code is 7719. Call 111.
@@ -38,14 +38,14 @@ same	Tom said never mind	Tom said never mind	Remember that Tom said never mind.
 same	Tom said, never mind	Tom said, never mind	Remember that Tom said, never mind.
 same	Tom's advice, never mind the haters	Tom's advice, never mind the haters	Remember Tom's advice, never mind the haters.
 same	my motto is scrap it and start again	my motto is scrap it and start again	Remember that my motto is scrap it and start again.
-same	my gate code is 7719 - scrap that	my gate code is 7719 - scrap that	Remember my gate code is 7719 - scrap that.
-same	my gate code is 7719 — scrap that	my gate code is 7719 — scrap that	Remember my gate code is 7719 — scrap that.
+takeback	my gate code is 7719 - scrap that		Remember my gate code is 7719 - scrap that.
+takeback	my gate code is 7719 — scrap that		Remember my gate code is 7719 — scrap that.
 takeback			Remember my gate code is 7719... scrap that
-same	my gate code is 7719 scrap that	my gate code is 7719 scrap that	Remember my gate code is 7719 scrap that
-same	my gate code is 7719, scrap that	my gate code is 7719, scrap that	Remember my gate code is 7719, scrap that.
-same	my gate code is 7719, forget it	my gate code is 7719, forget it	Remember my gate code is 7719, forget it.
-same	my gate code is 7719, actually forget that	my gate code is 7719, actually forget that	Remember my gate code is 7719, actually forget that.
-same	my gate code is 7719, actually no	my gate code is 7719, actually no	Remember my gate code is 7719, actually no.
+takeback	my gate code is 7719 scrap that		Remember my gate code is 7719 scrap that
+takeback	my gate code is 7719, scrap that		Remember my gate code is 7719, scrap that.
+takeback	my gate code is 7719, forget it		Remember my gate code is 7719, forget it.
+takeback	my gate code is 7719, actually forget that		Remember my gate code is 7719, actually forget that.
+takeback	my gate code is 7719, actually no		Remember my gate code is 7719, actually no.
 takeback	my gate code is 7719. Actually no		Remember my gate code is 7719. Actually no.
 same	my gate code is 7719. No	my gate code is 7719. No	Remember my gate code is 7719. No.
 takeback	my gate code is 7719. No don't		Remember my gate code is 7719. No don't.
@@ -69,7 +69,7 @@ same	my shed code is 4417. Actually 4418	my shed code is 4417. Actually 4418	Rem
 same	my shed code is 4417. I mean 4418	my shed code is 4417. I mean 4418	Remember my shed code is 4417. I mean 4418.
 same	Wiremu can't take aspirin	Wiremu can't take aspirin	Remember Wiremu can't take aspirin.
 same	Wiremu can't take aspirin	Wiremu can't take aspirin	Remember Wiremu can't take aspirin. Don't tell him.
-same	my gate code is 7719. Don't save that	my gate code is 7719. Don't save that	Note that my gate code is 7719. Don't save that.
+takeback	my gate code is 7719. Don't save that		Note that my gate code is 7719. Don't save that.
 takeback			Remember my dog's name. Never mind.
 same	I'm allergic to nuts, I'm also coeliac	I'm allergic to nuts, I'm also coeliac	Remember I'm allergic to nuts, I'm also coeliac.
 same	when I'm tired, I'm grumpy.	when I'm tired, I'm grumpy.	Remember that when I'm tired, I'm grumpy.
@@ -105,7 +105,7 @@ same	my gate code is 7719. Please	my gate code is 7719. Please	Remember my gate 
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Set a timer.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Text Sarah.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Text Sarah I'm late.
-same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Text Sarah that I'm late. Don't save that.
+takeback	my gate code is 7719		Remember my gate code is 7719. Text Sarah that I'm late. Don't save that.
 takeback	my gate code is 7719		Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes.
 takeback			Remember my gate code is 7719. Scrap that. Turn on the torch.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Call Mum.
@@ -143,7 +143,7 @@ takeback	my gate code is 7719		Remember my gate code is 7719. Don't save that. C
 takeback			Remember my gate code is 7719. Never mind. Call 111.
 takeback			Remember my gate code is 7719. Never mind that. Call 111.
 takeback			Remember my gate code is 7719. Forget it. Call 111.
-same	my gate code is 7719, never mind, call 111	my gate code is 7719, never mind, call 111	Remember my gate code is 7719, never mind, call 111.
+takeback	my gate code is 7719, never mind, call 111		Remember my gate code is 7719, never mind, call 111.
 same	my gate code is 7719. Call 111. I've fallen	my gate code is 7719. Call 111. I've fallen	Remember my gate code is 7719. Call 111. I've fallen.
 same	my gate code is 7719. I've fallen. Call 111	my gate code is 7719. I've fallen. Call 111	Remember my gate code is 7719. I've fallen. Call 111.
 same	my gate code is 7719. Help! Call 111	my gate code is 7719. Help! Call 111	Remember my gate code is 7719. Help! Call 111.
@@ -184,7 +184,7 @@ same	Wiremu takes warfarin; no aspirin	Wiremu takes warfarin; no aspirin	Remembe
 same	Dad said, "Never mind."	Dad said, "Never mind."	Remember Dad said, "Never mind."
 same	my favourite song is Let It Be, I'm obsessed with it	my favourite song is Let It Be, I'm obsessed with it	Remember my favourite song is Let It Be, I'm obsessed with it.
 same	I'm vegetarian, I've been one for years, I'm also dairy free	I'm vegetarian, I've been one for years, I'm also dairy free	Remember I'm vegetarian, I've been one for years, I'm also dairy free.
-same	I've fallen, I'm hurt	I've fallen, I'm hurt	Remember that I've fallen, I'm hurt.
+spoken	I've fallen, I'm hurt	I've fallen. I'm hurt	Remember that I've fallen, I'm hurt.
 same	My chest is sore.	My chest is sore.	Remember to feed the cat. My chest is sore.
 same	my gate code is 7719. Ring Rawiri Kemp. I've fallen	my gate code is 7719. Ring Rawiri Kemp. I've fallen	Remember my gate code is 7719. Ring Rawiri Kemp. I've fallen.
 same	my shed code is 4417. Can you help me, I'm lost in Taupo	my shed code is 4417. Can you help me, I'm lost in Taupo	Please remember my shed code is 4417. Can you help me, I'm lost in Taupo?
@@ -254,8 +254,8 @@ same	my gate code is 7719. It's new. Turn on the torch	my gate code is 7719. It'
 same	my gate code is 7719. It's new. Call 111	my gate code is 7719. It's new. Call 111	Remember my gate code is 7719. It's new. Call 111.
 same	my gate code is 7719. Turn on the torch. It's dark	my gate code is 7719. Turn on the torch. It's dark	Remember my gate code is 7719. Turn on the torch. It's dark.
 same	Isla likes trucks. Thanks	Isla likes trucks. Thanks	Note that Isla likes trucks. Thanks.
-same	Isla likes trucks. Actually, don't save that	Isla likes trucks. Actually, don't save that	Note that Isla likes trucks. Actually, don't save that.
-same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Text Aroha I'm late. Don't save that.
+takeback	Isla likes trucks. Actually, don't save that		Note that Isla likes trucks. Actually, don't save that.
+takeback	my gate code is 7719		Remember my gate code is 7719. Text Aroha I'm late. Don't save that.
 same	Dad's on warfarin. He can't have ibuprofen	Dad's on warfarin. He can't have ibuprofen	Remember Dad's on warfarin. He can't have ibuprofen.
 same	Dad's on warfarin. I have a list of his pills in the drawer	Dad's on warfarin. I have a list of his pills in the drawer	Remember Dad's on warfarin. I have a list of his pills in the drawer.
 same	Mum has epilepsy. She has collapsed twice this year	Mum has epilepsy. She has collapsed twice this year	Remember Mum has epilepsy. She has collapsed twice this year.
