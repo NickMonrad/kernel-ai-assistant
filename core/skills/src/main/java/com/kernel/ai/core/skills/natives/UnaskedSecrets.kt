@@ -28,6 +28,9 @@ object UnaskedSecrets {
     /** [message], on its own, says a secret without asking to keep it. */
     fun isIn(message: String): Boolean = without(message, listOf(Said(byUser = true, message))) != message
 
+    /** [text] says a secret, asked for or not. */
+    fun namesOne(text: String): Boolean = SecretText.secrets(SecretText.tokens(text)).isNotEmpty()
+
     /** What is left of [tokens] without the sentences of [held]. A clause beside the secret stays when it is a statement of its own. */
     private fun rest(tokens: List<Token>, held: List<IntRange>): String {
         val dropped = held.flatten().toSet()

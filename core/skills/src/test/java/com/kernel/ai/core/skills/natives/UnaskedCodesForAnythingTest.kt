@@ -1,0 +1,163 @@
+package com.kernel.ai.core.skills.natives
+
+import com.kernel.ai.core.skills.QuickIntentRouter
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+/** #3162: a code for anything counts, except for a few harmless kinds, and so does one said before "Remember X". All values are made up. */
+class UnaskedCodesForAnythingTest {
+
+    private val router = QuickIntentRouter()
+
+    private fun kept(said: String) = UnaskedSecrets.without(said, listOf(UnaskedSecrets.Said(byUser = true, said)))
+
+    private fun saved(said: String) = (router.routeTurn(said) as? QuickIntentRouter.RouteResult.RegexMatch)
+        ?.intent?.takeIf { it.intentName == "save_memory" }?.params?.get("content")
+
+    private val codes = listOf(
+        "My caravan code is 5160.",
+        "My boat code is 5160.",
+        "My cabin code is 5160.",
+        "My ute code is 5160.",
+        "My trailer code is 5160.",
+        "My van code is 5160.",
+        "The school code is 5160.",
+        "My letterbox code is 5160.",
+        "The combination for my bike is 5160.",
+        "My bike lock combo is 5160.",
+        "My streaming login is mango55.",
+        "The code for the caravan is 5160.",
+        "The code for school is 5160.",
+        "The code to get into the cabin is 5160.",
+        "My camper van code is 5160.",
+        "The code for our boat at the lake is 5160.",
+        "My tractor code is K51L60.",
+        "The chicken coop code is 5160.",
+        "Our marina code is 516.",
+        "The kids' playhouse code is 5160.",
+        "My storage unit code is 5160.",
+        "My toolbox combination is 51-60-22.",
+        "The sauna code is 5160.",
+        "5160 is the caravan code.",
+        "5160 is my old camper van code.",
+        "Caravan code: 5160",
+        "The greenhouse code changed, it's 5160 now.",
+        "My sister's boat code is 5160.",
+        "The car park code is 5160.",
+        "My booking code is K7X2P.",
+        "My drone code is five one six zero.",
+        "The church hall code is 5160.",
+        "My scooter code is 5160 and I like it.",
+        "The ferry terminal code is 5160.",
+        "My workshop code is still 5160.",
+        "The code for the woodshed is 5160.",
+        "The clubrooms code is 5160#.",
+        "My jet ski code is 5160.",
+        "The code at the campground is 5160.",
+        "My piano code is 5160, is that a good one?",
+        "My hut code is 5160.",
+        "The kennel code is 5160.",
+    )
+
+    private val facts = listOf(
+        "The dress code is black tie.",
+        "My area code is 0800.",
+        "The postcode is 4500.",
+        "The error code is 404.",
+        "The discount code is KEA20.",
+        "I enjoy writing code.",
+        "My favourite dress code is 1920s.",
+        "My postal code is 6011.",
+        "My dialling code is 0064.",
+        "My course code is COMP101.",
+        "My flight code is NZ1234.",
+        "My paint code is 45BG.",
+        "My car's colour code is 040W.",
+        "My son learned to code in 2019.",
+        "I write code for work and my shift is 1830.",
+        "My promo code is TUI50.",
+        "The code for the discount is KEA20.",
+        "Use code KEA20 at checkout.",
+        "My bus stop code is 5160.",
+        "My caravan code is too hard to remember.",
+        "My boat is 5160 kilos.",
+        "My caravan is from 1985.",
+        "My trailer number is 14B.",
+        "My favourite number is 5160.",
+        "My login time is 0830.",
+        "My school is at 1200 Rimu Road.",
+        "I read code for fun.",
+        "My product code is AB1234.",
+        "My tax code is SB51.",
+        "My combination skin is getting better.",
+        "My van is a 2015 Hiace.",
+        "My source code is on GitHub.",
+        "My zip code is 90210.",
+        "My car's part code is 51607.",
+        "My letterbox is number 516.",
+        "My morse code is rusty.",
+        "I can code in Kotlin since 2017.",
+        "My favourite combo is fish and chips.",
+        "The highway code is 160 pages.",
+        "My error code is E204.",
+    )
+
+    private val asked = listOf(
+        "Remember my caravan code is 5160.",
+        "Remember the code for the caravan is 5160.",
+        "My caravan code is 5160. Remember that.",
+        "My caravan code is 5160, remember that.",
+        "Save my camper van code 5160.",
+        "Save code 5160.",
+        "Remember code 5160.",
+        "Here's a code to remember: 5160.",
+        "Please keep the boat code for me, 5160.",
+        "Remember the combination for my bike is 5160.",
+        "Remember my streaming login is mango55.",
+        "Remember that the code to get into the cabin is 5160.",
+        "Remember caravan code 5160.",
+        "The code for the van is 5160, don't forget it.",
+        "Can you remember the trailer code? It's 5160.",
+    )
+
+    @Test
+    fun `no code is kept unasked, whatever it is for`() {
+        assertEquals(emptyList<String>(), codes.filter { kept(it) == it || saved(it) != null })
+    }
+
+    @Test
+    fun `an ordinary fact is kept as it is`() {
+        assertEquals(emptyList<String>(), facts.filter { kept(it) != it })
+        assertEquals(emptyList<String>(), facts.filter { it.startsWith("My ") && " is " in it && saved(it) != it })
+    }
+
+    @Test
+    fun `a code that is asked for is kept`() {
+        assertEquals(emptyList<String>(), asked.filter { kept(it) != it })
+    }
+
+    @Test
+    fun `asking for one code does not keep another`() {
+        val said = "My caravan code is 5160. My boat code is 3302."
+        val chat = listOf(said, "Save the boat code.").map { UnaskedSecrets.Said(byUser = true, it) }
+        assertEquals("My boat code is 3302.", UnaskedSecrets.without(said, chat))
+    }
+
+    @Test
+    fun `a code said before Remember is saved only when that points back to it`() {
+        val rows = listOf(
+            "My gate code is 7719. Remember I'm allergic to nuts." to "I'm allergic to nuts",
+            "My gate code is 7719. Remember that my dog is called Max." to "my dog is called Max",
+            "The caravan code is 5160. Remember that my dog is called Max." to "my dog is called Max",
+            "My caravan code is 5160. My boat code is 3302. Remember I'm allergic to nuts." to "I'm allergic to nuts",
+            "My gate code is 7719. Remember I'm allergic to nuts. My shed code is 3302." to "I'm allergic to nuts. My shed code is 3302",
+            "My gate code is 7719. Remember that." to "My gate code is 7719.",
+            "My gate code is 7719. Please remember it." to "My gate code is 7719.",
+            "My gate code is 7719, remember that." to "My gate code is 7719",
+            "My gate code is 7719. Remember that code." to "My gate code is 7719.",
+            "Remember my dog is called Max. My gate code is 7719." to "my dog is called Max. My gate code is 7719",
+            "The bus is late. Remember I'm allergic to nuts." to "The bus is late. I'm allergic to nuts",
+        )
+        assertEquals(rows, rows.map { (said, _) -> said to saved(said) })
+    }
+}

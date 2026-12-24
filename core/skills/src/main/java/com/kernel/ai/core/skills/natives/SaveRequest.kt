@@ -72,6 +72,15 @@ object SaveRequest {
     /** [text] only asks for a save and holds no fact: "save that", "yes, remember that", "save that recipe". */
     internal fun isOnlyAsk(text: String): Boolean = isBareSave(words(plain(text)))
 
+    private val PART = Regex("(?<=[.,;!?])\\s+")
+
+    /** [text] without its "remember that" (#3162): "My gate code is 7719. Remember that." is "My gate code is 7719." */
+    internal fun withoutAsk(text: String): String {
+        val parts = text.trim().split(PART)
+        val facts = parts.filterNot(::isOnlyAsk)
+        return if (facts.isEmpty() || facts.size == parts.size) text.trim() else facts.joinToString(" ").trimEnd(',', ';')
+    }
+
     /**
      * "Save that" that the app answers without the model (#3143). Not "can you write it", which asks for something else. Not
      * "yes, save that" when Jandal's [previousReply] asks or offers something, nor any answer to an offer to save.

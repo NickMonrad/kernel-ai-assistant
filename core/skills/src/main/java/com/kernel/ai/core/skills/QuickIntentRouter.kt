@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
@@ -5460,7 +5461,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, raw ->
-                mapOf("content" to raw.trim())
+                mapOf("content" to SaveRequest.withoutAsk(raw))
             },
             requiredSlots = slotContract("save_memory"),
             // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
@@ -6575,7 +6576,15 @@ class QuickIntentRouter(
                     val content = (tail as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }
                         ?.intent?.params?.get("content")
                     if (tail is RouteResult.RegexMatch && content != null) {
-                        return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joinStatement(head, content))))
+                        // A code said before "remember" is kept only when the request points back to it (#3162).
+                        val kept = UnaskedSecrets.without(head, listOf(UnaskedSecrets.Said(byUser = true, input)))
+                        val joined = when {
+                            kept.isBlank() -> content
+                            // "Remember that code."
+                            THAT_CODE_RE.matches(content) && UnaskedSecrets.namesOne(kept) -> kept
+                            else -> joinStatement(kept, content)
+                        }
+                        return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joined)))
                     }
                 }
             }
@@ -6876,6 +6885,8 @@ class QuickIntentRouter(
         val sentenceEnd = head.last() in ".!?"
         return "$head ${if (sentenceEnd) startSentence(content) else content}"
     }
+
+    private val THAT_CODE_RE = Regex("(?:codes?|combination|pins?|passwords?|numbers?)[.!]?", RegexOption.IGNORE_CASE)
 
     private fun startSentence(text: String): String =
         if (text.length > 1 && text[1].isUpperCase()) text else text.replaceFirstChar { it.uppercaseChar() }

@@ -3,7 +3,8 @@ package com.kernel.ai.core.skills.natives
 /**
  * Finds secrets in a text: the value of a PIN, password, access code, one-time code, card, account or ID number (#2981).
  * A value counts only when the text says what it is ("the gate code is 4821", "4821 is my PIN"), or when its shape does (a bank
- * card or account number). So a postcode, a discount code, a year or a phone number is no secret. One pass over the words.
+ * card or account number). "<Anything> code" is a code to protect, except the kinds in [HARMLESS] (#3162). So a postcode, a discount code,
+ * a year or a phone number is no secret. One pass over the words.
  */
 internal object SecretText {
 
@@ -39,7 +40,21 @@ internal object SecretText {
     private val CAPITALS = Regex("[A-Z]{4,}(?:-[A-Z\\d]+)*")
     private val NZ_ACCOUNT = Regex("\\d{2}-\\d{4}-\\d{7}-\\d{2,3}")
 
-    /** What a code or combination opens, or what it is for. */
+    /** Kinds of code that open nothing: "the area code is 0800", "the error code is 404". */
+    private val HARMLESS = setOf(
+        "post", "postal", "zip", "area", "country", "region", "dialling", "dialing", "calling", "dress", "error", "fault", "status", "discount", "promo", "promotion",
+        "promotional", "voucher", "coupon", "referral", "product", "item", "stock", "part", "model", "batch", "source", "bar", "qr", "colour", "color", "paint", "tax",
+        "course", "paper", "subject", "flight", "airport", "stop", "highway", "morse",
+    )
+
+    /** The same after the word: "the code for the discount". Not "the code for the staff area". */
+    private val HARMLESS_FOR = setOf("discount", "promo", "promotion", "voucher", "coupon", "checkout", "paint", "colour", "color", "error", "fault")
+
+    /** Before "code" these are no thing that has a code: "I write code", "use code KEA20". */
+    private val NO_THING = setOf("i", "we", "you", "they", "can", "write", "writes", "writing", "wrote", "written", "read", "reading", "some", "more", "use", "using")
+    private val ASKING = setOf("remember", "save", "store", "keep", "note", "log", "record", "add", "forget", "down", "memory", "reference", "please", "following")
+
+    /** Things a code, combination or PIN is often for. A code for any other thing counts too; these also read in "gate 4 code" or "4821 opens the gate". */
     private val THINGS = setOf(
         "gate", "door", "alarm", "safe", "lock", "locker", "padlock", "lockbox", "keybox", "keypad", "garage", "security", "access", "entry", "entrance",
         "building", "wifi", "router", "network", "unlock", "phone", "sim", "puk", "vault", "shed", "office", "house", "home", "flat", "apartment", "bach", "lift",
@@ -49,6 +64,7 @@ internal object SecretText {
     )
     private val PLACES = setOf("front", "back", "side", "main", "new", "old", "spare", "box", "current", "shared", "guest", "open", "disarm", "enter")
     private val OWNERS = setOf("the", "my", "our", "his", "her", "their", "your", "a", "an", "this", "that", "new", "old", "current")
+    private val CODES = setOf("code", "combination", "combo")
     private val PASSWORDS = setOf("password", "passphrase", "passcode")
     private val SHORT_NAMES = setOf("cvv", "cvc", "puk", "otp", "nhi", "ssn")
     private val NUMBERED = setOf("card", "account", "passport", "ird", "tax", "licence", "license", "id", "identity", "identification", "nhi", "security", "medicare")
@@ -135,7 +151,10 @@ internal object SecretText {
         val single = if (head.length > 3) head.removeSuffix("s") else head
         val before = tokens.getOrNull(at - 1)?.takeIf { it.sentence == tokens[at].sentence && !it.breaks }?.word
         val owner = before?.removeSuffix("'s")
-        val end = placeEnd(tokens, at)
+        val isCode = single in CODES
+        val isKnown = owner in THINGS
+        val end = placeEnd(tokens, at, anyThing = isCode && !isKnown)
+        val next = tokens.getOrNull(at + 1)?.takeIf { it.sentence == tokens[at].sentence }?.word
         val kind = when (single) {
             "pin" -> Kind.PIN.takeIf { owner !in PIN_THINGS }
             in PASSWORDS -> Kind.PASSWORD
@@ -143,26 +162,49 @@ internal object SecretText {
             "phrase", "key" -> Kind.PASSWORD.takeIf { owner in setOf("recovery", "seed", "wifi", "network") }
             "number" -> Kind.NUMBER.takeIf { owner in NUMBERED && (owner != "security" || tokens.getOrNull(at - 2)?.word == "social") }
             "account" -> Kind.NUMBER.takeIf { owner == "bank" }
-            "code", "combination", "combo" -> when {
-                owner in THINGS || end > at -> Kind.CODE
-                // "The code is 4821" and "Mum's code is 4821", not "the error code" or "the code for a discount".
-                before == null || before in OWNERS || before.endsWith("'s") || before in LINKS || before in setOf("same", "with", "and") ->
-                    Kind.BARE_CODE.takeIf { tokens.getOrNull(at + 1)?.word !in PREPOSITIONS || tokens.getOrNull(at + 2)?.word in FOR_WHOM }
-                else -> null
+            // "My work login is ana77", not "my login time is 0830".
+            "login" -> Kind.PIN.takeIf { before != null && before != "to" && owner !in NO_THING && (tokens[at].breaks || next == null || next in LINKS || next in PREPOSITIONS) }
+            in CODES -> when {
+                owner in HARMLESS || owner in NO_THING || isHarmlessFor(tokens, at) -> null
+                isKnown || end > at -> Kind.CODE
+                // "The code is 4821" and "Mum's code is 4821".
+                before == null || before in OWNERS || before.endsWith("'s") || before in LINKS || before in ASKING || before in setOf("same", "with", "and") -> when {
+                    next !in PREPOSITIONS || tokens.getOrNull(at + 2)?.word in FOR_WHOM -> Kind.BARE_CODE
+                    // "The code to get into the cabin is 5160".
+                    else -> Kind.CODE.takeIf { before != null && (before in OWNERS || before.endsWith("'s")) }
+                }
+                else -> Kind.CODE
             }
             else -> null
         } ?: return null
-        var start = at
+        // "My camper van code": the words after "my" are the thing.
+        val isNewThing = isCode && kind == Kind.CODE && before != null && !isOfNoun(before) && before !in LINKS && before !in ASKING
+        var start = if (isNewThing) thingStart(tokens, at) else at
+        val things = (tokens.subList(start, at) + tokens.subList(at + 1, end + 1)).map { it.word }.filter { it !in OWNERS && it !in PREPOSITIONS }
         while (start > 0 && !tokens[start - 1].breaks && tokens[start - 1].sentence == tokens[at].sentence && isOfNoun(tokens[start - 1].word)) start--
         val words = (tokens.subList(start, at) + tokens.subList(at + 1, end + 1)).map { it.word }
-            .filter { it in THINGS || it in PLACES || it in NUMBERED || it.endsWith("'s") }.map { it.removeSuffix("'s") }.toSet()
+            .filter { it in THINGS || it in PLACES || it in NUMBERED || it.endsWith("'s") }.map { it.removeSuffix("'s") }.toSet() + things.map { it.removeSuffix("'s") }.filter { isCode && it !in PLACES }
         return Noun(start..end, kind, if (single == "combo") "combination" else single, words)
     }
 
     private fun isOfNoun(word: String) = word in OWNERS || word in PLACES || word in THINGS || word in NUMBERED || word.endsWith("'s") || word == "seed" || word == "credit" || word == "debit"
 
-    /** The end of "for the front gate" after the noun at [at], or [at]. */
-    private fun placeEnd(tokens: List<Token>, at: Int): Int {
+    private fun isHarmlessFor(tokens: List<Token>, at: Int): Boolean = !tokens[at].breaks && tokens.getOrNull(at + 1)?.word in PREPOSITIONS &&
+        (at + 2..minOf(at + 5, tokens.size - 1)).map(tokens::get).takeWhile { it.sentence == tokens[at].sentence && !endsThing(it) }.any { it.word in HARMLESS_FOR }
+
+    private fun endsThing(token: Token) = isNumber(token) || token.word in LINKS || token.word in NEW_CLAUSE || token.word in PREPOSITIONS || token.word in NO_THING || token.word in FOR_WHOM
+
+    /** The start of "my camper van" before the code at [at], or only the word before it. */
+    private fun thingStart(tokens: List<Token>, at: Int): Int {
+        for (i in at - 2 downTo maxOf(0, at - 4)) {
+            if (tokens[i].breaks || tokens[i].sentence != tokens[at].sentence || endsThing(tokens[i])) break
+            if (tokens[i].word in OWNERS || tokens[i].word.endsWith("'s")) return i
+        }
+        return at - 1
+    }
+
+    /** The end of "for the front gate" after the noun at [at], or [at]. With [anyThing] also of "for the caravan" and "for school". */
+    private fun placeEnd(tokens: List<Token>, at: Int, anyThing: Boolean): Int {
         if (tokens[at].breaks || tokens.getOrNull(at + 1)?.word !in PREPOSITIONS) return at
         var i = at + 2
         while (i < tokens.size && i <= at + 5 && tokens[i].sentence == tokens[at].sentence) {
@@ -171,7 +213,11 @@ internal object SecretText {
                 while (!tokens[i].breaks && tokens.getOrNull(i + 1)?.word in THINGS) i++
                 return i
             }
-            if (word !in PLACES && word !in OWNERS && !tokens[i].word.endsWith("'s") || tokens[i].breaks) return at
+            if (word !in PLACES && word !in OWNERS && !tokens[i].word.endsWith("'s") || tokens[i].breaks) {
+                // Not "a code to remember".
+                val isThing = anyThing && !endsThing(tokens[i]) && (tokens[i - 1].word in OWNERS || tokens[i - 1].word in PLACES || tokens[at + 1].word == "for")
+                return if (isThing) i else at
+            }
             i++
         }
         return at
