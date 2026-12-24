@@ -80,6 +80,29 @@ class JoinedRequestHandoffTest {
         coVerify(exactly = 0) { skillRegistry.get(any()) }
     }
 
+    /** #3167: the chat runs the command and answers the rest, so the widget may not run it as well. */
+    @Test
+    fun `a command with overheard speech opens chat once and runs nothing in the widget`() = runTest {
+        val navigator = mockk<WidgetNavigator>(relaxed = true)
+        val skillRegistry = mockk<SkillRegistry>(relaxed = true)
+        val voiceOutput = mockk<VoiceOutputController>(relaxed = true)
+        val handler = VoiceCommandHandler(
+            quickIntentRouter = QuickIntentRouter(),
+            skillRegistry = skillRegistry,
+            voiceOutputController = voiceOutput,
+            quickActionDao = mockk<QuickActionDao>(relaxed = true),
+            navigator = navigator,
+            placeQuestionOffers = PlaceQuestionOffers(),
+        )
+        val said = "Turn off the torch. Wonder who's there for"
+
+        handler.handle(said, mockk<Context>(relaxed = true))
+
+        coVerify(exactly = 1) { navigator.navigateToChat(any(), said) }
+        coVerify(exactly = 0) { skillRegistry.get(any()) }
+        coVerify(exactly = 0) { voiceOutput.speak(any()) }
+    }
+
     /** #3064: the skill is a recorder, so nothing dials. */
     @Test
     fun `a joined emergency request from the widget runs only the call in place`() = runTest {

@@ -205,7 +205,8 @@ class QuickIntentRouter(
          * clause carries its own result, as if said alone. Clauses that fall through or classify are handed to the model
          * together as [handOff]. The chat runs the rest in order (ClauseTurnRunner). Clauses never nest.
          *
-         * #2956: the router sets [handOff] for "remember X. <something else>": the model answers it beside the clauses. A
+         * #2956, #3167: the router sets [handOff] for "remember X. <something else>" and for "turn off the torch. <something
+         * else>": the model answers it beside the clauses. A
          * request that was taken back has no clause at all, only its [skipped] line.
          *
          * [skipped] holds the texts of the negated clauses that were dropped ("don't cancel the alarm"). They never run;
@@ -262,8 +263,11 @@ class QuickIntentRouter(
     /**
      * `BareListItem` (#2850): "add party pies" names no list. Nothing runs and the turn is not a tool turn, so the model
      * cannot open an app for it.
+     *
+     * `BesideCommand` (#3167): what was said after a clear command that runs. It may be someone else's words. Only the hand-off
+     * of a [RouteResult.Clauses] has it.
      */
-    enum class FallThroughFrame { Negation, Statement, Question, Message, Conditional, UnsafeClauses, BareListItem }
+    enum class FallThroughFrame { Negation, Statement, Question, Message, Conditional, UnsafeClauses, BareListItem, BesideCommand }
 
     /** What a routed text is (ADR 0023, "Re-routing a payload"). */
     enum class PayloadKind { UserTurn, PreviousTurn, MemoryContent }
@@ -6111,8 +6115,15 @@ class QuickIntentRouter(
         val route = routeTurn(input)
         if (input.length > RememberTurn.MAX_CHARS) return route
         val routed = withoutUntrueLines(answerBesideRemember(input, route))
-        return if (frameBypass()) routed else commandTakeBack.apply(input, commandTakeBack.withHelp(input, routed))
+        if (frameBypass()) return routed
+        val beforeTakeBack = commandTakeBack.withHelp(input, routed)
+        val result = commandTakeBack.apply(input, beforeTakeBack)
+        // A turn with a take-back is not changed again.
+        return if (result === beforeTakeBack) overheardSpeech.apply(input, result) else result
     }
+
+    /** #3167: "Turn off the torch. Wonder who's there for" turns off the torch. */
+    private val overheardSpeech = OverheardSpeech(::routeTurn)
 
     /**
      * #2956: a fact was saved, so the reply may not say "I won't keep it." for a sentence about the thing in it ("Remember the

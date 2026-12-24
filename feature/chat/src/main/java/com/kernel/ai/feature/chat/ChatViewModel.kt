@@ -765,6 +765,9 @@ class ChatViewModel @Inject constructor(
 
     /** The question or card line of a joined turn that stopped while the model still answers (#2956). [speakAssistantReplyIfNeeded] says it last. */
     private var pendingStopSpeech = ""
+
+    /** What the commands of a turn did, when the model answers the words after them (#3167). [speakAssistantReplyIfNeeded] says it first. */
+    private var pendingLeadSpeech = ""
     private var awaitingWeatherLocationSettingsReturn = false
     private val denialClassifier = PermissionDenialClassifier()
     val microphoneState: StateFlow<MicrophoneState?> = _microphoneState.asStateFlow()
@@ -2425,6 +2428,7 @@ class ChatViewModel @Inject constructor(
                 savedMemories = savedMemories,
                 userName = if (savedMemories.isEmpty() && takenBack == null) null else runCatching { userProfileRepository.getName() }.getOrNull(),
                 takenBack = takenBack,
+                besideCommand = it.frame == QuickIntentRouter.FallThroughFrame.BesideCommand,
             )
         }
         framedFallThrough?.let { fallThrough ->
@@ -4033,6 +4037,7 @@ class ChatViewModel @Inject constructor(
         pendingVoiceReply = submitMode == SubmitMode.Voice
         modelTurnCalendarRequest = null
         pendingStopSpeech = ""
+        pendingLeadSpeech = ""
 
         // Synchronous flag set — collapses the TOCTOU window before coroutine dispatch
         if (!inferenceEngine.isReady.value) {
@@ -5739,7 +5744,7 @@ class ChatViewModel @Inject constructor(
                 // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
                 val previousRequest = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn)
+                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn, lead = pendingLeadSpeech)
                 hallucinationRetryAttempted = false
                 askedSaveReport = null
                 var rawToolCallRetryAttempted = false
@@ -6128,7 +6133,9 @@ class ChatViewModel @Inject constructor(
                                         lastToolCase = lastToolReply?.first,
                                     )
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
-                                    val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback() ?: blankReplyText())
+                                    val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback()
+                                        // #3167: the words may be someone else's, so the user is not asked to say them again.
+                                        ?: FramedTurnGate.NOTHING_ELSE_DONE.takeIf { turnGate?.besideCommand == true } ?: blankReplyText())
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
@@ -6607,7 +6614,10 @@ class ChatViewModel @Inject constructor(
                             // #2324: a heat refusal shows the notice in the bubble, not the generic error.
                             val heatRefusal = result.message == THERMAL_CRITICAL_NOTICE
                             // Only the heat notice is spoken, so only it still says the open question (#2956).
-                            if (!heatRefusal) pendingStopSpeech = ""
+                            if (!heatRefusal) {
+                                pendingStopSpeech = ""
+                                pendingLeadSpeech = ""
+                            }
                             // A heat-ended reply whose chunk still finishes keeps it; its pending notice is spoken after it (#2579).
                             if (!(heatRefusal && thermalNoticeJob?.isActive == true)) stopVoicePlayback()
                             _messages.update { msgs ->
@@ -6809,6 +6819,7 @@ class ChatViewModel @Inject constructor(
     fun cancelGeneration() {
         setIntroPending(false)
         pendingStopSpeech = ""
+        pendingLeadSpeech = ""
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
         pendingVoiceReply = false
@@ -7337,6 +7348,7 @@ class ChatViewModel @Inject constructor(
         pendingVoiceReply = false
         // A question left open is said after a failure or a fallback reply too (#2956). A silent reply drops it.
         val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
+        val leadLine = pendingLeadSpeech.also { pendingLeadSpeech = "" }
         _voiceCaptureState.value = VoiceCaptureState.Idle
         if (!shouldSpeak || !autoSpeakEnabled) {
             voicePresynthesis.discard()
@@ -7347,7 +7359,7 @@ class ChatViewModel @Inject constructor(
 
         // The chunker normalises the whole text once before splitting it; the blank check uses the same
         // normalised form, so a reply that normalises to nothing is never sent to the chunker.
-        val spokenText = listOf(spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim(), stopLine)
+        val spokenText = listOf(leadLine, spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim(), stopLine)
             .filter { it.isNotBlank() }
             .joinToString(" ")
         if (normalizeChatTextForSpeech(spokenText).isBlank()) {
@@ -7902,6 +7914,13 @@ class ChatViewModel @Inject constructor(
                 speakClauseLine(clauseSpeechLine(spoken))
                 null
             } else {
+                val besideCommand = handOff.frame == QuickIntentRouter.FallThroughFrame.BesideCommand
+                if (besideCommand) {
+                    // The lines say all of it themselves, so the model does not repeat a failure.
+                    notes.clear()
+                    notes += besideCommandNote(spoken)
+                }
+                pendingLeadSpeech = if (besideCommand && !activeTurnCancellationRequest.get()) clauseSpeechLine(spoken) else ""
                 val note = (notes + hints).joinToString(" ").takeIf { it.isNotBlank() }
                 // The question or card is on screen now. In voice it is spoken after the model's reply, as one speech, so the mic
                 // that reopens for a question never opens over the reply (#2956).
@@ -7917,6 +7936,18 @@ class ChatViewModel @Inject constructor(
         val fact = memory.substringBefore(asked.trimEnd('.', '!', '?', ' ')).trim().ifBlank { memory }
         return "Already saved to memory, and the user has seen it: \"${fact.take(SAVED_MEMORY_NOTE_CHARS)}\". " +
             "Do not save it again and do not mention saving it. Answer only what follows."
+    }
+
+    /**
+     * What the model is told about the words after a command that ran (#3167): often someone else in the room. [shown] are the lines
+     * the user has seen.
+     */
+    private fun besideCommandNote(shown: List<String>): String {
+        val seen = clauseSpeechLine(shown).take(SAVED_MEMORY_NOTE_CHARS).takeIf { it.isNotBlank() }
+            ?.let { "The user's command is dealt with, and the user has seen this: \"$it\" Do not mention it. " }.orEmpty()
+        return seen + "The words that follow were heard after the command and may be someone else talking. If they ask something, answer it " +
+            "briefly. If someone may be hurt or in danger, help. If they make no sense, say only a few friendly words: do not explain, " +
+            "and do not ask the user to repeat anything. You cannot do anything else in this reply, so never say that you did."
     }
 
     /** The spoken line of a permission card shown beside a model reply (#2956). The location question is never spoken. */
