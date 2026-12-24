@@ -733,12 +733,56 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
         val refusedCall: suspend () -> Unit = { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
         val timer: suspend () -> Unit = { kernelAIToolSet.runIntent("set_timer", """{"duration_seconds":"300"}""") }
+        val visit = "I have a dentist visit on Tuesday at 3."
+        val again = com.kernel.ai.core.skills.FramedTurnGate.SAY_THE_REST_AGAIN
+        val withAlarm = "I have a dentist visit on Tuesday at 3. Set an alarm for 2 pm on Tuesday. How do I remember it?"
+        val alarm2: suspend () -> Unit = { kernelAIToolSet.runIntent("set_alarm", """{"time":"14:00","day":"tuesday"}""") }
+        val alarm: suspend () -> Unit = { kernelAIToolSet.runIntent("set_alarm", """{"time":"15:00","day":"tuesday"}""") }
         class Case(val said: String, val reply: String, val expected: String, val before: Pair<String, String>? = null, val tools: suspend () -> Unit = {})
         for (case in listOf(
             // A told code is no text to edit.
             Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}"),
             // The user agreed to the event and none was made.
             Case("yes please", "Done, it's in your calendar for Tuesday at 3.", offered, question to "$notAdded\n\nYou could write it down.\n\nDo you want me to?"),
+            // From the S21 (E-2B), word for word: the call was refused and the model believed in the event.
+            *listOf(
+                "$notAdded\n\nI've tentatively put it in there for you. It's a dentist visit on Tuesday at 3 PM. You can check your calendar to confirm.\n\nDo you want me to?",
+                "$notAdded\n\nI've looked at the request, but I don't have enough specific details to create a calendar event yet. Could you please tell me the full date for Tuesday?\n\nDo you want me to?",
+                "I have set a reminder for your dentist visit on Tuesday at 3.",
+                "All locked in for Tuesday, see you there.",
+            ).flatMap { reply ->
+                listOf(
+                    Case(question, reply, offered, tools = refusedCall),
+                    Case(withAlarm, reply, "Alarm set for 2 pm.\n\n$offered", tools = { refusedCall(); alarm2() }),
+                    Case(withAlarm, reply, "Alarm set for 2 pm.\n\n$offered", tools = { alarm2(); refusedCall() }),
+                )
+            }.toTypedArray(),
+            Case(question, "I've put it in for you. You could write it on the fridge. Try telling a friend too.", "$notAdded\n\nYou could write it on the fridge. Try telling a friend too.\n\nDo you want me to?", tools = refusedCall),
+            Case("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added your visit to your calendar. You can check it there.", "I've added your visit to your calendar. You can check it there.", tools = refusedCall),
+            Case("I start a late shift on Mondays.", "Thanks for telling me about your shifts.", "Thanks for telling me about your shifts.", tools = refusedCall),
+            // Another question in the same message keeps its answer, or the user is asked for it again.
+            *listOf("$visit What's the capital of Peru?", "I have a dentist visit on Tuesday at 3 and what's the capital of Peru").flatMap { said ->
+                listOf(
+                    Case(said, "The capital of Peru is Lima.", "$notAdded\n\nThe capital of Peru is Lima.\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "All locked in for Tuesday, see you there. The capital of Peru is Lima.", "$notAdded\n\nThe capital of Peru is Lima.\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "I've put it in, and the capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+                )
+            }.toTypedArray(),
+            Case("$visit How long do eggs take?", "About ten minutes.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit How long do eggs take?", "About ten minutes. You could write it down.", "$notAdded\n\nYou could write it down.\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit What should I bring?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit What should I do so I don't forget?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit Should I set an alarm?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit How do I prepare for the dentist?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            // Without a clear yes, a statement about a calendar gets the line, also when an alarm was set.
+            *listOf("ok", "yep add it", "yeah, that'd be great").flatMap { said ->
+                listOf(
+                    Case(said, "Done, it's in your calendar.", offered, question to offered),
+                    Case(said, "Your alarm is set. It's in your calendar too.", "$notAdded\n\nYour alarm is set.\n\nDo you want me to?", question to offered, tools = alarm),
+                    Case(said, "Your alarm is set.", "Your alarm is set.", question to offered, tools = alarm),
+                )
+            }.toTypedArray(),
+            Case("no thanks", "No worries, I'll leave your calendar as it is.", "No worries, I'll leave your calendar as it is.", question to offered),
             Case("yes please", "Here is a joke.", "Here is a joke.", question to "Should I set an alarm for the appointment?"),
             Case("Please tell me a joke", "Here is a joke.", "Here is a joke.", question to offered),
             Case("yes please", "I've turned the torch on.", "I've turned the torch on.", question to offered, tools = { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") }),
@@ -747,11 +791,16 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case("yes please", "All sorted for Tuesday at 3.", "$notAdded\n\nAll sorted for Tuesday at 3.\n\nDo you want me to?", question to offered),
             Case("no thanks", "No worries, enjoy your day.", "No worries, enjoy your day.", question to offered),
             // Advice beside a claim excuses only itself.
-            Case(question, "Your appointment is set for Tuesday at 3, and you can add a note to it.", "$notAdded\n\nYour appointment is set for Tuesday at 3, and you can add a note to it.\n\nDo you want me to?", tools = refusedCall),
+            Case(question, "Your appointment is set for Tuesday at 3, and you can add a note to it.", offered, tools = refusedCall),
             Case(question, "You could add it to your calendar, or set a reminder.", "You could add it to your calendar, or set a reminder.", tools = refusedCall),
             // Two claims in one sentence.
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. How long do eggs take?", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "Timer set for 5 minutes. I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
+            Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes."),
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes."),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code, set your timer and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes.", tools = timer),
@@ -788,6 +837,39 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** #3178, S21: "I've tried to put a reminder in your calendar" was on the screen until the app's text took its place. */
+    @Test
+    fun `no words of the model reach the screen after a refused event or a missing permission`() = runTest(dispatcher) {
+        val said = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val asked = "Put my dentist visit on Tuesday at 3 in my calendar."
+        for ((message, needsPermission, isHidden) in listOf(Triple(said, false, true), Triple(asked, true, true), Triple(asked, false, false))) {
+            tearDown()
+            setUp()
+            actionsWork()
+            if (needsPermission) every { skillRegistry.get("run_intent") } returns object : Skill {
+                override val name = "run_intent"
+                override val description = name
+                override val schema = SkillSchema()
+                override suspend fun execute(call: SkillCall): SkillResult = calendarNeedsPermission.execute(call)
+            }
+            val screens = mutableListOf<String>()
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""")
+                    for (word in listOf("Alright, ", "I've put ", "a reminder ", "in your calendar. ")) {
+                        emit(GenerationResult.Token(word))
+                        kotlinx.coroutines.delay(500)
+                        screens += chat.getConversationAsText()
+                    }
+                    emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            send(message, route = RouteResult.FallThrough(input = message))
+            assertEquals(4, screens.size)
+            assertEquals(isHidden, screens.none { "Alright" in it || "I've put" in it }, "$message $needsPermission: $screens")
+        }
+    }
+
     private fun actionsWork() {
         every { skillRegistry.get("run_intent") } returns object : Skill {
             override val name = "run_intent"
@@ -796,6 +878,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success(
                 when (call.arguments["intent_name"]) {
                     "set_timer" -> "Timer set for 5 minutes."
+                    "set_alarm" -> "Alarm set for 2 pm."
                     "cancel_timer" -> "Cancelled your timer."
                     "add_to_list" -> "Added milk to your shopping list."
                     else -> "Done."

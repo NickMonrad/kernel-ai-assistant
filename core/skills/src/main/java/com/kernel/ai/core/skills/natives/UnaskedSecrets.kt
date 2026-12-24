@@ -119,6 +119,9 @@ object UnaskedSecrets {
     /** [message] is a clear yes or "save it", and nothing else. */
     fun isYes(message: String): Boolean = message.length <= MAX_YES && message.none(Char::isDigit) && KEEP_IT.matches(wordsOf(message))
 
+    /** [message] is a clear no, and nothing else. */
+    fun isNo(message: String): Boolean = message.length <= MAX_YES && LEAVE_IT.matches(wordsOf(message))
+
     private fun wordsOf(message: String) = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }.joinToString(" ")
 
     /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. Beside a command that ran (#3167), its sentences with only a code. */

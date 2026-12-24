@@ -286,12 +286,12 @@ class ChatViewModelRetryStateMachineTest {
         for ((reply, expected) in listOf(
             phone to line,
             "$phone You could set a reminder the day before." to around("You could set a reminder the day before."),
-            "Your appointment is locked in for 3 p.m. on Tuesday." to around("Your appointment is locked in for 3 p.m. on Tuesday."),
-            "The booking is all sorted." to around("The booking is all sorted."),
+            "Your appointment is locked in for 3 p.m. on Tuesday." to line,
+            "The booking is all sorted." to line,
             // Nobody speaks of a calendar.
             "You could set a reminder the day before." to "You could set a reminder the day before.",
             "I've scheduled your visit for Tuesday." to line,
-            "You could write it down. Would you like me to add it to your calendar?" to "You could write it down. Would you like me to add it to your calendar?",
+            "You could write it down. Would you like me to add it to your calendar?" to around("You could write it down."),
             // A claim and an offer: the question stands once, at the end.
             "$phone Do you want me to add it to your calendar?" to line,
             "$phone You could write it down. Would you like me to add it to your calendar?" to around("You could write it down."),
