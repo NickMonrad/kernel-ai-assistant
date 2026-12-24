@@ -3959,16 +3959,17 @@ class ChatViewModelRetryStateMachineTest {
 
     @Test
     fun `issue3178 the model's answer stands when a second try succeeds`() = runTest(dispatcher) {
-        val alarm = mockk<Skill>()
+        // Not an alarm: one that nobody asked for is asked about first (#3141).
+        val torch = mockk<Skill>()
         for ((hint, call) in modelHintCalls()) {
             val turn = hintTurn(before = null, hint, call = {
                 call().also {
-                    coEvery { alarm.execute(any()) } returns SkillResult.Success("Alarm set for 7:00 AM.")
-                    every { skillRegistry.get("run_intent") } returns alarm
-                    realToolSet.runIntent("set_alarm", """{"time":"7am"}""")
+                    coEvery { torch.execute(any()) } returns SkillResult.Success("Torch on.")
+                    every { skillRegistry.get("run_intent") } returns torch
+                    realToolSet.runIntent("toggle_flashlight_on", "{}")
                 }
-            }, after = listOf("Sorted, your alarm is set for 7."))
-            assertEquals("Sorted, your alarm is set for 7.", turn.stored, hint)
+            }, after = listOf("Sorted, the torch is on."))
+            assertEquals("Sorted, the torch is on.", turn.stored, hint)
             turn.assertNothingInternal(hint)
         }
     }

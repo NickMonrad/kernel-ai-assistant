@@ -6464,15 +6464,15 @@ class ChatViewModel @Inject constructor(
                                         (fullContent.isBlank() || CalendarEventRequest.claimsCalendarChange(fullContent)) ->
                                         CalendarEventRequest.FALLBACK_REPLY
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
-                                    nativeToolCall != null -> replyWithoutUnexecutedChange(
-                                        honestAboutClock(fullContent, text),
+                                    nativeToolCall != null -> honestAboutClock(replyWithoutUnexecutedChange(
+                                        fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
                                         savedMemory = turnGate?.savedMemory,
                                         forgetAsked = forgetTurn,
                                         deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                         saveReported = saveReported(),
-                                    )
+                                    ), text)
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
                                 })
@@ -6674,15 +6674,15 @@ class ChatViewModel @Inject constructor(
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
                                     // #3053: a refused calendar create whose reply claims the change is replaced by the honest reply.
-                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: replyWithoutUnexecutedChange(
-                                        honestAboutClock(fullContent, text),
+                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: honestAboutClock(replyWithoutUnexecutedChange(
+                                        fullContent,
                                         userAskedForDataChange = dataChangeTurn,
                                         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
                                         savedMemory = turnGate?.savedMemory,
                                         forgetAsked = forgetTurn,
                                         deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                         saveReported = saveReported(),
-                                    )
+                                    ), text)
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
