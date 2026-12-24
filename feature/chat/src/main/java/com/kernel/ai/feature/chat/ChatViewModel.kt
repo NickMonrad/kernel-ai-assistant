@@ -80,6 +80,8 @@ import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.OutsideContent
+import com.kernel.ai.core.skills.StartedContact
+import com.kernel.ai.core.skills.StartedContacts
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
@@ -2052,10 +2054,8 @@ class ChatViewModel @Inject constructor(
         return if (own.isBlank()) "" else "$line\n\n$own"
     }
 
-    /** The requests of the calls and messages that this chat started or left ready, in this turn or an earlier one (#3187). */
-    private fun startedContacts(): List<String> =
-        (_messages.value.mapNotNull { it.toolCall }.filter { it.isSuccess }.map { it.requestJson } + kernelAIToolSet.succeededRequestsInTurn())
-            .filter { request -> CONTACT_INTENTS.any { it in request } }
+    /** The calls and messages that this chat started or left ready, in this turn or an earlier one, by the router or the model (#3187). */
+    private fun startedContacts(): List<StartedContact> = _messages.value.flatMap { it.started } + StartedContacts.notStored()
 
     /** The reply after a refused call when the model has no words of its own (#3167, #3183), or null when none was refused. */
     private fun replyWithoutText(gate: FramedTurnGate?): String? {
@@ -2138,13 +2138,17 @@ class ChatViewModel @Inject constructor(
     ): String {
         val runs = OutsideContent.runs()
         val outside = outsideRunsStored.get() != runs
+        val started = StartedContacts.notStored()
         val savedId = conversationRepository.addMessage(
             convId, "assistant", content, thinking,
-            toolCallJson = if (outside) OutsideContent.marked(toolCallJson) else toolCallJson,
+            toolCallJson = StartedContacts.marked(if (outside) OutsideContent.marked(toolCallJson) else toolCallJson, started),
             messageId = messageId,
         )
         // After the write: when it is cancelled or fails, the mark goes to the next reply. A lost mark is the unsafe side.
         outsideRunsStored.set(runs)
+        // A reply that is not on screen (a chat being closed) has nothing to keep them on, and its row has them.
+        if (started.isNotEmpty()) _messages.update { all -> all.map { if (it.id == messageId) it.copy(started = started) else it } }
+        StartedContacts.stored(started)
         return savedId
     }
 
@@ -2526,6 +2530,7 @@ class ChatViewModel @Inject constructor(
                         engineContent = entity.engineContent,
                         forgetState = entity.forgetState,
                         exchangeTokens = entity.exchangeTokens,
+                        started = StartedContacts.of(entity.toolCallJson),
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -5791,11 +5796,10 @@ class ChatViewModel @Inject constructor(
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn, lead = pendingLeadSpeech)
                 hallucinationRetryAttempted = false
                 // A danger ends when the dialler was opened for it, and lasts for ten more messages at most.
-                val dialled = if (EmergencyTalk.hasJustDialled()) -1 else _messages.value.indexOfLast { it.toolCall?.isSuccess == true && EmergencyTalk.isEmergencyCall(it.toolCall.requestJson) }
+                val dialled = _messages.value.indexOfLast { message -> message.started.any { it.isEmergency && !it.isJustNow() } }
                 val asked = _messages.value.drop(dialled + 1).filter { it.role == ChatMessage.Role.USER }.map { it.content }
                 callClaims = CallClaimCheck(
                     userTexts = (if (asked.lastOrNull() == text) asked else asked + text).takeLast(11),
-                    hasDialled = { EmergencyTalk.hasJustDialled() && startedContacts().any(EmergencyTalk::isEmergencyCall) },
                     started = ::startedContacts,
                 )
                 askedSaveReport = null
@@ -8579,7 +8583,6 @@ private const val GATE_REFUSAL_RETRY_CORRECTION =
         "If someone may be hurt or in danger, say what to do now. Do not call a tool, and do not say that anything was done.]"
 
 /** The intents that reach another person (#3187). */
-private val CONTACT_INTENTS = listOf("make_call", "send_sms", "send_email")
 
 /** #2956: how much of a stored memory the model's hand-off note quotes. */
 private const val SAVED_MEMORY_NOTE_CHARS = 300

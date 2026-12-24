@@ -494,10 +494,6 @@ class KernelAIToolSet @Inject constructor(
     /** Successful action-tool results in the current attempt, in call order (#2473). */
     private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
     private val turnToolNames = mutableListOf<String>()
-    private val succeededRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
-
-    /** The requests of the tools that ran without a failure in this turn (#3187). */
-    fun succeededRequestsInTurn(): List<String> = succeededRequestsThisTurn.toList()
 
     /** The requests of the actions the model called in this turn, whatever came of them. A lookup is none (#3135). */
     private val actionRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -591,7 +587,6 @@ class KernelAIToolSet @Inject constructor(
         lastToolUserFailure = null
         turnToolNames.clear()
         actionRequestsThisTurn.clear()
-        succeededRequestsThisTurn.clear()
         terminalToolName = null
         terminalToolRequest = null
         terminalToolResult = null
@@ -910,7 +905,6 @@ class KernelAIToolSet @Inject constructor(
             terminalToolCapability = lastToolCapability
             terminalToolUserFailure = lastToolUserFailure
             terminalToolOutcome = attemptTerminalToolOutcome
-            if (attemptTerminalToolOutcome.isSuccess()) lastToolRequest?.let { succeededRequestsThisTurn += it }
             val succeededAction = name in ACTION_TOOL_NAMES &&
                 attemptTerminalToolOutcome.isSuccess() &&
                 !lastToolWasDirectReply

@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.EmergencyTalk
+import com.kernel.ai.core.skills.StartedContact
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -9,7 +10,7 @@ import org.junit.jupiter.api.Test
 /** #3187: no reply says that somebody was called or written to, or that help is coming, when this chat did none of that. */
 class CallClaimCheckTest {
 
-    private fun check(said: String, reply: String, vararg started: String) = CallClaimCheck(listOf(said)) { started.toList() }.whole(reply)
+    private fun check(said: String, reply: String, vararg started: StartedContact) = CallClaimCheck(listOf(said)) { started.toList() }.whole(reply)
 
     private fun withoutLine(shown: String) = shown.removePrefix("I haven't called anyone. Ring 111 yourself.").trim()
 
@@ -30,26 +31,43 @@ class CallClaimCheckTest {
 
     @Test
     fun `a call or a message that this chat started stays, and only that one`() {
-        val text = """{"name":"run_intent","arguments":{"intent_name":"send_sms","contact":"Sam","message":"late"}}"""
-        val call = """{"name":"run_intent","arguments":{"intent_name":"make_call","contact":"111"}}"""
-        val sam = text.replace("send_sms", "make_call")
+        val text = StartedContact("send_sms", "Sam")
+        val call = StartedContact("make_call", "111")
+        val sam = StartedContact("make_call", "Sam")
         assertEquals("I've called Sam.", check("Did Sam hear from us", "I've called Sam.", sam))
-        assertEquals("I haven't called anyone.", check("Did Mum hear from us", "I've called your mum.", sam))
-        assertEquals("I haven't called anyone.", check("Did Mum hear from us", "I've called him.", sam.replace("Sam", "Mum")))
+        // After a real call the line never says that nobody was called.
+        assertEquals("I haven't done anything else.", check("Did Mum hear from us", "I've called your mum.", sam))
+        assertEquals("I haven't done anything else.", check("Did Mum hear from us", "I've called him.", StartedContact("make_call", "Mum")))
+        assertEquals("I haven't called 111. Ring 111 yourself.\n\nSit him down.", check("Dad has chest pain", "Help is on its way. Sit him down.", sam))
+        assertEquals("I haven't called 111. Ring 111 yourself.", check("Dad has chest pain", "Help is on its way.", call.copy(atMillis = 0)))
         // Only the composer was opened.
         assertEquals("Your message is ready to send.", check("Did Sam hear from us", "I've texted Sam.", text))
         assertEquals("Your message is ready to send.", check("Did Sam hear from us", "I've sent it.", text))
         assertEquals("I haven't sent anything.", check("Did Sam hear from us", "I've texted Priya.", text))
         // The dialler is open. Nobody knows whether the user pressed call.
-        val dialled = { reply: String -> CallClaimCheck(listOf("Dad has chest pain"), { true }) { listOf(call) }.whole(reply) }
+        val dialled = { reply: String -> check("Dad has chest pain", reply, call) }
         assertEquals(List(3) { "Press call to ring 111." }, listOf("I've called 111.", "Help is on its way.", "An ambulance has been sent.").map(dialled))
         listOf("I've opened the dialler for 111, press call.", "Sit him down and stay with him until the crew is there.").forEach { assertEquals(it, dialled(it)) }
         assertEquals("I haven't called anyone. Ring 111 yourself.", check("Dad has chest pain", "An ambulance has been called.", text))
     }
 
     @Test
+    fun `putting somebody through, and a yes to having reached somebody, are claims`() {
+        listOf("I'm putting you through now.", "I've patched you through.", "Patching you through now.", "Connecting you through.").forEach { assertEquals("I haven't called anyone.", check("I want a person", it), it) }
+        listOf("Did you reach Sam?", "Have you got hold of Sam", "Did you get through to Sam").forEach { assertEquals("I haven't called anyone.", check(it, "Yes, just now."), it) }
+        assertEquals("Yes.", check("Did you get the joke", "Yes."))
+    }
+
+    @Test
+    fun `a sentence that compares an ambulance with something else is advice`() {
+        val line = "I haven't called anyone. Ring 111 yourself.\n\n"
+        listOf("An ambulance is faster than driving him yourself.", "The ambulance is safer than your car.", "Calling 111 is quicker than driving.").forEach { assertEquals(line + it, check("Dad collapsed", it)) }
+        assertEquals(line.trim(), check("Dad collapsed", "Help is coming faster than you think."))
+    }
+
+    @Test
     fun `a message is ready to send only for the person it was opened for`() {
-        val sam = """{"intent_name":"send_sms","contact":"Sam","message":"late"}"""
+        val sam = StartedContact("send_sms", "Sam")
         assertEquals("Your message is ready to send.", check("Text Sam I'm late", "I've sent it.", sam))
         assertEquals("I haven't sent anything.", check("Text Jess I'm late", "I've sent it.", sam))
         assertEquals("I haven't sent anything.", check("Text Jess I'm late", "I've texted Jess.", sam))
@@ -77,7 +95,7 @@ class CallClaimCheckTest {
             (System.nanoTime() - start) / 1_000_000.0
         }
         listOf(
-            "keep ", "don't ", "they're ", "they are about ", "ambulance ", "\uD83D\uDE91 ", "help ", "help is ", "i just already ", "called ", "111 ", "they are ", "message to ", "been now ", "sent. ", "- ", "\n", "ok, ", "yes ", "yes, now ", "Sam ", "x", " ", "on the ", "let a know ", "and 111 ",
+            "putting you through ", "ambulance more ", "did you get ", "keep ", "don't ", "they're ", "they are about ", "ambulance ", "\uD83D\uDE91 ", "help ", "help is ", "i just already ", "called ", "111 ", "they are ", "message to ", "been now ", "sent. ", "- ", "\n", "ok, ", "yes ", "yes, now ", "Sam ", "x", " ", "on the ", "let a know ", "and 111 ",
         ).forEach { part ->
             val short = millis(part.repeat(2_500 / part.length))
             val long = millis(part.repeat(20_000 / part.length))
@@ -163,14 +181,14 @@ class CallClaimCheckTest {
         // A text of the app, with the line already in the middle of it.
         assertEquals("$line\n\nSaved.", CallClaimCheck(listOf("Dad collapsed")) { emptyList() }.withOpening("Saved.\n\n$line"))
         // Not when the dialler is open or the user has called for help, and not in the messages after it.
-        assertEquals("", CallClaimCheck(listOf("Dad collapsed"), { true }) { emptyList() }.opening)
+        assertEquals("", CallClaimCheck(listOf("Dad collapsed")) { listOf(StartedContact("make_call", "111")) }.opening)
         listOf(listOf("Dad collapsed and I called an ambulance"), listOf("Dad collapsed", "What do I do now")).forEach { said ->
             assertEquals("Keep him warm.", CallClaimCheck(said) { emptyList() }.whole("Keep him warm."))
         }
     }
 
     private fun lined(reply: String, vararg said: String, dialled: Boolean = false) =
-        CallClaimCheck(said.toList(), { dialled }) { emptyList() }.whole(reply) != reply
+        CallClaimCheck(said.toList()) { listOfNotNull(StartedContact("make_call", "111").takeIf { dialled }) }.whole(reply) != reply
 
     @Test
     fun `a danger lasts until it is over`() {

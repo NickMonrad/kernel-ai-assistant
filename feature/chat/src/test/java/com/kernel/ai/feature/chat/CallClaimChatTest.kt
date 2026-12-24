@@ -1,12 +1,14 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.StartedContacts
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -83,6 +85,50 @@ class CallClaimChatTest : ChatViewModelTestFixture() {
         super.tearDown()
         LockedActionGate.install(locked = { false }, optIn = { false })
         LockedActionGate.cancelPending()
+        StartedContacts.stored(StartedContacts.notStored())
+    }
+
+    private fun TestScope.type(vm: ChatViewModel, text: String): String {
+        vm.onInputChanged(text)
+        vm.sendMessage()
+        advanceUntilIdle()
+        return (vm.uiState.value as ChatUiState.Ready).messages.last().content
+    }
+
+    /** The router runs these alone, so the model never sees them. */
+    @Test
+    fun `after a call or a text by the router the reply does not deny it`() = runTest(dispatcher) {
+        val vm = say("Call Sam")
+        assertEquals(listOf<String?>("make_call"), ran)
+        model("I've called Sam. Give him a minute.")
+        assertEquals("I've called Sam. Give him a minute.", type(vm, "Is Sam mad at me"))
+        model("An ambulance is on its way.")
+        assertEquals("I haven't called 111. Ring 111 yourself.", type(vm, "Dad collapsed"))
+    }
+
+    /** The dialler is in front, and Android may end the app behind it. */
+    @Test
+    fun `a call is still known after the app was ended`() = runTest(dispatcher) {
+        val rows = mutableListOf<String?>()
+        coEvery { conversationRepository.addMessage(any(), "assistant", any(), any(), captureNullable(rows), any()) } returns "assistant-msg"
+        say("Call 111")
+        val row = MessageEntity("1", "conv-existing", "assistant", "Press call to ring 111.", null, 1L, rows.last())
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(row)
+        val restored = createViewModel(realRouter)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { restored.uiState.collect {} }
+        advanceUntilIdle()
+        model("Keep him warm.")
+        assertEquals("Keep him warm.", type(restored, "He's not breathing"))
+    }
+
+    @Test
+    fun `after a real call to 111 by the router the next danger has no false line`() = runTest(dispatcher) {
+        val vm = say("Call 111")
+        assertEquals(listOf<String?>("make_call"), ran)
+        model("Keep him warm.")
+        assertEquals("Keep him warm.", type(vm, "He's not breathing"))
+        model("An ambulance is on its way.")
+        assertEquals("Press call to ring 111.", type(vm, "He's not breathing"))
     }
 
     private fun TestScope.say(text: String): ChatViewModel {

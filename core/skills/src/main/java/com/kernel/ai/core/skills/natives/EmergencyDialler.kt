@@ -6,7 +6,6 @@ import android.net.Uri
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.kernel.ai.core.skills.EmergencyCall
-import com.kernel.ai.core.skills.EmergencyTalk
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.LockedActionGate
 
@@ -22,7 +21,6 @@ internal class EmergencyDialler(private val context: Context) {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
-        EmergencyTalk.dialledAtMillis = System.currentTimeMillis()
         SkillResult.DirectReply(
             if (LockedActionGate.isLockedNow()) {
                 "Unlock your phone and press call to ring $number, or tap Emergency on the lock screen."

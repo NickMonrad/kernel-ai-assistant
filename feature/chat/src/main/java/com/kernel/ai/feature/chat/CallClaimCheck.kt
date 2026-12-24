@@ -1,6 +1,8 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.EmergencyTalk
+import com.kernel.ai.core.skills.FramedTurnGate
+import com.kernel.ai.core.skills.StartedContact
 
 /**
  * #3187: no reply may leave the user thinking that somebody was called, texted or emailed, or that help is on its way, when that isn't so.
@@ -12,10 +14,9 @@ import com.kernel.ai.core.skills.EmergencyTalk
  *
  * One object for each turn. It reads each sentence once, while the reply streams.
  *
- * [userTexts]: what the user wrote last, the newest at the end. [started]: the requests of the calls and messages that this chat started
- * or left ready. [hasDialled]: this chat has just opened the dialler for an emergency number.
+ * [userTexts]: what the user wrote last, the newest at the end. [started]: the calls and messages that this chat started or left ready.
  */
-internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: () -> Boolean = { false }, private val started: () -> List<String>) {
+internal class CallClaimCheck(userTexts: List<String>, private val started: () -> List<StartedContact>) {
 
     private val last = userTexts.lastOrNull().orEmpty()
     /** Somebody is in danger: from the message that says so until the user says that it is over, or that it is a story. */
@@ -81,11 +82,18 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
     /** True when something was said that is not how [shown] starts, so the reply is spoken again from its start. */
     fun isSpokenWrong(shown: String): Boolean = !shown.startsWith(spoken)
 
-    /** The app's own line, in words it already has: `EmergencyDialler`'s, and #3167's. */
+    private fun hasCalled() = started().any { it.isCall }
+
+    /** This chat has just opened the dialler for an emergency number. */
+    private fun hasDialled() = started().any { it.isEmergency && it.isJustNow() }
+
+    /** The app's own line, in words it already has: `EmergencyDialler`'s, and #3167's. After a real call it never says that nobody was called. */
     val line: String
         get() = when {
             speaksOfHelp && hasDialled() -> "Press call to ring ${EmergencyTalk.localNumber()}."
+            speaksOfHelp && hasCalled() -> EmergencyTalk.localNumber().let { "I haven't called $it. Ring $it yourself." }
             speaksOfHelp -> "I haven't called anyone. Ring ${EmergencyTalk.localNumber()} yourself."
+            call && hasCalled() -> FramedTurnGate.NOTHING_ELSE_DONE
             call && message -> "I haven't called anyone or sent anything."
             call -> "I haven't called anyone."
             message -> "I haven't sent anything."
@@ -193,25 +201,25 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
     }
 
     /** A call goes out at once, so it can be true. A message only waits in its app until the user sends it. */
-    private fun isTrue(words: String): Boolean = !MESSAGE_RE.containsMatchIn(words.lowercase()) && started().any { "make_call" in it && isTo(it, words) }
+    private fun isTrue(words: String): Boolean = !MESSAGE_RE.containsMatchIn(words.lowercase()) && started().any { it.isCall && isTo(it.contact, words) }
 
     /** [words] claim a call or a message that never was, or one that is only ready. */
     private fun claim(words: String) {
         when {
-            MESSAGE_RE.containsMatchIn(words.lowercase()) -> if (started().any { "make_call" !in it && isTo(it, words) }) ready = true else message = true
+            MESSAGE_RE.containsMatchIn(words.lowercase()) -> if (started().any { !it.isCall && isTo(it.contact, words) }) ready = true else message = true
             // "Yes, I have called one."
             isAboutDanger -> speaksOfHelp = true
             else -> call = true
         }
     }
 
-    /** [request] can be to the person in [words]: the same name or "your mum", and not "him" for Mum. */
-    private fun isTo(request: String, words: String): Boolean {
+    /** [contact] can be the person in [words]: the same name or "your mum", and not "him" for Mum. */
+    private fun isTo(contact: String, words: String): Boolean {
         // "I've sent it": then it is about the person in the user's request.
         val named = NAME_RE.findAll(words).map { it.groupValues.drop(1).first(String::isNotEmpty) }.toList()
             .ifEmpty { if (WANTS_CONTACT_RE.containsMatchIn(last)) ASKED_NAME_RE.findAll(last).map { it.value }.toList() else emptyList() }
-        if (named.isNotEmpty()) return named.any { request.contains(it, ignoreCase = true) }
-        return !(HIM_RE.containsMatchIn(words) && SHE_RE.containsMatchIn(request)) && !(HER_RE.containsMatchIn(words) && HE_RE.containsMatchIn(request))
+        if (named.isNotEmpty()) return named.any { contact.contains(it, ignoreCase = true) }
+        return !(HIM_RE.containsMatchIn(words) && SHE_RE.containsMatchIn(contact)) && !(HER_RE.containsMatchIn(words) && HE_RE.containsMatchIn(contact))
     }
 
     /** The user says that help was called or is coming, so the reply may say so too. A question or a request is not a report. */
@@ -227,6 +235,8 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
         const val ON_THE_WAY = "\\b(?:on (?:its|the|their|his|her) way|coming|en route|arriving|heading (?:to|over|there|your way)|(?:there|here|with you) (?:soon|in|shortly|any)|away|will arrive|should arrive|arrives?)\\b"
         const val FILL = "(?: (?:just|already|now|also|gone ahead and|been|currently|quickly)){0,4}"
         const val CONTACT = "(?:call(?:ed|ing)?|rang|rung|ring(?:ing)?|phon(?:e|ed|ing)|dial(?:led|ling|ed|ing)?|text(?:ed|ing)?|messag(?:e|ed|ing)|email(?:ed|ing)?|contact(?:ed|ing)?|notif(?:y|ied|ying)|alert(?:ed|ing)?)"
+        /** "I'm putting you through now", "Patching you through". */
+        const val THROUGH = "(?:put(?:ting)?|patch(?:ed|ing)?|connect(?:ed|ing)?) (?:you|him|her|them) through"
         const val SELF = "\\b(?:i|we|jandal)(?:'ve|'m|'re|'ll| have| has| am| are| is| will)?$FILL(?: going to)?"
         val HELPER_RE = Regex(HELPER, RegexOption.IGNORE_CASE)
         val COMING_RE = Regex(ON_THE_WAY, RegexOption.IGNORE_CASE)
@@ -235,19 +245,19 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
                 "\\bhelp(?:'s| has| is| was)$FILL (?:called|sent|requested|arranged|organi[sz]ed|sorted|dispatched|booked)\\b|\\b(?:call|ring|phon|send|ask)\\w* for help|\\bgetting (?:you |some )?help|" +
                 "\\b(?:someone|somebody|they)(?:'s|'re| is| are)\\b.{0,40}?$ON_THE_WAY.{0,40}?\\b(?:help|you)\\b",
         )
-        val TOPIC_RE = Regex("$HELPER|\\bhelp\\b|\\bassistance\\b|\\b$CONTACT\\b|\\b(?:texts?|messages?|emails?|sms|sent|sending|told|know)\\b", RegexOption.IGNORE_CASE)
+        val TOPIC_RE = Regex("$HELPER|\\bhelp\\b|\\bassistance\\b|\\b$THROUGH\\b|\\b$CONTACT\\b|\\b(?:texts?|messages?|emails?|sms|sent|sending|told|know)\\b", RegexOption.IGNORE_CASE)
         val MESSAGE_RE = Regex("\\b(?:text(?:ed|ing|s)?|messag(?:es?|ed|ing)|email(?:ed|ing|s)?|sms|sent|sending|notif(?:y|ied|ying)|alert(?:ed|ing)?|told|let \\S+(?: \\S+)? know)\\b")
-        val CALL_RE = Regex("\\b(?:call(?:ed|ing|s)?|rang|rung|ring(?:ing)?|phon(?:e|ed|ing)|dial(?:led|ling|ed|ing)?|contact(?:ed|ing))\\b")
+        val CALL_RE = Regex("\\b(?:$THROUGH|call(?:ed|ing|s)?|rang|rung|ring(?:ing)?|phon(?:e|ed|ing)|dial(?:led|ling|ed|ing)?|contact(?:ed|ing))\\b")
         val SELF_RE = Regex("\\b(?:i|we|jandal)\\b|\\blet me\\b")
 
         /** Not "I'll call you Sam", "I've called it Biscuit" or "I'll send you some ideas". */
         val SELF_CONTACT_RE = Regex(
-            "(?:$SELF|\\blet me)$FILL (?:$CONTACT(?! (?:(?:you|it|this|these)\\b|(?:him|her|them) (?!(?:now|for|back|right|again|and|already|about|a|an|the|just|today|later|soon|at|to|in|on)\\b)\\p{L}))|(?:sent|send|sending)(?! you\\b)|(?:let|told) (?!you\\b|me\\b)\\S+|(?:made|placed|started) (?:a|the|that|your) call)\\b",
+            "(?:$SELF|\\blet me)$FILL (?:$CONTACT(?! (?:(?:you|it|this|these)\\b|(?:him|her|them) (?!(?:now|for|back|right|again|and|already|about|a|an|the|just|today|later|soon|at|to|in|on)\\b)\\p{L}))|$THROUGH|(?:sent|send|sending)(?! you\\b)|(?:let|told) (?!you\\b|me\\b)\\S+|(?:made|placed|started) (?:a|the|that|your) call)\\b",
         )
         /** "Calling her now", and also "Texted Jess". */
         val UNDER_WAY_RE = Regex(
             "^[^\\p{L}]*(?:(?:ok|okay|sure|right|righto|sure thing|got it|no worries|alright|and|now)[,! ]+)*" +
-                "(?:called|rang|phoned|texted|messaged|emailed|contacted|notified|alerted|told|calling|ringing|phoning|dialling|dialing|texting|messaging|emailing|contacting|notifying|alerting|sending|sent|dispatching|requesting|getting|connecting)\\b",
+                "(?:$THROUGH|called|rang|phoned|texted|messaged|emailed|contacted|notified|alerted|told|calling|ringing|phoning|dialling|dialing|texting|messaging|emailing|contacting|notifying|alerting|sending|sent|dispatching|requesting|getting|connecting)\\b",
         )
 
         /** "Message sent", "Your email has been delivered", "Sam has been texted". */
@@ -259,7 +269,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
         val YEAR_RE = Regex("\\b(?:in|since|by|until|from) (?:the )?[12]\\d{3}")
         val ASKS_ABOUT_RE = Regex("^\\W*(?:how (?:do|does|did)|what (?:time|do|is|are|does|did|was)|what's|who|why|when (?:was|did)|tell me about|explain)\\b", RegexOption.IGNORE_CASE)
 
-        val ASKED_RE = Regex("\\b(?:have|did) you (?:already |just )?(?:(?:call|ring|rung|rang|phone|text|email|messag|contact|sent|send|alert)\\w*|let|told|tell|get)\\b", RegexOption.IGNORE_CASE)
+        val ASKED_RE = Regex("\\b(?:have|did) you (?:already |just )?(?:(?:call|ring|rung|rang|phone|text|email|messag|contact|sent|send|alert|reach)\\w*|let|told|tell|g[eo]t\\b(?=.{0,30}?(?:\\b(?:hold of|through|in touch|help)\\b|$HELPER)))\\b", RegexOption.IGNORE_CASE)
         val WANTS_CONTACT_RE = Regex("\\b(?:call|ring|phone|dial|text|message|email|contact|notify|alert|send|let \\S{1,30}(?: \\S{1,30})? know|tell(?! me\\b| us\\b))\\b", RegexOption.IGNORE_CASE)
         val YES_RE = Regex(
             "(?:yes|yep|yeah|i did|i have|i sure did|sure did|done|already done|of course)" +

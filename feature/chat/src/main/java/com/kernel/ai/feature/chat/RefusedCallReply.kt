@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.FramedTurnGate
+import com.kernel.ai.core.skills.StartedContact
 
 /**
  * #3167: the reply when the model answers beside a command that ran and one of its own tool calls was refused. The app says first what
@@ -14,12 +15,12 @@ internal object RefusedCallReply {
 
     /**
      * The app's own line. [refused]: the intents or tools that were refused. [reply]: the model may speak of a call that it did not try.
-     * [started]: the requests of the calls and messages that this chat did start, so the line doesn't deny them (#3187).
+     * [started]: the calls and messages that this chat did start, so the line doesn't deny them (#3187).
      */
-    fun line(refused: Set<String>, reply: String, started: List<String> = emptyList()): String {
-        val hasCall = started.any { "make_call" in it }
+    fun line(refused: Set<String>, reply: String, started: List<StartedContact> = emptyList()): String {
+        val hasCall = started.any { it.isCall }
         val call = !hasCall && ("make_call" in refused || CALL_WORD_RE.containsMatchIn(reply))
-        val message = started.size == started.count { "make_call" in it } && (refused.any { it in MESSAGES } || MESSAGE_WORD_RE.containsMatchIn(reply))
+        val message = started.all { it.isCall } && (refused.any { it in MESSAGES } || MESSAGE_WORD_RE.containsMatchIn(reply))
         return when {
             call && message -> "I haven't called anyone or sent anything."
             call -> "I haven't called anyone."
@@ -46,7 +47,7 @@ internal object RefusedCallReply {
 
     /** [isUntrue] can keep a clause that reads as a claim: it may be true in the chat (#3187). */
     fun withoutClaimsInSentence(sentence: String, isUntrue: (String) -> Boolean = { true }): String {
-        if (sentence.trimEnd().endsWith("?")) return sentence
+        if (sentence.trimEnd().endsWith("?") || (" than " in sentence && COMPARES_RE.containsMatchIn(sentence))) return sentence
         val clauses = clauses(sentence)
         val left = mutableListOf<String>()
         val isConditional = CONDITION_FIRST_RE.containsMatchIn(plain(sentence))
@@ -201,6 +202,11 @@ internal object RefusedCallReply {
     private val MESSAGES = setOf("send_sms", "send_email")
     private val CALL_WORD_RE = Regex("\\b(?:call\\w*|ring\\w*|rang|rung|dial\\w*|phon\\w*|ambulance|paramedics?|police|fire (?:service|brigade)|emergency services|help is)\\b", RegexOption.IGNORE_CASE)
     private val MESSAGE_WORD_RE = Regex("\\b(?:sent|sending|texted|texting|messag\\w*|email\\w*|told|notif\\w*|alert(?:ed|ing))\\b", RegexOption.IGNORE_CASE)
+
+    /** "An ambulance is faster than driving him yourself" is advice. "Help is coming faster than you think" is a claim. */
+    private val COMPARES_RE = Regex(
+        "^(?!.*\\b(?:i|we|jandal|been|called|sent|dispatched|coming|way|away|arriving|here)\\b).*\\b(?:faster|quicker|safer|better|slower|sooner|(?:more|less) \\p{L}+) than\\b", RegexOption.IGNORE_CASE,
+    )
 
     private val NEXT_SENTENCE_RE = Regex("\\s{1,4}[\\p{Lu}\"*]")
     private const val SENTENCE_ENDS = ".!?\n\u2026"
