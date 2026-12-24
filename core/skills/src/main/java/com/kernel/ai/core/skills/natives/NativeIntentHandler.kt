@@ -459,11 +459,11 @@ class NativeIntentHandler @Inject constructor(
         // Use ACTION_SENDTO with mailto: URI so the system routes directly to an
         // email app instead of showing the generic share sheet (ACTION_SEND behaviour).
         val contact = params["contact"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("send_email", "No contact specified")
+            ?: return SkillResult.modelHint("send_email", "No contact specified")
         val subject = params["subject"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("send_email", "No subject specified")
+            ?: return SkillResult.modelHint("send_email", "No subject specified")
         val body = params["body"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("send_email", "No body specified")
+            ?: return SkillResult.modelHint("send_email", "No body specified")
         
         // If the user provided a named contact (not an email address), check READ_CONTACTS permission first.
         if (!looksLikeEmailAddress(contact) &&
@@ -555,15 +555,15 @@ class NativeIntentHandler @Inject constructor(
 
     private fun setAlarm(params: Map<String, String>): SkillResult {
         val timeStr = params["time"]
-            ?: return SkillResult.Failure("run_intent", "No time specified for alarm.")
+            ?: return SkillResult.modelHint("run_intent", "No time specified for alarm.")
         val resolvedTime = resolveTime(timeStr)
-            ?: return SkillResult.Failure("run_intent", "Couldn't parse time: $timeStr")
+            ?: return SkillResult.modelHint("run_intent", "Couldn't parse time: $timeStr")
 
         val label = params["label"]?.takeIf { it.isNotBlank() }
         val day = params["day"]?.trim()?.takeIf { it.isNotBlank() }
         val resolvedDate = day?.let { resolveDate(it) }
         if (day != null && resolvedDate == null) {
-            return SkillResult.Failure("run_intent", "Couldn't parse day: $day")
+            return SkillResult.modelHint("run_intent", "Couldn't parse day: $day")
         }
 
         val zone = ZoneId.systemDefault()
@@ -624,7 +624,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun setTimer(params: Map<String, String>): SkillResult {
         val seconds = params["duration_seconds"]?.toIntOrNull()
-            ?: return SkillResult.Failure("run_intent", "duration_seconds is required and must be an integer.")
+            ?: return SkillResult.modelHint("run_intent", "duration_seconds is required and must be an integer.")
         val durationMs = seconds * 1000L
         val label = params["label"]?.takeIf { it.isNotBlank() }
 
@@ -999,9 +999,9 @@ class NativeIntentHandler @Inject constructor(
 
     private fun createCalendarEvent(params: Map<String, String>): SkillResult {
         val title = params["title"]?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("run_intent", "title is required for create_calendar_event.")
+            ?: return SkillResult.modelHint("run_intent", "title is required for create_calendar_event.")
         val dateStr = params["date"]?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("run_intent", "date is required (YYYY-MM-DD) for create_calendar_event.")
+            ?: return SkillResult.modelHint("run_intent", "date is required (YYYY-MM-DD) for create_calendar_event.")
         // "tonight at 3" from the extractor: the hour is asked for, so nothing is inserted (#2510).
         if (params[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true") {
             return SkillResult.Failure("run_intent", "Is that am or pm? Say the time with am or pm, or in 24-hour form.")
@@ -1009,29 +1009,26 @@ class NativeIntentHandler @Inject constructor(
         val (date, timeStr) = resolveCalendarSchedule(
             dateStr = dateStr,
             explicitTimeStr = calendarModelTime(params["time"], params["raw_query"]),
-        ) ?: return SkillResult.Failure(
-            "run_intent",
-            if (isPastCalendarDateReply(dateStr, clock)) {
-                "$CALENDAR_DATE_PASSED."
-            } else if (isAmbiguousCalendarTime(dateStr, clock)) {
-                "Is that am or pm? Say the time with am or pm, or in 24-hour form."
-            } else {
-                "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'."
-            },
-        )
+        ) ?: return if (isPastCalendarDateReply(dateStr, clock)) {
+            SkillResult.Failure("run_intent", "$CALENDAR_DATE_PASSED.")
+        } else if (isAmbiguousCalendarTime(dateStr, clock)) {
+            SkillResult.Failure("run_intent", "Is that am or pm? Say the time with am or pm, or in 24-hour form.")
+        } else {
+            SkillResult.modelHint("run_intent", "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'.")
+        }
         val durationMinutes = params["duration_minutes"]?.toIntOrNull() ?: 60
         if (durationMinutes <= 0) {
-            return SkillResult.Failure("run_intent", "duration_minutes must be greater than 0 (received: $durationMinutes).")
+            return SkillResult.modelHint("run_intent", "duration_minutes must be greater than 0 (received: $durationMinutes).")
         }
         // Reject clearly invalid timed-event durations (> 24 hours for an event with a time)
         if (durationMinutes > 1440) {
-            return SkillResult.Failure("run_intent", "duration_minutes seems too large for a timed event (received: $durationMinutes). Expected at most 1440 (24 hours).")
+            return SkillResult.modelHint("run_intent", "duration_minutes seems too large for a timed event (received: $durationMinutes). Expected at most 1440 (24 hours).")
         }
         val zone = ZoneId.systemDefault()
 
         val (beginMillis, endMillis) = if (timeStr != null) {
             val time = resolveTime(timeStr)
-                ?: return SkillResult.Failure("run_intent", "Invalid time format '$timeStr' — expected HH:MM (24h).")
+                ?: return SkillResult.modelHint("run_intent", "Invalid time format '$timeStr' — expected HH:MM (24h).")
             val begin = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
             // A time today that has already gone is refused, like a past date (#2510).
             if (begin < clock.millis()) return SkillResult.Failure("run_intent", "$CALENDAR_TIME_PASSED.")
@@ -1274,7 +1271,7 @@ class NativeIntentHandler @Inject constructor(
             direction == "min" || direction == "mute" -> 0
             raw != null && isPercent -> (raw.coerceIn(0, 100) * maxVol / 100.0).roundToInt()
             raw != null -> ((raw.coerceIn(1, 10) - 1) * maxVol / 9.0).roundToInt()
-            else -> return SkillResult.Failure("set_volume", "No volume value or direction provided")
+            else -> return SkillResult.modelHint("set_volume", "No volume value or direction provided")
         }
         am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, AudioManager.FLAG_SHOW_UI)
         val pct = (targetVol * 100 / maxVol)
@@ -1383,7 +1380,7 @@ class NativeIntentHandler @Inject constructor(
     // ── Plex ──────────────────────────────────────────────────────────────────
 
     private fun playPlex(params: Map<String, String>): SkillResult {
-        val title = params["title"] ?: return SkillResult.Failure("play_plex", "No title provided")
+        val title = params["title"] ?: return SkillResult.modelHint("play_plex", "No title provided")
         return try {
             // plex:// deep links require a server-specific metadataKey we don't have at runtime.
             // Use ACTION_SEARCH with the Plex package as the best available fallback until the
@@ -1403,7 +1400,7 @@ class NativeIntentHandler @Inject constructor(
     // ── YouTube ──
 
     private fun playYoutube(params: Map<String, String>): SkillResult {
-        val query = params["query"] ?: return SkillResult.Failure("play_youtube", "No search query provided")
+        val query = params["query"] ?: return SkillResult.modelHint("play_youtube", "No search query provided")
         return try {
             val intent = Intent(Intent.ACTION_SEARCH).apply {
                 `package` = "com.google.android.youtube"
@@ -1426,7 +1423,7 @@ class NativeIntentHandler @Inject constructor(
     // ── Spotify ──
 
     private fun playSpotify(params: Map<String, String>): SkillResult {
-        val query = params["query"] ?: return SkillResult.Failure("play_spotify", "No search query provided")
+        val query = params["query"] ?: return SkillResult.modelHint("play_spotify", "No search query provided")
         return try {
             val intent = Intent(Intent.ACTION_VIEW,
                 Uri.parse("spotify:search:${Uri.encode(query)}")).apply {
@@ -1508,7 +1505,7 @@ class NativeIntentHandler @Inject constructor(
     // ── Netflix ──
 
     private fun playNetflix(params: Map<String, String>): SkillResult {
-        val query = params["query"] ?: return SkillResult.Failure("play_netflix", "No title provided")
+        val query = params["query"] ?: return SkillResult.modelHint("play_netflix", "No title provided")
         return try {
             val intent = Intent(Intent.ACTION_SEARCH).apply {
                 `package` = "com.netflix.mediaclient"
@@ -1565,7 +1562,7 @@ class NativeIntentHandler @Inject constructor(
     // ── Open App ──
 
     private fun openApp(params: Map<String, String>): SkillResult {
-        val appName = params["app_name"] ?: return SkillResult.Failure("open_app", "No app name provided")
+        val appName = params["app_name"] ?: return SkillResult.modelHint("open_app", "No app name provided")
         val launchIntent = findLaunchIntent(appName)
         return if (launchIntent != null) {
             launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1609,7 +1606,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun navigateTo(params: Map<String, String>): SkillResult {
         val destination = params["destination"]
-            ?: return SkillResult.Failure("navigate_to", "No destination provided")
+            ?: return SkillResult.modelHint("navigate_to", "No destination provided")
         return try {
             val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(destination)}")).apply {
                 setPackage("com.google.android.apps.maps")
@@ -1630,7 +1627,7 @@ class NativeIntentHandler @Inject constructor(
     // ── Find Nearby ───────────────────────────────────────────────────────────
 
     private fun findNearby(params: Map<String, String>): SkillResult {
-        val rawQuery = params["query"] ?: return SkillResult.Failure("find_nearby", "No search query provided")
+        val rawQuery = params["query"] ?: return SkillResult.modelHint("find_nearby", "No search query provided")
         val query = NZ_SEARCH_TERMS[rawQuery.lowercase()] ?: rawQuery
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(query)}")).apply {
@@ -1648,7 +1645,7 @@ class NativeIntentHandler @Inject constructor(
     private val emergencyDialler = EmergencyDialler(context)
 
     private suspend fun makeCall(params: Map<String, String>): SkillResult {
-        val said = params["contact"] ?: return SkillResult.Failure("make_call", "No contact specified")
+        val said = params["contact"] ?: return SkillResult.modelHint("make_call", "No contact specified")
         // #3031: before any permission or contact lookup. Only a contact with the exact name of a service comes first.
         val service = EmergencyCall.serviceIn(said)
         val savedService = service?.let { contactNamedLikeService(it) }
@@ -2561,7 +2558,7 @@ class NativeIntentHandler @Inject constructor(
         // when "items" parses to at least one item; otherwise "item" is added as before.
         if (parseBulkItems(params["items"]).isNotEmpty()) {
             if (params["list_name"]?.isNotBlank() != true) {
-                return SkillResult.Failure("add_to_list", "No list name specified")
+                return SkillResult.modelHint("add_to_list", "No list name specified")
             }
             return bulkAddToList(params)
         }
@@ -2571,7 +2568,7 @@ class NativeIntentHandler @Inject constructor(
                 return SkillResult.DirectReply("What would you like to add?")
             }
             if (params["list_name"]?.isNotBlank() != true) {
-                return SkillResult.Failure("add_to_list", "No list name specified")
+                return SkillResult.modelHint("add_to_list", "No list name specified")
             }
             return bulkAddToList(params)
         }
@@ -2595,7 +2592,7 @@ class NativeIntentHandler @Inject constructor(
         val itemText = stripLeadingArticle(item)
 
         val raw = params["list_name"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("add_to_list", "No list name specified")
+            ?: return SkillResult.modelHint("add_to_list", "No list name specified")
         if (INVALID_LIST_NAME_RE.containsMatchIn(raw) ||
             params["list_name_for_creation"]?.let(INVALID_LIST_NAME_RE::containsMatchIn) == true
         ) {
@@ -2643,9 +2640,9 @@ class NativeIntentHandler @Inject constructor(
     private fun bulkAddToList(params: Map<String, String>): SkillResult {
         val raw = params["list_name"] ?: "shopping list"
         val itemsParam = params["items"]
-            ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
+            ?: return SkillResult.modelHint("bulk_add_to_list", "No items specified")
         val parsedItems: List<String> = parseBulkItems(itemsParam)
-        if (parsedItems.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
+        if (parsedItems.isEmpty()) return SkillResult.modelHint("bulk_add_to_list", "No valid items to add")
         // #2645: an item can be filler only after the leading article is stripped ("a something" → "something").
         val unresolvedItem = parsedItems.firstOrNull { isFillerItem(it) || isFillerItem(stripLeadingArticle(it)) }
         if (unresolvedItem != null) {
@@ -2682,7 +2679,7 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun createList(params: Map<String, String>): SkillResult {
-        val raw = params["list_name"] ?: return SkillResult.Failure("create_list", "No list name specified")
+        val raw = params["list_name"] ?: return SkillResult.modelHint("create_list", "No list name specified")
         if (INVALID_LIST_NAME_RE.containsMatchIn(raw)) {
             return SkillResult.Failure("create_list", "That doesn't look like a list name.")
         }
@@ -2764,7 +2761,7 @@ class NativeIntentHandler @Inject constructor(
         params[WHICH_REMINDER_SELECTION]?.let { selection ->
             return removeSelectedReminders(params, selection)
         }
-        val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
+        val item = params["item"] ?: return SkillResult.modelHint("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
         // #2645 — adds store items without a leading spoken article ("add a bottle brush" → "bottle brush"),
         // so a spoken "remove a bottle brush" must also try the article-stripped form.
@@ -2930,7 +2927,7 @@ class NativeIntentHandler @Inject constructor(
      */
     private fun cancelAlarmAtTime(time: String, ambiguous: Boolean): SkillResult {
         val target = runCatching { LocalTime.parse(time) }.getOrNull()
-            ?: return SkillResult.Failure("cancel_alarm", "Unrecognised alarm time $time")
+            ?: return SkillResult.modelHint("cancel_alarm", "Unrecognised alarm time $time")
         val hour12 = target.hour % 12
         val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
         val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
@@ -2980,13 +2977,13 @@ class NativeIntentHandler @Inject constructor(
         // #2698: a weekday that contradicts the date is asked, and nothing is saved.
         params[DAY_CONFLICT_PARAM]?.takeIf { it.isNotBlank() }?.let { return SkillResult.DirectReply(it) }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")
+            ?: return SkillResult.modelHint("add_reminder", "No task specified for reminder")
         val rawListName = (params["list_name"] ?: "to-do list").trim()
         val dayRaw = params["day"]?.trim()?.takeIf { it.isNotBlank() }
         val timeRaw = params["time"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("add_reminder", "No time specified for reminder")
+            ?: return SkillResult.modelHint("add_reminder", "No time specified for reminder")
         val targetTime = resolveTime(timeRaw)
-            ?: return SkillResult.Failure("add_reminder", "Could not parse time: $timeRaw")
+            ?: return SkillResult.modelHint("add_reminder", "Could not parse time: $timeRaw")
         // A missing day defaults to the next occurrence of the time (see defaultReminderDate).
         val nowDateTime = LocalDateTime.now(clock)
         val targetDate = if (dayRaw == null) {
@@ -3126,9 +3123,9 @@ class NativeIntentHandler @Inject constructor(
 
     private fun saveImportantDate(params: Map<String, String>): SkillResult {
         val label = params["label"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("save_important_date", "No label specified")
+            ?: return SkillResult.modelHint("save_important_date", "No label specified")
         val rawDate = params["date"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("save_important_date", "No date specified")
+            ?: return SkillResult.modelHint("save_important_date", "No date specified")
         val parsed = parseImportantDateInput(rawDate)
             ?: return SkillResult.Failure(
                 "save_important_date",
@@ -3231,7 +3228,7 @@ class NativeIntentHandler @Inject constructor(
      */
     private fun removeImportantDate(params: Map<String, String>): SkillResult {
         val label = params["label"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("remove_important_date", "No label specified")
+            ?: return SkillResult.modelHint("remove_important_date", "No label specified")
         val userName = runBlocking { userProfileRepository.getName() }?.trim()?.takeIf { it.isNotBlank() }
         val dates = runBlocking { importantDateRepository.getAll() }
 
@@ -3394,7 +3391,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun getDateDiff(params: Map<String, String>): SkillResult {
         val targetStr = params["target_date"]?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("get_date_diff", "No target_date provided")
+            ?: return SkillResult.modelHint("get_date_diff", "No target_date provided")
         val today = LocalDate.now(clock)
         val preferPast = params["direction"] == "since"
         val fromDate = params["from_date"]?.takeIf { it.isNotBlank() }
@@ -4141,7 +4138,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun saveMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("save_memory", "No content to save")
+            ?: return SkillResult.modelHint("save_memory", "No content to save")
         return try {
             runBlocking {
                 val userName = userProfileRepository.getName()
@@ -4205,7 +4202,7 @@ class NativeIntentHandler @Inject constructor(
             direction == "down" -> (currentBrightness - 51).coerceAtLeast(0)  // -20%
             direction == "max" -> 255
             direction == "min" -> 0
-            else -> return SkillResult.Failure("set_brightness", "No brightness value or direction provided")
+            else -> return SkillResult.modelHint("set_brightness", "No brightness value or direction provided")
         }
         Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, targetBrightness)
         val pct = (targetBrightness * 100 / 255)

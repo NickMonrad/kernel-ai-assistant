@@ -440,6 +440,11 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolCapability: CapabilityKey? = null
     /** The last tool's failure message for the user, or null. An internal miss (fallThroughToModel) is never set (#3120). */
     @Volatile private var lastToolUserFailure: String? = null
+    /** #3178: what the user gets in place of the last tool's error, when that error is not written for the user. Null otherwise. */
+    @Volatile private var lastToolReplyForUser: String? = null
+    /** #3178: the last tool's error is a hint for the model (see [SkillResult.Failure.modelHint]), and nothing ran. */
+    @Volatile private var lastToolIsModelHint = false
+    @Volatile private var terminalToolIsModelHint = false
     // The terminal tool's access need and failure message (#3120). load_skill never overwrites them.
     @Volatile private var terminalToolCapability: CapabilityKey? = null
     @Volatile private var terminalToolUserFailure: String? = null
@@ -453,8 +458,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnCalendarRefused = false
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
-    // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
-    // Set only by those two paths; cleared by captureTerminalResult() for any other terminal call.
+    // #2424/#2463 — the terminal result executed nothing: a hint for the model (#3178), or a refused open_app Settings.
+    // Set only by those paths; cleared by captureTerminalResult() for any other terminal call.
     @Volatile private var terminalToolIsNoAction = false
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
@@ -547,6 +552,7 @@ class KernelAIToolSet @Inject constructor(
         turnCalendarRefused = false
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
+        terminalToolIsModelHint = false
         actionExecutedThisTurn = false
         saveFailedThisTurn = false
         lastSaveRefusal = null
@@ -564,6 +570,8 @@ class KernelAIToolSet @Inject constructor(
         lastToolSettingsFailure = null
         lastToolCapability = null
         lastToolUserFailure = null
+        lastToolReplyForUser = null
+        lastToolIsModelHint = false
         turnToolNames.clear()
         actionRequestsThisTurn.clear()
         terminalToolName = null
@@ -600,6 +608,8 @@ class KernelAIToolSet @Inject constructor(
         lastToolSettingsFailure = null
         lastToolCapability = null
         lastToolUserFailure = null
+        lastToolReplyForUser = null
+        lastToolIsModelHint = false
         // Preserve terminalToolName, terminalToolRequest, terminalToolResult, terminalToolDetail,
         // terminalToolPresentation, terminalToolSpokenSummary, terminalToolWasDirectReply,
         // terminalToolOutcome — these represent the turn's latest executable tool.
@@ -616,6 +626,12 @@ class KernelAIToolSet @Inject constructor(
      * Settings after a hint (#2463). No device action ran for it, so the turn is not reported as an action that ran.
      */
     fun terminalToolIsNoAction(): Boolean = terminalToolIsNoAction
+
+    /**
+     * True when the last terminal result was a hint for the model (#3178): a wrong name, or a missing or malformed parameter.
+     * The model's own answer after it stands. [terminalToolResult] is then the line for the user, never the hint.
+     */
+    fun terminalToolIsModelHint(): Boolean = terminalToolIsModelHint
 
     /**
      * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
@@ -867,12 +883,51 @@ class KernelAIToolSet @Inject constructor(
         }
     }
 
+    /** The text of [result] that the user may see. An error that is not written for the user is replaced (#3178). */
+    private fun userResultOf(result: Map<String, String>): String? =
+        lastToolReplyForUser ?: result["result"] ?: result["error"]
+
+    /** Marks the last tool's error as a hint for the model (#3178). The user gets [userReply] in its place. */
+    private fun markModelHint(userReply: String = UnknownIntentReplies.GENERIC_REPLY) {
+        lastToolIsModelHint = true
+        lastToolReplyForUser = userReply
+        lastToolUserFailure = userReply
+    }
+
+    /**
+     * Refuses a run_intent call with [hint], which only the model reads (#3178). Nothing runs. [userReply] is what the user
+     * gets when the model gives no answer of its own.
+     */
+    private fun rejectWithModelHint(
+        diagnosticOrder: Int?,
+        resultType: String,
+        hint: String,
+        userReply: String = UnknownIntentReplies.GENERIC_REPLY,
+    ): Map<String, String> {
+        markModelHint(userReply)
+        lastToolResult = userReply
+        recordToolOutcome("run_intent", succeeded = false)
+        captureTerminalResult("run_intent")
+        val toolResult = mapOf("status" to "error", "error" to hint)
+        recordLocalToolResult(
+            diagnosticOrder,
+            resultType,
+            hint,
+            toolResult,
+            succeeded = false,
+            directReply = false,
+            deliveredToModel = true,
+        )
+        return toolResult
+    }
+
     /** After executeSkill returns, copies result metadata into terminal fields.
      * Only copies for non-load_skill tools. Also preserves the attempt-level outcome
      * so the turn-level outcome survives resetAttemptState(). */
     private fun captureTerminalResult(name: String) {
         if (name != LOAD_SKILL_NAME) {
-            terminalToolIsNoAction = false
+            terminalToolIsNoAction = lastToolIsModelHint
+            terminalToolIsModelHint = lastToolIsModelHint
             terminalToolName = lastToolName
             terminalToolRequest = lastToolRequest
             terminalToolResult = lastToolResult
@@ -917,6 +972,8 @@ class KernelAIToolSet @Inject constructor(
         lastToolWasDirectReply = false
         lastToolCapability = null
         lastToolUserFailure = null
+        lastToolReplyForUser = null
+        lastToolIsModelHint = false
         lastToolSettingsFailure = null
         Log.d(TAG, "event_seq: tool_call name=$name argsLen=${request.length} args=${safeIdentifierArgs(request)}")
         if (DebugVerboseLog.active()) Log.d(TAG, "verbose_tool_call: name=$name request=$request")
@@ -938,7 +995,7 @@ class KernelAIToolSet @Inject constructor(
 
     /** The terminal tool's failure message for the user, when that tool ran in the current attempt (#3120). */
     fun terminalToolUserFailureInCurrentAttempt(): String? =
-        terminalToolUserFailure.takeIf { attemptTerminalToolCalled }
+        terminalToolUserFailure.takeIf { attemptTerminalToolCalled || terminalToolIsModelHint }
 
     // -------------------------------------------------------------------------
     // Gateway tools — each delegates to the matching Skill.execute()
@@ -974,13 +1031,13 @@ class KernelAIToolSet @Inject constructor(
             else -> "Unknown"
         }
         if (resultBudget == null) {
-            lastToolResult = result["result"] ?: result["error"]
+            lastToolResult = userResultOf(result)
             logLoadSkillToolResult(resultType, resultContent, deliveredToModel = true)
             return result
         }
         val resultTokens = LoadSkillToolResultBudget.estimateTokens(result)
         if (resultTokens <= resultBudget.maxTokens) {
-            lastToolResult = result["result"] ?: result["error"]
+            lastToolResult = userResultOf(result)
             logLoadSkillToolResult(resultType, resultContent, deliveredToModel = true)
             return result
         }
@@ -1046,6 +1103,11 @@ class KernelAIToolSet @Inject constructor(
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyInSafeModelTest("run_intent", request, arguments)
         }
+        // #3178: the model puts a memory in run_intent. It goes the way of a save_memory call, with all of its checks.
+        if (resolvedIntentName == "save_memory") {
+            val content = runCatching { org.json.JSONObject(parameters).optString("content") }.getOrNull()
+            if (!content.isNullOrBlank()) return saveMemory(content)
+        }
         framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyTool("run_intent", request, arguments, it)
@@ -1093,20 +1155,7 @@ class KernelAIToolSet @Inject constructor(
             } else {
                 "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
             }
-            lastToolResult = error
-            recordToolOutcome("run_intent", succeeded = false)
-            captureTerminalResult("run_intent")
-            val toolResult = mapOf("status" to "error", "error" to error)
-            recordLocalToolResult(
-                diagnosticOrder,
-                "Rejected",
-                error,
-                toolResult,
-                succeeded = false,
-                directReply = false,
-                deliveredToModel = true,
-            )
-            return toolResult
+            return rejectWithModelHint(diagnosticOrder, "Rejected", error)
         }
 
         val args = mutableMapOf("intent_name" to resolvedIntentName)
@@ -1118,20 +1167,7 @@ class KernelAIToolSet @Inject constructor(
                 recordRunIntentRejected(IntentOutcome.PARSE_ERROR)
                 val error = "Invalid parameters: expected a JSON object. Got: ${parameters.take(120)}"
                 Log.w(TAG, "ToolSet: runIntent params not valid JSON — failing closed: ${e.javaClass.simpleName}")
-                lastToolResult = error
-                recordToolOutcome("run_intent", succeeded = false)
-                captureTerminalResult("run_intent")
-                val toolResult = mapOf("status" to "error", "error" to error)
-                recordLocalToolResult(
-                    diagnosticOrder,
-                    "Rejected",
-                    error,
-                    toolResult,
-                    succeeded = false,
-                    directReply = false,
-                    deliveredToModel = true,
-                )
-                return toolResult
+                return rejectWithModelHint(diagnosticOrder, "Rejected", error)
             }
             Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.javaClass.simpleName}")
         }
@@ -1155,24 +1191,10 @@ class KernelAIToolSet @Inject constructor(
                         "suggestions=${suggestions.size} loadSkillFits=$canLoadSkill",
                 )
             }
-            val toolResult = mapOf("status" to "error", "error" to error)
-            recordLocalToolResult(
-                diagnosticOrder,
-                "UnknownIntent",
-                error,
-                toolResult,
-                succeeded = false,
-                directReply = false,
-                deliveredToModel = true,
-            )
             // The hint is not a terminal call, but the turn must still end as a failure if the model gives up:
-            // ChatViewModel's guards then show the honest UnknownIntentReplies text, not the model's own words.
+            // ChatViewModel then shows the honest UnknownIntentReplies text.
             attemptTerminalToolCalled = hadTerminalCall
-            lastToolResult = UnknownIntentReplies.replyFor(resolvedIntentName)
-            recordToolOutcome("run_intent", succeeded = false)
-            captureTerminalResult("run_intent")
-            terminalToolIsNoAction = true
-            return toolResult
+            return rejectWithModelHint(diagnosticOrder, "UnknownIntent", error, UnknownIntentReplies.replyFor(resolvedIntentName))
         }
 
         // #2463 — the model reaches for open_app Settings after an unknown-intent hint when the real request is unsupported.
@@ -1203,7 +1225,7 @@ class KernelAIToolSet @Inject constructor(
         }
 
         val result = executeSkill("run_intent", args, diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         captureTerminalResult("run_intent")
         return result
     }
@@ -1264,7 +1286,7 @@ class KernelAIToolSet @Inject constructor(
         }
 
         val result = executeSkill("run_js", args, diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         captureTerminalResult("run_js")
         return result
     }
@@ -1295,7 +1317,7 @@ class KernelAIToolSet @Inject constructor(
         )
 
         val result = executeSkill("convert_currency", args, diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         captureTerminalResult("convert_currency")
         return result
     }
@@ -1325,7 +1347,7 @@ class KernelAIToolSet @Inject constructor(
         Log.d(TAG, "ToolSet: getWeather effective window=${args.filterKeys { it != "location" }}")
 
         val result = executeSkill("get_weather_gps", args, diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         captureTerminalResult("get_weather")
         return result
     }
@@ -1364,7 +1386,7 @@ class KernelAIToolSet @Inject constructor(
             turnUserMessage?.let { put(QueryWikipediaSkill.QUESTION_ARGUMENT, it) }
         }
         val result = executeSkill("query_wikipedia", skillArgs, diagnosticOrder)
-        lastToolResult = (result["result"] ?: result["error"])?.let(::toVisibleWikipediaEvidenceResult)
+        lastToolResult = userResultOf(result)?.let(::toVisibleWikipediaEvidenceResult)
         captureTerminalResult("query_wikipedia")
         return result
     }
@@ -1379,7 +1401,7 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("get_system_info", request, arguments)
         Log.d(TAG, "ToolSet: getSystemInfo()")
         val result = executeSkill("get_system_info", emptyMap(), diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         captureTerminalResult("get_system_info")
         return result
     }
@@ -1423,7 +1445,7 @@ class KernelAIToolSet @Inject constructor(
         val result = executeSkill("save_memory", mapOf("content" to content), diagnosticOrder, alreadyChecked = checked.isSuccess)
         // A direct reply is a clarifying question: nothing was stored.
         if (result["error"] == null && !lastToolWasDirectReply) gate?.recordSave(content)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         lastSaveRefusal = null
         if (result["error"] == null && !lastToolWasDirectReply) lastToolResult?.let(savedThisTurn::add)
         captureTerminalResult("save_memory")
@@ -1448,7 +1470,7 @@ class KernelAIToolSet @Inject constructor(
         val diagnosticOrder = recordToolCall("search_memory", request, arguments)
         Log.d(TAG, "ToolSet: searchMemory(queryLen=${query.length})")
         val result = executeSkill("search_memory", mapOf("query" to query), diagnosticOrder)
-        lastToolResult = result["result"] ?: result["error"]
+        lastToolResult = userResultOf(result)
         captureTerminalResult("search_memory")
         return result
     }
@@ -1486,6 +1508,7 @@ class KernelAIToolSet @Inject constructor(
             ?: run {
                 JandalEvents.record("skill", skillName, "route" to IntentRoute.LLM_TOOL, "success" to false, "outcome" to IntentOutcome.UNKNOWN_SKILL)
                 recordToolOutcome(skillName, succeeded = false)
+                markModelHint()
                 val toolResult = mapOf("error" to "Unknown skill: $skillName")
                 recordLocalToolResult(
                     diagnosticOrder,
@@ -1512,6 +1535,8 @@ class KernelAIToolSet @Inject constructor(
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
             lastToolCapability = (result as? SkillResult.CapabilityRequired)?.capabilityKey
             lastToolUserFailure = (result as? SkillResult.Failure)?.takeUnless { it.fallThroughToModel }?.error?.takeIf { it.isNotBlank() }
+            if ((result as? SkillResult.Failure)?.modelHint != null) markModelHint(result.error)
+            if (result is SkillResult.ParseError || result is SkillResult.UnknownSkill) markModelHint()
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
@@ -1535,7 +1560,7 @@ class KernelAIToolSet @Inject constructor(
             val resultContent = when (result) {
                 is SkillResult.Success -> result.content
                 is SkillResult.DirectReply -> result.content
-                is SkillResult.Failure -> result.error
+                is SkillResult.Failure -> result.textForModel
                 // #2789 — this path registers no slot, so the which-one question is the result the model reads.
                 is SkillResult.SlotQuestion -> result.request.promptMessage
                 else -> result::class.simpleName ?: "Unknown"
@@ -1556,7 +1581,7 @@ class KernelAIToolSet @Inject constructor(
                 is SkillResult.DirectReply -> mapOf("result" to result.content)
                 // #2789 — this path registers no slot, so the which-one question is returned to the model as the result.
                 is SkillResult.SlotQuestion -> mapOf("result" to result.request.promptMessage)
-                is SkillResult.Failure -> mapOf("error" to result.error) +
+                is SkillResult.Failure -> mapOf("error" to result.textForModel) +
                     (result.technicalDetail?.let { mapOf("detail" to it) } ?: emptyMap())
                 is SkillResult.ParseError -> mapOf("error" to "Parse error: ${result.reason}")
                 is SkillResult.UnknownSkill -> mapOf("error" to "Unknown skill: ${result.skillName}")
@@ -1582,6 +1607,8 @@ class KernelAIToolSet @Inject constructor(
         } catch (e: Exception) {
             SkillOutcomeEvents.record(call, SkillResult.Failure(skillName, e.message ?: "Unknown error executing $skillName"))
             recordToolOutcome(skillName, succeeded = false)
+            // An exception's message is not written for the user either (#3178). It is no hint: the skill may have done something.
+            lastToolReplyForUser = UnknownIntentReplies.GENERIC_REPLY
             lastToolPresentation = null
             lastToolSpokenSummary = null
             Log.e(TAG, "ToolSet: $skillName execution failed", e)

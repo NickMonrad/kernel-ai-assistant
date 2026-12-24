@@ -61,6 +61,8 @@ import io.mockk.runs
 import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -3636,5 +3638,181 @@ class ChatViewModelRetryStateMachineTest {
             requests.single().permissions,
         )
         assertEquals(1, savedContents.count { it.startsWith("I need Calendar read and write access") }, savedContents.toString())
+    }
+
+    // -----------------------------------------------------------------------
+    // #3178 — text written for the model is never shown, spoken or stored
+    // -----------------------------------------------------------------------
+
+    private val honestLine = "I couldn't do that one. Try asking another way."
+
+    /** Every kind of hint: a word that only the hint has, and the call that gives it. */
+    private fun modelHintCalls(): List<Pair<String, () -> Map<String, String>>> = listOf(
+        "is a skill name" to { realToolSet.runIntent("save_memory", "{}") },
+        "runs only from chat" to { realToolSet.runIntent("forget_memory", "{}") },
+        "Invalid parameters" to { realToolSet.runIntent("set_alarm", "7am, work") },
+        "unknown intent" to { realToolSet.runIntent("unknown_action", "{}") },
+        "title is required" to { realToolSet.runIntent("set_alarm", "{}") },
+        "Unknown skill" to { realToolSet.runJs("{}") },
+    )
+
+    private class HintTurn(val shown: List<String>, val stored: String, val storedToolCall: String?)
+
+    /** One typed turn: [before] is written, the model gets a hint, then it writes [after]. */
+    private suspend fun TestScope.hintTurn(before: String?, hint: String, call: () -> Map<String, String>, after: List<String>): HintTurn {
+        val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        routeAsFallThrough(question)
+        setupRunIntent(SkillResult.modelHint("run_intent", "title is required for create_calendar_event."))
+        every { skillRegistry.get("run_js") } returns null
+        val toolCalls = mutableListOf<String?>()
+        coEvery {
+            conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), captureNullable(toolCalls), any())
+        } returns "assistant-msg"
+        val shown = mutableListOf<String>()
+        lateinit var viewModel: ChatViewModel
+        fun look() { shown += viewModel.getConversationAsText() }
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            before?.let { emit(GenerationResult.Token(it)); look() }
+            assertTrue(call()["error"].orEmpty().contains(hint), hint)
+            look()
+            after.forEach { emit(GenerationResult.Token(it)); look() }
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(question)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        look()
+        return HintTurn(shown, savedContents.last(), toolCalls.last())
+    }
+
+    private fun HintTurn.assertNothingInternal(hint: String) {
+        assertTrue(shown.none { it.contains(hint) }, "$hint was shown: $shown")
+        assertFalse(stored.contains(hint), stored)
+        assertFalse(storedToolCall.orEmpty().contains(hint), storedToolCall)
+    }
+
+    @Test
+    fun `issue3178 the model's own answer after a hint stands`() = runTest(dispatcher) {
+        for ((hint, call) in modelHintCalls()) {
+            val turn = hintTurn(before = null, hint, call, after = listOf("You could ask me to ", "set a reminder for Tuesday."))
+            assertEquals("You could ask me to set a reminder for Tuesday.", turn.stored, hint)
+            assertTrue(turn.shown.last().contains("You could ask me to set a reminder for Tuesday."), hint)
+            turn.assertNothingInternal(hint)
+        }
+    }
+
+    @Test
+    fun `issue3178 no answer after a hint gets the honest line`() = runTest(dispatcher) {
+        for ((hint, call) in modelHintCalls()) {
+            for (before in listOf(null, "Let me see.")) {
+                val turn = hintTurn(before, hint, call, after = emptyList())
+                assertEquals(honestLine, turn.stored, "$hint after $before")
+                assertTrue(turn.shown.last().contains(honestLine), hint)
+                turn.assertNothingInternal(hint)
+            }
+        }
+    }
+
+    @Test
+    fun `issue3178 a claimed action, a raw call or the repeated hint is no answer`() = runTest(dispatcher) {
+        for ((hint, call) in modelHintCalls()) {
+            for (after in listOf(
+                "Your message has been sent.",
+                "Done! I've added the dentist to your calendar.",
+                "{\"name\": \"run_intent\", \"arguments\": {}}",
+                "I need to use load_skill first.",
+            )) {
+                val turn = hintTurn(before = null, hint, call, listOf(after))
+                assertEquals(honestLine, turn.stored, "$hint, then $after")
+            }
+        }
+    }
+
+    @Test
+    fun `issue3178 a failure meant for the user still replaces the model's words`() = runTest(dispatcher) {
+        val question = "add dentist to my calendar"
+        routeAsFallThrough(question)
+        val failure = "There's no calendar on this phone that I can add events to."
+        setupRunIntent(SkillResult.Failure("run_intent", failure))
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(listOf("Something else.")) { realToolSet.runIntent("set_alarm", "{}") }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(question)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(failure, savedContents.last())
+    }
+
+    @Test
+    fun `issue3178 voice speaks the model's answer after a hint, or the honest line`() = runTest(dispatcher) {
+        val spoken = mutableListOf<String>()
+        val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<com.kernel.ai.core.voice.VoiceInputEvent>()
+        every { voiceInputController.events } returns voiceEvents
+        every { voiceInputController.notices } returns kotlinx.coroutines.flow.MutableSharedFlow(replay = 1)
+        coEvery { voiceInputController.startListening(any()) } returns
+            com.kernel.ai.core.voice.VoiceInputStartResult.Started(1L)
+        every { voiceInputController.stopListening() } just runs
+        every { voiceOutputController.events } returns kotlinx.coroutines.flow.MutableSharedFlow()
+        coEvery { voiceOutputController.warmUp() } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        coEvery { voiceOutputController.speak(any()) } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        coEvery { voiceOutputController.openStreamingSession(any()) } answers {
+            spoken += firstArg<com.kernel.ai.core.voice.VoiceSpeakRequest>().text
+            mockk(relaxed = true)
+        }
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val question = "how do I remember the dentist"
+        routeAsFallThrough(question)
+        setupRunIntent(SkillResult.modelHint("run_intent", "title is required for create_calendar_event."))
+        every { skillRegistry.get("run_js") } returns null
+
+        for ((hint, call) in modelHintCalls()) {
+            for (answer in listOf("You could set a reminder.", null)) {
+                spoken.clear()
+                coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(listOfNotNull(answer)) { call() }
+                val viewModel = createViewModel()
+                advanceUntilIdle()
+                viewModel.startVoiceInput()
+                advanceUntilIdle()
+                voiceEvents.emit(
+                    com.kernel.ai.core.voice.VoiceInputEvent.Transcript(
+                        com.kernel.ai.core.voice.VoiceCaptureMode.Dictation, question, captureSessionId = 1L,
+                    ),
+                )
+                advanceUntilIdle()
+
+                assertTrue(spoken.any { it.contains(answer ?: honestLine) }, "$hint: $spoken")
+                assertTrue(spoken.none { it.contains(hint) }, "$hint: $spoken")
+                viewModel.viewModelScope.cancel()
+                advanceUntilIdle()
+            }
+        }
+    }
+
+    @Test
+    fun `issue3178 a hint from a text tool call or a quick action is replaced by the honest line, with no prefix`() {
+        val hint = SkillResult.modelHint("run_intent", "title is required for create_calendar_event.")
+
+        assertEquals(honestLine, failureChatReply(hint))
+        assertEquals(honestLine, failureChipText(hint))
+        assertEquals(honestLine, failureCardText(hint))
+        assertEquals("title is required for create_calendar_event.", hint.textForModel)
+    }
+
+    @Test
+    fun `issue3178 claims of an action are told from answers`() {
+        for (claim in listOf(
+            "I've set a reminder for Tuesday.", "I have just sent the message.", "Your alarm is set for 7.", "Calling Aroha now.",
+            "I'm opening Maps.", "The torch is now on.", "Added to your list.", "Okay, I\u2019ll remember that.", "All done!",
+            "I can't read it out, but I've sent the text.", "Kei te pai. It has been booked.",
+        )) assertTrue(claimsActionDone(claim), claim)
+        for (answer in listOf(
+            "You could ask me to set a reminder.", "Set an alarm in the Clock tab.", "I haven't added anything yet.",
+            "Once I've saved it, you can find it in Memory.", "Have I set that already?", "Nothing has been sent.",
+            "What time is the dentist?", "Write it on the calendar, or say \"remind me on Tuesday at 2\".",
+        )) assertFalse(claimsActionDone(answer), answer)
     }
 }

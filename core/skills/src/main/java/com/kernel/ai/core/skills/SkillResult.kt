@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 
 /**
@@ -67,6 +68,8 @@ sealed class SkillResult {
      *   (e.g. "Add in People & Contacts" for an unknown contact). Every action only opens an in-app
      *   screen; none performs a side effect. [error] always names the in-app next step, because
      *   surfaces that don't render buttons (chat text, model tool replies, voice) print only [error].
+     * - [modelHint] is text written for the model (a missing parameter, a wrong skill name), so it can try again (#3178).
+     *   Only the model reads it: [error] stays the reply for the user on every surface. Make one with [SkillResult.modelHint].
      *
      * A Failure with both [fallThroughToModel] and [technicalDetail] is handled as a fallthrough.
      */
@@ -76,7 +79,11 @@ sealed class SkillResult {
         val fallThroughToModel: Boolean = false,
         val technicalDetail: String? = null,
         val actions: List<SettingsAction> = emptyList(),
-    ) : SkillResult()
+        val modelHint: String? = null,
+    ) : SkillResult() {
+        /** What the model reads: the hint when there is one, else [error]. Never show this to the user. */
+        val textForModel: String get() = modelHint ?: error
+    }
     /** Skill output was malformed JSON or failed schema validation. */
     data class ParseError(val rawOutput: String, val reason: String) : SkillResult()
     /**
@@ -95,4 +102,13 @@ sealed class SkillResult {
         val skillName: String,
         val contextParams: Map<String, String> = emptyMap(),
     ) : SkillResult()
+
+    companion object {
+        /**
+         * A failure whose text [hint] is for the model only (#3178): a missing or malformed parameter, a wrong skill or intent name.
+         * Nothing ran. The user gets [UnknownIntentReplies.GENERIC_REPLY] when the model gives no answer of its own.
+         */
+        fun modelHint(skillName: String, hint: String): Failure =
+            Failure(skillName, UnknownIntentReplies.GENERIC_REPLY, modelHint = hint)
+    }
 }

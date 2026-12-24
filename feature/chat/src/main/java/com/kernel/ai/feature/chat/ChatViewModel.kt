@@ -646,7 +646,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     return FastPath.Handled
                                 }
-                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.error}]"
+                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.textForModel}]"
                             }
                             else -> { /* fall through to E4B unchanged */ }
                         }
@@ -5052,7 +5052,7 @@ class ChatViewModel @Inject constructor(
                                         return true
                                     }
                                     // Action failed — inject error context so E4B can explain naturally.
-                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.error}]"
+                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.textForModel}]"
                                 }
                             }
                             is com.kernel.ai.core.skills.SkillResult.CapabilityRequired -> {
@@ -5162,7 +5162,7 @@ class ChatViewModel @Inject constructor(
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false, spokenSummary = skillResult.error)
                                     return true
                                 }
-                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.error}]"
+                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.textForModel}]"
                             }
                             else -> Unit
                         }
@@ -5924,7 +5924,7 @@ class ChatViewModel @Inject constructor(
                                 logTurnStage("first_token")
                                 JandalEvents.record("generation", "stage", "stage" to GenerationStage.FIRST_TOKEN)
                             }
-                            if (terminalToolStartOffset < 0 && kernelAIToolSet.terminalToolCalledInCurrentAttempt()) {
+                            if (terminalToolStartOffset < 0 && (kernelAIToolSet.terminalToolCalledInCurrentAttempt() || kernelAIToolSet.terminalToolIsModelHint())) {
                                 terminalToolStartOffset = accumulatedContent.length
                             }
                             accumulatedContent.append(result.text)
@@ -6261,6 +6261,13 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     fullContent
                                 }
+                                // #3178: after a hint that only the model reads, the model's own answer stands when it gives one.
+                                val answeredAfterHint = kernelAIToolSet.terminalToolIsModelHint() && answersAfterModelHint(
+                                    reply = fullContent,
+                                    afterHint = if (terminalToolStartOffset in 0..fullContent.length) postToolRaw else "",
+                                    actionRan = kernelAIToolSet.actionRanInTurn(),
+                                    savedMemory = turnGate?.savedMemory,
+                                )
                                 val resultContent = withSaveReport(fullContent, when {
                                     leakedSystemToolContent ->
                                         fallbackSystemOnlyToolReply(text)
@@ -6271,7 +6278,7 @@ class ChatViewModel @Inject constructor(
                                         rawToolCall.presentation != null &&
                                         rawToolCall.isSuccess ->
                                         rawToolCall.resultText
-                                    kernelAIToolSet.terminalToolFailed() &&
+                                    !answeredAfterHint && kernelAIToolSet.terminalToolFailed() &&
                                         kernelAIToolSet.terminalToolName() != null ->
                                         kernelAIToolSet.terminalToolResult()?.takeIf { it.isNotBlank() } ?: HONEST_ACTION_FAILURE
                                     // #2583: a raw call after a native tool is never shown; the visible tool result stands in.

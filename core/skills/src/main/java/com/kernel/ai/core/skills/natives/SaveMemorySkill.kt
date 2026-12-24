@@ -213,7 +213,7 @@ bulk_add_to_list (two or more items) for that instead.
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
-            ?: return SkillResult.Failure(name, "Missing 'content' argument")
+            ?: return SkillResult.modelHint(name, "Missing 'content' argument")
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()

@@ -143,7 +143,7 @@ remember about me" queries, present the returned saved user facts as a concise l
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val query = call.arguments["query"]
-            ?: return SkillResult.Failure(name, "Missing 'query' argument")
+            ?: return SkillResult.modelHint(name, "Missing 'query' argument")
         val conversationId = call.arguments["conversationId"]?.takeIf { it.isNotBlank() }
         val topK = call.arguments["topK"]?.toIntOrNull()?.coerceIn(1, 20) ?: 5
 

@@ -733,7 +733,7 @@ class NativeIntentHandlerTest {
         ))
 
         assertEquals(
-            SkillResult.Failure("send_email", "No contact specified"),
+            SkillResult.modelHint("send_email", "No contact specified"),
             result,
         )
         verify(exactly = 0) { context.startActivity(any()) }
@@ -1413,7 +1413,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent("add_to_list", mapOf("item" to "milk"))
 
         assertEquals(
-            SkillResult.Failure("add_to_list", "No list name specified"),
+            SkillResult.modelHint("add_to_list", "No list name specified"),
             result,
         )
         coVerify(exactly = 0) { listNameDao.insert(any()) }
@@ -4029,7 +4029,7 @@ class NativeIntentHandlerTest {
     fun `set_alarm with unparseable explicit day fails instead of shifting dates`() {
         val result = handleIntent("set_alarm", mapOf("time" to "07:00", "day" to "blursday"))
 
-        assertEquals(SkillResult.Failure("run_intent", "Couldn't parse day: blursday"), result)
+        assertEquals(SkillResult.modelHint("run_intent", "Couldn't parse day: blursday"), result)
         coVerify(exactly = 0) { clockRepository.createAlarm(any()) }
         verify(exactly = 0) { context.startActivity(any()) }
     }
