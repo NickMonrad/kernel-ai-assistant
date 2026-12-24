@@ -26,6 +26,21 @@ object UnaskedSecrets {
         return if (held.isEmpty()) text else rest(tokens, held)
     }
 
+    /**
+     * [text] without what it says of how a password is ("my wifi password is terrible"), unless the user asked to keep it (#3162). It is no
+     * code, but the model saved it as a fact, with nobody asking. Only for the model's own save.
+     */
+    fun withoutStates(text: String, chat: List<Said>): String {
+        val tokens = SecretText.tokens(text)
+        val states = SecretText.states(tokens)
+        if (states.isEmpty()) return text
+        val asked = Asks(chat, emptySet(), withStates = true).asked
+        val held = states.filter { it.text !in asked }.map { it.span }
+        return if (held.isEmpty()) text else rest(tokens, held)
+    }
+
+    internal fun isState(word: String) = word in STATES || (word != "saved" && DESCRIBES.matches(word))
+
     /** [part] of [message], or the whole message, says a secret without asking to keep it. */
     fun isIn(part: String, message: String = part): Boolean = without(part, listOf(Said(byUser = true, message))) != part
 
@@ -53,7 +68,7 @@ object UnaskedSecrets {
         (name?.kind in setOf(SecretText.Kind.PASSWORD, SecretText.Kind.LOGIN) && text.any(Char::isLetter) && !text.all(Char::isLetter))
 
     /**
-     * The codes that [isToldIn] is about, for [isUsedIn]. "My password is rubbish" and "my username is locked" say how it is, so they are none
+     * The codes that [isToldIn] is about, for [keptIn] and [usedIn]. "My password is rubbish" and "my username is locked" say how it is, so they are none
      * here. That is only for what the app says about it: [without] still takes such a word out.
      */
     fun toldIn(message: String, chat: List<Said>): Set<String> {
@@ -61,16 +76,36 @@ object UnaskedSecrets {
         val tokens = SecretText.tokens(message)
         val secrets = SecretText.secrets(tokens)
         val asked = Asks(chat, secrets.map { it.text }.toSet()).asked
-        return secrets.filter { it.text !in asked }.map { secret -> secret.value.joinToString(" ") { tokens[it].raw } }.filterNot { DESCRIBES.matches(it) }.map(::plain).filter { it.isNotEmpty() }.toSet()
+        return secrets.filter { it.text !in asked }.map { it.said(tokens) }.filterNot { DESCRIBES.matches(it) }.map(::plain).filter { it.isNotEmpty() }.toSet()
     }
 
-    /** [request], what an action was asked to do, has one of [codes] in it. "Six oh five two" and "6052" are the same. */
-    fun isUsedIn(request: String, codes: Set<String>): Boolean = plain(request).let { text -> codes.any { it in text } }
+    /** The ones of [codes] that the stored [memory] says as a code. "My dog is called Biscuit" doesn't keep the password "biscuit". */
+    fun keptIn(memory: String, codes: Set<String>): Set<String> {
+        if (codes.isEmpty()) return emptySet()
+        val tokens = SecretText.tokens(memory)
+        return codes intersect SecretText.secrets(tokens).map { plain(it.said(tokens)) }.toSet()
+    }
+
+    /**
+     * The ones of [codes] that [words], one argument of an action, says as a word or number of its own. "Six oh five two" and "6 0 5 2" are
+     * one number, and so is all of "021 6052 118" and "60.52".
+     */
+    fun usedIn(words: String, codes: Set<String>): Set<String> {
+        if (codes.isEmpty()) return emptySet()
+        val text = DIGIT_RUN.replace(digits(words)) { run -> run.value.filter(Char::isDigit) }
+        val whole = text.split(WORD_END).flatMap { word -> if (word.any(Char::isLetter)) word.split(NAME_END) + word else listOf(word.trim('.', ':', '/')) }
+            .map { word -> if (word.any(Char::isLetter)) word.filter(Char::isLetterOrDigit) else word.trim { !it.isLetterOrDigit() } }.toSet()
+        return codes.filter { it in whole }.toSet()
+    }
+
+    private fun SecretText.Secret.said(tokens: List<Token>) = value.joinToString(" ") { tokens[it].raw }
 
     /** The letters and digits of [text], with spoken numbers as digits. */
-    private fun plain(text: String): String {
+    private fun plain(text: String): String = digits(text).filter(Char::isLetterOrDigit)
+
+    private fun digits(text: String): String {
         val words = REPEATED.replace(text.replace("\\n", " ").lowercase()) { if (it.groupValues[1] == "double") "${it.groupValues[2]} ${it.groupValues[2]}" else "${it.groupValues[2]} ${it.groupValues[2]} ${it.groupValues[2]}" }
-        return SPOKEN.replace(LETTER_O.replace(words, "oh")) { SavedMemoryText.numbers(SavedMemoryText.words(it.value)).joinToString("") }.filter(Char::isLetterOrDigit)
+        return SPOKEN.replace(LETTER_O.replace(words, "oh")) { SavedMemoryText.numbers(SavedMemoryText.words(it.value)).joinToString("") }
     }
 
     /** What [message] says to the app's own line in [reply]: true to keep the code after all, false not to, null when it says something else (#3162). */
@@ -152,10 +187,10 @@ object UnaskedSecrets {
     }
 
     /** One message, with the secrets it names and the places where it says one of the values [looksFor] without a name. */
-    private class Message(val byUser: Boolean, text: String, looksFor: Set<String>) {
+    private class Message(val byUser: Boolean, text: String, looksFor: Set<String>, withStates: Boolean) {
         val tokens = SecretText.tokens(text)
         val nouns = SecretText.nouns(tokens)
-        val secrets = SecretText.secrets(tokens).let { named ->
+        val secrets = (SecretText.secrets(tokens) + if (withStates) SecretText.states(tokens) else emptyList()).let { named ->
             named + SecretText.mentions(tokens, looksFor - named.map { it.text }.toSet()).map { SecretText.Secret(SecretText.textAt(tokens, it), it, it.first, it.last) }
         }
         val sentences = tokens.indices.groupBy { tokens[it].sentence }
@@ -191,9 +226,9 @@ object UnaskedSecrets {
     }
 
     /** Which secrets of a chat the user asked to keep. When the request is clear but its object is not, the secret counts as asked. */
-    private class Asks(private val chat: List<Said>, looksFor: Set<String>) {
+    private class Asks(private val chat: List<Said>, looksFor: Set<String>, withStates: Boolean = false) {
         val asked = mutableSetOf<String>()
-        private val messages = chat.map { Message(it.byUser, it.text, looksFor) }
+        private val messages = chat.map { Message(it.byUser, it.text, looksFor, withStates) }
         private val user = messages.indices.filter { messages[it].byUser }
         private val names = user.flatMap { i -> messages[i].secrets.mapNotNull { it.name } }.distinctBy { it.describe() }
         private val laterAsks = user.filter { i -> messages[i].let { it.nouns.isNotEmpty() && it.secrets.isEmpty() && it.mayAsk } }
@@ -318,6 +353,10 @@ object UnaskedSecrets {
     private val QUESTIONS = setOf("what's", "who's", "where's", "how's", "when's", "there's")
     private val NO_LETTER = Regex("[^\\p{L}']+")
     private val REPEATED = Regex("\\b(double|triple) (\\w{1,9})\\b")
+    /** Numbers in a row. A comma joins only single digits: "6, 0, 5, 2", not "6052, 4386". */
+    private val DIGIT_RUN = Regex("(?<![\\p{L}\\d.:/])(?:\\d(?:, ?\\d(?!\\d))++|\\d++(?:[ -]{1,3}\\d++)*+)(?![\\p{L}\\d])")
+    private val WORD_END = Regex("[\\s,;\"()\\[\\]{}]+")
+    private val NAME_END = Regex("(?<=\\p{L})[:=/]|[:=/](?=\\p{L})")
     private val LETTER_O = Regex("\\bo\\b")
     private val SPOKEN = Regex("\\b(?:${SecretText.NUMBER_WORDS.joinToString("|")})\\b(?:[ ,-]{1,3}(?:${SecretText.NUMBER_WORDS.joinToString("|")})\\b)*")
 
@@ -328,6 +367,12 @@ object UnaskedSecrets {
     private val DESCRIBES = Regex(
         "(?:terrible|horrible|unbelievable|memorable|unmemorable|guessable|unreadable|awful|useless|hopeless|ridiculous|dangerous|obvious|rubbish|gibberish|silly|dumb|weird|embarrassing|confusing|" +
             "locked|blocked|expired|disabled|compromised|hacked|leaked|reset|saved|shared|outdated|forgotten|taken|stolen|broken|stuck|everywhere|kinda)[.,!;:]*",
+    )
+
+    /** More such words, which [SecretText] never takes for a password. Not where it is: "my password is written on the fridge". */
+    private val STATES = setOf(
+        "wrong", "weak", "strong", "secure", "safe", "correct", "incorrect", "different", "gone", "lost", "missing", "old", "long", "short", "simple", "easy", "hard", "invalid", "fine", "good",
+        "bad", "annoying", "complicated", "tricky", "stupid", "stronger", "weaker", "longer", "easier", "harder", "better", "worse", "simpler", "shorter",
     )
     private const val MAX_YES = 60
     private const val PLEASE = "(?:ok|okay|oh|please|thanks|thank you|cheers|jandal|mate|then|just|and|for me)"

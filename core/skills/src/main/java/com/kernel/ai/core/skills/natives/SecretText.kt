@@ -259,6 +259,16 @@ internal object SecretText {
         return (nouns.mapNotNull { after(tokens, it) ?: before(tokens, it) } + shaped(tokens)).sortedBy { it.value.first }
     }
 
+    /** "My wifi password is so terrible", "my login is locked again": a word for how a password or a login is, in the place of its value. */
+    fun states(tokens: List<Token>): List<Secret> = nouns(tokens).filter { it.kind == Kind.PASSWORD || it.kind == Kind.LOGIN }.mapNotNull { noun ->
+        var i = noun.range.last + 1
+        while (i < tokens.size && tokens[i].sentence == tokens[i - 1].sentence && (tokens[i].word in LINKS || tokens[i].word in DEGREES)) i++
+        val isState = i > noun.range.last + 1 && i < tokens.size && tokens[i].sentence == tokens[i - 1].sentence && UnaskedSecrets.isState(tokens[i].word)
+        if (isState) Secret(tokens[i].word, i..i, noun.range.first, i, noun) else null
+    }
+
+    private val DEGREES = setOf("too", "very", "really", "pretty", "quite", "super", "always", "such", "a", "bit", "kinda", "totally", "completely")
+
     /** "the gate code is 4821", "PIN: 4821", "the password for the laptop is blue77", "Mum needs the PIN. It's 4821". */
     private fun after(tokens: List<Token>, noun: Noun): Secret? {
         val sentence = tokens[noun.range.last].sentence

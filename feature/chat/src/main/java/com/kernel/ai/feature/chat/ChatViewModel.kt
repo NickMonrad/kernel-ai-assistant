@@ -86,6 +86,7 @@ import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.SkillRegistry
@@ -2021,6 +2022,8 @@ class ChatViewModel @Inject constructor(
                 reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(),
                 otherSaved = kernelAIToolSet.memorySavedInTurn(), told = kernelAIToolSet.codeToldInTurn(),
             )
+        } else if (kernelAIToolSet.saveReportInTurn() == STATE_NOT_KEPT) {
+            withoutStateClaims(reply)
         } else {
             null
         }
@@ -2081,7 +2084,7 @@ class ChatViewModel @Inject constructor(
         }
         Log.i("KernelAI", "asked_save: ${outcome.javaClass.simpleName}")
         askedSaveReport = report
-        kernelAIToolSet.noteKept("save_memory", null, "", outcome)
+        kernelAIToolSet.noteKept("save_memory", emptyMap(), outcome)
         return withSaveOutcome(reply, report, saved = outcome is SkillResult.Success)
     }
 
@@ -2153,11 +2156,15 @@ class ChatViewModel @Inject constructor(
         return replyWithoutFalseClock(reply, earlierRuns) ?: reply
     }
 
+    /** [reply] without its claims that it kept how a password is, or null when it has none. The user asked for no save and hears of none (#3162). */
+    private fun withoutStateClaims(reply: String): String? =
+        replyAfterRefusedCode(reply, "", otherActionRan = false)?.replace(SECRET_NOT_SAVED, "")?.trim()?.ifEmpty { STATE_NOT_KEPT }
+
     /** The reply after a text-form save_memory call was refused, or null for any other failure (#2452). The words around the call are the answer. */
     private fun refusedTextSaveReply(raw: String, failure: SkillResult.Failure): String? {
-        if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED) return null
+        if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED && failure.error != STATE_NOT_KEPT) return null
         val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
-        val honest = if (failure.error == SECRET_NOT_SAVED) replyAfterRefusedCode(answer, "", otherActionRan = false) else null
+        val honest = if (failure.error == SECRET_NOT_SAVED) replyAfterRefusedCode(answer, "", otherActionRan = false) else if (failure.error == STATE_NOT_KEPT) withoutStateClaims(answer) else null
         return honest ?: if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
     }
 
@@ -7257,7 +7264,7 @@ class ChatViewModel @Inject constructor(
         }
         if (clockTextCallStopped(extracted)) return null
         val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
-        Regex("\"name\"\\s*:\\s*\"([^\"]*)\"").find(extracted)?.let { kernelAIToolSet.noteKept(it.groupValues[1], calendarIntent, extracted, result) }
+        kernelAIToolSet.noteKept(extracted, result)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }

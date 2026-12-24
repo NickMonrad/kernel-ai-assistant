@@ -631,6 +631,55 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** #3162: a code counts as kept only where the user finds it again as that code. */
+    @Test
+    fun `a code is kept by the words of a note, a list or a message, and not by a part of something else`() = runTest(dispatcher) {
+        var result: SkillResult = SkillResult.Success("Done.")
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = result
+        }
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
+        val boat = "My boat code is 6052, what should I do with it?"
+        class Row(val said: String, val intent: String, val params: String, val hasLine: Boolean)
+        for (row in listOf(
+            Row(boat, "create_note", """{"content":"boat six oh five two"}""", false),
+            Row(boat, "add_to_list", """{"item":"boat code 6052","list_name":"boat"}""", false),
+            Row(boat, "bulk_add_to_list", """{"items":["milk","boat 6052"],"list_name":"boat"}""", false),
+            Row(boat, "send_sms", """{"contact":"Mum","message":"The boat code is 6052"}""", false),
+            Row("My boat code is 6052, can you remind me at 9 am to try it?", "add_reminder", """{"item":"try 6052 on the boat","time":"09:00"}""", false),
+            Row(boat, "send_sms", """{"phone":"021 6052 118","message":"On my way"}""", true),
+            Row(boat, "create_note", """{"content":"plumber 0216052118"}""", true),
+            Row("My wifi password is dragon, what should I do with it?", "add_to_list", """{"item":"dragonfruit","list_name":"shopping"}""", true),
+            Row("My boat code is 630, what should I do with it?", "set_alarm", """{"hours":"6","minutes":"30","label":"boat 630"}""", true),
+            Row(boat, "navigate_to", """{"destination":"6052 Harbour Road"}""", true),
+        )) {
+            shown.clear()
+            model("Okay.") { kernelAIToolSet.runIntent(row.intent, row.params) }
+            send(row.said, route = RouteResult.FallThrough(input = row.said))
+            assertEquals(row.hasLine, shown.last().startsWith(SECRET_NOT_SAVED), "${row.intent} ${row.params}: $shown")
+        }
+        // The same call written as text, and a question back, which keeps nothing.
+        shown.clear()
+        model("""{"name":"run_intent","arguments":{"intent_name":"create_note","content":"boat 6052"}}""")
+        send(boat)
+        assertTrue(shown.none { SECRET_NOT_SAVED in it }, "$shown")
+        shown.clear()
+        result = SkillResult.DirectReply("Which list should I add that item to?")
+        model("Okay.") { kernelAIToolSet.runIntent("add_to_list", """{"item":"boat 6052"}""") }
+        send(boat)
+        assertTrue(shown.last().startsWith(SECRET_NOT_SAVED), "$shown")
+        // A memory beside it that has the same word or year.
+        for ((said, memory) in listOf("My wifi password is biscuit. Any tips for a trip?" to "Kiri's dog is called Biscuit", "My boat code is 1987. Any tips for a trip?" to "Kiri was born in 1987")) {
+            shown.clear()
+            model("I've saved that.") { kernelAIToolSet.saveMemory(memory) }
+            send(said)
+            assertTrue(shown.last().startsWith(SECRET_NOT_SAVED), "$said: $shown")
+        }
+    }
+
     private class End(val isStored: Boolean = true, val isSpoken: Boolean = true, val window: Int? = null, val model: suspend FlowCollector<GenerationResult>.() -> Unit)
 
     private fun says(text: String): suspend FlowCollector<GenerationResult>.() -> Unit = { emit(GenerationResult.Token(text)); emit(GenerationResult.Complete(durationMs = 1L)) }
