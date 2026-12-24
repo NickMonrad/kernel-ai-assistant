@@ -55,8 +55,8 @@ object CalendarEventRequest {
      * #3149: the rule of [ClockRequest] for the day of an event. It runs, unless the message names exactly one day and the call has
      * another one, or the day in the message is unclear. Then the app asks, and a yes runs the held call.
      */
-    internal fun decideDay(args: Map<String, String>, userText: String?, clock: Clock = Clock.systemDefaultZone()): ClockRequest.Decision {
-        val named = RequestedDay.find(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), clock)
+    internal fun decideDay(args: Map<String, String>, userText: String?, previousReply: String? = null, clock: Clock = Clock.systemDefaultZone()): ClockRequest.Decision {
+        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), previousReply, clock)
         // Without a date the action itself asks for it.
         val callText = args["date"]?.ifBlank { null } ?: return ClockRequest.Decision.Run
         // The call's date can hold the time too: "tomorrow at 3pm".

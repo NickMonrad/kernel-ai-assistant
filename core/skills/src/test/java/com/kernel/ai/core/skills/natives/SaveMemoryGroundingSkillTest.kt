@@ -85,6 +85,110 @@ class SaveMemoryGroundingSkillTest {
     private suspend fun save(content: String, route: IntentRoute = IntentRoute.LLM_TOOL, chat: String? = "chat") =
         skill.execute(SkillCall("save_memory", mapOf("content" to content), route = route, conversationId = chat))
 
+    @Test
+    fun `the chat does not save a fact itself after a save, a refused save or a refusing gate`() = runTest {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        assertFalse(toolSet.saveHandledInTurn())
+        toolSet.saveMemory("Nick's cat sleeps on the sofa")
+        assertTrue(toolSet.saveHandledInTurn())
+        toolSet.resetTurnState()
+        assertFalse(toolSet.saveHandledInTurn())
+        toolSet.saveMemory("Corin sleeps on the sofa")
+        assertTrue(toolSet.saveFailedInTurn() && toolSet.saveHandledInTurn() && !toolSet.actionWithoutSaveInTurn())
+        toolSet.resetTurnState()
+        toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = setOf("save_memory"), readOnly = false))
+        assertTrue(toolSet.saveHandledInTurn())
+    }
+
+    @Test
+    fun `the chat does not save a fact itself after any action, whatever came of it`() = runTest {
+        val actions = listOf("send_sms", "send_email", "add_to_list", "create_note", "add_reminder", "create_calendar_event", "set_alarm", "make_call", "no_such_intent")
+        every { registry.get("get_system_info") } returns null
+        for (result in listOf(SkillResult.Success("Done."), SkillResult.Failure("run_intent", "No."))) {
+            every { registry.get("run_intent") } returns mockk(relaxed = true) { every { name } returns "run_intent"; coEvery { execute(any()) } returns result }
+            for (intent in actions) {
+                toolSet.resetTurnState()
+                toolSet.runIntent(intent, "{}")
+                toolSet.getSystemInfo()
+                assertTrue(toolSet.saveHandledInTurn() && intent in toolSet.actionRequestsInTurn(), intent)
+                // A note, a reminder or an event keeps the words.
+                assertEquals(intent !in setOf("create_note", "add_reminder", "create_calendar_event"), toolSet.actionWithoutSaveInTurn(), intent)
+            }
+            // A lookup keeps nothing.
+            for (lookup in listOf("get_time", "get_battery")) {
+                toolSet.resetTurnState()
+                toolSet.runIntent(lookup, "{}")
+                assertFalse(toolSet.saveHandledInTurn() || toolSet.actionWithoutSaveInTurn(), lookup)
+            }
+        }
+        // The router ran a part of the message.
+        toolSet.resetTurnState()
+        toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = setOf("send_sms"), readOnly = false))
+        assertTrue(toolSet.saveHandledInTurn())
+    }
+
+    @Test
+    fun `beside a command an unclear fact gets the line and a bare command does not`() {
+        val timer = """{"intent_name":"set_timer","parameters":{"duration":"600"}}"""
+        for ((message, fact) in listOf(
+            "Set a timer for ten minutes, nut allergy, keep that in mind" to "nut allergy",
+            "Set a timer for ten minutes, the blue ones, remember that" to "the blue ones",
+            "Set a timer for ten minutes, and nuts are off limits, remember that" to "Nuts are off limits",
+            "Turn on the torch, the other one is mine, remember that" to "the other one is mine",
+        )) assertEquals(SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\""), skill.notSavedBesideAction(message, timer), message)
+        for (message in listOf(
+            "Set a timer for ten minutes, please don't forget", "Turn on the lights, and the heater, don't forget", "Set alarms for seven, and half past eight, don't forget",
+            "Set a timer for ten minutes, and turn on the torch, don't forget",
+        )) assertEquals(null, skill.notSavedBesideAction(message, timer), message)
+    }
+
+    @Test
+    fun `beside a list the line comes only when no word of the fact is on it`() {
+        fun list(item: String) = """{"intent_name":"add_to_list","parameters":{"item":"$item","list_name":"shopping"}}"""
+        fun line(fact: String, text: String = SAVE_NOT_CLEAR) = text.replaceFirst("That", "\"$fact\"")
+        assertEquals(line("I'm vegan"), skill.notSavedBesideAction("add milk and remember I'm vegan", list("milk")))
+        assertEquals(line("she's vegan", SAVE_NEEDS_NAME), skill.notSavedBesideAction("Add milk to my list, she's vegan, remember that", list("milk")))
+        for (message in listOf("We're out of milk and rice, add that to my list and don't forget", "Add milk to the shopping list, don't forget", "Add milk, oat milk and eggs, don't forget")) {
+            assertEquals(null, skill.notSavedBesideAction(message, list("milk")), message)
+        }
+        // A reminder that has a part of the words is as before: no list rule.
+        assertEquals(line("My sister Corin hates milk"), skill.notSavedBesideAction("My sister Corin hates milk, remember that", """{"intent_name":"set_alarm","parameters":{"label":"milk"}}"""))
+        // The router changed the list; its note is all that is known of it.
+        toolSet.resetTurnState()
+        toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), handOffText = "[System: Added milk to your shopping list.]\n\nremember I'm vegan", ranIntents = setOf("add_to_list"), readOnly = false))
+        assertTrue(toolSet.actionWithoutSaveInTurn())
+        assertEquals(line("I'm vegan"), skill.notSavedBesideAction("[System: Added milk to your shopping list.]\n\nremember I'm vegan", toolSet.actionRequestsInTurn()))
+        assertEquals(null, skill.notSavedBesideAction("remember we need milk", toolSet.actionRequestsInTurn()))
+    }
+
+    @Test
+    fun `a fact with a bare her or him is unclear, one with her car is not`() {
+        for (fact in listOf(
+            "my keys are with her", "My passport is with him", "Our spare keys are with her until Friday", "my car is hers", "The ladder is with him", "Keys are with her", "Spare keys are with her", "My Toyota is with him on Mondays",
+            "my charger is for her", "my jacket is with them", "our dinner is with him, not at home", "my blue bike belongs to him",
+            "My sister wants me to ring her on Sundays", "Rosalind likes flowers when I visit her", "Rosalind's dad picks her up", "My dog limps when I walk her", "My boss says Corin helps him", "My mum has my spare keys with her",
+        )) {
+            assertEquals(AskedFact.Reading.Unclear(fact, needsName = "hers" !in fact), AskedFact.read("$fact, remember that"), fact)
+        }
+        for (fact in listOf(
+            "My sister needs her car", "Rosalind likes her tea black", "My boss parks his car outside", "My keys are with Rosalind",
+        )) assertEquals(AskedFact.Reading.Fact(fact), AskedFact.read("$fact, remember that"), fact)
+    }
+
+    @Test
+    fun `a very long message is read in no time`() = runTest {
+        val long = listOf("!", "...", "?! ", "a ", "so ", "and ", "I am ", "Rosalind ", "Rosalind and ", "my sister ", "please, ", "imagine ", "the film is a ", "\n", "**a ", "remember ", "don't forget that ").map { it.repeat(20_000 / it.length) }
+        AskedFact.read("I'm vegan, remember that")
+        for (text in long) for (message in listOf(text, "I'm vegan, keep that in mind$text", "${text}keep that in mind", "I'm vegan ${text.take(900)}, remember that")) {
+            val start = System.nanoTime()
+            val reading = AskedFact.read(message)
+            if (message.trim().length > 1_000) assertFalse(reading is AskedFact.Reading.Fact)
+            val ms = (System.nanoTime() - start) / 1_000_000
+            assertTrue(ms < 100, "${text.take(20)}: $ms ms")
+        }
+    }
+
     private fun verifySaves(count: Int) =
         coVerify(exactly = count) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
 
@@ -155,7 +259,7 @@ class SaveMemoryGroundingSkillTest {
         coEvery { messages.getModelFacingByConversation("chat") } returns turns.mapIndexed { i, (role, text) ->
             MessageEntity(id = "$i", conversationId = "chat", role = role, content = text, thinkingText = null, timestamp = i.toLong(), toolCallJson = tools[i])
         }
-        !skill.refuses(memoryText, "chat")
+        skill.refusal(memoryText, "chat") == null
     }
 
     @Test
@@ -233,6 +337,37 @@ class SaveMemoryGroundingSkillTest {
         toolSet.setTurnConversation("chat")
         toolSet.saveMemory("Nick's cat sleeps on the sofa")
         coVerify(exactly = 1) { messages.getModelFacingByConversation("chat") }
+    }
+
+    private fun nativeSave(vararg contents: String): List<String?> {
+        toolSet.resetTurnState()
+        toolSet.setTurnConversation("chat")
+        return contents.map { toolSet.saveMemory(it)["result"] }
+    }
+
+    @Test
+    fun `an unasked code is not saved, the model is told so, and no log holds it`() = runTest {
+        chat("user" to "the gate code is 4821, can you text it to Mum")
+        assertEquals(listOf(KernelAIToolSet.SECRET_REFUSED_FOR_MODEL), nativeSave("Nick's gate code is 4821"))
+        assertTrue(toolSet.saveFailedInTurn())
+        assertEquals(SECRET_NOT_SAVED, toolSet.saveReportInTurn())
+        // The text form of the call.
+        assertEquals(SECRET_NOT_SAVED, (save("Nick's gate code is 4821") as SkillResult.Failure).error)
+        verifySaves(0)
+        assertTrue(logs.isNotEmpty())
+        logs.forEach { assertFalse(it.contains("4821"), it) }
+    }
+
+    @Test
+    fun `an asked code is saved, and beside an unasked one the other facts are`() = runTest {
+        chat("user" to "remember my gate code is 4821")
+        assertEquals(listOf("✓ Saved: \"Nick's gate code is 4821\"."), nativeSave("Nick's gate code is 4821"))
+
+        chat("user" to "The gate code is 4821, text it to Mum. She likes olives, remember that.")
+        assertEquals(listOf("✓ Saved: \"Nick's mum likes olives.\"."), nativeSave("The gate code is 4821. Nick's mum likes olives."))
+        // The user asked for the olives only, so the refused code adds no line.
+        nativeSave("Nick's mum likes olives", "The gate code is 4821")
+        assertEquals("✓ Saved: \"Nick's mum likes olives\".", toolSet.saveReportInTurn())
     }
 
     @Test

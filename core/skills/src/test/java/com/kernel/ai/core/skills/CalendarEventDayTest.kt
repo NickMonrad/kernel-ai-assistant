@@ -14,7 +14,7 @@ class CalendarEventDayTest {
     private val clock = Clock.fixed(Instant.parse("2026-12-24T10:42:00Z"), ZoneOffset.UTC)
 
     private fun decide(text: String?, date: String? = "tomorrow", time: String? = "15:00") = CalendarEventRequest.decideDay(
-        buildMap { put("title", "Dentist"); date?.let { put("date", it) }; time?.let { put("time", it) } }, text, clock,
+        buildMap { put("title", "Dentist"); date?.let { put("date", it) }; time?.let { put("time", it) } }, text, clock = clock,
     )
 
     private fun day(text: String?, date: String? = "tomorrow", time: String? = "15:00"): String =
@@ -23,7 +23,7 @@ class CalendarEventDayTest {
     @Test
     fun `the call of the issue is asked about with the user's Tuesday`() {
         val args = mapOf("title" to "Dentist Tuesday", "date" to "tomorrow", "time" to "15:00", "duration_minutes" to "60")
-        val ask = CalendarEventRequest.decideDay(args, "Dentist Tuesday at 3, put it in the diary", clock) as Decision.Ask
+        val ask = CalendarEventRequest.decideDay(args, "Dentist Tuesday at 3, put it in the diary", clock = clock) as Decision.Ask
         assertEquals("Did you mean Tuesday 29 December, 3 pm?", ask.question)
         assertEquals(args + ("date" to "2026-12-29"), ask.held)
     }
@@ -60,5 +60,13 @@ class CalendarEventDayTest {
             val held = (decide("add dentist on Tuesday at 3", date = date, time = null) as Decision.Ask).held
             assertEquals("2026-12-29" to time, held["date"] to held["time"], date)
         }
+    }
+
+    @Test
+    fun `a yes to an offer means the day of the offer`() {
+        val ask = CalendarEventRequest.decideDay(
+            mapOf("title" to "Dentist", "date" to "tomorrow", "time" to "15:00"), "yes please", "Want me to add the dentist on Tuesday to your calendar?", clock,
+        ) as Decision.Ask
+        assertEquals("Did you mean Tuesday 29 December, 3 pm?", ask.question)
     }
 }

@@ -2074,7 +2074,7 @@ class ChatViewModelVoiceTest {
     }
 
     /** A one-shot voice turn in which an alarm is held, up to the end of the spoken question (#3141). */
-    private suspend fun TestScope.spokenAlarmQuestion() {
+    private suspend fun TestScope.spokenAlarmQuestion(spoken: String = "Want me to set an alarm for 3 pm today?") {
         every { quickIntentRouter.route("I'm tired") } returns QuickIntentRouter.RouteResult.FallThrough(input = "I'm tired")
         every { kernelAIToolSet.clockStoppedInTurn() } returns true
         every { kernelAIToolSet.clockQuestion() } returns "Want me to set an alarm for 3 pm today?"
@@ -2088,8 +2088,8 @@ class ChatViewModelVoiceTest {
         viewModel.startVoiceInput()
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "I'm tired", captureSessionId = 1L))
         advanceUntilIdle()
-        assertTrue(viewModel.getConversationAsText().endsWith("Want me to set an alarm for 3 pm today?"), viewModel.getConversationAsText())
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Want me to set an alarm for 3 pm today?"))
+        assertTrue(viewModel.getConversationAsText().endsWith(spoken), viewModel.getConversationAsText())
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(spoken))
         advanceUntilIdle()
         coVerify(exactly = 1) { voiceInputController.startListening(any()) }
         repeat(2) {
@@ -2105,12 +2105,12 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `issue3141 on a locked phone the question about an alarm opens the lock-screen mic once`() = runTest(dispatcher) {
+    fun `issue3141 on a locked phone the question about an alarm says to unlock and opens no mic`() = runTest(dispatcher) {
         var micOpens = 0
         LockedActionGate.install(locked = { true }, optIn = { true }, openAnswerMic = { micOpens++; true })
         try {
-            spokenAlarmQuestion()
-            assertEquals(1, micOpens)
+            spokenAlarmQuestion("Want me to set an alarm for 3 pm today? Unlock your phone to answer.")
+            assertEquals(0, micOpens)
             coVerify(exactly = 1) { voiceInputController.startListening(any()) }
         } finally {
             LockedActionGate.install(locked = { false }, optIn = { true })
@@ -5052,6 +5052,7 @@ class ChatViewModelVoiceTest {
     /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
     private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
         coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
+        coEvery { it.chat(any()) } returns emptyList()
     }
 
     @Test

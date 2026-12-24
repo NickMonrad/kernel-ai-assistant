@@ -63,7 +63,7 @@ object ClockRequest {
         val callText = args["day"]?.ifBlank { null } ?: args["date"]?.ifBlank { null }
         // A call without a day means the next time the clock shows that time.
         val callDate = if (callText == null) defaultReminderDate(time, now) else resolveCalendarDate(callText, clock)
-        val named = RequestedDay.find(text, clock)
+        val named = namedDay(text, previousReply, clock)
         val other = (named as? RequestedDay.One)?.date
             // "Thursday" said on a Thursday can be today. A day whose time has passed is not what is meant.
             ?.takeIf { it != callDate && !(it == today.plusWeeks(1) && callDate == today) && it.atTime(time).isAfter(now) }
@@ -74,6 +74,14 @@ object ClockRequest {
         val item = args["item"]?.trim()?.takeIf { intentName == "add_reminder" && it.isNotEmpty() }?.let { ": $it" }.orEmpty()
         val what = "${if (intentName == "set_alarm") "an alarm" else "a reminder"} for ${timeText(time)} on ${dayText(date)}$item"
         return if (isWanted) Decision.Ask("Did you mean ${dayText(date)}, ${timeText(time)}?", held, what) else ask(what, held)
+    }
+
+    /** The day in the message. A yes to an offer means the day of the offer. */
+    internal fun namedDay(text: String, previousReply: String?, clock: Clock): RequestedDay {
+        val named = RequestedDay.find(text, clock)
+        if (named != RequestedDay.None || previousReply == null || !STARTS_WITH_YES.containsMatchIn(text)) return named
+        val reply = normalize(previousReply.takeLast(MAX_READ))
+        return RequestedDay.find(reply, clock).takeIf { it is RequestedDay.One && OFFER.containsMatchIn(reply) } ?: named
     }
 
     private fun ask(what: String, held: Map<String, String>) = Decision.Ask("Want me to set $what?", held, what)
@@ -127,12 +135,13 @@ object ClockRequest {
         "absolutely|definitely|of course|why not|correct|that's right|exactly)"
     private const val POLITE = "(?:thanks|thank you|cheers|ta|jandal|mate|then|heaps|so much|a lot)"
     private val ONLY_YES = Regex("^(?:$POLITE[ ,.!]+)?$YES(?:[ ,.!]+(?:$YES|$POLITE))*[ ,.!]*$")
+    private val STARTS_WITH_YES = Regex("^(?:$POLITE[ ,.!]+)?$YES\\b")
     private val NO = Regex(
-        "^(?:oh |um )?(?:no|nah|nope|yeah nah|never ?mind|maybe later|later|not now|not yet|not today|not sure|another time|leave it|skip it|forget it|don't bother|all good|i'm (?:good|fine|all good))" +
+        "^(?:oh |um )?(?:no|nah|nope|yeah nah|never ?mind|maybe later|later|not now|not yet|not today|not sure|another time|leave it|skip it|forget it|(?:please )?don't|do not|don't bother|all good|i'm (?:good|fine|all good))" +
             "(?: $POLITE| need| now| it| all good| not now)*$",
     )
     private val NO_COMMAND = Regex(
-        "^(?:please )?(?:no need|(?:don't|do not) (?:set|remind|wake|bother|add|make|create|start|put)|i don't (?:need|want) (?:an?|any|the|that|another) (?:\\w+ )?(?:alarm|timer|reminder)s?|i don't (?:need|want) (?:it|that|one)$)\\b",
+        "^(?:(?:no|nah|nope) (?:don't|do not)(?! (?:let|forget|miss)\\b)|(?:please )?(?:no need|(?:don't|do not) (?:set|remind|wake|bother|worry|add|make|create|start|put)|i don't (?:need|want) (?:an?|any|the|that|another) (?:\\w+ )?(?:alarm|timer|reminder)s?|i don't (?:need|want) (?:it|that|one)$))\\b",
     )
 
     /** "Don't wake me until 9", "don't set it for 7 but 8": a request. */
@@ -163,23 +172,38 @@ object ClockRequest {
         return OFFER.containsMatchIn(reply) || (WAS_SET.containsMatchIn(reply) && (TIME.containsMatchIn(text) || RequestedDay.find(text, Clock.systemDefaultZone()) != RequestedDay.None))
     }
 
-    // ---- Does the model's answer claim that something is set? -------------------------------------------------------
+    // ---- What the model's answer says is set, but is not -------------------------------------------------------
 
-    private const val DONE = "(?:set|sorted|done|scheduled|added|saved|created|booked|noted|ready|covered|organi[sz]ed|handled|running|started|ticking|going|on it|in place|locked in)"
+    private const val DONE = "(?:set|added|saved|created|scheduled|made|put|started|booked)"
+    private const val THING = "(?:alarm|timer|countdown|reminder)s?"
     private val CLAIM = Regex(
-        "\\bi(?:'ve| have|'m| am)?(?: just| now| also| already| gone ahead and)* $DONE\\b|\\bi(?:'ll| will|'m going to| am going to) (?:remind|wake|let you know|ping|buzz|nudge|alert|set|make sure)\\b|" +
-            "\\b(?:(?:it|that|everything|you|all)(?:'s| is|'re| are| has been| have been)|(?:alarm|reminder|timer|countdown)s?(?:'s| is| are| has been)?)(?: now| all| already)* $DONE\\b|\\b(?:alarm|reminder|timer|countdown) (?:for|will)\\b|" +
-            "^(?:all |now )?$DONE\\b|\\bgot (?:it|you|that)\\b|\\bconsider it\\b|\\bno worries\\b|\\btaken care\\b|\\bgo(?:es)? off\\b",
+        "\\bi(?:'ve| have|'m| am)?(?: just| now| also| already| gone ahead and)* (?:(?:set|added|saved|created|scheduled) (?:it|that)\\b|$DONE (?:another )?one\\b(?= for\\b|[.!]*$)|$DONE (?:[\\w'-]+ ){0,5}$THING\\b)|" +
+            "\\bi(?:'ll| will|'m going to| am going to) (?:remind|wake|alert) you\\b|\\bi(?:'ll| will) set (?:it|that|(?:[\\w'-]+ ){0,3}$THING)\\b|" +
+            "\\b$THING(?: (?!(?:is|are|has|have|so|and|the|which|until|but|then|while) )[\\w':.,-]+){0,8}(?:'s| is| are| has been| have been)(?: now| all| already)* (?:$DONE|running)\\b|" +
+            "\\b(?:it|that|everything)(?:'s| is| has been)(?: now| all| already)* set(?= (?:for|up)\\b|[.!]*$)",
     )
-    private val NOT_A_CLAIM = Regex("\\?$|\\b(?:haven't|have not|hasn't|isn't|not|couldn't|can't|cannot|didn't)\\b")
 
-    /** True when a sentence of [reply] can be read as "it is set". In doubt true: the app's question then stands alone. */
-    fun claimsSet(reply: String): Boolean =
-        normalize(reply).split(SENTENCES).any { CLAIM.containsMatchIn(it.trim()) && !NOT_A_CLAIM.containsMatchIn(it.trim()) }
+    /** "Done!", "All set.": short for "it is set". */
+    private val DONE_ALONE = Regex("^(?:(?:you're |you are )?all )?(?:done|set|sorted)[.!]*$")
+
+    /** "Once your alarm is set", "I'll set it if you like", a question, a "not". */
+    private val NOT_A_CLAIM = Regex("\\?$|\\b(?:haven't|have not|hasn't|isn't|not|couldn't|can't|cannot|didn't|if|once|when|until|after|before|make sure|check|ensure|whether)\\b")
+
+    /** [reply] without the sentences for which [isClaim] is true. By default those that say an alarm, a timer or a reminder is set. */
+    fun withoutClaims(reply: String, isClaim: (String) -> Boolean = ::claimsSet): String {
+        val ends = SENTENCE_END.findAll(reply).map { it.range.last + 1 }.toList() + reply.length
+        return (listOf(0) + ends).zipWithNext { from, to -> reply.substring(from, to) }.filterNot { isClaim(it.trim()) }.joinToString("").trim()
+    }
+
+    private fun claimsSet(sentence: String): Boolean {
+        val text = normalize(sentence)
+        return DONE_ALONE.matches(text) || (CLAIM.containsMatchIn(text) && !NOT_A_CLAIM.containsMatchIn(text))
+    }
 
     // ---- Text -------------------------------------------------------------------------------------------------------
 
-    private val SENTENCES = Regex("(?<=[.!?\\n])\\s+")
+    /** Not after the "p.m." of "3 p.m. on Tuesday". */
+    private val SENTENCE_END = Regex("(?<=[.!?\\n])(?:(?<![AaPp]\\.[Mm]\\.)|(?=\\s+(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\\p{Lu}))\\s+")
     private val PARTS = Regex("[,;.!?\\n]+(?=\\s|$)")
     private val CLAUSES = Regex("[,;.!?\\n]+(?=\\s|$)|:\\s|\\s[-\u2013\u2014]+\\s|\\s(?:and|then|but|so|because|cos)(?=\\s)")
     private val OPENER = Regex("^(?:(?:hey|hi|hello|kia ora|jandal|oh|um|ok|okay|right|sorry|actually|yeah|yes|no|please|just|also|and|well)\\b[ ,]*)+")

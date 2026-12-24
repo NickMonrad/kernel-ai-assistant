@@ -14,6 +14,7 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
         coEvery { it.withFramedTurnGate<Any?>(any(), any()) } coAnswers {
             secondArg<suspend () -> Any?>().invoke()
         }
-        // A relaxed mock would name a random permission as missing.
-        every { it.lastToolCapabilityRequired() } returns null
+        // No tool ran: the real toolset returns null here (#3120). A relaxed mock would invent an access need.
+        every { it.terminalToolCapabilityRequiredInCurrentAttempt() } returns null
+        every { it.terminalToolUserFailureInCurrentAttempt() } returns null
     }

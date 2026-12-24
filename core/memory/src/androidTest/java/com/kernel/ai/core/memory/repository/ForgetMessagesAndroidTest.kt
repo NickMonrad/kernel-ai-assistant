@@ -9,6 +9,10 @@ import com.kernel.ai.core.inference.prefs.ModelPreferences
 import com.kernel.ai.core.memory.KernelDatabase
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
+import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.SqliteVecStore
 import java.util.concurrent.atomic.AtomicInteger
@@ -107,6 +111,39 @@ class ForgetMessagesAndroidTest {
         assertEquals(emptyList<String>(), database.messageDao().getModelFacingByConversation("chat").map { it.id })
         assertEquals(emptyList<String>(), database.messageDao().getModelFacingByIds(listOf(id)).map { it.id })
         assertEquals(emptyList<String>(), database.messageDao().getAllForEmbedding().map { it.id })
+    }
+
+    /** #3009: the profile is written first, so a later step that fails must bring the sentence back. */
+    @Test
+    fun aForgetThatFailsHalfwayKeepsTheProfileTheMemoryAndTheMessage() = runBlocking {
+        val text = "I have a dog called Biscuit. I like jazz."
+        val before = UserProfileEntity(profileText = text, updatedAt = 1L, structuredJson = UserProfileYaml(facts = listOf("dog Biscuit", "jazz")).toJson())
+        database.userProfileDao().upsert(before)
+        val message = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
+        val core = memory.addCoreMemory("Nick's dog is called Biscuit", "user", floatArrayOf())
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_mark BEFORE UPDATE OF forget_state ON messages BEGIN SELECT RAISE(ABORT, 'no'); END")
+        val removals = ProfileRemovals.count()
+        suspend fun forget() = memory.forgetMemoriesAndMessages(
+            listOf(core), emptyList(), listOf(message),
+            ForgetProfileEdit(text, ProfileText.sentences(text).take(1)) { it.copy(facts = listOf("jazz")) },
+        )
+
+        assertTrue(runCatching { forget() }.isFailure)
+
+        assertEquals(before, database.userProfileDao().get())
+        assertEquals(listOf(core), memory.getAllCoreMemories().map { it.id })
+        assertNull(conversations.getMessagesOnce("chat").single().forgetState)
+        assertEquals(removals, ProfileRemovals.count())
+
+        // The same forget without the failure takes all three.
+        sql.execSQL("DROP TRIGGER fail_mark")
+        forget()
+        val after = database.userProfileDao().get()!!
+        assertEquals("I like jazz.", after.profileText)
+        assertEquals(listOf("jazz"), UserProfileYaml.fromJson(after.structuredJson!!)?.facts)
+        assertEquals(emptyList<String>(), memory.getAllCoreMemories().map { it.id })
+        assertEquals("forgotten", conversations.getMessagesOnce("chat").single().forgetState)
     }
 
     @Test

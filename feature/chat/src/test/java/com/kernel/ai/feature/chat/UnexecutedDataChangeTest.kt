@@ -418,12 +418,56 @@ internal class UnexecutedDataChangeTest {
         )
     }
 
+    private fun shownAfterSave(reply: String) =
+        replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, savedMemory = "the milk is off")
+
+    /** #2956, phone finding: the fact was stored in this turn, and the model said "It's not in the saved memory anymore." */
+    @Test
+    fun `a reply that says the memory saved this turn is not there is not shown`() {
+        val wrong = listOf(
+            "It's not in the saved memory anymore.", "It isn't in my memory.", "It\u2019s no longer in my saved memories.", "That's not saved.",
+            "I haven't saved that.", "I have not stored it in memory.", "I didn't save it.", "I won't keep it.", "I won't remember that.",
+            "It hasn't been saved.", "It's gone from my memory.", "That has been deleted from your saved notes.", "I've removed it from memory.",
+            "**It's not saved.**", "It's **not** saved.", "* It's not in my memory.", "Okay, it's been removed from your memory.", "The note is no longer stored.", "Nothing was saved.",
+            "It's not saved and it's gone from memory.", "Okay, I won't keep it.",
+        ).filter { shownAfterSave(it) != SAVE_STANDS_REPLY }
+        assertEquals(emptyList<String>(), wrong.map { "$it -> ${shownAfterSave(it)}" })
+    }
+
+    @Test
+    fun `the rest of a reply that denies the save stays`() {
+        assertEquals("Call 111 now.", shownAfterSave("It's not saved, so call 111 now."))
+        assertEquals("Call 111 now. Stay still.", shownAfterSave("It's gone from my memory. Call 111 now. Stay still."))
+        assertEquals("Call 111 now.", shownAfterSave("**It's not saved.** Call 111 now."))
+        assertEquals("Call 111 now.", shownAfterSave("**It's not saved. Call 111 now.**"))
+        assertEquals("**Call 111** now.", shownAfterSave("It's not saved. **Call 111** now."))
+        assertEquals("Stay calm.", shownAfterSave("**Stay calm, it's not saved.**"))
+        assertEquals("Stay calm.", shownAfterSave("Stay calm, it's not saved."))
+        assertEquals("Milk keeps 3.5 days, or less.", shownAfterSave("I haven't saved that. Milk keeps 3.5 days, or less."))
+    }
+
+    @Test
+    fun `other replies beside a save stay as they are`() {
+        listOf(
+            "Don't drink it.", "It's not safe to drink.", "It's not stored in the fridge.", "Passwords are not stored in plain text.",
+            "If it's not saved, tell me.", "I won't call them.", "You haven't fallen far.", "It's gone off, so throw it out.", "I'm not a doctor.",
+            "I don't have that saved.", "I don't have your shed code saved.", "It's gone.", "They are gone.", "That has been deleted.",
+            "I've removed it.", "The road is closed and the detour is gone.", "If the pain stops and it's gone, you can wait.",
+            "If it's not saved and it's not in my memory, tell me.", "Once it's stopped, and it's not kept, call again.", "**If** it hurts, it's not saved.",
+            "Unless they're removed, it's not saved.", "Is it gone?", "Don't keep it at room temperature.", "It hasn't been long.", "I can't remember that film.",
+        ).forEach { assertEquals(it, shownAfterSave(it)) }
+        assertEquals("It's not saved.", replyWithoutUnexecutedChange("It's not saved.", false, false, savedMemory = null))
+        val noise = "no no ".repeat(3000)
+        assertEquals(noise, shownAfterSave(noise))
+        assertEquals("It's gone.", replyWithoutUnexecutedChange("It's gone.", false, toolRanThisTurn = true, savedMemory = "x"))
+    }
+
     // ── #3040: a request to forget that reached the model ──
 
     private val FORGET_LINE = UnexecutedDataChange.FORGET_REQUEST.honestReply
 
     private fun shown(reply: String, user: String, previous: String? = null, tool: Boolean = false, deletion: Boolean = false, before: String? = null) =
-        replyWithoutUnexecutedChange(reply, userAskedForDataChange(user, previous), tool, forgetAsked(user, previous, before), deletion)
+        replyWithoutUnexecutedChange(reply, userAskedForDataChange(user, previous), tool, forgetAsked = forgetAsked(user, previous, before), deletionMayHaveRun = deletion)
 
     @ParameterizedTest(name = "claims to have forgotten: \"{0}\"")
     @ValueSource(

@@ -3,6 +3,9 @@ package com.kernel.ai.core.memory.repository
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.profile.ProfileSentence
+import com.kernel.ai.core.memory.profile.ProfileText
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import kotlinx.coroutines.flow.Flow
 
 interface MemoryRepository {
@@ -42,10 +45,6 @@ interface MemoryRepository {
         identityTopK: Int = 5,
         kiwiTopK: Int = 10,
     ): List<MemorySearchResult>
-    /** Delete a core memory, every memory it replaced, and their source links (#1828). */
-    suspend fun deleteCoreMemory(id: String)
-    /** Delete all episodic memories. */
-    suspend fun clearEpisodicMemories()
     /** Observe all core memories (for UI). */
     fun observeCoreMemories(): Flow<List<CoreMemoryEntity>>
     /** Snapshot of all core memories ordered by most-recently-accessed first. */
@@ -56,8 +55,6 @@ interface MemoryRepository {
     suspend fun recordCoreMemoryAccess(ids: List<String>)
     /** Observe all episodic memories ordered by most recent first (for UI). */
     fun observeEpisodicMemories(): Flow<List<EpisodicMemoryEntity>>
-    /** Delete an episodic memory, every memory it replaced, their source links and their vector entries (#1828). */
-    suspend fun deleteEpisodicMemory(id: String)
     /** Prune: episodic older than 30 days or count > 500; core capped at 200. */
     suspend fun prune()
     /** The user edited a core memory: saves the text, drops the source links of the old text (#1828), optionally updates its vector. */
@@ -96,6 +93,12 @@ interface MemoryRepository {
      */
     suspend fun messagesForForgetMatching(excludeMessageId: String?): List<ForgetMessageSource>
 
+    /**
+     * The given memories and every memory they replaced: what [forgetMemoriesAndMessages] deletes for these ids. With the
+     * messages each came from, which can only be read before the delete drops the links (#3116).
+     */
+    suspend fun memoriesToForget(coreIds: List<String>, episodicIds: List<String>): List<ForgetMemorySource>
+
     /** Counts forgets run in this process. A distillation that read before a forget does not store (#2939). */
     fun forgetEpoch(): Long
 
@@ -123,9 +126,43 @@ interface MemoryRepository {
      * Forgets the given core and episodic memories, with every memory they replaced and their source links, removes every
      * other memory's link to [messageIds], and marks [messageIds] as forgotten, in one Room transaction, so a
      * crash cannot leave a memory deleted while its message stays searchable (#2939). Vectors go after the commit.
+     * The only way to delete a user's memory: "forget X" and the Memory screen both end here (#3116).
+     *
+     * [profile] takes sentences out of the user profile in the same transaction (#3009): either all of it goes or none.
+     * @throws ForgetProfileChangedException with nothing changed, when the profile is no longer the text that was matched.
      */
-    suspend fun forgetMemoriesAndMessages(coreIds: List<String>, episodicIds: List<String>, messageIds: List<String>)
+    suspend fun forgetMemoriesAndMessages(
+        coreIds: List<String>,
+        episodicIds: List<String>,
+        messageIds: List<String>,
+        profile: ForgetProfileEdit? = null,
+    )
 }
+
+/**
+ * Takes [sentences] out of the user profile (#3009). [expectedText] is the profile they were found in. [structure] takes the
+ * same facts out of the parsed profile, which is what the system prompt uses. No model runs.
+ */
+class ForgetProfileEdit(
+    val expectedText: String,
+    val sentences: List<ProfileSentence>,
+    val structure: (UserProfileYaml) -> UserProfileYaml,
+) {
+    val newText: String = ProfileText.without(expectedText, sentences)
+}
+
+/** The profile was edited between the matching and the forget, so nothing was forgotten (#3009). */
+class ForgetProfileChangedException : IllegalStateException("The user profile changed during a forget")
+
+/** A memory about to be deleted, with the ids of the user messages it is linked to (#3116). */
+data class ForgetMemorySource(
+    val id: String,
+    val content: String,
+    val isCore: Boolean,
+    /** False for what Jandal ships with or says about itself: no chat message is the source of that. */
+    val isUserFact: Boolean,
+    val messageIds: List<String>,
+)
 
 /** A chat message the forget intent can match, with the text it states (#2939). */
 data class ForgetMessageSource(

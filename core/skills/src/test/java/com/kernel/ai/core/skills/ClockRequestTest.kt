@@ -110,6 +110,7 @@ class ClockRequestTest {
     private val declines = listOf(
         "no thanks", "nah", "no", "maybe later", "not now", "don't set an alarm", "I don't need a reminder.", "no need to wake me", "never mind",
         "no, leave it", "nah all good", "please don't remind me", "not sure", "don't set one, thanks",
+        "no don't set one", "no don't", "no, don't worry about it", "don't", "nah don't bother", "no don't do that",
     )
 
     @Test
@@ -136,7 +137,7 @@ class ClockRequestTest {
         listOf("thanks", "thank you", "cheers mate", "ok thanks", "great, thanks heaps").forEach { assertEquals("no", kind(it, "Alarm set for 7:00 am."), it) }
         listOf("not 7, 8", "thanks, yes", "no, make it 8", "no, 7", "ok thanks", "don't wake me until 9", "don't set it for 7 but for 8", "never mind that, 8 is fine")
             .forEach { assertEquals("run", kind(it, offer), it) }
-        listOf("don't wake me at 7, wake me at 8", "don't let me oversleep", "I don't want to be late, 7am").forEach { assertEquals("run", kind(it), it) }
+        listOf("don't wake me at 7, wake me at 8", "don't let me oversleep", "no don't let me sleep in", "no don't forget to wake me at 7", "I don't want to be late, 7am").forEach { assertEquals("run", kind(it), it) }
         assertEquals("run", kind(null))
     }
 
@@ -155,7 +156,8 @@ class ClockRequestTest {
             "wake me at 3 on Tuesday" to "2026-12-29", "tomorrow, wake me at 3" to "2026-12-25", "remind me on 5 January at 3" to "2027-01-05",
             "remind me on January 5 at 3" to "2027-01-05", "nudge me at 3 the day after tomorrow" to "2026-12-26",
             "set an alarm for Tuesday the 29th at 3" to "2026-12-29", "remind me on the twenty ninth at 3" to "2026-12-29", "wake me at 3 on R\u0101t\u016b" to "2026-12-29",
-            "remind me \u0101p\u014dp\u014d at 3" to "2026-12-25", "wake me 3pm Wed" to "2026-12-30", "alarm Sat 3pm" to "2026-12-26",
+            "remind me \u0101p\u014dp\u014d at 3" to "2026-12-25", "wake me 3pm Wed" to "2026-12-30", "alarm Sat 3pm" to "2026-12-26", "wake me at 3 on Christmas" to "2026-12-25",
+            "remind me at 3 on Matariki" to "2027-06-25",
             "I have a flight on Friday, wake me at 3" to "2026-12-25", "set a reminder for Tuesday 3pm: dentist" to "2026-12-29",
         )
         assertEquals(expected, expected.keys.associateWith { day(it) })
@@ -170,6 +172,9 @@ class ClockRequestTest {
         listOf(
             "wake me at 3 on Monday or Tuesday", "remind me at 3 the day before Friday", "wake me at 3 next Friday", "remind me at 3 next week", "wake me at 3 in 3 days",
             "wake me at 3 a week on Friday", "wake me at 3 on Tuesday week", "wake me on Monday the 29th at 3", "wake me at 3 but not on Friday",
+            "remind me at 3 on New Year's Day", "remind me in a couple of days at 3", "remind me at the end of the month at 3", "remind me at 3 in a few weeks",
+            "wake me at 3 on Mother's Day", "remind me at 3 on my birthday", "remind me at 3 in 10 days time", "nudge me at 3 the day before", "remind me about the rego in March at 3",
+            "remind me in a fortnight at 3", "remind me at 3 on the first of the month", "I have a dentist visit on Tuesday at 3. Remind me the day before.",
         ).forEach {
             assertEquals("2026-12-30", day(it, call = "2026-12-30"), it)
             assertEquals("2026-12-24", day(it), it)
@@ -183,7 +188,23 @@ class ClockRequestTest {
         assertEquals("run", day("remind me on Thursday at 3", call = "today"), "today's own weekday")
         assertEquals("run", day("wake me at 7 today", time = "07:00"), "7 am has passed, so the next one")
         assertEquals("run", day("remind me in 20 minutes"))
-        assertEquals(Decision.Run, decide("yes please", day = "tomorrow", reply = "Want an alarm for Tuesday at 3?"), "no day from the turn before")
+        listOf(
+            "wake me at 3 every day", "big day at work, wake me at 3", "remind me to wrap the christmas presents at 3", "remind me at 3 to plan the day", "remind me at 3 to book a day off",
+            "it's been a long day, wake me at 3", "remind me at 3 it's bin day", "remind me at 3 to ring the birthday shop",
+        ).forEach { assertEquals("run", day(it, call = "tomorrow"), it) }
+    }
+
+    @Test
+    fun `a yes to an offer means the day of the offer`() {
+        val offer = "Your dentist is on Tuesday. Want me to set a reminder for 3 pm?"
+        fun answer(text: String, call: String?, reply: String = offer) = (decide(text, day = call, reply = reply) as? Decision.Ask)?.question ?: "run"
+        for (yes in listOf("yes", "yes please", "sure, at 3", "ok great")) for (call in listOf(null, "tomorrow")) {
+            assertEquals("Did you mean Tuesday 29 December, 3 pm?", answer(yes, call), "$yes / $call")
+        }
+        assertEquals("run", answer("yes", "tuesday"))
+        assertEquals("run", answer("yes", "tomorrow", reply = "Want me to set a reminder for 3 pm?"), "no day in the offer")
+        assertEquals("run", answer("yes", "tomorrow", reply = "Your dentist is on Tuesday. Should I remind you on Monday or Tuesday?"), "two days")
+        assertEquals("Did you mean Wednesday 30 December, 3 pm?", answer("yes, on Wednesday", "tomorrow"), "the message comes first")
     }
 
     @Test
@@ -205,23 +226,28 @@ class ClockRequestTest {
     }
 
     @Test
-    fun `a reply that can be read as set is a claim`() {
+    fun `only a sentence that says one is set is left out of the answer`() {
         listOf(
-            "I have set a reminder for 15:00, but the appointment is on Tuesday.", "Done!", "You're all sorted.", "All set for Tuesday.", "Your alarm is set.",
-            "I'll remind you at 3.", "Consider it done.", "Reminder for Tuesday at 3 pm.", "Got it. Dentist on Tuesday.", "The timer is running.", "It's in place.",
-            "Sweet, I've added that.", "That's booked in.", "Your alarm will go off at 3.", "I'm on it.",
-        ).forEach { assertTrue(ClockRequest.claimsSet(it), it) }
+            "I have set a reminder for 15:00, but the appointment is on Tuesday.", "Done!", "All set.", "Your alarm is set.", "I've gone ahead and set an alarm for 3 p.m. on Tuesday.",
+            "I'll remind you at 3.", "The timer is running.", "Your alarm for Tuesday, 29 December is now set.", "It's set for 3 pm.", "I\u2019ve added that.", "I just set it for you!",
+            "A reminder has been added.", "I've set another one.", "I\u2019ll set an alarm for you.",
+        ).forEach {
+            assertEquals("", ClockRequest.withoutClaims(it), it)
+            assertEquals("Bring your card.\n\n- Leave early.", ClockRequest.withoutClaims("Bring your card. $it\n\n- Leave early.").replace("card. - ", "card.\n\n- "), it)
+        }
         listOf(
-            "Put it in your calendar, and leave ten minutes early.", "You could write it on the fridge.", "I haven't set anything.", "Would you like me to set a reminder?",
-            "Paris is the capital of France.", "",
-        ).forEach { assertFalse(ClockRequest.claimsSet(it), it) }
+            "Set the oven to 180 \u00b0C.\n\n1. Whisk the eggs.\n2. Set a timer for 20 minutes.\n3. Bake until the custard is set.", "Put it in your calendar, and leave ten minutes early.",
+            "Use a timer for 8 minutes so the yolk is set.", "Make sure your alarm is set before bed.", "Open Clock. Once the alarm is set, a small icon shows.", "The table is set for six.",
+            "I haven't set anything.", "Would you like me to set a reminder?", "I'll set one if you like.", "You can go ahead when the light goes off.", "No worries. It takes 5 minutes to get going.",
+            "Got it. Dentist on Tuesday.", "The film is set in Paris.", "I've put it simply here.", "I've made one change to the recipe.", "Get everything ready the night before.", "Your phone needs a set of batteries.", "",
+        ).forEach { assertEquals(it, ClockRequest.withoutClaims(it), it) }
     }
 
     @Test
     fun `a very long message is read in no time`() {
         for (piece in listOf("i need to be up ", "wake ", "set a ", "on the first ", "remind me to for ", "yes ", "no ", "1 ", "a", "thanks for ", "alarm set ", "don't set ")) {
             val long = piece.repeat(20_000 / piece.length + 1)
-            assertTimeoutPreemptively(Duration.ofSeconds(1), { decide(long, reply = long); ClockRequest.claimsSet(long) }, piece)
+            assertTimeoutPreemptively(Duration.ofSeconds(1), { decide(long, reply = long); ClockRequest.withoutClaims(long) }, piece)
             assertTimeoutPreemptively(Duration.ofSeconds(1), { decide(long.take(1_000), reply = long.take(1_000)); ClockRequest.isYes(long.take(1_000)) }, piece)
         }
         assertEquals("run", kind("wake me at 3. " + "blah ".repeat(4_000)))
