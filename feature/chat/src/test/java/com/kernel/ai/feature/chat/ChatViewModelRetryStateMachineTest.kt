@@ -473,6 +473,34 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `a call for help drops a held alarm and runs at once`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val phone = mockk<Skill>()
+        every { phone.name } returns "make_call"
+        coEvery { phone.execute(any()) } returns SkillResult.DirectReply("Press call to ring 111.")
+        every { skillRegistry.get("make_call") } returns phone
+        coEvery { inferenceEngine.generate(any()) } returns alarmTurn(emptyList())
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, dentistVisit)
+        assertEquals(question, savedContents.last())
+
+        val help = "Yes, call 111"
+        every { quickIntentRouter.isEmergencyCall(help, any()) } returns true
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(intentName = "make_call", params = mapOf("contact" to "111"), source = "regex"),
+        )
+        viewModel.onInputChanged(help)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { phone.execute(any()) }
+
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("Yes what?"))
+        send(viewModel, "yes")
+        coVerify(exactly = 0) { skill.execute(any()) }
+    }
+
+    @Test
     fun `issue3141 a held call does not survive a new chat`() = runTest(dispatcher) {
         val skill = setupCalendarCreate()
         coEvery { inferenceEngine.generate(any()) } returns alarmTurn(emptyList())

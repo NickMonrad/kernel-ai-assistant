@@ -5470,7 +5470,7 @@ class QuickIntentRouter(
             // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
             // #2981 — nor is a PIN, password or card number that the user only mentions. It is an ordinary message for the model.
             reject = { match ->
-                UnaskedSecrets.isIn(match.value) ||
+                (codesAreFacts.get() != true && UnaskedSecrets.isIn(match.value)) ||
                 match.groupValues[1].trim().endsWith("list", ignoreCase = true) || MY_LIST_IS_RE.containsMatchIn(match.value)
             },
         ),
@@ -6099,7 +6099,23 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(rawInput: String): RouteResult = emergencyFirst.route(rawInput, ::routeOrdinary)
+    fun route(rawInput: String): RouteResult {
+        val route = emergencyFirst.route(rawInput, ::routeOrdinary)
+        // A code nobody asked to keep makes the router refuse the words beside it (#2981, #3162), and the call with them. So such a
+        // sentence is read once more without that rule, and only a call for help counts then: nothing else of it runs.
+        if (hasEmergencyCall(route) || !EmergencyCall.mentions(rawInput) || !UnaskedSecrets.namesOne(rawInput)) return route
+        codesAreFacts.set(true)
+        return try {
+            emergencyFirst.route(rawInput, ::routeOrdinary).takeIf(::hasEmergencyCall) ?: route
+        } finally {
+            codesAreFacts.remove()
+        }
+    }
+
+    private val codesAreFacts = ThreadLocal<Boolean>()
+
+    private fun hasEmergencyCall(route: RouteResult): Boolean =
+        (route as? RouteResult.Clauses)?.emergencyCall != null || (route as? RouteResult.RegexMatch)?.let { isEmergencyCall(it.intent) } == true
 
     /** #3064: a call for help runs before, and instead of, everything else in the sentence. */
     private val emergencyFirst = EmergencyFirst(plainRoute = ::routeWithoutCall)
