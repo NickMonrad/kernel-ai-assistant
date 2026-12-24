@@ -99,7 +99,7 @@ internal object SecretText {
         "digit", "digits", "character", "characters", "letters", "numbers", "symbols", "lines", "times", "minute", "minutes", "seconds", "hours", "day", "days", "weeks",
         "months", "years", "metres", "meters", "km", "people", "dollars", "percent", "bytes", "bits", "words", "different", "of",
     )
-    private val NUMBER_WORDS = setOf(
+    val NUMBER_WORDS = setOf(
         "zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
         "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "double", "triple",
     )

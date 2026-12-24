@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
@@ -659,7 +660,7 @@ class KernelAIToolSet @Inject constructor(
 
     /** The message tells a code nobody asked to keep, and no action that worked used it, in a note or a text (#3162). */
     fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
-        actionRequestsThisTurn.none { request -> request.lowercase().filter(Char::isLetterOrDigit).let { text -> codesToldThisTurn.any { it in text } } })
+        actionRequestsThisTurn.none { UnaskedSecrets.isUsedIn(it, codesToldThisTurn) })
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless

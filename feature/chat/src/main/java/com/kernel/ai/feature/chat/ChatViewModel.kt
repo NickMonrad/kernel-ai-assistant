@@ -2024,15 +2024,21 @@ class ChatViewModel @Inject constructor(
         } else {
             null
         }
-        return withCodeLine(checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply)
+        return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply
     }
 
-    /** #3162: the app's line comes before every reply to a message that tells an unasked code. So it doesn't depend on finding a claim. */
-    private fun withCodeLine(reply: String): String = when {
-        !kernelAIToolSet.codeToldInTurn() || reply.isBlank() || looksLikeUnambiguousToolCall(reply) -> reply
+    /**
+     * Every text that ends a model turn goes through here right before it is shown, stored and spoken: the reply, a tool's result, a failure,
+     * a stop and a question of the app. A check that has to hold for all of them belongs here. It must not change its own result.
+     *
+     * #3162: the app's line stands before the reply to a message that tells an unasked code, so nothing depends on finding a false claim.
+     */
+    private fun finalReplyText(reply: String): String {
+        if (!kernelAIToolSet.codeToldInTurn()) return reply
         // The report on what the user did ask to keep already says that nothing was saved.
-        askedSaveReport?.let { it == ForgetMemoryReplies.JOINED || "isn't saved" in it } == true -> reply
-        else -> "$SECRET_NOT_SAVED\n\n${reply.replace(SECRET_NOT_SAVED, "").trim()}".trim()
+        if (askedSaveReport?.let { it == ForgetMemoryReplies.JOINED || "isn't saved" in it } == true) return reply
+        requestHistoryReplay("codeLine")
+        return "$SECRET_NOT_SAVED\n\n${reply.replace(SECRET_NOT_SAVED, "").trim()}".trim()
     }
 
     /**
@@ -2077,9 +2083,7 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Puts the refusal the user asked about before a tool's own result, which replaces the model's text (#2452). */
-    private fun withSaveReport(modelReply: String, shown: String): String = withCodeLine(withReport(modelReply, shown))
-
-    private fun withReport(modelReply: String, shown: String): String {
+    private fun withSaveReport(modelReply: String, shown: String): String {
         val asked = askedSaveReport
         if (shown == modelReply || (asked == null && (!kernelAIToolSet.saveFailedInTurn() || !userAskedForSave()))) return shown
         val report = asked ?: kernelAIToolSet.saveReportInTurn()
@@ -2091,13 +2095,11 @@ class ChatViewModel @Inject constructor(
     }
 
     /** [spoken] for a reply shown as [shown]: voice also says the refusal that [withSaveReport] put on the screen (#2452). */
-    private fun spokenWithSaveReport(shown: String, spoken: String): String = withCodeLine(spokenWithReport(shown, spoken))
-
-    private fun spokenWithReport(shown: String, spoken: String): String {
+    private fun spokenWithSaveReport(shown: String, spoken: String): String {
         val report = askedSaveReport ?: kernelAIToolSet.takeIf { it.saveFailedInTurn() }?.saveReportInTurn()?.takeIf { it.isNotBlank() } ?: return spoken
         val said = report.replace("✓ ", "")
         return when {
-            !shown.startsWith(report) || spoken.contains(report) -> spoken
+            report !in shown || spoken.contains(report) -> spoken
             shown == report || spoken.isBlank() -> said
             else -> "$said\n\n$spoken"
         }
@@ -2112,7 +2114,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun honestAboutAllSaves(reply: String, message: String, convId: String, blankRetried: Boolean): String {
         if (kernelAIToolSet.saveFailedInTurn()) return withAskedSave(honestAboutSaves(reply), message, convId, blankRetried)
         val asked = withAskedSave(reply, message, convId, blankRetried)
-        return if (askedSaveReport != null) withCodeLine(asked) else honestAboutSaves(asked)
+        return if (askedSaveReport != null) asked else honestAboutSaves(asked)
     }
 
     private fun chatForSecrets() = _messages.value.filter { it.forgetState == null && it.content.isNotBlank() }
@@ -2143,9 +2145,9 @@ class ChatViewModel @Inject constructor(
 
     /** [reply] without a false "your timer is running". The clock itself says whether one runs from an earlier turn. */
     private suspend fun honestAboutClock(reply: String, message: String): String {
-        if (!clockAskedAndNotSet(message)) return withCodeLine(reply)
+        if (!clockAskedAndNotSet(message)) return reply
         val earlierRuns = clockRepository?.let { it.getAllTimers().isNotEmpty() || it.observeActiveAlarms().first().isNotEmpty() } == true
-        return withCodeLine(replyWithoutFalseClock(reply, earlierRuns) ?: reply)
+        return replyWithoutFalseClock(reply, earlierRuns) ?: reply
     }
 
     /** The reply after a text-form save_memory call was refused, or null for any other failure (#2452). The words around the call are the answer. */
@@ -4298,19 +4300,19 @@ class ChatViewModel @Inject constructor(
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
             // #3135: a fact this turn did save is reported, so that the reply agrees with what is stored.
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = withCodeLine(askedSaveReport ?: HONEST_ACTION_FAILURE), isModelText: Boolean = false) {
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = askedSaveReport ?: HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 keepFailedTurnIndexable(convId, text)
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
-                            it.copy(content = message, isStreaming = false)
+                            it.copy(content = finalReplyText(message), isStreaming = false)
                         } else it
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    storeReply(convId, message, thinking, messageId = assistantMsgId)
+                    storeReply(convId, finalReplyText(message), thinking, messageId = assistantMsgId)
                     if (isModelText) markReplyIfForgotDuringTurn(assistantMsgId)
                     if (!isModelText || replyRepeatsMemorySearch()) leaveOutOfIndex(assistantMsgId)
                     if (loadSkillAbortProbe) {
@@ -5819,6 +5821,15 @@ class ChatViewModel @Inject constructor(
                 gatedPromptTokens = sentPromptTokens()
                 return true
             }
+            // Before the check, because a refused turn has a reply too (#3162).
+            askedSaveReport = null
+            kernelAIToolSet.resetTurnState(
+                userMessage = text,
+                previousUserMessage = previousUserMessageBefore(text),
+                previousAssistantReply = previousAssistantReplyBefore(assistantMsgId),
+                calendarRequestConfirmed = turnCalendarConfirmed,
+                codesToldUnasked = if (safeRunIntentTest) emptySet() else UnaskedSecrets.toldIn(modelText, chatForSecrets()),
+            )
             if (!runPreSendWindowCheck()) return@launch
 
             } finally {
@@ -5861,13 +5872,6 @@ class ChatViewModel @Inject constructor(
                 if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
-                kernelAIToolSet.resetTurnState(
-                    userMessage = text,
-                    previousUserMessage = previousUserMessageBefore(text),
-                    previousAssistantReply = previousAssistantReplyBefore(assistantMsgId),
-                    calendarRequestConfirmed = turnCalendarConfirmed,
-                    codesToldUnasked = if (!safeRunIntentTest && UnaskedSecrets.isToldIn(modelText, chatForSecrets())) UnaskedSecrets.codesIn(modelText) else emptySet(),
-                )
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val previousReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
                 val dataChangeTurn = userAskedForDataChange(modelText, previousReply) || changeTakenBack
@@ -5876,7 +5880,6 @@ class ChatViewModel @Inject constructor(
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn)
                 hallucinationRetryAttempted = false
-                askedSaveReport = null
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
                 var blankResponseRetryAttempted = false
@@ -6263,7 +6266,7 @@ class ChatViewModel @Inject constructor(
                                         lastToolCase = lastToolReply?.first,
                                     )
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
-                                    val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback() ?: blankReplyText())
+                                    val fallback = finalReplyText(withSaveReport("", toolConfirmation ?: calendarRefusalFallback() ?: blankReplyText()))
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
@@ -6440,7 +6443,7 @@ class ChatViewModel @Inject constructor(
                                 _messages.update { msgs ->
                                     msgs.map { msg ->
                                         if (msg.id == assistantMsgId) msg.copy(
-                                            content = resultContent,
+                                            content = finalReplyText(resultContent),
                                             isStreaming = false,
                                             toolCall = toolCall,
                                             contextLimitNotice = cutAtWindow,
@@ -6472,7 +6475,7 @@ class ChatViewModel @Inject constructor(
                                     null
                                 } else {
                                     storeReply(
-                                        convId, resultContent,
+                                        convId, finalReplyText(resultContent),
                                         thinking = thinking,
                                         toolCallJson = toolCall.toJsonString(),
                                         messageId = assistantMsgId,
@@ -6635,7 +6638,7 @@ class ChatViewModel @Inject constructor(
                                     ), text)
                                 }
                                 _messages.update { msgs ->
-                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
+                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = finalReplyText(displayContent), isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
                                 }
                                 // Speak before persisting: displayContent is final here, so speech does not wait on the database write.
                                 finalizeVoicePlaybackForResponse(
@@ -6651,7 +6654,7 @@ class ChatViewModel @Inject constructor(
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    storeReply(convId, displayContent, thinking, messageId = assistantMsgId)
+                                    storeReply(convId, finalReplyText(displayContent), thinking, messageId = assistantMsgId)
                                 }
                                 if (savedAssistantMsgId != null) markReplyIfForgotDuringTurn(savedAssistantMsgId)
                                 // Don't index hallucination error messages — they're noise (#614).
@@ -6748,7 +6751,7 @@ class ChatViewModel @Inject constructor(
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
                                         msg.copy(
-                                            content = if (heatRefusal) THERMAL_CRITICAL_NOTICE else "Sorry, I ran into an error.",
+                                            content = finalReplyText(if (heatRefusal) THERMAL_CRITICAL_NOTICE else "Sorry, I ran into an error."),
                                             isStreaming = false,
                                         )
                                     } else msg
@@ -6758,7 +6761,7 @@ class ChatViewModel @Inject constructor(
                             // #2579: the notice is spoken on the same terms as any reply, unless a pending notice already speaks it.
                             if (heatRefusal && thermalNoticeJob?.isActive != true) {
                                 pendingVoiceReply = voiceTurn
-                                speakAssistantReplyIfNeeded(THERMAL_CRITICAL_NOTICE)
+                                speakAssistantReplyIfNeeded(finalReplyText(THERMAL_CRITICAL_NOTICE))
                             }
                             activeStreamingMsgId = null
                             activeStreamingPersistenceDisabled = false
@@ -6941,6 +6944,9 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** What is kept of a reply that was stopped, or empty when nothing was written yet. */
+    private fun partialReplyText(): String = honestAboutSaves(activeStreamingContent.toString()).let { if (it.isBlank()) it else finalReplyText(it) }
+
     fun cancelGeneration() {
         setIntroPending(false)
         pendingStopSpeech = ""
@@ -6953,7 +6959,7 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = honestAboutSaves(activeStreamingContent.toString())
+        val partialContent = partialReplyText()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
@@ -6962,7 +6968,7 @@ class ChatViewModel @Inject constructor(
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
-                if (!msg.isStreaming) msg else if (kernelAIToolSet.codeRefusedInTurn()) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
+                if (!msg.isStreaming) msg else if (kernelAIToolSet.codeRefusedInTurn() || partialContent != activeStreamingContent.toString()) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
             }
         }
 
@@ -7327,7 +7333,7 @@ class ChatViewModel @Inject constructor(
         if (!pendingVoiceReply) return
         // Raw tool-call text is never spoken. An empty reply takes the blank path, which resets voice state
         // and lets back-and-forth end cleanly. A native reply is checked for call shapes only (#2589).
-        speakAssistantReplyIfNeeded(if (rawForSpeech(spokenText, shapeOnly)) "" else spokenText)
+        speakAssistantReplyIfNeeded(finalReplyText(if (rawForSpeech(spokenText, shapeOnly)) "" else spokenText))
     }
 
     private fun handleVoiceOutputResult(result: VoiceOutputResult) {
@@ -7390,7 +7396,7 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = honestAboutSaves(activeStreamingContent.toString())
+        val content = partialReplyText()
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
@@ -7507,7 +7513,7 @@ class ChatViewModel @Inject constructor(
         // the user never heard. The hand-off ack's stop would end the notice's drain wait and cut sentence 1,
         // so the start rule waits for the ack (#2290).
         val criticalAtStart = !heatSpeechHandled &&
-            spokenText != THERMAL_CRITICAL_NOTICE &&
+            !spokenText.endsWith(THERMAL_CRITICAL_NOTICE) &&
             !handoffAckMayBePlaying &&
             thermalGovernor.tier.value == ThermalTier.CRITICAL
         val slotQuestionPending = conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
@@ -7766,15 +7772,15 @@ class ChatViewModel @Inject constructor(
         activeStreamingMsgId = null
         activeStreamingPersistenceDisabled = false
         activeStreamingContent = StringBuilder()
-        replyLockGateHold(convId, hold)
+        replyLockGateHold(convId, hold, finalReplyText(hold))
     }
 
     /** The gate text last shown this turn, so a turn that ends through a catch or finally does not show it twice (#2673). */
     private var lockHoldDelivered: String? = null
 
-    private suspend fun replyLockGateHold(convId: String, hold: String) {
+    private suspend fun replyLockGateHold(convId: String, hold: String, shown: String = hold) {
         lockHoldDelivered = hold
-        appendAssistantMessage(convId, hold, shouldIndex = false, spokenSummary = hold)
+        appendAssistantMessage(convId, shown, shouldIndex = false, spokenSummary = shown)
     }
 
     /**
@@ -7791,7 +7797,7 @@ class ChatViewModel @Inject constructor(
         _messages.update { msgs ->
             msgs.map { msg ->
                 if (msg.id == assistantMsgId) {
-                    msg.copy(content = "Sorry, generation was cancelled.", isStreaming = false)
+                    msg.copy(content = finalReplyText("Sorry, generation was cancelled."), isStreaming = false)
                 } else msg
             }
         }
