@@ -29,9 +29,9 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         val intents = calls.map(::intentOf)
         if (intents.any { it in SAVES }) return false
         if (!intents.any(::isAction) && !(messages[at].indexExcluded && intents.isEmpty())) return false
-        fun stored(filter: (String) -> Boolean) = letters(calls.filterIndexed { i, _ -> filter(intents[i]) }.joinToString(" ") { it.optString("requestJson") })
+        fun stored(kinds: Set<String>) = calls.filterIndexed { i, _ -> intents[i] in kinds }.map { it.optString("requestJson") }
         val text = messages[at].content.replace('\u2019', '\'')
-        return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored { it in SENDS }), stored { it in LISTS }, calls.mapIndexed { i, call -> words("${intents[i]} ${call.optString("requestJson")}") })
+        return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored(SENDS)), letters(stored(LISTS).joinToString(" ")), calls.mapIndexed { i, call -> words("${intents[i]} ${call.optString("requestJson")}") })
     }
 
     private fun intentOf(call: JSONObject): String {
@@ -45,14 +45,46 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         intent != "run_js" && contracts.kindOf(intent).let { it != null && it != IntentKind.INFO } && contracts.mutates(intent)
 
     /**
-     * The words of a text or an email are told to someone else. They are the longest run of words that the call holds, or the
-     * second longest after a long name: "Text Mary Jane Watson I'm late".
+     * The words of a text or an email are told to someone else, and the contact is no fact. Each value of the calls is taken out
+     * once, whole. When one is not in the text word for word, only the longest run of words that the calls hold is.
      */
-    private fun withoutBody(text: String, sent: String): String =
-        if (sent.isEmpty()) text else withoutRun(withoutRun(text, sent, minWords = 1), sent, minWords = 2)
-
-    private fun withoutRun(text: String, sent: String, minWords: Int): String {
+    private fun withoutBody(text: String, sends: List<String>): String {
+        if (sends.isEmpty()) return text
         val words = text.split(SPACE)
+        val sent = sends.map(::sentValues)
+        if (sent.any { it.keys.none { key -> key != "contact" } }) return withoutLongestRun(words, sends)
+        // The longest first, so a name inside the message is not taken for the contact.
+        val left = sent.flatMap { it.values }.distinct().sortedByDescending { it.length }.fold(words as List<String>?) { rest, value -> rest?.let { withoutValue(it, value) } }
+        return left?.joinToString(" ") ?: withoutLongestRun(words, sends)
+    }
+
+    /** The contact and the words of a stored call, as letters. The model's calls are JSON, the router's are a printed map. */
+    private fun sentValues(request: String): Map<String, String> {
+        val values = if (JSON_START.containsMatchIn(request)) {
+            val call = runCatching { JSONObject(request) }.getOrNull() ?: return emptyMap()
+            val params = call.optJSONObject("parameters") ?: call
+            SENT_KEYS.associateWith { params.optString(it) }
+        } else {
+            SENT_VALUE.findAll(request).associate { it.groupValues[1] to it.groupValues[2] }
+        }
+        return values.mapValues { letters(it.value) }.filterValues { it.isNotEmpty() }
+    }
+
+    /** [words] without the first run that is exactly [value], or null when there is none. */
+    private fun withoutValue(words: List<String>, value: String): List<String>? {
+        for (from in words.indices) {
+            var run = ""
+            for (to in from until words.size) {
+                run += letters(words[to])
+                if (run == value) return words.take(from) + words.drop(to + 1)
+                if (!value.startsWith(run)) break
+            }
+        }
+        return null
+    }
+
+    private fun withoutLongestRun(words: List<String>, sends: List<String>): String {
+        val sent = letters(sends.joinToString(" "))
         var body = IntRange.EMPTY
         for (from in words.indices) {
             var run = ""
@@ -62,7 +94,7 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
                 if (to - from > body.last - body.first) body = from..to
             }
         }
-        return if (body.count() < minWords) text else words.filterIndexed { i, _ -> i !in body }.joinToString(" ")
+        return words.filterIndexed { i, _ -> i !in body }.joinToString(" ")
     }
 
     /** A second part is taken to say more, unless it is one of the [listed] items, a detail like "11 minutes", or one of several [calls] holds it. */
@@ -95,6 +127,9 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         /** A save holds a fact, also when it failed. */
         private val SAVES = setOf("save_memory", "save_important_date")
         private val SENDS = setOf("send_sms", "send_email")
+        private val SENT_KEYS = listOf("contact", "message", "subject", "body")
+        private val SENT_VALUE = Regex("(?:^\\{|, )(contact|message|subject|body)=(.*?)(?=, \\w+=|\\}$)", RegexOption.DOT_MATCHES_ALL)
+        private val JSON_START = Regex("^\\s*\\{\\s*\"")
         private val LISTS = setOf("add_to_list", "bulk_add_to_list")
         private val INTENT_NAME = Regex("intent_?name[\"']?\\s*[=:]\\s*[\"']?([A-Za-z_]+)", RegexOption.IGNORE_CASE)
 

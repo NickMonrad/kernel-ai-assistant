@@ -89,6 +89,27 @@ class StoredRequestTurnsTest {
     }
 
     @Test
+    fun `a fact that repeats words of the message stays, in the router's call and in the model's`() {
+        fun replies(contact: String, message: String): List<List<MessageEntity>> {
+            val params = JSONObject(mapOf("contact" to contact, "message" to message))
+            val model = call("run_intent", JSONObject(mapOf("intent_name" to "send_sms", "parameters" to params)).toString())
+            val router = StoredRequestTurns.messageCall("send_sms", mapOf("intent_name" to "send_sms", "contact" to contact, "message" to message))
+            return listOf(model, router).map { listOf(message("assistant", "Done.", it)) }
+        }
+        fun leftOut(text: String, contact: String, message: String) = replies(contact, message).map { isLeftOut(text, it) }
+        val yes = listOf(true, true)
+        val no = listOf(false, false)
+        assertEquals(no, leftOut("Text Mum I'm running late, I'm running the Auckland marathon", "Mum", "I'm running late"))
+        assertEquals(no, leftOut("Tell Ana I'm off work, I'm off dairy too", "Ana", "I'm off work"))
+        assertEquals(yes, leftOut("Tell Ana I'm off work", "Ana", "I'm off work"))
+        assertEquals(yes, leftOut("Text Mum Mum is late, we wait", "Mum", "Mum is late, we wait"))
+        assertEquals(yes, leftOut("Text Mary Jane Watson I'm late", "Mary Jane Watson", "I'm late"))
+        // The contact is not in an answer, so the longest run is taken out.
+        assertEquals(yes, leftOut("I'm running late", "Mum", "I'm running late"))
+        assertEquals(no, leftOut("I'm running late, I'm running the Auckland marathon", "Mum", "I'm running late"))
+    }
+
+    @Test
     fun `without a tool call every turn stays`() {
         assertEquals(emptyList<String>(), requests.filter { isLeftOut(it, null) })
     }
