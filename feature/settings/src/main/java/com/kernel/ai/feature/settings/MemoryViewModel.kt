@@ -13,6 +13,7 @@ import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.skills.natives.DeleteMemoriesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ class MemoryViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val embeddingDao: MessageEmbeddingDao,
     private val embeddingEngine: EmbeddingEngine,
+    private val deleteMemories: DeleteMemoriesUseCase,
 ) : ViewModel() {
 
     data class MessageEmbeddingStats(
@@ -292,6 +294,7 @@ class MemoryViewModel @Inject constructor(
 
     fun requestDeleteCoreMemory(id: String) {
         _pendingDeleteId.value = id
+        deleteMemories.asked()
     }
 
     fun dismissDeleteConfirmation() {
@@ -300,11 +303,12 @@ class MemoryViewModel @Inject constructor(
 
     fun deleteCoreMemory(id: String) {
         _pendingDeleteId.value = null
-        viewModelScope.launch { memoryRepository.deleteCoreMemory(id) }
+        viewModelScope.launch { deleteMemories.delete(coreIds = listOf(id)) }
     }
 
     fun requestDeleteEpisodicMemory(id: String) {
         _pendingDeleteEpisodicId.value = id
+        deleteMemories.asked()
     }
 
     fun dismissDeleteEpisodicConfirmation() {
@@ -312,13 +316,8 @@ class MemoryViewModel @Inject constructor(
     }
 
     fun deleteEpisodicMemory(id: String) {
-        viewModelScope.launch {
-            try {
-                memoryRepository.deleteEpisodicMemory(id)
-            } finally {
-                _pendingDeleteEpisodicId.value = null
-            }
-        }
+        _pendingDeleteEpisodicId.value = null
+        viewModelScope.launch { deleteMemories.delete(episodicIds = listOf(id)) }
     }
 
     suspend fun getConversationTitle(conversationId: String): String? =
@@ -326,6 +325,7 @@ class MemoryViewModel @Inject constructor(
 
     fun showClearEpisodicConfirmation() {
         _dialogState.update { it.copy(third = true) }
+        deleteMemories.asked()
     }
 
     fun dismissClearConfirmation() {
@@ -333,13 +333,8 @@ class MemoryViewModel @Inject constructor(
     }
 
     fun clearEpisodicMemories() {
-        viewModelScope.launch {
-            try {
-                memoryRepository.clearEpisodicMemories()
-            } finally {
-                _dialogState.update { it.copy(third = false) }
-            }
-        }
+        dismissClearConfirmation()
+        viewModelScope.launch { deleteMemories.deleteAllEpisodic() }
     }
 
     // ── #110 Core bulk selection ───────────────────────────────────────────
@@ -376,6 +371,7 @@ class MemoryViewModel @Inject constructor(
     fun requestBulkDelete() {
         if (_selectedCoreIds.value.isNotEmpty()) {
             _showBulkDeleteConfirmation.value = true
+            deleteMemories.asked()
         }
     }
 
@@ -386,15 +382,8 @@ class MemoryViewModel @Inject constructor(
     /** Delete all selected core memories, then exit selection mode. */
     fun deleteSelected() {
         val ids = _selectedCoreIds.value.toList()
-        viewModelScope.launch {
-            try {
-                ids.forEach { id -> memoryRepository.deleteCoreMemory(id) }
-            } finally {
-                _showBulkDeleteConfirmation.value = false
-                _isInSelectionMode.value = false
-                _selectedCoreIds.value = emptySet()
-            }
-        }
+        clearSelection()
+        viewModelScope.launch { deleteMemories.delete(coreIds = ids) }
     }
 
     // ── #175 Collapsible sections + search ────────────────────────────────
@@ -438,6 +427,7 @@ class MemoryViewModel @Inject constructor(
     fun requestEpisodicBulkDelete() {
         if (_selectedEpisodicIds.value.isNotEmpty()) {
             _showEpisodicBulkDeleteConfirmation.value = true
+            deleteMemories.asked()
         }
     }
 
@@ -447,15 +437,8 @@ class MemoryViewModel @Inject constructor(
 
     fun deleteSelectedEpisodic() {
         val ids = _selectedEpisodicIds.value.toList()
-        viewModelScope.launch {
-            try {
-                ids.forEach { id -> memoryRepository.deleteEpisodicMemory(id) }
-            } finally {
-                _showEpisodicBulkDeleteConfirmation.value = false
-                _isInEpisodicSelectionMode.value = false
-                _selectedEpisodicIds.value = emptySet()
-            }
-        }
+        clearEpisodicSelection()
+        viewModelScope.launch { deleteMemories.delete(episodicIds = ids) }
     }
 
     // ── #179 Memory detail/edit ───────────────────────────────────────────

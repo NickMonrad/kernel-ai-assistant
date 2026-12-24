@@ -491,13 +491,7 @@ object ForgetMessageMatcher {
         fun byUser(i: Int) = eligible[i].role == "user"
         if (asked.isAboutMyName(userName)) {
             // Jandal uses the name in many replies. Only a sentence that gives the name states it (#2954).
-            val name = asked.askedName.ifEmpty { userName }
-            split.forEachIndexed { i, ss ->
-                ss.firstOrNull { t ->
-                    asked.hasNegation == t.negatesNear { it in name } &&
-                        (t.givesUserName(name, name) || t.introduces(name, byUser(i)))
-                }?.let { quotes[i] = it }
-            }
+            split.forEachIndexed { i, ss -> ss.firstOrNull { givesName(it, asked, byUser(i), userName) }?.let { quotes[i] = it } }
         } else {
             val corpus = split.flatMapIndexed { i, ss ->
                 ss.mapIndexed { j, sentence -> ForgetMemoryCandidate(id = "$i|$j", text = sentence.text, isCore = false) to sentence }
@@ -546,6 +540,36 @@ object ForgetMessageMatcher {
         statedMemories = statedMemories,
     )
 
+    private fun givesName(sentence: ForgetText, asked: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
+        val name = asked.askedName.ifEmpty { userName }
+        return asked.hasNegation == sentence.negatesNear { it in name } &&
+            (sentence.givesUserName(name, name) || sentence.introduces(name, byUser))
+    }
+
+    /**
+     * The ids of the [messages] with a sentence that states the whole of one of [facts], for a delete that asks about no
+     * message (#3116): see [ForgetText.saysAllOf]. Rather misses one than hides one that only looks alike.
+     */
+    fun messagesStating(facts: List<String>, messages: List<ForgetMessageSource>, userName: Set<String>): Set<String> {
+        val found = HashSet<String>()
+        val split = HashMap<String, List<ForgetText>>()
+        for (fact in facts.distinct().map(::ForgetText)) {
+            val isName = fact.isAboutMyName(userName)
+            // Every one of these must be in the message, so most messages are not split into sentences.
+            val needed = if (isName) listOfNotNull(beginnings(fact, listOf(fact), userName)) else fact.toldBy(userName).map(::beginningsOf)
+            if (needed.isEmpty()) continue
+            for (m in messages) {
+                if (m.id in found || !needed.all { ForgetText.mayHave(m.content, it) }) continue
+                val byUser = m.role == "user"
+                val isStated = split.getOrPut(m.id) { sentences(m.content).map(::ForgetText) }.any {
+                    if (isName) givesName(it, fact, byUser, userName) else it.saysAllOf(fact, byUser, userName)
+                }
+                if (isStated) found += m.id
+            }
+        }
+        return found
+    }
+
     /** How the words start that a message must have one of to match anything, or null when that cannot be told. */
     private fun beginnings(asked: ForgetText, facts: List<ForgetText>, userName: Set<String>): Set<String>? {
         if (asked.isAboutMyName(userName)) {
@@ -553,10 +577,12 @@ object ForgetMessageMatcher {
         }
         if (facts.any { it.bare.isEmpty() }) return null
         val words = facts.flatMapTo(HashSet()) { it.on(it.basis) }
-        val naming = if (ForgetText.NAME in words) setOf("name", "call") else emptySet()
         // "Taking up the cello" for "learning the cello" has the cello too, so an activity needs no words of its own.
-        return (words + naming).flatMapTo(HashSet(), ForgetText::beginnings)
+        return words.flatMapTo(HashSet(), ::beginningsOf)
     }
+
+    private fun beginningsOf(word: String): Set<String> =
+        ForgetText.beginnings(word) + if (word == ForgetText.NAME) ForgetText.beginnings("call") else emptySet()
 
     /** [sentence] for a question. When the fact stands past the part that fits, the quote starts at its clause (#3050). */
     private fun quoteOf(sentence: String, wanted: Set<String>): String {

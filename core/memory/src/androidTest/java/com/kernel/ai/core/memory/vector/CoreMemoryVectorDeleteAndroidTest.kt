@@ -73,13 +73,13 @@ class CoreMemoryVectorDeleteAndroidTest {
     }
 
     @Test
-    fun deleteCoreMemory_removesVectorFromKnnSearch() = runBlocking {
+    fun forgettingACoreMemory_removesVectorFromKnnSearch() = runBlocking {
         val vector = unitVector(0)
         val id = repository.addCoreMemory(content = "likes green tea", embeddingVector = vector)
         val rowId = database.coreMemoryDao().getRowIdById(id)!!
         assertTrue(store.search(table, vector, k = 5).any { it.rowId == rowId })
 
-        repository.deleteCoreMemory(id)
+        repository.forgetMemoriesAndMessages(listOf(id), emptyList(), emptyList())
 
         assertFalse(store.search(table, vector, k = 5).any { it.rowId == rowId })
     }
