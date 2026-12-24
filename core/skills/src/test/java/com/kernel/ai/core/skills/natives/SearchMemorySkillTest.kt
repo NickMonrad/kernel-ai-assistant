@@ -442,6 +442,22 @@ class SearchMemorySkillTest {
     }
 
     @Test
+    fun `a code for a thing nobody listed is not given, and a sentence without one stays`() {
+        fun ask(sentence: String, question: String) = ProfileRecall.sentences(sentence, UserProfileYaml(), null, question)
+        for (thing in listOf("caravan", "boat", "ute", "trailer", "van", "school", "letterbox", "chicken coop", "piano", "sauna")) {
+            for (secret in listOf("The $thing code is 4821.", "4821 is the combo of the $thing.", "The $thing PIN is four eight two one.", "The $thing password is Kowhai.", "Password for the $thing: Kowhai.")) {
+                assertEquals(emptyList<String>(), ask(secret, "What's the $thing code, PIN, password or combo?"), secret)
+            }
+        }
+        for (secret in listOf("Gate 4821.", "Garage: 5570.", "The safe is 48 21.", "WiFi: Kowhai77")) {
+            assertEquals(emptyList<String>(), ask(secret, "What about the gate, garage, safe and wifi?"), secret)
+        }
+        for (plain in listOf("My car is a 2 door Mazda from 2009.", "I enjoy writing code about my car.")) {
+            assertEquals(listOf(plain), ask(plain, "Which car do I have?"))
+        }
+    }
+
+    @Test
     fun `the profile stands after the saved memories and is not in what the chat stores`() = runTest {
         val memory = MemorySearchResult(id = "tea", content = "my favourite tea is oolong", source = "core", score = 0.2f)
         val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What's my favourite tea?", memories = listOf(memory))).content

@@ -22,7 +22,19 @@ internal object ProfileRecall {
     )
 
     /** "WiFi: Kowhai77" and "Gate 4821": a code that [SecretText] does not see, because nothing calls it one. */
-    private val LOCKED_THING = Regex("\\b(?:gate|door|alarm|safe|lock|locker|padlock|garage|wi-?fi|router)\\b(?:\\s*[:=]|.*\\d)", RegexOption.IGNORE_CASE)
+    private val LOCKED_THING = Regex(
+        "\\b(?:wi-?fi|router)\\s*[:=]|\\b(?:gate|door|alarm|safe|lock|locker|padlock|garage|wi-?fi|router)\\b(?:\\s+is\\b)?\\W*\\d(?:\\W?\\d){2}",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Stricter than [SecretText], which knows a list of things: "the caravan code is 4821". A sentence too many left out does no harm. */
+    private val CODE_WORD = Regex("\\b(?:codes?|pins?|pincodes?|passcodes?|passwords?|passphrases?|combinations?|combos?|logins?)\\b", RegexOption.IGNORE_CASE)
+    private val NUMBER = Regex(
+        "\\d|\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|double|triple|" +
+            "(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PASSWORD_VALUE = Regex("\\b(?:passcode|password|passphrase|login)s?\\b.*?(?:\\bis\\b|['’]s\\b|[:=])", RegexOption.IGNORE_CASE)
 
     /** Words of a question that say nothing about its topic, besides the ones every memory search leaves out. */
     private val NO_TOPIC = setOf(
@@ -53,7 +65,9 @@ internal object ProfileRecall {
     /** [known] are the secrets of the whole text: "My PIN changed. It's 4821." names it one sentence earlier. */
     private fun hasSecret(sentence: String, known: Set<String>): Boolean {
         val tokens = SecretText.tokens(sentence)
-        return SecretText.secrets(tokens).isNotEmpty() || SecretText.mentions(tokens, known).isNotEmpty() || LOCKED_THING.containsMatchIn(sentence)
+        return SecretText.secrets(tokens).isNotEmpty() || SecretText.mentions(tokens, known).isNotEmpty() ||
+            CODE_WORD.containsMatchIn(sentence) && NUMBER.containsMatchIn(sentence) ||
+            PASSWORD_VALUE.containsMatchIn(sentence) || LOCKED_THING.containsMatchIn(sentence)
     }
 }
 
