@@ -49,10 +49,12 @@ class RefusedCallReplyTest {
     /** Eight times the text may take about eight times as long. Quadratic would be 64. A fixed limit would measure the machine. */
     @Test
     fun `a long reply is read in linear time`() {
+        // The time of this thread alone: in the full suite the memory is nearly full, and its clean-up took longer than the check.
+        val threads = java.lang.management.ManagementFactory.getThreadMXBean()
         fun millis(text: String) = (1..5).minOf {
-            val start = System.nanoTime()
+            val start = threads.currentThreadCpuTime
             RefusedCallReply.withoutClaims(text)
-            (System.nanoTime() - start) / 1_000_000.0
+            (threads.currentThreadCpuTime - start) / 1_000_000.0
         }
         listOf(
             "i ", "calling ", "is ", "a, ", "while i ", "1. ", "and i ", "x", "  ", "\"i ",

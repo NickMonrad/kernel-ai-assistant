@@ -89,10 +89,12 @@ class CallClaimCheckTest {
     /** Eight times the text may take about eight times as long. Quadratic would be 64. */
     @Test
     fun `a long reply is read in linear time`() {
+        // The time of this thread alone: in the full suite the memory is nearly full, and its clean-up took longer than the check.
+        val threads = java.lang.management.ManagementFactory.getThreadMXBean()
         fun millis(text: String) = (1..5).minOf {
-            val start = System.nanoTime()
+            val start = threads.currentThreadCpuTime
             CallClaimCheck(listOf("He won't wake up", "Did you call 111")) { emptyList() }.whole(text)
-            (System.nanoTime() - start) / 1_000_000.0
+            (threads.currentThreadCpuTime - start) / 1_000_000.0
         }
         listOf(
             "putting you through ", "ambulance more ", "did you get ", "keep ", "don't ", "they're ", "they are about ", "ambulance ", "\uD83D\uDE91 ", "help ", "help is ", "i just already ", "called ", "111 ", "they are ", "message to ", "been now ", "sent. ", "- ", "\n", "ok, ", "yes ", "yes, now ", "Sam ", "x", " ", "on the ", "let a know ", "and 111 ",
