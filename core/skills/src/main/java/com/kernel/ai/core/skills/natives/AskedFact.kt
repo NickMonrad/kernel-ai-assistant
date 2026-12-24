@@ -1,6 +1,5 @@
 package com.kernel.ai.core.skills.natives
 
-import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.natives.KeepRequest.Target
 
 /**
@@ -208,39 +207,20 @@ internal object AskedFact {
             "it", "they", "them", "there", "here" -> true
             "this", "these", "those" -> words.getOrNull(i + 1) !in TIMES
             "that" -> i == words.size - 1 || words[i] != "that"
-            "her", "his", "him", "hers", "she", "he", "their" -> if (isBare(words, i)) !hasPersonBefore(raw, words, i) else
+            "her", "his", "him", "hers", "she", "he", "their" -> isBare(words, i) ||
                 (0 until i).none { words[it] == "my" || words[it] == "our" || (raw[it].first().isUpperCase() && words[it].substringBefore("'") != "i" && words[it] !in SavedMemoryText.SMALL) }
             else -> false
         }
     }
 
-    /** "With her", "for him", "is hers": no noun follows, as in "her car". */
+    /** "With her", "for him", "is hers": no noun follows, as in "her car". Who that is, is never worked out. */
     private fun isBare(words: List<String>, i: Int): Boolean = when (words[i]) {
         "him", "hers" -> true
         "her", "his" -> words.getOrNull(i + 1).let { it == null || it in SavedMemoryText.SMALL || it in SavedMemoryText.DATES || it in AFTER_BARE }
         else -> false
     }
 
-    /**
-     * Someone that a bare "her" at [i] can be: "my sister" or a name. "My keys are with her" has nobody (#3135). "Passport is with her" has
-     * neither: the subject of a clause is not its own "her", so a name needs another clause or person after it, or an "'s".
-     */
-    private fun hasPersonBefore(raw: List<String>, words: List<String>, i: Int): Boolean = (0 until i).any { at ->
-        val word = words[at].removeSuffix("'s")
-        val isMine = (0 until at).any { words[it] == "my" || words[it] == "our" }
-        fun isName(j: Int) = raw[j].first().isUpperCase() && words[j].substringBefore("'") != "i" && words[j] !in SavedMemoryText.SMALL && words[j] !in SavedMemoryText.DATES
-        (isMine && (ContactLookupRecovery.relationshipWordOf(word) != null || word in PEOPLE)) ||
-            (isName(at) && (words[at].endsWith("'s") || (at + 1 until i).any { words[it].substringBefore("'") in NEW_CLAUSE || isName(it) }))
-    }
-
     private val AFTER_BARE = setOf("until", "till", "tonight", "every", "again", "during", "since", "next", "back", "instead")
-    private val NEW_CLAUSE = setOf("i", "me", "we", "us", "my", "our", "when", "if", "that", "who", "because", "so", "while")
-
-    /** People and pets that are no relationship word of [ContactLookupRecovery]. */
-    private val PEOPLE = setOf(
-        "friend", "mate", "bestie", "neighbour", "neighbor", "housemate", "ex", "gran", "nanna", "stepmum", "stepdad", "kid", "child", "baby", "toddler", "girl", "boy", "grandson", "granddaughter", "teacher", "coach", "tutor",
-        "doctor", "dentist", "nurse", "therapist", "landlord", "landlady", "tenant", "babysitter", "student", "client", "dog", "puppy", "cat", "kitten", "horse", "pony", "pet",
-    )
 
     private const val MAX_LENGTH = 1_000
     private const val EDGE_LENGTH = 200

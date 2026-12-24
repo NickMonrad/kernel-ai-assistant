@@ -163,16 +163,16 @@ class SaveMemoryGroundingSkillTest {
     }
 
     @Test
-    fun `a thing with a bare her or him is unclear, a person with one is not`() {
+    fun `a fact with a bare her or him is unclear, one with her car is not`() {
         for (fact in listOf(
             "my keys are with her", "My passport is with him", "Our spare keys are with her until Friday", "my car is hers", "The ladder is with him", "Keys are with her", "Spare keys are with her", "My Toyota is with him on Mondays",
             "my charger is for her", "my jacket is with them", "our dinner is with him, not at home", "my blue bike belongs to him",
+            "My sister wants me to ring her on Sundays", "Rosalind likes flowers when I visit her", "Rosalind's dad picks her up", "My dog limps when I walk her", "My boss says Corin helps him", "My mum has my spare keys with her",
         )) {
             assertEquals(AskedFact.Reading.Unclear(fact, needsName = "hers" !in fact), AskedFact.read("$fact, remember that"), fact)
         }
         for (fact in listOf(
-            "My sister wants me to ring her on Sundays", "My sister needs her car", "Rosalind likes flowers when I visit her", "Rosalind's dad picks her up", "My neighbour is away and I feed the birds for him", "My dog limps when I walk her",
-            "My keys are with Rosalind", "My boss says Corin helps him", "My mum has my spare keys with her",
+            "My sister needs her car", "Rosalind likes her tea black", "My boss parks his car outside", "My keys are with Rosalind",
         )) assertEquals(AskedFact.Reading.Fact(fact), AskedFact.read("$fact, remember that"), fact)
     }
 
