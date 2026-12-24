@@ -12,6 +12,8 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -20,6 +22,7 @@ import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
@@ -287,6 +290,31 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<String>(), contents)
         assertEquals(listOf("I won't save that."), shown)
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3135: these turns let the model only read, so its "I'll keep that in mind" is not true. */
+    @Test
+    fun `a fact to keep in a turn that runs nothing is reported as not saved`() = runTest(dispatcher) {
+        every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
+        val rows = listOf(
+            "Call Mum. Never mind. I'm vegan, keep that in mind." to "I'm vegan",
+            "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that." to "The bins go out on Tuesday",
+            "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind." to "I'm vegan",
+            "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that." to "We're moving in May",
+        )
+        for ((said, fact) in rows) for (claim in listOf("Got it, I'll keep that in mind.", "Noted! What else is on today?")) {
+            shown.clear()
+            model(claim)
+            send(said)
+            val line = SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\"")
+            assertEquals(if ("else" in claim) "$line\n\nWhat else is on today?" else line, shown.last(), said)
+        }
+        // Nothing was asked to be kept.
+        shown.clear()
+        model("Okay, no call.")
+        send("Call Mum. Never mind. I'm vegan.")
+        assertEquals("Okay, no call.", shown.last())
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any()) }
     }
 
     /** #3007 */

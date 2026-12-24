@@ -257,6 +257,26 @@ internal object RememberTurn {
 
     fun isThanks(sentence: String): Boolean = THANKS_RE.containsMatchIn(plainText(sentence))
 
+    // ── The same request again: matched as a whole sentence ──────────────────────────────────────────────────────────
+
+    private const val AGAIN_OBJECT = "(?:it|that|this|them|these|those)"
+    private const val AGAIN_LEAD = "(?:(?:and|so|but|also|ok|okay|yes|now|just|please|jandal|seriously|really|remember),? |(?:can|could|will|would) you )*"
+    private const val AGAIN_TAIL =
+        "(?:,? (?:please|thanks|thank you|cheers|ok|okay|alright|right|jandal|mate|eh|too|either|now|ever|again|at all|for me|for (?:later|next time|the future)|(?:can|could|will|would) you))*"
+    private const val NEVER_FORGET = "(?:$DONT|never)(?: you)?(?: ever| dare| go)* forget(?: about)?(?: $AGAIN_OBJECT)?"
+    private const val REMEMBER_IT = "(?:remember|save|store|note|record|memori[sz]e) $AGAIN_OBJECT(?: down)?"
+    private val AGAIN_RE = Regex(
+        "^$AGAIN_LEAD(?:$NEVER_FORGET|$REMEMBER_IT|(?:make|be) sure (?:(?:that )?you |to )?(?:$NEVER_FORGET|$REMEMBER_IT)" +
+            "|i (?:want|need) you to $REMEMBER_IT|(?:keep|bear|hold|have) $AGAIN_OBJECT in mind" +
+            "|(?:write|jot) $AGAIN_OBJECT down|(?:commit|add|save) $AGAIN_OBJECT to (?:your )?memory)$AGAIN_TAIL$",
+    )
+
+    /**
+     * "Don't forget it.", "Please keep that in mind.": asks again for the save that ran, so there is nothing left to do or say. "Don't
+     * forget it, I've fallen" holds something else.
+     */
+    fun isAgain(sentence: String): Boolean = AGAIN_RE.containsMatchIn(plainText(sentence))
+
     // ── Plain shapes: a miss here only costs a model turn ────────────────────────────────────────────────────────────
 
     /** A word on its own that says nothing yet ("Actually.", "Wait."). "Help!" is not one. */
@@ -308,5 +328,5 @@ internal object RememberTurn {
     }
 
     /** True when the model answers [sentence]. When in doubt, it does. [aboutKeeping] is left out: the save stands. */
-    fun needsAnswer(sentence: String): Boolean = aboutKeeping(sentence) != "" && !isThanks(sentence) && !isLeadWord(sentence) && !isPlain(sentence)
+    fun needsAnswer(sentence: String): Boolean = aboutKeeping(sentence) != "" && !isThanks(sentence) && !isAgain(sentence) && !isLeadWord(sentence) && !isPlain(sentence)
 }

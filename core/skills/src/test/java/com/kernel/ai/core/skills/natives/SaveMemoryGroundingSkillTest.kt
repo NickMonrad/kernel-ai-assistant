@@ -102,6 +102,24 @@ class SaveMemoryGroundingSkillTest {
     }
 
     @Test
+    fun `a gate that lets the model only read, and ran nothing, leaves the fact unsaved`() {
+        fun gated(ran: Set<String> = emptySet(), memories: List<String> = emptyList(), readOnly: Boolean = true) {
+            toolSet.resetTurnState()
+            toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = ran, savedMemories = memories, readOnly = readOnly))
+        }
+        gated()
+        assertTrue(toolSet.saveHandledInTurn() && toolSet.actionWithoutSaveInTurn() && toolSet.nothingRanInReadOnlyTurn())
+        gated(ran = setOf("send_sms"))
+        assertTrue(toolSet.actionWithoutSaveInTurn() && !toolSet.nothingRanInReadOnlyTurn())
+        gated(memories = listOf("my gate code is 7719"))
+        assertFalse(toolSet.actionWithoutSaveInTurn())
+        gated(readOnly = false)
+        assertFalse(toolSet.actionWithoutSaveInTurn() || toolSet.nothingRanInReadOnlyTurn())
+        toolSet.setFramedTurnGate(null)
+        assertFalse(toolSet.actionWithoutSaveInTurn() || toolSet.nothingRanInReadOnlyTurn())
+    }
+
+    @Test
     fun `the chat does not save a fact itself after any action, whatever came of it`() = runTest {
         val actions = listOf("send_sms", "send_email", "add_to_list", "create_note", "add_reminder", "create_calendar_event", "set_alarm", "make_call", "no_such_intent")
         every { registry.get("get_system_info") } returns null

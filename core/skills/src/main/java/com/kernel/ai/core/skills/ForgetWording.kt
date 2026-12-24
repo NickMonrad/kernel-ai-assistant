@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.AskedFact
+
 /**
  * The ways people ask Jandal to forget something about them (#3040, #2958): "forget I'm allergic to peanuts", "forget
  * Bubbles", "forget about my old job", "forget what I told you about my ex". [read] says what such a request names, or null.
@@ -298,9 +300,10 @@ object ForgetWording {
     private val ASKS = re("^(?:what|how|when|where|who|why|which)(?:${AP}s|${AP}re)?\\s")
 
     /** The parts of [message] that ask to forget, and the others. */
-    private fun parts(message: String): Pair<List<String>, List<String>> =
-        RouterLeads.stripTrailingSignOffs(RouterLeads.strip(message).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }
-            .filter { it.isNotBlank() }.partition { afterForget(it) != null }
+    private fun parts(message: String): Pair<List<String>, List<String>> = split(message).partition { afterForget(it) != null }
+
+    private fun split(message: String): List<String> =
+        RouterLeads.stripTrailingSignOffs(RouterLeads.strip(message).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }
 
     /** Jandal offers to forget something: "Do you want me to forget your address?". Not "a reminder so you don't forget". */
     private val OFFER = re(
@@ -325,7 +328,26 @@ object ForgetWording {
         val requests = forgets.mapNotNull { read(it) }.filter { it.kind != Kind.EVERYTHING }
         return requests.any { it.kind != Kind.NAME || isRefused || it.query.first().isUpperCase() } &&
             (requests.size > 1 || others.any { (isCommand(it) && !goesOn(it, forgets)) || SAVE_THAT.matches(it) } || opensWithFact(message)) ||
-            questionBeside(message)?.let { it.isOther && it.kind != Kind.NAME && it.kind != Kind.EVERYTHING } == true
+            questionBeside(message)?.let { it.isOther && it.kind != Kind.NAME && it.kind != Kind.EVERYTHING } == true || isBesideKeptFact(message)
+    }
+
+    /**
+     * True when [message] asks to forget one thing and to keep another: "I'm vegan, keep that in mind. Forget my shed code." (#3135). Not
+     * "Forget my shed code, don't forget", nor "I get tired and forget my keys, keep that in mind", which is one fact.
+     */
+    internal fun isBesideKeptFact(message: String): Boolean {
+        val parts = split(message)
+        val at = parts.indexOfFirst { part -> read(part)?.let { it.kind != Kind.EVERYTHING } == true }
+        if (at < 0 || isToldTo(message)) return false
+        val isOwnRequest = at == 0 || keepsFact(parts.take(at)) || isHeldInSave(message)
+        // "Forget that I cook and remember every recipe": [isJoined] reads a "remember" with its own words.
+        return isOwnRequest && keepsFact(parts.filter { afterForget(it) == null && !REMEMBER_THINGS.containsMatchIn(it) })
+    }
+
+    private fun keepsFact(parts: List<String>): Boolean = when (val reading = AskedFact.read(parts.joinToString(", "))) {
+        is AskedFact.Reading.Fact -> true
+        is AskedFact.Reading.Unclear -> reading.text.isNotEmpty()
+        else -> false
     }
 
     /** "My gate code is 7719. Forget my shed code.": the router saves such a fact with no "remember" in it. */

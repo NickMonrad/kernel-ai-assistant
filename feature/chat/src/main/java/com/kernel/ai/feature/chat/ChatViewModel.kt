@@ -2000,12 +2000,14 @@ class ChatViewModel @Inject constructor(
      */
     private suspend fun withAskedSave(reply: String, message: String, convId: String, blankRetried: Boolean): String {
         if (LockedActionGate.turnHoldText() == null && kernelAIToolSet.actionWithoutSaveInTurn() && !looksLikeUnambiguousToolCall(reply)) {
+            val nothingRan = kernelAIToolSet.nothingRanInReadOnlyTurn()
+            if (nothingRan && !SaveMemorySkill.asksToKeep(message)) return reply
             val report = askedSaveReport
-                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn()) ?: return reply
+                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn(), nothingRan) ?: return reply
             askedSaveReport = report
             // A blank reply gets the action's own confirmation later, with the report.
             if (reply.isBlank()) return reply
-            val shown = replyAfterUnsaved(reply, report, actionRan = true)
+            val shown = replyAfterUnsaved(reply, report, actionRan = !nothingRan)
             return if (shown == report) listOfNotNull(report, kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }).joinToString("\n\n") else shown
         }
         askedSaveReport?.let { return withSaveOutcome(reply, it, saved = "isn't saved" !in it) }

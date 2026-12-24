@@ -665,10 +665,14 @@ class KernelAIToolSet @Inject constructor(
     fun saveHandledInTurn(): Boolean = actionRequestsThisTurn.isNotEmpty() || saveFailedThisTurn || savedThisTurn.isNotEmpty() ||
         framedTurnGate?.let { gate -> gate.refusalForSkill("save_memory") != null || (gate.ranIntents + gate.failedIntents).any(::isAction) } == true
 
-    /** An action was called in this turn and nothing is sure to keep what the user asked to keep: no memory, reminder, event or note (#3135). */
+    /** The router ran nothing of this turn and the model may only read, so what the user asked to keep is lost (#3135). */
+    fun nothingRanInReadOnlyTurn(): Boolean =
+        framedTurnGate?.readOnly == true && actionRequestsThisTurn.isEmpty() && framedTurnGate?.ranIntents.orEmpty().none(::isAction)
+
+    /** An action was called in this turn, or none could be, and nothing is sure to keep what the user asked to keep: no memory, reminder, event or note (#3135). */
     fun actionWithoutSaveInTurn(): Boolean {
         val ran = framedTurnGate?.ranIntents.orEmpty().filter(::isAction)
-        return !saveFailedThisTurn && !memorySavedInTurn() && "save_memory" !in turnToolNames && (actionRequestsThisTurn.isNotEmpty() || ran.isNotEmpty()) &&
+        return !saveFailedThisTurn && !memorySavedInTurn() && "save_memory" !in turnToolNames && (actionRequestsThisTurn.isNotEmpty() || ran.isNotEmpty() || nothingRanInReadOnlyTurn()) &&
             KEEPING_INTENTS.none { intent -> intent in ran || actionRequestsThisTurn.any { "\"intent_name\":\"$intent\"" in it } }
     }
 
