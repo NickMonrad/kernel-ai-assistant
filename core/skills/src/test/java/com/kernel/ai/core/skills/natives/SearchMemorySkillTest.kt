@@ -397,4 +397,45 @@ class SearchMemorySkillTest {
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result).content
         assertTrue(reply.contains("No relevant memories found"))
     }
+
+    private suspend fun recall(query: String, memories: List<MemorySearchResult> = emptyList()): SkillResult {
+        coEvery { userProfileRepository.getName() } returns null
+        coEvery { ragRepository.searchMessages(any(), any(), any()) } returns emptyList()
+        coEvery { ragRepository.searchCoreAndEpisodic(any(), any(), includeSiblingContext = false) } returns memories
+        return skill.execute(SkillCall("search_memory", mapOf("query" to query)))
+    }
+
+    @Test
+    fun `topical recall with no saved memory gives the model the profile`() = runTest {
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns UserProfileYaml(context = listOf("I like jazz"))
+
+        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What music do I like?")).content
+
+        assertTrue(evidence.contains("User Profile"))
+        assertTrue(evidence.contains("I like jazz"))
+    }
+
+    @Test
+    fun `topical recall puts the profile after the saved memories, each line once`() = runTest {
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns
+            UserProfileYaml(facts = listOf("I like jazz"), context = listOf("I like jazz."), rules = listOf("be brief"))
+
+        val memory = MemorySearchResult(id = "coffee", content = "my favourite coffee is a flat white", source = "core", score = 0.2f)
+        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What's my favourite coffee?", listOf(memory))).content
+
+        assertTrue(evidence.indexOf("flat white") in 0 until evidence.indexOf("User Profile"))
+        assertEquals(1, Regex("I like jazz").findAll(evidence).count())
+        assertTrue(evidence.contains("Preferences: be brief"))
+    }
+
+    @Test
+    fun `topical recall keeps a long profile short`() = runTest {
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns
+            UserProfileYaml(facts = List(40) { "fact number $it " + "word ".repeat(15) })
+
+        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What music do I like?")).content
+
+        assertTrue(evidence.contains("fact number 0 "))
+        assertTrue(evidence.length < 1300, "${evidence.length}")
+    }
 }

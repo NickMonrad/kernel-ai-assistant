@@ -1043,7 +1043,7 @@ class KernelAIToolSet @Inject constructor(
         val args = mutableMapOf("intent_name" to resolvedIntentName)
         try {
             val json = org.json.JSONObject(parameters.ifBlank { "{}" })
-            json.keys().forEach { key -> args[key] = json.optString(key) }
+            args.putAll(json.toolArguments())
         } catch (e: Exception) {
             if (parameters.isNotBlank()) {
                 recordRunIntentRejected(IntentOutcome.PARSE_ERROR)
@@ -1187,7 +1187,7 @@ class KernelAIToolSet @Inject constructor(
             val skillName = json.optString("skill_name", "")
             val dataJson = json.opt("data")
             if (dataJson is org.json.JSONObject) {
-                dataJson.keys().forEach { key -> args[key] = dataJson.optString(key) }
+                args.putAll(dataJson.toolArguments())
             }
             args["skill_name"] = skillName
         } catch (e: Exception) {

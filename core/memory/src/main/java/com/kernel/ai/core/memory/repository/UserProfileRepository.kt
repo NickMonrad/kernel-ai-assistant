@@ -24,16 +24,17 @@ class UserProfileRepository @Inject constructor(
     fun observe(): Flow<String> = dao.observe().map { it?.profileText ?: "" }
 
     /** Observe the structured profile (null when not parsed or empty). */
-    fun observeStructured(): Flow<UserProfileYaml?> = dao.observe().map { entity ->
-        entity?.structuredJson?.let { UserProfileYaml.fromJson(it) }
-    }
+    fun observeStructured(): Flow<UserProfileYaml?> = dao.observe().map { structureOf(it) }
 
     /** Get the current profile text once (empty string when not set). */
     suspend fun get(): String = dao.get()?.profileText ?: ""
 
     /** Get the structured profile (null when not yet parsed). */
-    suspend fun getStructured(): UserProfileYaml? =
-        dao.get()?.structuredJson?.let { UserProfileYaml.fromJson(it) }
+    suspend fun getStructured(): UserProfileYaml? = structureOf(dao.get())
+
+    /** Null when nothing is left in it, as for a stored `{"name":"null"}` (#3159): callers then use the text. */
+    private fun structureOf(entity: UserProfileEntity?): UserProfileYaml? =
+        entity?.structuredJson?.let { UserProfileYaml.fromJson(it) }?.takeUnless { it.isEmpty() }
 
     /**
      * Get the structured profile, parsing the raw text with [UserProfileParser] when the stored

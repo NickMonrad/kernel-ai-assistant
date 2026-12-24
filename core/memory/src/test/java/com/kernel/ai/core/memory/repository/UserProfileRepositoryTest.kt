@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -117,5 +118,21 @@ class UserProfileRepositoryTest {
         repository.save(longText)
 
         assertEquals(2000, lastUpserted?.profileText?.length)
+    }
+
+    @Test
+    fun `a stored name null is no name and the rest of the structure stays`() = runTest {
+        coEvery { dao.get() } returns
+            UserProfileEntity(profileText = "I like jazz.", updatedAt = 1L, structuredJson = """{"name":"null","context":["I like jazz"]}""")
+        assertNull(repository.getName())
+        assertEquals(UserProfileYaml(context = listOf("I like jazz")), repository.getStructured())
+    }
+
+    @Test
+    fun `a stored structure with no value left is read from the text again`() = runTest {
+        coEvery { dao.get() } returns
+            UserProfileEntity(profileText = "My name is Tama.", updatedAt = 1L, structuredJson = """{"name":"null"}""")
+        assertNull(repository.getStructured())
+        assertEquals("Tama", repository.getStructuredOrParsed().name)
     }
 }

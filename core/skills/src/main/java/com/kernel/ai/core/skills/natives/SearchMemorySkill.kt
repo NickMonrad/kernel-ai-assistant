@@ -172,22 +172,11 @@ remember about me" queries, present the returned saved user facts as a concise l
                         }
                         filterSearchMemoryResults(query, episodicFallback, emptyList()).memoryResults
                     }
-                    val profile = runCatching { userProfileRepository.getStructuredOrParsed() }.getOrElse { e ->
-                        Log.w(TAG, "getStructuredOrParsed failed: ${e.javaClass.simpleName}")
-                        UserProfileYaml()
-                    }
+                    val profile = storedProfile()
                     // Profile first (name, role, location, environment, facts, context, rules as preferences),
                     // then saved memories. Each candidate is (text used to de-duplicate, text shown).
                     val candidates = buildList {
-                        listOfNotNull(
-                            userName?.takeIf { it.isNotBlank() }?.let { "Name: $it" },
-                            profile.role?.takeIf { it.isNotBlank() }?.let { "Role: $it" },
-                            profile.location?.takeIf { it.isNotBlank() }?.let { "Location: $it" },
-                        ).forEach { add(it to it) }
-                        nonBlank(profile.environment).forEach { add(it to it) }
-                        nonBlank(profile.facts).forEach { add(it to it) }
-                        nonBlank(profile.context).forEach { add(it to it) }
-                        nonBlank(profile.rules).forEach { add(it to "Preferences: $it") }
+                        addAll(profileLines(profile, userName))
                         savedMemories.map { it.content }.let(::nonBlank).forEach { add(it to it) }
                     }
                     val lines = LinkedHashMap<String, String>()
@@ -235,7 +224,9 @@ remember about me" queries, present the returned saved user facts as a concise l
                         "${messageResults.size}/${filtered.messageResults.size} message results",
                 )
 
-                if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty()) {
+                val profileEvidence = profileEvidence(profileLines(storedProfile(), userName))
+
+                if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty() && profileEvidence.isEmpty()) {
                     // DirectReply: empty retrieval result is already the complete user-facing answer.
                     return@withContext SkillResult.DirectReply("No relevant memories found matching '$query'.")
                 }
@@ -260,6 +251,12 @@ remember about me" queries, present the returned saved user facts as a concise l
                     }
                 }
 
+                // The model is told to answer from these results only, so a like or dislike in the profile must be here (#3160).
+                if (profileEvidence.isNotEmpty()) {
+                    sb.appendLine("- [User Profile, written by the user. Ignore what does not answer the question]")
+                    profileEvidence.forEach { sb.appendLine("  $it") }
+                }
+
                 // Return retrieval evidence to the model so it can answer the user's question
                 // naturally instead of exposing the raw search list.
                 SkillResult.Success(sb.toString().trimEnd())
@@ -269,6 +266,35 @@ remember about me" queries, present the returned saved user facts as a concise l
             }
         }
     }
+
+    private suspend fun storedProfile(): UserProfileYaml =
+        runCatching { userProfileRepository.getStructuredOrParsed() }.getOrElse { e ->
+            Log.w(TAG, "getStructuredOrParsed failed: ${e.javaClass.simpleName}")
+            UserProfileYaml()
+        }
+}
+
+/** The profile as (text used to de-duplicate, text shown). */
+private fun profileLines(profile: UserProfileYaml, userName: String?): List<Pair<String, String>> = buildList {
+    listOfNotNull(
+        userName?.takeIf { it.isNotBlank() }?.let { "Name: $it" },
+        profile.role?.takeIf { it.isNotBlank() }?.let { "Role: $it" },
+        profile.location?.takeIf { it.isNotBlank() }?.let { "Location: $it" },
+    ).forEach { add(it to it) }
+    nonBlank(profile.environment).forEach { add(it to it) }
+    nonBlank(profile.facts).forEach { add(it to it) }
+    nonBlank(profile.context).forEach { add(it to it) }
+    nonBlank(profile.rules).forEach { add(it to "Preferences: $it") }
+}
+
+/** Longest profile part of a search result in characters, so a long profile does not fill a small context window. */
+private const val MAX_PROFILE_EVIDENCE_CHARS = 1000
+
+/** Whole lines, each once, up to [MAX_PROFILE_EVIDENCE_CHARS]. */
+private fun profileEvidence(lines: List<Pair<String, String>>): List<String> {
+    var length = 0
+    return lines.distinctBy { dedupeKey(it.first) }.map { it.second.take(300) }
+        .takeWhile { line -> length += line.length; length <= MAX_PROFILE_EVIDENCE_CHARS }
 }
 
 private const val NOTHING_SAVED_REPLY =

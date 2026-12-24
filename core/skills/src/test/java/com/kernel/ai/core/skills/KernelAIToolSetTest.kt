@@ -853,4 +853,16 @@ class KernelAIToolSetTest {
         assertTrue(line.contains("success=true"), line)
     }
 
+    @Test
+    fun `runIntent leaves out an argument that is a JSON null`() = runTest {
+        val skill = mockk<Skill>()
+        val call = slot<SkillCall>()
+        every { skill.name } returns "run_intent"
+        coEvery { skill.execute(capture(call)) } returns SkillResult.Success("ok")
+        every { registry.get("run_intent") } returns skill
+
+        toolSet.runIntent("set_alarm", """{"hour":"7","label":null}""")
+
+        assertEquals(mapOf("intent_name" to "set_alarm", "hour" to "7"), call.captured.arguments)
+    }
 }
