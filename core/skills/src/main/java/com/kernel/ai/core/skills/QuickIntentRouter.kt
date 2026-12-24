@@ -348,6 +348,25 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #3177 — a clock's name and its length or time with a pause between them: "Egg timer, 6 minutes", "Alarm - 7am",
+    // "10 minutes, pasta timer". The pause mark (comma, dash, colon, full stop) is read as a space, so the phrase routes as
+    // it does without the mark. The whole input must be the name, the mark and the amount: a name holds no determiner,
+    // pronoun or form of "be", so "I bought an egg timer, 6 minutes later it broke" is not one. An alarm with a day after
+    // its time is not one either: the short alarm patterns would drop the day. Regex path only.
+    private val CLOCK_PAUSE = """\s*(?:[,:;\u2026\u2013\u2014-]|\.{1,3})\s*"""
+    private val CLOCK_PAUSE_NAME =
+        """(?:(?:set|start|create|make)\s+)?(?:(?:an?|my|the)\s+)?(?:(?!(?:an?|the|my|our|your|his|her|their|its|this|that|i|we|you|he|she|it|they|is|was|are|were|be|no|not)\b)[a-z][a-z'-]*\s+){0,3}"""
+    private val CLOCK_PAUSE_LENGTH = """\d+(?:\s*|-)(?:hours?|hrs?|minutes?|mins?|seconds?|secs?|h|m|s)"""
+    private val CLOCK_PAUSE_TIME = """\d{1,2}(?::\d{2})?\s*(?:am|pm)"""
+    private val CLOCK_PAUSE_END = """(?:,?\s*(?:please|thanks|thank\s+you|cheers|ta))?[.!]*\s*$"""
+    private val CLOCK_NAME_PAUSE_RE = Regex(
+        """^($CLOCK_PAUSE_NAME(?:timer|countdown))$CLOCK_PAUSE(?=$CLOCK_PAUSE_LENGTH(?:\s+(?:and\s+)?$CLOCK_PAUSE_LENGTH)?$CLOCK_PAUSE_END)""" +
+            """|^(${CLOCK_PAUSE_NAME}alarm)$CLOCK_PAUSE(?=$CLOCK_PAUSE_TIME$CLOCK_PAUSE_END)""" +
+            """|^($CLOCK_PAUSE_LENGTH)$CLOCK_PAUSE(?=$CLOCK_PAUSE_NAME(?:timer|countdown)$CLOCK_PAUSE_END)""" +
+            """|^($CLOCK_PAUSE_TIME)$CLOCK_PAUSE(?=${CLOCK_PAUSE_NAME}alarm$CLOCK_PAUSE_END)""",
+        RegexOption.IGNORE_CASE,
+    )
+
     // #2567 — "don't forget to remind me to X", "remember to remind me to X" and "don't let me forget to X" are reminders.
     // The regex path reads them as "remind me to X" so the reminder patterns take the task and the time. "don't forget
     // to buy milk" has no remind-me head, so it stays a memory. A forgotten wake-up or get-up reads as the plain form
@@ -1710,7 +1729,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "set_timer",
             regex = Regex(
-                """(?:timer|countdown)\s+(?:for\s+)?(\d+)(?:\s*|-)(hours?|hrs?|minutes?|mins?|seconds?|secs?|h|m|s)""",
+                """(?:timer|countdown)\s+(?:for\s+)?(\d+)(?:\s*|-)(hours?|hrs?|minutes?|mins?|seconds?|secs?|h|m|s)(?:\s+(?:and\s+)?(\d+)(?:\s*|-)(minutes?|mins?|seconds?|secs?|m|s)\b)?""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input -> parseTimerDuration(match, input) },
@@ -7901,10 +7920,11 @@ class QuickIntentRouter(
         // Normalize curly apostrophes and the STT command-head pause comma for regex matching only. This covers
         // STT and typed text, including contraction tokens and possessive apostrophes in captured slots. The
         // classifier and fall-through continue to receive the original trimmed input.
-        val regexNormalized = STT_COMMAND_PAUSE_COMMA_RE.replace(
+        val pauseNormalized = STT_COMMAND_PAUSE_COMMA_RE.replace(
             trimmed.replace('‘', '\'').replace('’', '\''),
             "$1 ",
         )
+        val regexNormalized = CLOCK_NAME_PAUSE_RE.replace(pauseNormalized) { m -> m.groupValues.drop(1).first { it.isNotEmpty() } + " " }
         // Alias + mishearing normalisation scoped to regex pattern matching only — NOT fed to the
         // classifier. Applying globally would corrupt labels and distort the classifier input
         // distribution (see IMPORTANT_DATE_ALIAS_RE comment for full rationale).
