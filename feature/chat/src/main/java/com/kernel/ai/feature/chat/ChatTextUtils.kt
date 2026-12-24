@@ -1147,9 +1147,8 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     UnexecutedDataChange.ADD to Regex("""\b(?:has been|have been|was) added (?:to|on) (?:your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?|todo)\b"""),
     // set a reminder, alarm or timer
     UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have| will|'ll)? set (?:up )?(?:a |an |the |your |my )?(?:[a-z0-9-]+ ){0,2}(?:reminder|alarm|timer)s?\b"""),
-    UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\s(?:now )?(?:set|running|started|ticking)\b"""),
-    UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have)? started (?:a |an |the |your )?(?:[a-z0-9-]+ ){0,2}timer\b"""),
-    UnexecutedDataChange.SET to Regex("""^(?:(?:the|a) )?(?:reminder|alarm|timer)s? (?:is |was |has been )?(?:now )?(?:set|running|started)\b"""),
+    UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\sset\b"""),
+    UnexecutedDataChange.SET to Regex("""^(?:reminder|alarm|timer)s? (?:is |was |has been )?set\b"""),
     UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) remind you\b"""),
 )
 
@@ -1456,9 +1455,65 @@ private val OFFER_WORD = Regex("\\b(?:if|unless|until|once|say|says|let me know|
 private val CODE_NEGATED = Regex("\\b(?:not|never|cannot|nothing)\\b|n't\\b")
 private val ABOUT_KEEPING = Regex("\\b(?:$CODE_KEPT|remember|memory|memories|notes?|keep|keeping|saving|save|store|log|forget)\\b")
 
+/** "Caravan code saved.", "Your code's been recorded.": a finished save word, whatever it is said of. */
+private val FINISHED_SAVE = Regex("\\b(?:saved|recorded|noted|stored|logged|kept|updated)\\b")
+private val NAMES_CODE = Regex("\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b|\\d{3}")
+
+/** An offer, a condition, or words about what the user does or should do. */
+private val NO_REPORT = Regex(
+    "\\b(?:if|unless|until|once|when|whenever|would|could|can|may|might|should|must|let me know|just ask|tell me|want|say|says|best|better|usually|often|to be|" +
+        "you(?:'ve| have|'d| had)?(?: already| just)? (?:got|saved|recorded|noted|stored|logged|kept|updated)|make sure|remember to)\\b",
+)
+
+private fun plainClause(text: String): String = text.lowercase().replace('\u2019', '\'').replace(Regex("[*_]"), "").trim()
+
+private fun reportsSave(clause: String, before: String, otherActionRan: Boolean): Boolean {
+    val text = plainClause(clause)
+    val whole = plainClause(before) + " " + text
+    return FINISHED_SAVE.containsMatchIn(text) && !CODE_NEGATED.containsMatchIn(text) && !NO_REPORT.containsMatchIn(whole) && (!otherActionRan || NAMES_CODE.containsMatchIn(whole))
+}
+
+private val CLOCK_WORD = Regex("\\b(?:timer|alarm|countdown)s?\\b")
+private val CLOCK_STATE = Regex(
+    "\\b(?:set|running|started|created|scheduled|ticking|active|counting down|under ?way|going(?! to\\b| off\\b)|setting|starting)\\b|(?:'s|\\bis|\\bare) (?:now |all )?(?:on|ready|good to go)\\b",
+)
+private val CLOCK_IT = Regex("\\b(?:it|that|all|everything)(?:'s| is| has been)?(?: all| now)? (?:set|running|started|ticking)\\b(?! up\\b)")
+private val CLOCK_DEED = Regex("\\b(?:i|i've|i have|been|just|now)(?: \\w+){0,2}? (?:set|started|created|scheduled|setting|starting)\\b")
+private val CLOCK_ORDER = Regex("^\\W*(?:please )?(?:set|start|use|check|try|ask)\\b")
+private val CLOCK_REQUEST = Regex(
+    "\\b(?:set|start|create|add|make|put|need|want|give|run|begin)\\b.*\\b(?:timer|alarm|countdown)s?\\b|\\bwake me\\b|^\\W*(?:\\S+ ){0,3}(?:timer|alarm)\\b.*\\d",
+)
+private val CLOCK_QUESTION = Regex("^\\W*(?:how|what|when|which|who|why|did|do|does|is|are|has|have)\\b")
+
+/** The user asks for a timer or an alarm somewhere in [message]. */
+internal fun asksForClock(message: String): Boolean =
+    message.split(SENTENCE_BOUNDARY).map(::plainClause).any { CLOCK_REQUEST.containsMatchIn(it) && !CLOCK_QUESTION.containsMatchIn(it) }
+
+/**
+ * [reply] of a turn in which the user asked for a timer or an alarm and none was set, without its sentences that say one is set or
+ * running, or null when it has none. With [earlierClockRuns] only "I've set it" and the like go: "Your timer's running" is then true.
+ */
+internal fun replyWithoutFalseClock(reply: String, earlierClockRuns: Boolean): String? {
+    val sentences = reply.split(SENTENCE_BOUNDARY)
+    val left = sentences.filterNot { sentence ->
+        val text = plainClause(sentence)
+        !text.endsWith("?") && !CODE_NEGATED.containsMatchIn(text) && !NO_REPORT.containsMatchIn(text) && !CLOCK_ORDER.containsMatchIn(text) &&
+            (CLOCK_IT.containsMatchIn(text) || CLOCK_WORD.containsMatchIn(text) && CLOCK_STATE.containsMatchIn(text)) &&
+            (!earlierClockRuns || CLOCK_DEED.containsMatchIn(text))
+    }
+    if (left.size == sentences.size) return null
+    val rest = left.joinToString("").trim()
+    val honest = UnexecutedDataChange.SET.honestReply
+    return when {
+        honest in rest -> rest
+        rest.none(Char::isLetterOrDigit) || ONLY_ACKNOWLEDGES.matches(rest.lowercase()) -> honest
+        else -> "$honest\n\n$rest"
+    }
+}
+
 private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean): Boolean {
-    val text = clause.lowercase().replace('\u2019', '\'').replace(Regex("[*_]"), "").trim().trimEnd('.', '!')
-    if (otherActionRan && !ABOUT_KEEPING.containsMatchIn(text)) return false
+    val text = plainClause(clause).trimEnd('.', '!')
+    if (text.startsWith("make sure") || (otherActionRan && !ABOUT_KEEPING.containsMatchIn(text))) return false
     if (CODE_NEGATED.containsMatchIn(text) && !text.contains(" forget")) return false
     val promise = DEED_PROMISE.find(text)
     val offered = promise != null && (OFFER_WORD.containsMatchIn(before.lowercase() + text.substring(0, promise.range.first)) || Regex("\\bif you(?:'d like| want| ask| say)").containsMatchIn(text))
@@ -1468,22 +1523,24 @@ private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean):
 /**
  * [reply] of a turn in which a code nobody asked to keep was refused (#3162), with [SECRET_NOT_SAVED] in place of its claims that
  * something was done with it, or null when it claims nothing. [confirmations] of other saves stand in for the claims that went.
- * After another action only words about keeping count: "I've set it for 7" is then true.
+ * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved
+ * ([otherSaved]), a sentence with a finished save word goes, whatever it is said of.
  */
-internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean): String? {
+internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty()): String? {
     val trimmed = reply.split("\n").joinToString("\n", transform = ::withoutSaveClaims)
     var claimed = trimmed != reply
     val left = trimmed.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
         if (sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
         val clauses = sentence.replace(Regex("(?:gone|went) ahead and "), "").split(CLAUSE_START)
-        val at = clauses.indices.firstOrNull { claimsDeed(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
+        val reported = !otherSaved && clauses.indices.any { reportsSave(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
+        val at = if (reported) 0 else clauses.indices.firstOrNull { claimsDeed(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
         // "Your code, 5160, is saved.", "I've got Max and the code noted down."
         if (GOT_KEPT.containsMatchIn(sentence.lowercase()) || (at == null && claimsDeed(sentence, "", otherActionRan))) return@joinToString "".also { claimed = true }
         if (at == null) return@joinToString sentence
         claimed = true
         // What follows the claim stays only as a new thought: "..., but don't share it".
         val rest = clauses.withIndex().dropWhile { it.index <= at || !Regex("^,? (?:and|but|so) ").containsMatchIn(it.value) }
-            .filterNot { claimsDeed(it.value, "", otherActionRan) }.joinToString("") { it.value }
+            .filterNot { claimsDeed(it.value, "", otherActionRan) || (!otherSaved && reportsSave(it.value, "", otherActionRan)) }.joinToString("") { it.value }
         listOf(clauses.take(at).joinToString(""), rest.replace(JOINING, "")).map { it.trim().trimEnd('.', '!', ',') }.filter { it.any(Char::isLetterOrDigit) }
             .joinToString("") { " ${it.replaceFirstChar(Char::uppercase)}." }
     }.trim()

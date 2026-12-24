@@ -61,6 +61,48 @@ class ReplyAfterRefusedCodeTest {
         for (reply in moreClaims) assertEquals(SECRET_NOT_SAVED, shown(reply).substringBefore("\n\n"), reply)
     }
 
+    @Test
+    fun `a finished save word is a claim whatever it is said of`() {
+        for (reply in listOf(
+            "Your caravan code, 5160, has been saved.", "Your code's been recorded.", "That one's saved.", "Caravan code saved.", "Caravan code: 5160 (saved).", "5160 - noted!", "All your details have been updated.",
+            "The number is safely stored with me.", "Kept!", "Everything you told me is logged.",
+        )) assertEquals(SECRET_NOT_SAVED, shown(reply), reply)
+        assertEquals("$SECRET_NOT_SAVED\n\nDon't share it with anyone.", shown("Your PIN is saved, but don't share it with anyone."))
+        for (reply in listOf(
+            "Codes are best kept in a password manager.", "It can be saved if you ask me.", "Have you saved it on your phone?", "Once you say remember, it's saved.", "You've stored it in your phone already.",
+            "Make sure it's written down and kept somewhere safe.", "It isn't stored.",
+        )) assertEquals(reply, shown(reply), reply)
+        // The router saved something in this turn, so this can be true.
+        assertEquals(null, replyAfterRefusedCode("Your dog's name is saved.", "", otherActionRan = false, otherSaved = true))
+    }
+
+    private val falseClock = listOf(
+        "Your timer's running.", "A timer for 5 minutes has been set.", "Timer started.", "The 5 minute timer is on.", "Your alarm is all set for 7.", "Five-minute timer is ticking.", "Your timer is counting down.",
+        "It's set for 5 minutes.", "That's all set.", "Starting a 5 minute timer now.", "The countdown is under way.", "Alarm created for 7am.", "I\u2019ve started your timer.", "Your **timer** is now active.",
+    )
+
+    @Test
+    fun `a timer that was not set is never said to run`() {
+        val honest = UnexecutedDataChange.SET.honestReply
+        for (reply in falseClock) assertEquals(honest, replyWithoutFalseClock(reply, false), reply)
+        assertEquals("$honest\n\nMax is a great name.", replyWithoutFalseClock("Your timer's running. Max is a great name.", false))
+        for (reply in listOf(
+            "For how long should the timer run?", "I haven't set a timer.", "I can set a timer for you.", "Let me know when the timer should start.", "Max is a great name.", "Set a timer on your phone.", honest,
+        )) assertEquals(null, replyWithoutFalseClock(reply, false), reply)
+    }
+
+    @Test
+    fun `a timer that runs from an earlier turn may be named, a new one may not`() {
+        for (reply in listOf("Your timer still has 3 minutes left.", "Your timer's running.", "Your other timer is still running.")) assertEquals(null, replyWithoutFalseClock(reply, true), reply)
+        for (reply in listOf("A timer for 5 minutes has been set.", "I've started a second timer.")) assertEquals(UnexecutedDataChange.SET.honestReply, replyWithoutFalseClock(reply, true), reply)
+    }
+
+    @Test
+    fun `only a request for a timer or an alarm is one`() {
+        for (said in listOf("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.", "Can you set an alarm for 7?", "Egg timer, 6 minutes", "Wake me at 7", "I need a timer")) assertEquals(true, asksForClock(said), said)
+        for (said in listOf("How long is left on my timer?", "Is my alarm set?", "My smoke alarm is loud.", "Tell me a joke")) assertEquals(false, asksForClock(said), said)
+    }
+
     private val ordinary = listOf(
         "Kia ora! Good to know.", "Thanks for telling me!", "Got it.", "Okay, 5160 for the caravan.", "Is that for the door or the gate?", "I haven't saved it.", "That code isn't saved.",
         "I can't keep codes unless you ask me to.", "If you want me to keep it, say remember and then the code.", "Say \"remember\" and I'll save it for you.", "Would you like me to save that?",

@@ -42,6 +42,11 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
     }
 
+    override val clockRepository = mockk<com.kernel.ai.core.memory.clock.ClockRepository>(relaxed = true) {
+        coEvery { getAllTimers() } returns emptyList()
+        every { observeActiveAlarms() } returns flowOf(emptyList())
+    }
+
     private fun modelReplies(reply: String) {
         coEvery { inferenceEngine.generate(any()) } returns flowOf(
             GenerationResult.Token(reply),
@@ -188,8 +193,39 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
             modelReplies(claim)
             assertEquals(UnexecutedDataChange.SET.honestReply, storedReplyTo("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.").first, claim)
         }
+        modelReplies("Your timer's running.")
+        coEvery { clockRepository.getAllTimers() } returns listOf(mockk())
+        assertEquals("Your timer's running.", storedReplyTo("Set a timer for 5 minutes. I'm baking.").first)
+        coEvery { clockRepository.getAllTimers() } returns emptyList()
+        every { kernelAIToolSet.clockSetInTurn() } returns true
+        assertEquals("Your timer's running.", storedReplyTo("Set a timer for 5 minutes. I'm baking.").first)
+        every { kernelAIToolSet.clockSetInTurn() } returns false
         modelReplies("Kia ora! Max is a great name.")
         assertEquals("Kia ora! Max is a great name.", storedReplyTo("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.").first)
+    }
+
+    @Test
+    fun `text shown before the code was refused stays on the screen until the checked reply comes`() = runTest(dispatcher) {
+        val seen = mutableListOf<String>()
+        var viewModel: ChatViewModel? = null
+        every { kernelAIToolSet.saveReportInTurn() } returns SECRET_NOT_SAVED
+        every { kernelAIToolSet.saveConfirmationsInTurn() } returns ""
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Nice caravan! "))
+            every { kernelAIToolSet.codeRefusedInTurn() } returns true
+            every { kernelAIToolSet.saveFailedInTurn() } returns true
+            emit(GenerationResult.Token("Caravan code saved."))
+            seen += viewModel!!.getConversationAsText()
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        every { kernelAIToolSet.terminalToolName() } returns null
+        viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My caravan code is 5160")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        assertTrue(seen.single().let { "Nice caravan!" in it && "saved" !in it }, "$seen")
+        assertTrue("$SECRET_NOT_SAVED\n\nNice caravan!" in viewModel.getConversationAsText())
     }
 
     /** #3162: the model wrote these on a phone after save_memory had refused the code. */

@@ -280,6 +280,7 @@ class KernelAIToolSet @Inject constructor(
 
         /** Actions that keep the user's words somewhere the user can find them. */
         private val KEEPING_INTENTS = setOf("add_reminder", "create_calendar_event", "save_important_date", "create_note")
+        private val CLOCK_SETTING_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
         /** These keep the user's words only when the words are on the list: not "I'm vegan" in "add milk and remember I'm vegan". */
         internal val LIST_INTENTS = setOf("add_to_list", "bulk_add_to_list", "create_list")
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
@@ -472,6 +473,7 @@ class KernelAIToolSet @Inject constructor(
     /** What the user may be told about the last save, when it was refused. */
     @Volatile private var lastSaveRefusal: String? = null
     @Volatile private var codeRefusedThisTurn = false
+    @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var actionToolSucceededThisTurn = false
@@ -563,6 +565,7 @@ class KernelAIToolSet @Inject constructor(
         actionExecutedThisTurn = false
         saveFailedThisTurn = false
         codeRefusedThisTurn = false
+        clockSetThisTurn = false
         lastSaveRefusal = null
         savedThisTurn.clear()
         actionToolSucceededThisTurn = false
@@ -662,7 +665,10 @@ class KernelAIToolSet @Inject constructor(
     /** The confirmations of the memories the model saved in this turn, or an empty text (#2452). */
     fun saveConfirmationsInTurn(): String = savedThisTurn.joinToString("\n")
 
-    private fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || framedTurnGate?.memorySaved == true
+    /** An alarm, timer or reminder was really set in this turn, by the model or by the router. */
+    fun clockSetInTurn(): Boolean = clockSetThisTurn || framedTurnGate?.ranIntents.orEmpty().any { it in CLOCK_SETTING_INTENTS }
+
+    fun memorySavedInTurn(): Boolean = savedThisTurn.isNotEmpty() || framedTurnGate?.memorySaved == true
 
     /**
      * The model or the router saved a memory in this turn, may not save one, or called any action: the words to keep can be the text of
@@ -1583,6 +1589,7 @@ class KernelAIToolSet @Inject constructor(
             recordToolOutcome(skillName, succeeded)
             val isActionSuccess = succeeded && skillName in ACTION_TOOL_NAMES
             if (isActionSuccess) actionToolSucceededThisTurn = true
+            if (result is SkillResult.Success && args["intent_name"] in CLOCK_SETTING_INTENTS) clockSetThisTurn = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolDetail = (result as? SkillResult.Failure)?.technicalDetail

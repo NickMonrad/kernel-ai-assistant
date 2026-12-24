@@ -578,6 +578,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         every { kernelAIToolSet.saveHandledInTurn() } returns true
         every { kernelAIToolSet.actionWithoutSaveInTurn() } returns true
         every { kernelAIToolSet.actionRanInTurn() } returns true
+        every { kernelAIToolSet.clockSetInTurn() } returns true
         every { kernelAIToolSet.wasToolCalled() } returns true
         every { kernelAIToolSet.terminalToolCalledInCurrentAttempt() } returns true
         every { kernelAIToolSet.terminalToolName() } returns "run_intent"

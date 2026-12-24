@@ -5472,7 +5472,7 @@ class QuickIntentRouter(
             // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
             // #2981 — nor is a PIN, password or card number that the user only mentions. It is an ordinary message for the model.
             reject = { match ->
-                (codesAreFacts.get() != true && UnaskedSecrets.isIn(match.value)) ||
+                (codesAreFacts.get() != true && UnaskedSecrets.isIn(match.value).also { if (it) codeRefused.set(true) }) ||
                 match.groupValues[1].trim().endsWith("list", ignoreCase = true) || MY_LIST_IS_RE.containsMatchIn(match.value)
             },
         ),
@@ -6102,10 +6102,16 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
+        // A frame routes its clause through here too, so the outer message keeps what it knew.
+        val outer = codeRefused.get()
+        codeRefused.set(false)
         val route = emergencyFirst.route(rawInput, ::routeOrdinary)
+        val refused = codeRefused.get() == true
+        if (outer == null) codeRefused.remove() else codeRefused.set(outer || refused)
         // A code nobody asked to keep makes the router refuse the words beside it (#2981, #3162), and the call with them. So such a
-        // sentence is read once more without that rule, and only a call for help counts then: nothing else of it runs.
-        if (hasEmergencyCall(route) || !EmergencyCall.mentions(rawInput) || !UnaskedSecrets.namesOne(rawInput)) return route
+        // sentence is read once more without that rule, and only a call for help counts then: nothing else of it runs. When the rule
+        // changed nothing, the second reading would be the same, so there is none.
+        if (!refused || hasEmergencyCall(route) || !EmergencyCall.mentions(rawInput)) return route
         codesAreFacts.set(true)
         return try {
             emergencyFirst.route(rawInput, ::routeOrdinary).takeIf(::hasEmergencyCall) ?: route
@@ -6115,6 +6121,9 @@ class QuickIntentRouter(
     }
 
     private val codesAreFacts = ThreadLocal<Boolean>()
+
+    /** The rule of [codesAreFacts] changed the reading of this message. */
+    private val codeRefused = ThreadLocal<Boolean>()
 
     private fun hasEmergencyCall(route: RouteResult): Boolean =
         (route as? RouteResult.Clauses)?.emergencyCall != null || (route as? RouteResult.RegexMatch)?.let { isEmergencyCall(it.intent) } == true
@@ -6128,7 +6137,10 @@ class QuickIntentRouter(
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
         val route = routeTurn(input)
         if (input.length > RememberTurn.MAX_CHARS) return route
-        withoutCode(input, route)?.let { return it }
+        withoutCode(input, route)?.let {
+            codeRefused.set(true)
+            return it
+        }
         val routed = withoutUntrueLines(answerBesideRemember(input, route))
         return if (frameBypass()) routed else commandTakeBack.apply(input, commandTakeBack.withHelp(input, routed))
     }
