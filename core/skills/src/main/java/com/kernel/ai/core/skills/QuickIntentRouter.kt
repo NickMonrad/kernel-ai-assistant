@@ -6688,8 +6688,9 @@ class QuickIntentRouter(
     /** A command after a full stop, which [FORGET_AND_COMMAND_RE] does not read. */
     private val FORGET_THEN_COMMAND_RE = Regex("""[.!?]\s+(?:please\s+)?(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
 
-    /** True when [clause] is a command that this router runs on the phone: a timer, a call, a text, a list item. Not a question. */
+    /** True when [clause] is a command that this router runs on the phone: a timer, a call, a list item, or something to save (#3006). Not a question. */
     fun isDeviceCommand(clause: String): Boolean {
+        if (SAVE_FACT_RE.containsMatchIn(clause)) return true
         if (!RouterClauses.hasHead(clause)) return false
         return when (val result = route(clause)) {
             is RouteResult.RegexMatch -> !result.intent.intentName.startsWith("get_") && result.intent.intentName !in setOf("forget_memory", "save_memory")
@@ -6697,6 +6698,18 @@ class QuickIntentRouter(
             else -> false
         }
     }
+
+    /**
+     * A fact to save (#3006): "save that …", "note that it's a Toyota", "remember he's called Max", "remember Ana likes green",
+     * "remember the green one". Not "I work hard and save every week" or "… and remember names".
+     */
+    private val SAVE_FACT_RE = Regex(
+        """^(?:please\s+)?(?:(?:remember|save|note|make\s+a\s+note|don['’]?t\s+forget|do\s+not\s+forget)\s+that\s+\S""" +
+            """|remember\s++(?!(?:when|how|what|where|who|whom|whose|if|whether|why|to)\b)""" +
+            """(?:(?:i|he|she|it|they|we)(?:['’]\p{L}+)?\s+\S|(?:(?!(?:i|he|she|it|they|we|you|that|and|or|but|to)\b)[^\s,]+\s+){1,5}?${ForgetMemoryMatcher.STATEMENT_VERB}\s+\S""" +
+            """|the\s+(?:[^\s,]+\s+){1,2}one[.!]*$))""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Two requests to forget in one: "forget Bubbles and forget Rex". */
     private val AND_FORGET_RE = Regex("""(?:\b(?:and|then|also)|[,;.!?])\s+(?:please\s+)?forget\s+\S""", RegexOption.IGNORE_CASE)

@@ -313,14 +313,13 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
-    fun aQuestionSetsTheOutcomeFlagAndTheRouterQuery() {
+    fun aQuestionSetsTheOutcomeFlag() {
         coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
         chatMessages("Biscuit is my dog and he likes cheese.")
 
         forget("my dog Biscuit")
 
         assertEquals(ForgetOutcome.QUESTION, pending.lastOutcome)
-        assertEquals("my dog Biscuit", pending.lastQuery)
     }
 
     @Test
@@ -1708,5 +1707,58 @@ class ForgetMemoryHandlerTest {
         coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } throws IllegalStateException("disk full")
         assertInstanceOf(SkillResult.Failure::class.java, confirm())
         assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
+    }
+
+    private val notSaved = " I haven't saved the rest: \"he's called Max\". Say it again if you want me to remember it."
+
+    @Test
+    fun afterTheYesTheReplySaysThatTheNewStatementWasNotSaved() {
+        for (request in listOf("my dog is called Biscuit, he's called Max", "my dog is called biscuit he's called Max")) {
+            val store = Store(core = listOf("Nick's dog is called Biscuit"))
+            store.turn("forget that $request")
+            val question = ask(request)
+            assertHas(question, "Shall I forget it?")
+            assertLacks(question, "haven't saved")
+            assertEquals("Forgotten: \"Nick's dog is called Biscuit\"." + notSaved, answer("yes"))
+        }
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun aRequestWithNothingNewGetsNoExtraLine() {
+        Store(core = listOf("Nick's dog is called Biscuit"))
+        ask("my dog is called Biscuit, that's wrong")
+        assertEquals("Forgotten: \"Nick's dog is called Biscuit\".", answer("yes"))
+    }
+
+    @Test
+    fun aReasonNeverLeadsToAnotherFact() {
+        Store(core = listOf("Nick is allergic to peanuts", "Nick was late because of the ferry"))
+        for (request in listOf("I'm allergic to cos lettuce", "I was late because of the rain")) {
+            assertEquals(ForgetMemoryReplies.NO_MATCH, ask(request))
+        }
+    }
+
+    @Test
+    fun onlyOneShortStatementIsQuoted() {
+        val whole = " I haven't saved the rest of your message. Say it again if you want me to remember it."
+        assertEquals(notSaved, ForgetMemoryReplies.notSaved(listOf("he's called Max")))
+        assertEquals(whole, ForgetMemoryReplies.notSaved(listOf("he's called Max", "he's three")))
+        assertEquals(whole, ForgetMemoryReplies.notSaved(listOf("he's " + "very ".repeat(20) + "big")))
+        assertEquals("", ForgetMemoryReplies.notSaved(emptyList()))
+    }
+
+    @Test
+    fun theNewStatementIsStillNamedAfterAWhichOneQuestion() {
+        Store(core = listOf("Nick likes tea", "Nick likes coffee"))
+        assertHas(ask("Nick likes. He's into cocoa now"), "Which one should I forget?")
+        assertHas(answer("yes"), "Which one should I forget?")
+        assertHas(answer("2"), "Forgotten: \"Nick likes coffee\".", "I haven't saved the rest: \"He's into cocoa now\".")
+    }
+
+    @Test
+    fun aForgetThatFindsNothingNamesTheNewStatementToo() {
+        Store()
+        assertEquals(ForgetMemoryReplies.NO_MATCH + notSaved, ask("my dog is called Biscuit, he's called Max"))
     }
 }

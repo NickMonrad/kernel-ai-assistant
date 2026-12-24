@@ -36,9 +36,6 @@ class ForgetMemoryPending @Inject constructor() {
     /** What the last forget turn did. The chat reads this flag, not the reply's words (#2939). */
     @Volatile var lastOutcome: ForgetOutcome = ForgetOutcome.NOT_ACTED
 
-    /** The router's query for the last forget request, as the handler received it (#2939). */
-    @Volatile var lastQuery: String = ""
-
     /** The id of the user message being handled, set by the chat before a turn runs; the matcher leaves it out (#2939). */
     @Volatile var requestMessageId: String? = null
 
@@ -181,11 +178,100 @@ object ForgetMemoryMatcher {
         }
     }
 
-    /** The forget clause of [text]: its first clause (#2939). */
-    fun clause(text: String): String = clauses(text).firstOrNull().orEmpty()
+    /** The forget clause of the request [text]: its first part (#2939). */
+    fun clause(text: String): String = requestParts(text).firstOrNull().orEmpty()
 
-    /** True when [text] is one clause: a request with a real second statement is not one (#2939). */
-    fun isSingleClause(text: String): Boolean = clauses(text).size <= 1
+    /**
+     * What the request [text] says beside the forget clause that is a new statement: "he's called Max" (#3006). It has its
+     * own subject and verb and follows a complete first part, so "Kiri, my cousin, works at the mill" and "on Tuesdays, I go
+     * to yoga" have none. Thanks, a reason ("because …"), a question and a remark about the request or the forgotten thing
+     * ("it's wrong", "she was my fish") are none either.
+     */
+    fun newStatements(text: String): List<String> {
+        val sentences = sentenceParts(singleSpaced(text))
+        val first = firstSentenceParts(sentences.firstOrNull() ?: return emptyList())
+        val beside = if (COMPLETE.containsMatchIn(first[0])) first.drop(1) else emptyList()
+        return (beside + sentences.drop(1).flatMap { splitAtNewSubject(it) }).filter { part ->
+            val said = part.replaceFirst(STATEMENT_LEAD, "")
+            !part.endsWith("?") && NEW_STATEMENT.containsMatchIn(said) && !REMARK.containsMatchIn(said)
+        }
+    }
+
+    private fun requestParts(text: String): List<String> {
+        val sentences = sentenceParts(singleSpaced(text))
+        return firstSentenceParts(sentences.firstOrNull() ?: return emptyList()) + sentences.drop(1)
+    }
+
+    /**
+     * The first sentence of a request, split as [clauses] does, and also at ", actually I live in Napier" and where the same
+     * thing gets a second name with no comma, as speech gives it: "my dog is called biscuit he's called max" (#3006).
+     */
+    private fun firstSentenceParts(sentence: String): List<String> {
+        val parts = splitAtNewSubject(sentence)
+        val first = parts[0]
+        val cut = SECOND_NAME.find(first)?.groups?.get(1)?.range
+            ?: CORRECTION_BREAK.find(first)?.range?.takeIf { COMPLETE.containsMatchIn(first.substring(0, it.first)) }
+            ?: return parts
+        return listOf(first.substring(0, cut.first).trim(), first.substring(cut.last + 1).trim()) + parts.drop(1)
+    }
+
+    /** One space for each run of them, so that no pattern below reads a long run again and again. Line ends stay. */
+    private fun singleSpaced(text: String): String = text.trim().replace(SPACES, " ")
+    private val SPACES = Regex("[^\\S\\n]+")
+
+    /** A word with no comma after it. */
+    private const val W = "[^\\s,]+"
+    private const val LEAD_WORDS = "(?:actually|now|instead|no|turns out|these days)"
+    private const val PRONOUN = "(?:i|he|she|they|we|it)"
+    private const val OWNER = "(?:my|our|his|her|their|its|the)"
+    internal const val STATEMENT_VERB =
+        "(?:is|isn['’]t|are|aren['’]t|was|were|has|had|have|lives?|works?|likes?|loves?|hates?|prefers?|goes|got|went|came|left|became|will|\\p{L}{2,}ed)"
+
+    private val CORRECTION_BREAK = Regex(", (?=$LEAD_WORDS,? (?:$PRONOUN|my)\\b)", RegexOption.IGNORE_CASE)
+
+    /**
+     * "my dog is called biscuit | he's called max", "my dog's name is Biscuit and his name is Max": one plain subject, its
+     * name, and straight after it a second name. Anything between them ("Jo reckons her real name is …") is no second name.
+     * Group 1 is what lies between.
+     */
+    private val SECOND_NAME = Regex(
+        "^(?i:$OWNER (?:[^\\s,'’]+ ){1,2}?(?:is|was) (?:called|named)|$OWNER (?:$W )?\\p{L}+['’]s name (?:is|was)|(?:my|his|her|its|their) name is|" +
+            "(?:he|she|it|they)(?:['’]?(?:s|re)| is| are) (?:called|named)) " +
+            "(?:(?:\\p{Lu}[^\\s,]* ){1,2}?\\p{Lu}[^\\s,]*|$W)" +
+            "((?i:(?: and| but)?(?: remember(?: that)?)?) )" +
+            "(?i:(?:he|she|it|they)(?:['’]?(?:s|re)| is| are) (?:now )?(?:called|named)|(?:his|her|its|their) name is) (?!(?i:that|this|so|after|by|what)\\b)\\S",
+    )
+
+    /** A part that can stand alone: a statement, or a thing that belongs to someone ("my old address", "Mum's birthday"). */
+    private val COMPLETE = Regex(
+        "^(?!(?:when|if|since|after|before|while|because|as|once|until|on|in|at|for|from|with|during|every|last|next|this|that)\\b)" +
+            "(?:$PRONOUN(?:['’]\\p{L}+)? \\S|$OWNER \\S|(?:$W )?\\p{L}+['’]s \\S|(?:$W ){1,3}?$STATEMENT_VERB(?: |$))",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val STATEMENT_LEAD = Regex("^(?:(?:$LEAD_WORDS|oh|well|and|but|also),? ){1,3}", RegexOption.IGNORE_CASE)
+
+    /** A subject with a verb and no comma between them: "he's called …", "I eat …", "my new one is …", "Max is …". */
+    private val NEW_STATEMENT = Regex(
+        "^(?:(?i:$PRONOUN)(?:['’]\\p{L}+)? \\S" +
+            "|(?i:$OWNER) (?:$W ){1,5}?(?i:$STATEMENT_VERB)(?: |$)|(?i:$OWNER) (?:$W ){0,3}?\\p{L}+['’]s (?i:called|named|now|in|at|on)\\b" +
+            "|(?i:$OWNER) (?i:name)['’]s " +
+            "|(?!(?i:who|what|where|when|why|how|which|this|that|there|here|you)\\b)\\p{Lu}$W (?:\\p{Lu}$W )?(?i:$STATEMENT_VERB)(?: |$))",
+    )
+
+    /** About the request ("I don't need it", "I told you") or about what is forgotten ("it's wrong", "she was my fish"). */
+    private val REMARK = Regex(
+        "\\byou(?:['’]\\p{L}+|r)?\\b|^(?:he|she|it|they) (?:was|were|wasn['’]t|weren['’]t|used to)\\b" +
+            "|^i(?:['’]m| am| was)? (?:(?:just|only|so|really) )?(?:sorry|joking|kidding|wrong|sold it$|got (?:muddled|confused|mixed up)|made (?:a mistake|(?:it|that) up)|changed my mind|" +
+            "got (?:it|that) wrong|mean|meant|said|hope|appreciate|(?:don['’]t|do not|no longer) (?:need|want|care|like) (?:it|that|this))\\b" +
+            "|^i['’]d (?:appreciate|like|love|rather|prefer)\\b" +
+            "|^it (?:doesn['’]t|does not|never|got) " +
+            "|^(?:i|we|he|she|they)(?:['’](?:s|ve)| has| have)? moved on$" +
+            "|(?:['’]s|\\b(?:is|are|isn['’]t|aren['’]t)) (?:(?:not|no|longer|just|all|a|an|so|really|very|too|been) ){0,3}" +
+            "(?:true|right|correct|wrong|incorrect|old|outdated|out of date|changed|private|personal|important|relevant|embarrassing|nonsense|mistake|joke|typo|lie|thing)" +
+            "(?: (?:now|any ?more|information|info))?$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * A forget phrase needs two words that say something to hide chat messages; one ("my car", "I've got a dog") is too
@@ -595,6 +681,16 @@ object ForgetMemoryReplies {
 
     /** "Forget everything about me", "wipe your memory" (#3040). */
     const val EVERYTHING = "I can't clear everything from here. You can see and delete what I remember in Settings, under Memory."
+
+    /** After a forget, when the same message also said something new: it was not saved (#3006). One short statement is quoted. */
+    fun notSaved(statements: List<String>): String {
+        if (statements.isEmpty()) return ""
+        val quote = statements.singleOrNull()?.trimEnd('.', '!', ',')?.takeIf { it.length <= MAX_REST_QUOTE }
+        return " I haven't saved the rest" + (if (quote == null) " of your message." else ": \"$quote\".") + " Say it again if you want me to remember it."
+    }
+
+    private const val MAX_REST_QUOTE = 80
+
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
 
     /** Added when the profile says it in a sentence that says more, or that is not surely about the same thing (#2954, #3009). */

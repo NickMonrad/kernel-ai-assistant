@@ -108,6 +108,8 @@ data class ForgetPlan(
     val mustPickDay: Boolean = false,
     /** The user profile. [deletion] says which of its sentences go. */
     val profile: String = "",
+    /** What the request said beside the forget. It is not saved, and the reply after the yes says so (#3006). */
+    val newStatements: List<String> = emptyList(),
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {

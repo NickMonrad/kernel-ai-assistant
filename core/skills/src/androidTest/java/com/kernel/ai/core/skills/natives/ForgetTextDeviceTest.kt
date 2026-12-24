@@ -108,4 +108,13 @@ class ForgetTextDeviceTest {
         assertTrue(ForgetDateRequest.read("her birthday") is ForgetDateRequest.Reading.Unclear)
         assertEquals("Mum's birthday", ForgetDateRequest.label("3 June is Mum's birthday"))
     }
+
+    /** #3006: the patterns for a second statement run on Android's regex engine. */
+    @Test
+    fun aRequestIsSplitFromItsNewStatement() {
+        assertEquals(listOf("he's called Max"), ForgetMemoryMatcher.newStatements("my dog is called Biscuit, he's called Max"))
+        assertEquals(listOf("he's called max"), ForgetMemoryMatcher.newStatements("my dog is called biscuit he's called max"))
+        assertEquals(listOf("actually I live in Napier"), ForgetMemoryMatcher.newStatements("I live in Taupo, actually I live in Napier"))
+        assertEquals(emptyList<String>(), ForgetMemoryMatcher.newStatements("my dog is called Biscuit. It's not true"))
+    }
 }

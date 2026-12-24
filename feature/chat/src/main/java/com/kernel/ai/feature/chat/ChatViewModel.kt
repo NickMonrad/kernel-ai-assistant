@@ -74,7 +74,6 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
-import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
@@ -2887,16 +2886,15 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * #2939: marks the forget-flow turn that just ran, whatever its outcome: the request (unless it has a real second
-     * statement, decided on the router's query), the reply, and for a confirm the yes or choice turn. The message that
+     * #2939: marks the forget-flow turn that just ran, whatever its outcome: the whole request, also when it has a second
+     * statement (#3006), the reply, and for a confirm the yes or choice turn. The message that
      * stated the fact is marked only when a forget runs, in the repository, so a "no" leaves the fact replayable.
      */
     private suspend fun recordForgetTurn(skillName: String, savedId: String?) {
         val pending = forgetMemoryPending ?: return
         val turnId = pending.requestMessageId
         val ids = when (skillName) {
-            "forget_memory" -> listOfNotNull(savedId, turnId.takeIf { ForgetMemoryMatcher.isSingleClause(pending.lastQuery) })
-            "confirm_forget_memory" -> listOfNotNull(savedId, turnId)
+            "forget_memory", "confirm_forget_memory" -> listOfNotNull(savedId, turnId)
             else -> emptyList()
         }
         conversationRepository.markForgetCommand(ids)
