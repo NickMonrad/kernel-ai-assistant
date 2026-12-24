@@ -63,7 +63,7 @@ object ClockRequest {
         val callText = args["day"]?.ifBlank { null } ?: args["date"]?.ifBlank { null }
         // A call without a day means the next time the clock shows that time.
         val callDate = if (callText == null) defaultReminderDate(time, now) else resolveCalendarDate(callText, clock)
-        val named = namedDay(text, previousReply, clock)
+        val named = namedDay(text, previousReply, callDate.takeIf { callText != null }, clock)
         val other = (named as? RequestedDay.One)?.date
             // "Thursday" said on a Thursday can be today. A day whose time has passed is not what is meant.
             ?.takeIf { it != callDate && !(it == today.plusWeeks(1) && callDate == today) && it.atTime(time).isAfter(now) }
@@ -76,12 +76,21 @@ object ClockRequest {
         return if (isWanted) Decision.Ask("Did you mean ${dayText(date)}, ${timeText(time)}?", held, what) else ask(what, held)
     }
 
-    /** The day in the message. A yes to an offer means the day of the offer. */
-    internal fun namedDay(text: String, previousReply: String?, clock: Clock): RequestedDay {
+    /**
+     * The day that the message names. When it names none and Jandal just offered one, the call must have an offered day ([callDate],
+     * null when the call has none), whatever the words of the answer. A full request of its own is no answer.
+     */
+    internal fun namedDay(text: String, previousReply: String?, callDate: LocalDate?, clock: Clock): RequestedDay {
         val named = RequestedDay.find(text, clock)
-        if (named != RequestedDay.None || previousReply == null || !STARTS_WITH_YES.containsMatchIn(text)) return named
-        val reply = normalize(previousReply.takeLast(MAX_READ))
-        return RequestedDay.find(reply, clock).takeIf { it is RequestedDay.One && OFFER.containsMatchIn(reply) } ?: named
+        val reply = previousReply?.let { normalize(it.takeLast(MAX_READ)) }.orEmpty()
+        if (named != RequestedDay.None || !OFFER.containsMatchIn(reply) || (OWN_REQUEST.containsMatchIn(text) && TIME.containsMatchIn(text))) return named
+        val offered = reply.split(SENTENCE_END).filter(OFFER::containsMatchIn).flatMap { RequestedDay.dates(it, clock) }.distinct()
+            .ifEmpty { RequestedDay.dates(reply, clock) }
+        return when {
+            offered.isEmpty() || (null !in offered && callDate in offered) -> RequestedDay.None
+            null in offered -> RequestedDay.Unclear
+            else -> RequestedDay.One(offered.filterNotNull().min())
+        }
     }
 
     private fun ask(what: String, held: Map<String, String>) = Decision.Ask("Want me to set $what?", held, what)
@@ -109,6 +118,11 @@ object ClockRequest {
             "when it's|can't (?:be|afford|forget|miss)|keep me|yell at me)\\b|" +
             "^(?:please |then |now |just )*(?:set|start|do|put|make|try) (?:it|one|that|another|the same|a new)\\b",
     )
+    /** "Wake me at 7", "add golf at 3": it starts with the request. "Rightio, 3 then" and "set it for 3" answer. */
+    private val OWN_REQUEST = Regex(
+        "^(?:(?:please|hey|hi|jandal|actually|instead|also|now|just|(?:can|could|will|would) you|(?:i|we)(?:'d)? (?:need|want|like)(?: to)?|be|get|set|start|put|make|do|an?|the|new|another)[ ,]+)*" +
+            "(?:wak(?:e|en)|woken|alarm|timer|countdown|remind|reminder|nudge|notify|ping|buzz|(?:add|put|book|schedule|pop|create) (?!it\\b|that\\b|this\\b|one\\b))",
+    )
     private val NEED = Regex("\\b(?:(?:need|want|have|got|like|love) to|gotta|must(?:n't)?)\\b")
     private val QUESTION = Regex(
         "^(?:what|how|why|which|who|where|when (?:is|are|do|does|did|should|will|would|can)|should|shall|do|does|did|is|are|am|was|were|has|had|have|will|would|can|could|may)\\b",
@@ -135,7 +149,6 @@ object ClockRequest {
         "absolutely|definitely|of course|why not|correct|that's right|exactly)"
     private const val POLITE = "(?:thanks|thank you|cheers|ta|jandal|mate|then|heaps|so much|a lot)"
     private val ONLY_YES = Regex("^(?:$POLITE[ ,.!]+)?$YES(?:[ ,.!]+(?:$YES|$POLITE))*[ ,.!]*$")
-    private val STARTS_WITH_YES = Regex("^(?:$POLITE[ ,.!]+)?$YES\\b")
     private val NO = Regex(
         "^(?:oh |um )?(?:no|nah|nope|yeah nah|never ?mind|maybe later|later|not now|not yet|not today|not sure|another time|leave it|skip it|forget it|(?:please )?don't|do not|don't bother|all good|i'm (?:good|fine|all good))" +
             "(?: $POLITE| need| now| it| all good| not now)*$",
@@ -183,8 +196,8 @@ object ClockRequest {
             "\\b(?:it|that|everything)(?:'s| is| has been)(?: now| all| already)* set(?= (?:for|up)\\b|[.!]*$)",
     )
 
-    /** "Done!", "All set.": short for "it is set". */
-    private val DONE_ALONE = Regex("^(?:(?:you're |you are )?all )?(?:done|set|sorted)[.!]*$")
+    /** "Done!", "All set.", "Alarm set for 3 pm.": short for "it is set". */
+    private val DONE_ALONE = Regex("^(?:(?:you're |you are )?all )?(?:done|set|sorted)[.!]*$|^$THING set(?: for\\b.*|[.!]*)$")
 
     /** "Once your alarm is set", "I'll set it if you like", a question, a "not". */
     private val NOT_A_CLAIM = Regex("\\?$|\\b(?:haven't|have not|hasn't|isn't|not|couldn't|can't|cannot|didn't|if|once|when|until|after|before|make sure|check|ensure|whether)\\b")

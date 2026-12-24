@@ -195,16 +195,23 @@ class ClockRequestTest {
     }
 
     @Test
-    fun `a yes to an offer means the day of the offer`() {
+    fun `an answer to an offer of a day gets an offered day`() {
         val offer = "Your dentist is on Tuesday. Want me to set a reminder for 3 pm?"
+        val twoDays = "Should I remind you on Monday or Tuesday?"
         fun answer(text: String, call: String?, reply: String = offer) = (decide(text, day = call, reply = reply) as? Decision.Ask)?.question ?: "run"
-        for (yes in listOf("yes", "yes please", "sure, at 3", "ok great")) for (call in listOf(null, "tomorrow")) {
-            assertEquals("Did you mean Tuesday 29 December, 3 pm?", answer(yes, call), "$yes / $call")
+        // Whatever the words of the answer.
+        for (text in listOf("yes", "sure, at 3", "ok great", "at 3", "3 pm", "make it 3", "rightio", "too right", "that'd be a help", "set it for 3", "remind me please", "yes, remind me at 3")) {
+            for (call in listOf(null, "tomorrow")) assertEquals("Did you mean Tuesday 29 December, 3 pm?", answer(text, call), "$text / $call")
+            assertEquals("run", answer(text, "tuesday"), text)
+            for (call in listOf(null, "tomorrow")) assertEquals("Did you mean Monday 28 December, 3 pm?", answer(text, call, twoDays), "$text / $call")
+            for (call in listOf("monday", "tuesday")) assertEquals("run", answer(text, call, twoDays), "$text / $call")
+            assertEquals("run", answer(text, "tomorrow", reply = "Want me to set a reminder for 3 pm?"), "$text: no day in the offer")
         }
-        assertEquals("run", answer("yes", "tuesday"))
-        assertEquals("run", answer("yes", "tomorrow", reply = "Want me to set a reminder for 3 pm?"), "no day in the offer")
-        assertEquals("run", answer("yes", "tomorrow", reply = "Your dentist is on Tuesday. Should I remind you on Monday or Tuesday?"), "two days")
+        assertEquals("Did you mean Tuesday 29 December, 3 pm?", answer("yes", "tuesday", "Your dentist is on Tuesday. Want me to remind you the day before?"), "no clear day")
         assertEquals("Did you mean Wednesday 30 December, 3 pm?", answer("yes, on Wednesday", "tomorrow"), "the message comes first")
+        listOf("wake me at 3", "actually, set an alarm for 3", "can you remind me at 3 to feed the cat", "I need a reminder at 3 for the bins")
+            .forEach { assertEquals("run", answer(it, "tomorrow"), it) }
+        assertEquals("run", answer("make it 3", "tomorrow", "Alarm set for Tuesday at 7:00 am."), "no offer")
     }
 
     @Test
@@ -228,7 +235,7 @@ class ClockRequestTest {
     @Test
     fun `only a sentence that says one is set is left out of the answer`() {
         listOf(
-            "I have set a reminder for 15:00, but the appointment is on Tuesday.", "Done!", "All set.", "Your alarm is set.", "I've gone ahead and set an alarm for 3 p.m. on Tuesday.",
+            "I have set a reminder for 15:00, but the appointment is on Tuesday.", "Done!", "All set.", "Alarm set!", "Reminder set for 3 pm on Tuesday.", "Your alarm is set.", "I've gone ahead and set an alarm for 3 p.m. on Tuesday.",
             "I'll remind you at 3.", "The timer is running.", "Your alarm for Tuesday, 29 December is now set.", "It's set for 3 pm.", "I\u2019ve added that.", "I just set it for you!",
             "A reminder has been added.", "I've set another one.", "I\u2019ll set an alarm for you.",
         ).forEach {

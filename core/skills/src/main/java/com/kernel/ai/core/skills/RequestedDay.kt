@@ -51,16 +51,18 @@ internal sealed interface RequestedDay {
 
         /** [message]: lower case and without macrons. */
         fun find(message: String, clock: Clock): RequestedDay {
+            val dates = dates(message, clock)
+            return if (dates.isEmpty()) None else dates.singleOrNull()?.let(::One) ?: Unclear
+        }
+
+        /** The different days in [message]. Null stands for one without a clear date. */
+        fun dates(message: String, clock: Clock): List<LocalDate?> {
             val text = TE_REO_DAY.replace(message) { TE_REO.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }) }
-            val days = DAY.findAll(text).toList()
-            val date = days.map { date(it.value, clock) }.distinct().singleOrNull()
-            return when {
-                days.isEmpty() -> None
-                date == null || days.any {
-                    it.value.startsWith("next ") || SHIFTED.containsMatchIn(text.substring(0, it.range.first)) || LATER_WEEK.containsMatchIn(text.substring(it.range.last + 1))
-                } -> Unclear
-                else -> One(date)
-            }
+            return DAY.findAll(text).map {
+                val isShifted = it.value.startsWith("next ") || SHIFTED.containsMatchIn(text.substring(0, it.range.first)) ||
+                    LATER_WEEK.containsMatchIn(text.substring(it.range.last + 1))
+                if (isShifted) null else date(it.value, clock)
+            }.distinct().toList()
         }
 
         /** The date that [words] name, or null: "next week", or a weekday that does not fit its date. */
