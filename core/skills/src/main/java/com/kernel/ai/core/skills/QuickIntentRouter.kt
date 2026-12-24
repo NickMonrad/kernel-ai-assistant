@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
@@ -6126,8 +6128,35 @@ class QuickIntentRouter(
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
         val route = routeTurn(input)
         if (input.length > RememberTurn.MAX_CHARS) return route
+        withoutCode(input, route)?.let { return it }
         val routed = withoutUntrueLines(answerBesideRemember(input, route))
         return if (frameBypass()) routed else commandTakeBack.apply(input, commandTakeBack.withHelp(input, routed))
+    }
+
+    /**
+     * #3162: a code nobody asked to keep makes the router refuse the turn, and the commands beside it were lost. They run as they do
+     * without the code, and the reply says once that it isn't saved. "My gate code is 7719. Remember that." beside a command is one save.
+     */
+    private fun withoutCode(input: String, route: RouteResult): RouteResult? {
+        if (route !is RouteResult.FallThrough || frameBypass() || codesAreFacts.get() == true || !UnaskedSecrets.namesOne(input)) return null
+        val parts = RouterClauses.split(RouterLeads.strip(input).text.trim())
+        val codes = parts.filter { !RouterClauses.hasHead(it) && '?' !in it && UnaskedSecrets.namesOne(it) }
+        val unasked = codes.filter { UnaskedSecrets.isIn(it, input) }
+        val asked = parts.zipWithNext { part, next -> part.takeIf { it in codes && it !in unasked && SaveRequest.isOnlyAsk(next.substringBefore(". ")) } }
+        val rest = parts.filterIndexed { i, part -> asked.getOrNull(i - 1) == null || !SaveRequest.isOnlyAsk(part) }
+            .map { if (it in unasked) UnaskedSecrets.without(it, listOf(UnaskedSecrets.Said(byUser = true, input))) else if (it in asked) "Remember $it" else it }
+            .filter { it.any(Char::isLetterOrDigit) }
+        if (rest.isEmpty() || rest == parts || (unasked.isEmpty() && rest.size == 1)) return null
+        val note = if (unasked.isEmpty()) emptyList() else listOf(SECRET_NOT_SAVED)
+        val ran = routeOrdinary(rest.joinToString(" ") { if (it.last() in ".!?") it else "$it." })
+        return when {
+            ran is RouteResult.Clauses -> ran.copy(input = input, skipped = ran.skipped + note)
+            ran !is RouteResult.RegexMatch && ran !is RouteResult.NeedsSlot -> null
+            // A forget runs only when it is all that was said.
+            (ran as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" -> null
+            note.isEmpty() -> ran
+            else -> RouteResult.Clauses(input, listOf(RouteResult.Clauses.Clause(rest.joinToString(" "), ran)), handOff = null, skipped = note)
+        }
     }
 
     /**
@@ -8214,7 +8243,7 @@ class QuickIntentRouter(
          * (owner, 18 Dec 2026, PR #2730 review.)
          */
         fun wontLine(skippedClause: String): String {
-            if (skippedClause == NOTHING_DONE_REPLY || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
+            if (skippedClause == NOTHING_DONE_REPLY || skippedClause == SECRET_NOT_SAVED || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
             val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
             // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
             val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()

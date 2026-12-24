@@ -179,6 +179,61 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("My cat is odd, she sleeps on the sofa").first)
     }
 
+    /** The first claim is from a phone: the turn had no tool call, and the request was not in the first sentence. */
+    @Test
+    fun `a false timer claim is not shown when the timer was asked for in a later sentence and nothing ran`() = runTest(dispatcher) {
+        for (claim in listOf(
+            "Kia ora. I have set a timer for 5 minutes for you.", "Your timer is running.", "Your 5 minute timer is now running.", "I have set the 5 minute timer.", "I started a timer.", "The timer is set.",
+        )) {
+            modelReplies(claim)
+            assertEquals(UnexecutedDataChange.SET.honestReply, storedReplyTo("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.").first, claim)
+        }
+        modelReplies("Kia ora! Max is a great name.")
+        assertEquals("Kia ora! Max is a great name.", storedReplyTo("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.").first)
+    }
+
+    /** #3162: the model wrote these on a phone after save_memory had refused the code. */
+    @Test
+    fun `a claim to have kept a refused code is never shown, streamed or stored`() = runTest(dispatcher) {
+        for (reply in listOf(
+            "I've updated the memory with your caravan code.", "Right then, 5160 it is. I've got it noted down for you.", "Got it. I've logged that your caravan code is 4386 for later.",
+            "Kia ora! Good to know.",
+        )) {
+            val seen = mutableListOf<String>()
+            var viewModel: ChatViewModel? = null
+            every { kernelAIToolSet.codeRefusedInTurn() } returns true
+            every { kernelAIToolSet.saveFailedInTurn() } returns true
+            every { kernelAIToolSet.saveReportInTurn() } returns SECRET_NOT_SAVED
+            every { kernelAIToolSet.saveConfirmationsInTurn() } returns ""
+            every { kernelAIToolSet.terminalToolName() } returns null
+            coEvery { inferenceEngine.generate(any()) } returns flow {
+                for (token in reply.split(Regex("(?<= )"))) {
+                    emit(GenerationResult.Token(token))
+                    seen += viewModel!!.getConversationAsText()
+                }
+                emit(GenerationResult.Complete(durationMs = 0))
+            }
+            val stored = mutableListOf<String>()
+            coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
+                stored += thirdArg<String>()
+                "stored"
+            }
+            viewModel = createViewModel(routerThatFallsThrough())
+            advanceUntilIdle()
+            viewModel.onInputChanged("My caravan code is 5160")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            val expected = when {
+                "ora" in reply -> reply
+                "Right" in reply -> "$SECRET_NOT_SAVED\n\nRight then, 5160 it is."
+                else -> SECRET_NOT_SAVED
+            }
+            assertEquals(listOf(expected), stored, reply)
+            assertTrue(expected in viewModel.getConversationAsText(), reply)
+            assertTrue(seen.none { "I've" in it }, "$reply: $seen")
+        }
+    }
+
     @Test
     fun `a blank reply after a refused save the user asked for shows the refusal`() = runTest(dispatcher) {
         modelRepliesAfterRefusedSave("")

@@ -25,8 +25,8 @@ object UnaskedSecrets {
         return if (held.isEmpty()) text else rest(tokens, held)
     }
 
-    /** [message], on its own, says a secret without asking to keep it. */
-    fun isIn(message: String): Boolean = without(message, listOf(Said(byUser = true, message))) != message
+    /** [part] of [message], or the whole message, says a secret without asking to keep it. */
+    fun isIn(part: String, message: String = part): Boolean = without(part, listOf(Said(byUser = true, message))) != part
 
     /** [text] says a secret, asked for or not. */
     fun namesOne(text: String): Boolean = SecretText.secrets(SecretText.tokens(text)).isNotEmpty()

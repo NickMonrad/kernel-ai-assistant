@@ -471,6 +471,7 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var saveFailedThisTurn = false
     /** What the user may be told about the last save, when it was refused. */
     @Volatile private var lastSaveRefusal: String? = null
+    @Volatile private var codeRefusedThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var actionToolSucceededThisTurn = false
@@ -561,6 +562,7 @@ class KernelAIToolSet @Inject constructor(
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
         saveFailedThisTurn = false
+        codeRefusedThisTurn = false
         lastSaveRefusal = null
         savedThisTurn.clear()
         actionToolSucceededThisTurn = false
@@ -645,6 +647,9 @@ class KernelAIToolSet @Inject constructor(
 
     /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
     fun saveFailedInTurn(): Boolean = saveFailedThisTurn
+
+    /** save_memory refused a code nobody asked to keep in this turn (#3162). No later save in the turn stores it. */
+    fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
@@ -1466,6 +1471,7 @@ class KernelAIToolSet @Inject constructor(
         val refusal = checked.getOrNull()
         if (refusal != null) {
             saveFailedThisTurn = true
+            if (refusal == SECRET_NOT_SAVED) codeRefusedThisTurn = true
             // The user did not ask for an unasked code, so nothing is said about it beside a save that worked (#2981).
             if (refusal != SECRET_NOT_SAVED || !memorySavedInTurn()) lastSaveRefusal = refusal
             attemptLoadSkillCalled = false

@@ -56,10 +56,16 @@ internal object ProfileRecall {
                 profile.role?.let { "role job work $it" to "The user's role: $it" },
                 profile.location?.let { "location live city town $it" to "The user's location: $it" },
             ) + ProfileText.sentences(text).map { s -> (s.label?.let { "$it: ${s.text}" } ?: s.text).let { it to it } }
-            ).filterNot { (_, shown) -> hasSecret(shown, secrets) }
+            ).filterNot { (_, shown) -> isOnlyLabel(shown) || hasSecret(shown, secrets) }
         val aboutTopic = told.filter { (words, _) -> hasLexicalOverlap(words, terms) }
         val likes = if (ASKS_LIKES.containsMatchIn(question)) told.filter { TELLS_LIKES.containsMatchIn(it.second) } else emptyList()
         return (aboutTopic + likes).map { it.second }.distinct().take(MAX_SENTENCES)
+    }
+
+    /** "Pets:" on its own, or "My PIN" above the number: it says nothing, or only that there is a secret. */
+    private fun isOnlyLabel(sentence: String): Boolean {
+        val words = sentence.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        return sentence.trimEnd('*', '_', ' ').endsWith(":") || words.size <= 3 && CODE_WORD.containsMatchIn(sentence) && !TELLS_LIKES.containsMatchIn(sentence)
     }
 
     /** [known] are the secrets of the whole text: "My PIN changed. It's 4821." names it one sentence earlier. */

@@ -2013,7 +2013,11 @@ class ChatViewModel @Inject constructor(
     /** [reply] as the user sees it after a refused save (#2452). The same object when no save was refused or nothing changes. */
     private fun honestAboutSaves(reply: String): String {
         if (!kernelAIToolSet.saveFailedInTurn() || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
-        return replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), kernelAIToolSet.saveConfirmationsInTurn())
+        val confirmations = kernelAIToolSet.saveConfirmationsInTurn()
+        if (kernelAIToolSet.codeRefusedInTurn()) {
+            replyAfterRefusedCode(reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn())?.let { return it }
+        }
+        return replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations)
     }
 
     /**
@@ -2089,7 +2093,8 @@ class ChatViewModel @Inject constructor(
     private fun refusedTextSaveReply(raw: String, failure: SkillResult.Failure): String? {
         if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED) return null
         val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
-        return if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
+        val honest = if (failure.error == SECRET_NOT_SAVED) replyAfterRefusedCode(answer, "", otherActionRan = false) else null
+        return honest ?: if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
     }
 
     private fun saveReported(): Boolean =
@@ -4553,6 +4558,8 @@ class ChatViewModel @Inject constructor(
             }
             // #3040: a forget joined to another command runs neither, and a fixed line says so. The model never sees it.
             val refusedJoin = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)?.takeIf { !joinedTurn && !safeRunIntentTest }
+            // Nothing of this turn ran in the router, so "I have set a timer" is checked wherever the timer was asked for.
+            if (refusedJoin != null && dataChangeRequestedInAnySentence(text)) changeTakenBack = true
             if (refusedJoin != null && ForgetWording.isJoined(text, isRefused = refusedJoin.frame == QuickIntentRouter.FallThroughFrame.UnsafeClauses, quickIntentRouter::isDeviceCommand)) {
                 val replyId = appendAssistantMessage(convId, ForgetMemoryReplies.JOINED, shouldIndex = false)
                 conversationRepository.markForgetCommand(listOfNotNull(userMsgId, replyId))
@@ -6015,7 +6022,8 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed || kernelAIToolSet.clockStoppedInTurn()) "" else streamed
+                            // #3162: after a refused code the reply may claim a save, so it is shown when it is complete and checked.
+                            val showStreamed = if (rawStreamed || kernelAIToolSet.clockStoppedInTurn() || kernelAIToolSet.codeRefusedInTurn()) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -6877,7 +6885,7 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = activeStreamingContent.toString()
+        val partialContent = honestAboutSaves(activeStreamingContent.toString())
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
@@ -6886,7 +6894,7 @@ class ChatViewModel @Inject constructor(
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
-                if (msg.isStreaming) msg.copy(isStreaming = false) else msg
+                if (!msg.isStreaming) msg else if (kernelAIToolSet.codeRefusedInTurn()) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
             }
         }
 
@@ -7314,7 +7322,7 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = activeStreamingContent.toString()
+        val content = honestAboutSaves(activeStreamingContent.toString())
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {

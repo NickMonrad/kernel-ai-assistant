@@ -14,6 +14,7 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -324,7 +325,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     @Test
     fun `a remember request in a turn that runs nothing is reported as not done, whatever the model says`() = runTest(dispatcher) {
         every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
-        val said = "Remember to feed the cat. My shed code is 3302. My dog is called Max."
+        val said = "Remember to feed the cat. My shed code is 3302. How old is the moon? My dog is called Max."
         for (claim in listOf(
             "Got it, I'll keep that in mind.", "Okay, noted.", "Got it! I'll remember to feed the cat, your shed code and Max.", "I've added feeding the cat to your list and saved your shed code.", "I've saved that.",
         )) {
@@ -348,7 +349,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         every { skillRegistry.get("get_weather_gps") } returns weather
         shown.clear()
         model("It's 18 degrees and sunny in Nelson.") { kernelAIToolSet.getWeather("Nelson", "0") }
-        send("Remember to feed the cat. My shed code is 3302. What's the weather like in Nelson today?")
+        send("Remember to feed the cat. My shed code is 3302. How old is the moon? What's the weather like in Nelson today?")
         assertTrue(shown.none { ForgetMemoryReplies.JOINED in it } && shown.last().startsWith(SAVE_NOT_CLEAR) && "18 degrees" in shown.last(), "$shown")
         // Recall is no request.
         shown.clear()
@@ -500,6 +501,33 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes. Scrap that.")
         assertEquals(listOf("set_timer"), ran)
         assertEquals(emptyList<String>(), contents)
+    }
+
+    @Test
+    fun `a code nobody asked to keep is left out, and the timer and the dog beside it are done and named`() = runTest(dispatcher) {
+        val ran = mutableListOf<String>()
+        every { skillRegistry.get("set_timer") } returns object : Skill {
+            override val name = "set_timer"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                ran += name
+                return SkillResult.Success("Timer set.")
+            }
+        }
+        model(advice)
+        for (thing in listOf("caravan", "boat")) {
+            ran.clear()
+            contents.clear()
+            shown.clear()
+            send("My $thing code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.")
+            assertEquals(listOf("set_timer"), ran)
+            assertEquals(listOf("my dog is called Max"), contents)
+            val reply = shown.joinToString("\n")
+            for (part in listOf("Timer set.", "my dog is called Max", SECRET_NOT_SAVED)) assertEquals(1, reply.split(part).size - 1, "$part in $reply")
+            assertTrue("5160" !in reply, reply)
+        }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     @Test
