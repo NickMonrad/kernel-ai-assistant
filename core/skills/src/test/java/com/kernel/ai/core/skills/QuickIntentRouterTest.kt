@@ -4726,7 +4726,7 @@ class QuickIntentRouterTest {
         @JvmStatic
         fun importantDateRemoveRegexPhrases(): Stream<Arguments> = Stream.of(
             Arguments.of("remove mum's birthday", "mum's birthday"),
-            Arguments.of("forget our anniversary", "our anniversary"),
+            Arguments.of("remove our anniversary", "our anniversary"),
             Arguments.of("delete dad's birthday from my important dates", "dad's birthday"),
         )
 

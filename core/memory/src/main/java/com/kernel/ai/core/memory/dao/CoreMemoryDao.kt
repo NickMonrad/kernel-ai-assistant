@@ -87,8 +87,25 @@ interface CoreMemoryDao {
         updateAccessStatsBatch(ids, lastAccessedAt)
     }
 
-    @Query("UPDATE core_memories SET content = :content, vectorized = 0 WHERE id = :id")
-    suspend fun updateContent(id: String, content: String)
+    /**
+     * The user's edit of a saved text (#1828). New text is the user's own, and the old said date is not its date. Saving the
+     * same text again only confirms it. Call it through the repository, which also drops the source links of the old text.
+     */
+    @Query(
+        "UPDATE core_memories SET content = :content, vectorized = 0, last_confirmed_at = :confirmedAt, " +
+            "said_at = CASE WHEN content = :content THEN said_at END, " +
+            "origin = CASE WHEN content != :content THEN 'user_edited' " +
+            "WHEN origin IN ('user_stated', 'user_edited') THEN origin ELSE 'user_confirmed' END WHERE id = :id",
+    )
+    suspend fun updateContent(id: String, content: String, confirmedAt: Long)
+
+    /** The rows a search may return, newest first: a replaced or archived memory takes no place in the results (#1828). */
+    @Query("SELECT rowId FROM core_memories WHERE status = 'active' ORDER BY rowId DESC LIMIT :limit")
+    suspend fun getActiveRowIds(limit: Int): List<Long>
+
+    /** Ids of the memories that any of [ids] replaced (#1828). */
+    @Query("SELECT id FROM core_memories WHERE superseded_by IN (:ids)")
+    suspend fun getIdsReplacedBy(ids: List<String>): List<String>
 
     @Query("SELECT rowId FROM core_memories WHERE id = :id LIMIT 1")
     suspend fun getRowIdById(id: String): Long?

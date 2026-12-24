@@ -1,0 +1,34 @@
+package com.kernel.ai.core.skills.natives
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** #2452 on device: the memory check's patterns, compiled and run on the Android regex engine (ICU), see #1968. */
+@RunWith(AndroidJUnit4::class)
+class SavedMemoryGroundingDeviceTest {
+
+    private fun verdict(memory: String, vararg said: String) =
+        SavedMemoryGrounding(memory, said.toList(), "Nick").verdict(listOf("Nick's sister is called Corin."))
+
+    @Test
+    fun everyPatternRuns() {
+        assertEquals(SavedMemoryVerdict.PERSON_FROM_OLDER_MEMORY, verdict("Corin sleeps on the sofa", "my cat is odd", "she sleeps on the sofa"))
+        assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Corin loves gardening. Nick loves cooking.", "my sister loves gardening, I love cooking"))
+        assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick’s partner speaks Māori", "my partner speaks maori"))
+        assertEquals(SavedMemoryVerdict.CODE_NOT_SAID, verdict("Nick's PIN is 1234", "what's a good PIN?"))
+        assertEquals(SavedMemoryVerdict.CODE_NOT_SAID, verdict("Nick's PIN is 2019", "what's a good PIN?"))
+        assertEquals(SavedMemoryVerdict.CONTRADICTS_USER, verdict("Nick likes olives", "I don't like olives"))
+        assertEquals(true, SaveRequest.isAsked("I don't eat meat, keep that in mind. What can I cook?", null))
+        assertEquals(
+            "The green tarp is in the garage",
+            SaveThat.read("The user wants to save the information that the green tarp is in the garage.", "Nick").text,
+        )
+        assertEquals("The spare key is in the blue box", SaveThat.read("The user wants to save information about the spare key being in the blue box.", "Nick").text)
+        assertEquals("the green tarp is in the garage", SaveThat.statement("btw the green tarp is in the garage"))
+        assertEquals(true, SaveRequest.isSaveThat("righto save that"))
+        assertEquals("You live in Nelson. Is that right?", SaveRequest.confirmed("yes", "Hi. You live in Nelson. Is that right?")?.text)
+        assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick's trip is on 2026-12-24 and costs 1,500", "my trip is tomorrow"))
+    }
+}

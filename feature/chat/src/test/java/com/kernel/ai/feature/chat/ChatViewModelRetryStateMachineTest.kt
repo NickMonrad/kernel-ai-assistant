@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.CalendarEventRequest
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
@@ -232,6 +233,144 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     /** Register [run_intent] in the mock [SkillRegistry]. */
+    // -----------------------------------------------------------------------
+    // #3053 — a model-made calendar event runs only when the user asked for one
+    // -----------------------------------------------------------------------
+
+    private fun setupCalendarCreate(): Skill {
+        val skill = mockk<Skill>()
+        every { skill.name } returns "run_intent"
+        coEvery { skill.execute(any()) } returns SkillResult.Success("Added to your calendar.")
+        every { skillRegistry.get("run_intent") } returns skill
+        return skill
+    }
+
+    private fun routeAsFallThrough(text: String) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = text)
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
+    }
+
+    @Test
+    fun `issue3053 a refused calendar create shows the model's reply and creates nothing`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val statement = "I start a late shift on Mondays at the warehouse."
+        routeAsFallThrough(statement)
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Thanks for telling me about your shifts."),
+            chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(statement)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals("Thanks for telling me about your shifts.", savedContents.last())
+    }
+
+    @Test
+    fun `issue3053 a refused create whose reply claims the change shows the honest fallback`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val statement = "The Tuesday recycling bin goes out."
+        routeAsFallThrough(statement)
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Done, I've added the bin day to your calendar."),
+            chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Bin day","date":"tuesday"}""") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(statement)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        // The claim is never shown. This turn does not speak of a calendar, so the generic honest failure stands.
+        assertFalse(savedContents.last().contains("Done, I've added"))
+        assertFalse(savedContents.last().contains("added the bin day"))
+    }
+
+    @Test
+    fun `issue3053 a refused create with no reply shows the fallback, and a yes to it runs the create`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        routeAsFallThrough("I start a late shift on Mondays at the warehouse.")
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            toolChainFlow(
+                tokens = emptyList(),
+                chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+            ),
+            toolChainFlow(
+                tokens = listOf("Done, it's in your calendar."),
+                chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+            ),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("I start a late shift on Mondays at the warehouse.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
+
+        routeAsFallThrough("yes")
+        viewModel.onInputChanged("yes")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { skill.execute(any()) }
+    }
+
+    @Test
+    fun `issue3053 a refused create with a blank reply retries once for a plain answer and shows it`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        routeAsFallThrough("I start a late shift on Mondays at the warehouse.")
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            toolChainFlow(
+                tokens = emptyList(),
+                chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
+            ),
+            toolChainFlow(tokens = listOf("Sorry, could you tell me more about your shifts?")),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("I start a late shift on Mondays at the warehouse.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals("Sorry, could you tell me more about your shifts?", savedContents.last())
+    }
+
+    @Test
+    fun `issue3053 a refused create after an alarm ran does not regenerate, so the alarm is set once`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val message = "set an alarm for 7 and I start a late shift on Mondays at the warehouse."
+        routeAsFallThrough(message)
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = emptyList(),
+            chain = {
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""")
+            },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged(message)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // The blank reply after the refused create is not retried: a second generation could set the alarm again.
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments["intent_name"] == "set_alarm" }) }
+        coVerify(exactly = 0) { skill.execute(match { it.arguments["intent_name"] == "create_calendar_event" }) }
+    }
+
     private fun setupRunIntent(result: SkillResult = SkillResult.DirectReply("Alarm set")) {
         val skill = mockk<Skill>()
         every { skill.name } returns "run_intent"
@@ -2001,6 +2140,33 @@ class ChatViewModelRetryStateMachineTest {
         assertFalse(replayedPrompts.last().contains("Pineapple Lumps"))
         coVerify(exactly = 0) { inferenceEngine.resetConversation() }
         coVerify(exactly = 1) { searchMemory.execute(any()) }
+        // #3050: the answer to a search the app ran is saved, but it does not go in the search index.
+        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", "Your favourite coffee is a flat white.", any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), "Your favourite coffee is a flat white.") }
+        coVerify(exactly = 1) { ragRepository.indexMessage(any(), any(), "Earlier answer mentions Pineapple Lumps.") }
+    }
+
+    @Test
+    fun `an answer that used a memory search is not indexed when another tool ran last (#3050)`() = runTest(dispatcher) {
+        setupSearchMemory(SkillResult.Success("- [Message] You: my dog is called Biscuit"))
+        setupSkill("query_wikipedia", SkillResult.Success("Dogs are mammals."))
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        every { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Your dog Biscuit is a mammal."),
+            chain = {
+                realToolSet.searchMemory("dog")
+                realToolSet.queryWikipedia("dog")
+            },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a fact about the kind of pet we talked about")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", any(), any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), any()) }
     }
 
     @Test
@@ -2272,7 +2438,7 @@ class ChatViewModelRetryStateMachineTest {
             savedContents,
         )
         coVerify(exactly = 0) { searchMemory.execute(any()) }
-        coVerify(exactly = 2) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 2) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -2362,7 +2528,7 @@ class ChatViewModelRetryStateMachineTest {
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns ragText
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns ragText
         coEvery { ragRepository.getCulturalContext(query = any()) } returns ragText
         coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(

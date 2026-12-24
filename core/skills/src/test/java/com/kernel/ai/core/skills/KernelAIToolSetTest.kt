@@ -621,6 +621,7 @@ class KernelAIToolSetTest {
         )
         every { registry.get("run_intent") } returns skill
 
+        toolSet.resetTurnState(userMessage = "add dentist on Tuesday at 3 to my calendar")
         val modelResult = toolSet.runIntent("create_calendar_event", "{}")
 
         assertEquals("I couldn't do that one. Try asking another way.", toolSet.terminalToolResult())

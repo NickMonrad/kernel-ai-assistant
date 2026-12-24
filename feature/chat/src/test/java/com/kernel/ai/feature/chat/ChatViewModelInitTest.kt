@@ -857,7 +857,7 @@ class ChatViewModelInitTest {
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
             systemPrompts += firstArg<String>()
         }
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "memory context"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "memory context"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { quickIntentRouter.route("and bred to my last") } returns
@@ -919,7 +919,7 @@ class ChatViewModelInitTest {
             systemPrompts.joinToString(separator = "\n---\n"),
         )
         assertTrue(savedStateHandle.get<Boolean>("minimalContext") == false)
-        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
     }
 
 
@@ -1376,6 +1376,37 @@ class ChatViewModelInitTest {
         val replayed = systemPrompts.drop(installsBeforeProbe)
         assertTrue(replayed.any { it.contains("word word") }, systemPrompts.joinToString(separator = "\n---\n"))
         assertFalse(replayed.any { it.contains("milk") }, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `a rebuild by another job during the RAG call is seen on the next turn and replays (F3)`() = runTest(dispatcher) {
+        // #2875, F3: the epoch is recorded before RAG, so a bump inside the RAG call is not taken as already seen.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        var ragCalls = 0
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } answers {
+            if (++ragCalls == 2) epoch.value += 1
+            ""
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Lyon.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeNext = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Paris.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(
+            systemPrompts.drop(installsBeforeNext).any { it.contains("My name is Sam.") },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
     }
 
     @Test
@@ -2027,7 +2058,7 @@ class ChatViewModelInitTest {
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
             systemPrompts += firstArg<String>()
         }
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "memory context"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "memory context"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg-1", "assistant-msg-1", "user-msg-2", "assistant-msg-2")
         coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns listOf(
@@ -2093,7 +2124,7 @@ class ChatViewModelInitTest {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        coVerify(atLeast = 1) { ragRepository.getRelevantContext("follow up question", any(), any()) }
+        coVerify(atLeast = 1) { ragRepository.getRelevantContext("follow up question", any(), any(), any(), any()) }
         assertTrue(
             systemPrompts.any { it.contains(DEFAULT_SYSTEM_PROMPT) },
             systemPrompts.joinToString(separator = "\n---\n"),
@@ -2107,8 +2138,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(capture(sent)) } returns
             flowOf(GenerationResult.Token("In the barn."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "My trailer is stored in the barn."
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "My trailer is stored in the barn."
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { quickIntentRouter.route(query) } returns QuickIntentRouter.RouteResult.FallThrough(input = query)
 
@@ -2118,7 +2149,7 @@ class ChatViewModelInitTest {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { ragRepository.getRelevantContext(query, any(), any()) }
+        coVerify(exactly = 1) { ragRepository.getRelevantContext(query, any(), any(), any(), any()) }
         assertTrue(sent.single().contains("My trailer is stored in the barn."), sent.joinToString("\n---\n"))
         assertFalse(sent.single().contains("[Tool Use"), sent.joinToString("\n---\n"))
     }
@@ -2135,7 +2166,7 @@ class ChatViewModelInitTest {
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
             prompts += firstArg<String>()
         }
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "retrieved memory"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "retrieved memory"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns listOf(
@@ -2169,7 +2200,13 @@ class ChatViewModelInitTest {
             prompts.any { it.contains(historyMarker) },
             "Recall turn should keep selected conversation history in the prompt",
         )
-        coVerify(atLeast = 1) { ragRepository.getRelevantContext(query, any(), any()) }
+        // #2875: the replayed history is in the live window, so the same-chat RAG search must leave it out.
+        val excluded = slot<Set<String>>()
+        coVerify(atLeast = 1) { ragRepository.getRelevantContext(query, any(), any(), capture(excluded), any()) }
+        assertTrue(
+            excluded.captured.containsAll(setOf("prior-user", "prior-assistant")),
+            "replayed history must be excluded from the RAG history search, got ${excluded.captured}",
+        )
     }
 
     @Test
@@ -2181,7 +2218,7 @@ class ChatViewModelInitTest {
             flowOf(GenerationResult.Complete(durationMs = 1L)),
             flowOf(GenerationResult.Token("Got it."), GenerationResult.Complete(durationMs = 1L)),
         )
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "RAG memory context"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "RAG memory context"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg-id", "assistant-msg-id")
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "hello")
@@ -2242,7 +2279,7 @@ class ChatViewModelInitTest {
         // Both calls produce 0 tokens.
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Complete(durationMs = 1L))
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "RAG memory context"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "RAG memory context"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg-id", "assistant-fallback-id")
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "hello")

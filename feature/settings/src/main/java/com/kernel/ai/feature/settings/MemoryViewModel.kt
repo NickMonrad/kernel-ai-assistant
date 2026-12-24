@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -276,7 +277,12 @@ class MemoryViewModel @Inject constructor(
                     _isSubmitting.value = false
                     return@launch
                 }
-                memoryRepository.addCoreMemory(content = text, source = "user", embeddingVector = vector)
+                memoryRepository.addCoreMemory(
+                    content = text,
+                    source = "user",
+                    embeddingVector = vector,
+                    origin = MemoryOrigin.USER_STATED,
+                )
                 dismissAddDialog()
             } finally {
                 _isSubmitting.value = false
