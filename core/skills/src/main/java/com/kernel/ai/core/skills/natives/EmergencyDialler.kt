@@ -13,10 +13,6 @@ import com.kernel.ai.core.skills.intent.LockedActionGate
 /** #3031: opens the dialler for an emergency number. Nothing here ever places a call. */
 internal class EmergencyDialler(private val context: Context) {
 
-    init {
-        EmergencyTalk.lookUpNumber = ::localNumber
-    }
-
     /**
      * Opens the dialler with [number] filled in. Android does not let an app call an emergency number, so the reply says what the
      * user has to do and never that a call is on its way. [SkillResult.DirectReply] keeps the model from rewording it.
@@ -26,6 +22,7 @@ internal class EmergencyDialler(private val context: Context) {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
+        EmergencyTalk.dialledAtMillis = System.currentTimeMillis()
         SkillResult.DirectReply(
             if (LockedActionGate.isLockedNow()) {
                 "Unlock your phone and press call to ring $number, or tap Emergency on the lock screen."

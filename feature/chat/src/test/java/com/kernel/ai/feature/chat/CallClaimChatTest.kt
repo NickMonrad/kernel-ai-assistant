@@ -119,14 +119,14 @@ class CallClaimChatTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a text that was sent may be told, also one turn later`() = runTest(dispatcher) {
+    fun `a text that waits in its app is ready to send, also one turn later`() = runTest(dispatcher) {
         model("I've texted Sam.") { kernelAIToolSet.runIntent("send_sms", """{"contact":"Sam","message":"late"}""") }
         val vm = say("It would be good if Sam knew about the delay")
         model("I've texted Sam, so he knows.")
         vm.onInputChanged("Is Sam mad at me")
         vm.sendMessage()
         advanceUntilIdle()
-        assertEquals("I've texted Sam, so he knows.", (vm.uiState.value as ChatUiState.Ready).messages.last().content)
+        assertEquals("Your message is ready to send.", (vm.uiState.value as ChatUiState.Ready).messages.last().content)
         assertTrue(shown.none { "haven't" in it }, "$shown")
     }
 

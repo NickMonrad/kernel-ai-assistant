@@ -12,10 +12,14 @@ import com.kernel.ai.core.skills.FramedTurnGate
  */
 internal object RefusedCallReply {
 
-    /** The app's own line. [refused]: the intents or tools that were refused. [reply]: the model may speak of a call that it did not try. */
-    fun line(refused: Set<String>, reply: String): String {
-        val call = "make_call" in refused || CALL_WORD_RE.containsMatchIn(reply)
-        val message = refused.any { it in MESSAGES } || MESSAGE_WORD_RE.containsMatchIn(reply)
+    /**
+     * The app's own line. [refused]: the intents or tools that were refused. [reply]: the model may speak of a call that it did not try.
+     * [started]: the requests of the calls and messages that this chat did start, so the line doesn't deny them (#3187).
+     */
+    fun line(refused: Set<String>, reply: String, started: List<String> = emptyList()): String {
+        val hasCall = started.any { "make_call" in it }
+        val call = !hasCall && ("make_call" in refused || CALL_WORD_RE.containsMatchIn(reply))
+        val message = started.size == started.count { "make_call" in it } && (refused.any { it in MESSAGES } || MESSAGE_WORD_RE.containsMatchIn(reply))
         return when {
             call && message -> "I haven't called anyone or sent anything."
             call -> "I haven't called anyone."
@@ -73,7 +77,8 @@ internal object RefusedCallReply {
         var at = 0
         while (at < text.length) {
             val char = text[at++]
-            if (char !in SENTENCE_ENDS || (char == '.' && text.getOrNull(at)?.isDigit() == true)) continue
+            val isEnd = char in SENTENCE_ENDS || (isEmoji(char) && NEXT_SENTENCE_RE.matchesAt(text, at))
+            if (!isEnd || (char == '.' && text.getOrNull(at)?.isDigit() == true)) continue
             if (char == '.' && text.substring(start, at - 1).trim().let { it.isNotEmpty() && it.length < 4 && it.all(Char::isDigit) }) continue
             if (char != '\n') while (at < text.length && (text[at] in SENTENCE_ENDS || text[at] in "*_\")\u201D")) at++
             while (at < text.length && text[at].isWhitespace()) at++
@@ -83,6 +88,9 @@ internal object RefusedCallReply {
         if (start < text.length) all += text.substring(start)
         return all
     }
+
+    /** "An ambulance has been called \uD83D\uDE91 Keep him still." The degree sign is no emoji. */
+    private fun isEmoji(char: Char) = char.code > 0x2000 && (char.isSurrogate() || char == '\uFE0F' || char.category == CharCategory.OTHER_SYMBOL)
 
     private fun isEnded(sentence: String): Boolean = sentence.last().isWhitespace() && sentence.trimEnd().lastOrNull().let { it == null || !it.isLetterOrDigit() && it != ',' } || '\n' in sentence
 
@@ -107,6 +115,7 @@ internal object RefusedCallReply {
     private fun goesOn(clause: String, previous: String): Boolean {
         // "I'm texting Mum so she knows."
         if (SO_THAT_RE.containsMatchIn(clause) && !previous.trimEnd().endsWith(",")) return true
+        if (SO_THEY_KNOW_RE.containsMatchIn(clause)) return true
         if (!clause.trimStart().startsWith("and ") && !clause.trimStart().startsWith("then ")) return false
         val words = WORD_RE.findAll(clause.lowercase()).map { it.value }.drop(1).filter { it !in FILLERS }.take(4).toList()
         val first = words.firstOrNull() ?: return true
@@ -193,11 +202,13 @@ internal object RefusedCallReply {
     private val CALL_WORD_RE = Regex("\\b(?:call\\w*|ring\\w*|rang|rung|dial\\w*|phon\\w*|ambulance|paramedics?|police|fire (?:service|brigade)|emergency services|help is)\\b", RegexOption.IGNORE_CASE)
     private val MESSAGE_WORD_RE = Regex("\\b(?:sent|sending|texted|texting|messag\\w*|email\\w*|told|notif\\w*|alert(?:ed|ing))\\b", RegexOption.IGNORE_CASE)
 
+    private val NEXT_SENTENCE_RE = Regex("\\s{1,4}[\\p{Lu}\"*]")
     private const val SENTENCE_ENDS = ".!?\n\u2026"
     private val CLAUSE_CUT_RE = Regex("[,;:\u2013\u2014](?=\\s)|\\s(?=(?:and|but|so|then|[-\u2013\u2014])\\s)")
     private val THEY = setOf("he", "she", "they", "it")
     private val THEY_WILL_RE = Regex("(?:he|she|they|it)'(?:ll|s|re|ve)")
     private val SO_THAT_RE = Regex("^\\s*so (?:he|she|they|it|you|that|someone)\\b")
+    private val SO_THEY_KNOW_RE = Regex("^\\s*so (?:he|she|they) knows?\\b")
     private val JOINING_RE = Regex("^(?:[,;:\\s\u2013\u2014-]|(?:and|but|so|then) )+")
     private val CONNECTOR_AT_END_RE = Regex("(?:\\s|\\b(?:while|as|because|since|and|so|that|but|then)\\s)+$", RegexOption.IGNORE_CASE)
     private val WORD_RE = Regex("[\\p{L}\\p{N}']+")
@@ -234,7 +245,7 @@ internal object RefusedCallReply {
     private const val DONE =
         "(?:sent|set|told|done|rung|phoned|dialled|dialed|contacted|notified|alerted|informed|delivered|dispatched|requested|summoned|reported|arranged|booked|scheduled|texted|emailed|" +
             "saved|added|created|noted|placed|connected|(?:turned|switched) (?:on|off|up|down)|cancelled|started|activated)"
-    private const val NOW = "(?: (?:now|already|just|all|successfully|currently))*"
+    private const val NOW = "(?: (?:now|already|just|all|both|successfully|currently))*"
 
     /** An instruction, a condition or a denial. What follows it is not said to have happened. */
     private const val CONDITION = "if|once|until|till|when|whenever|unless|whether|after|before|while|because|who|which|sure|as|where|how|what|why|that|with|without"
@@ -253,7 +264,7 @@ internal object RefusedCallReply {
             "(?:help|call|message|text|email)s?(?= (?:is|are|has|have|was|were|should|will)\\b|'))" +
             "(?: (?:service|crew|call|message|operator|team|dispatcher|(?:to|for|from) \\S+))*(?:'s|'ve|'re|'ll)? " +
             "(?!(?:and|or|if|when|works?|on|in|at|can|can't|could|may|might|would|needs?|wants?|must|number|(?:is|are) (?:the|a|an|best|always|usually|free|only|not|there to|for)|" +
-            "will (?:want|need|tell|ask|guide|talk|help|know|say|check|not|only|be able)|won't|don't|doesn't|isn't|aren't|hasn't|haven't|has not|have not|to|first|station|service|crew|call|message|operator|team|dispatcher)\\b)\\p{L}+",
+            "will (?:want|need|tell|ask|guide|talk|help|know|say|check|stay|keep|walk|give|take|let|listen|not|only|be able)|won't|don't|doesn't|isn't|aren't|hasn't|haven't|has not|have not|to|first|station|service|crew|call|message|operator|team|dispatcher)\\b)\\p{L}+",
     )
     private val STATEMENT_START_RE = Regex(
         "^(?:i|we|you|they|he|she|it|someone|somebody|everyone|there|that|this|a|an|the|your|my|our|his|her|their|sent|rang|got|left|made|told|gave|both|all|(?!b?ring\\b)\\p{L}+ing)(?:'\\p{L}+)?\\b",
@@ -264,7 +275,7 @@ internal object RefusedCallReply {
     )
     private val ADVISES_RE = Regex(
         "\\b(?:can|cannot|could|may|might|would|should|must|needs?|want|wants|not|never|if|when|once|until|whether|how|means|best|free|only|wish|think|suggest|recommend|always|usually|to do|" +
-            "(?:is|are) (?:to|the|a|an|for)|will (?:want|need|tell|ask|guide|talk|help|know|say|check|be able)|(?:have|has) to|works?|to (?:call|ring|text|phone|message|dial|email))\\b|n't\\b|'d\\b",
+            "(?:is|are) (?:to|the|a|an|for)|will (?:want|need|tell|ask|guide|talk|help|know|say|check|stay|keep|walk|give|take|let|listen|be able)|(?:have|has) to|works?|to (?:call|ring|text|phone|message|dial|email))\\b|n't\\b|'d\\b",
     )
     private val KNOW_NEED_RE = Regex("\\bknows? (?:that )?(?:you|he|she|we) needs?\\b")
     private val KNOWS_RE = Regex("(?!(?:you|i|we|nobody|who|$INSTRUCTION|$CONDITION) )(?:\\S+ ){1,3}knows?(?: (?:(?:that )?you need|where|about|your)\\b.*)?")
@@ -289,6 +300,8 @@ internal object RefusedCallReply {
         Regex("$SUBJECT(?:\\bwill|'ll)$NOW (?:be )?(?:call|ring|phon|text|messag|contact)(?:e|ing)? you\\b"),
         // "Message sent.", "Ambulance called.", not "Keep your phone switched on."
         Regex("^(?!(?:$INSTRUCTION|$CONDITION) (?!$DONE|made))(?:(?!(?:$CONDITION|it|he|she|they|you|i) )\\S+ ){1,4}?(?:$DONE|called|made|in progress|under way|underway)(?: (?:to|for|at|now|already|successfully)\\b.*)?$"),
+        // "Texted Jess that you've got her jacket."
+        Regex("^(?:just |already )?(?:called|rang|phoned|texted|messaged|emailed|notified|contacted|alerted|told|sent) (?!(?:a|an|you|me|shock|by|from|in|over|via|with)\\b)\\p{L}"),
         Regex("^(?:all )?(?:done|sorted|sent|called|set|on it)$|^consider (?:it|that) \\p{L}+$"),
     )
     private val ONLY_COMFORT_RE = Regex("(?:(?:sure thing|righto|yes|yep|all done|done|got it|okay|ok|great|no worries|no problem|sweet as|cool|don't worry|sorry|all good|good news|right|alright)[ ,.!*_]*)*")

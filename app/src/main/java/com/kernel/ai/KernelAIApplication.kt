@@ -201,6 +201,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
             )
         }
 
+        // #3187: the chat names the local emergency number, also before a call was ever tried.
+        com.kernel.ai.core.skills.EmergencyTalk.install(this)
+
         // #2673: the lock-screen gate reads the screen state and the opt-in before any skill runs.
         com.kernel.ai.core.skills.intent.LockedActionGate.install(
             locked = { applicationContext.isScreenOffOrLocked() },

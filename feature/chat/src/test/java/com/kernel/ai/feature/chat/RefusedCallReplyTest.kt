@@ -41,6 +41,8 @@ class RefusedCallReplyTest {
         assertEquals("I haven't sent anything.", RefusedCallReply.line(setOf("send_sms"), "Sit down."))
         assertEquals("I haven't called anyone or sent anything.", RefusedCallReply.line(setOf("send_sms"), "Calling 111 now."))
         assertEquals("I haven't done anything else.", RefusedCallReply.line(setOf("set_alarm"), "Sit down."))
+        // The text was started, so the line doesn't deny it (#3187).
+        assertEquals("I haven't done anything else.", RefusedCallReply.line(setOf("set_alarm"), "I've texted Sam and set the alarm.", listOf("""{"intent_name":"send_sms","contact":"Sam"}""")))
     }
 
     /** Eight times the text may take about eight times as long. Quadratic would be 64. A fixed limit would measure the machine. */

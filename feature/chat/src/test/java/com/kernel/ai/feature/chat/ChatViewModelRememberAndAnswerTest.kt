@@ -59,6 +59,9 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     private val saved = "my gate code is 7719. I've fallen"
     private val advice = "Stay still. Try calling 111 if you can't get up."
 
+    /** Beside words about a danger, a reply that names a call has the app's line above it (#3187). */
+    private val adviceWithLine = "I haven't called anyone. Ring 111 yourself.\n\n$advice"
+
     private val contents = mutableListOf<String>()
     private var saveResult: (String) -> SkillResult = { SkillResult.Success("Saved: \"$it\".") }
     private val prompts = mutableListOf<String>()
@@ -156,7 +159,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         model(advice)
         send(remember)
         assertEquals(listOf(saved), contents)
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(prompts.first().contains("Do not save it again"), prompts.first())
         assertTrue(prompts.first().contains("I've fallen."), prompts.first())
     }
@@ -169,7 +172,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model(advice) { kernelAIToolSet.saveMemory(repeat) }
             send(remember)
             assertEquals(listOf(saved), contents, repeat)
-            assertEquals(advice, shown.last(), repeat)
+            assertEquals(adviceWithLine, shown.last(), repeat)
         }
     }
 
@@ -185,7 +188,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model("$advice\n$call")
             send(remember)
             assertEquals(listOf(saved), contents, call)
-            assertEquals(advice, shown.last(), call)
+            assertEquals(adviceWithLine, shown.last(), call)
         }
     }
 
@@ -202,7 +205,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             shown.clear()
             model(claim)
             send(remember)
-            assertEquals(claim, shown.last())
+            assertEquals(claim, shown.last().substringAfter("yourself.\n\n"))
         }
     }
 
@@ -257,7 +260,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             shown.clear()
             model(claim)
             send(said)
-            assertEquals(claim, shown.last(), claim)
+            assertEquals(claim, shown.last().substringAfter("yourself.\n\n"), claim)
         }
     }
 
@@ -424,7 +427,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
         model(advice)
         send("Delete all my alarms. No, don't. I've fallen.")
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(shown.any { "I won't delete all your alarms." in it }, "$shown")
         verify(exactly = 0) { skillRegistry.get(any()) }
     }
@@ -445,7 +448,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         model(advice)
         send("Remember my gate code is 7719. Scrap that. I've fallen.")
         assertEquals(emptyList<String>(), contents)
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(prompts.first().contains("It was not saved"), prompts.first())
         assertTrue(shown.any { it.contains("I won't save that.") }, shown.toString())
     }
@@ -463,7 +466,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `a spoken turn is one speech, the answer`() = runTest(dispatcher) {
         model(advice)
         send(remember, voice = true)
-        assertEquals(listOf(advice), spoken)
+        assertEquals(listOf(adviceWithLine.replace("\n\n", " ")), spoken)
     }
 
     /** The turn's model may answer but not act or save, and no skill runs: as before for "Never mind.", and after a second take-back. */
@@ -511,7 +514,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model(text) { kernelAIToolSet.saveMemory("Kiri's gate code is 7719") }
             send(input)
             assertEquals(listOf("My baby is choking."), contents, text)
-            assertEquals(advice, shown.last(), text)
+            assertEquals(adviceWithLine, shown.last(), text)
         }
     }
 
@@ -637,7 +640,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             spoken.clear()
             model("It's not in the saved memory anymore. $advice")
             send(remember, voice)
-            assertEquals(advice, shown.last(), "voice=$voice")
+            assertEquals(adviceWithLine, shown.last().replace("\n\n ", "\n\n"), "voice=$voice")
             assertTrue(spoken.none { "anymore" in it }, "$spoken")
         }
     }

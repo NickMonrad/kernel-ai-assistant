@@ -65,6 +65,7 @@ import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
 import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.EmergencyTalk
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
@@ -2040,9 +2041,9 @@ class ChatViewModel @Inject constructor(
         // Refused because the clause already ran: what the model says about it is true (#2956).
         if (gate == null || refused.isEmpty() || gate.ranIntents.containsAll(refused)) return checked
         val own = RefusedCallReply.withoutClaims(reply)
-        if (callClaims.claimsHelp) return listOf(callClaims.line, own).filter { it.isNotBlank() }.joinToString("\n\n")
+        if (callClaims.speaksOfHelp) return listOf(callClaims.line, own).filter { it.isNotBlank() }.joinToString("\n\n")
         // For anything but a call or a message, a turn that ran nothing keeps its usual words (#3183).
-        val line = RefusedCallReply.line(refused, reply).let { if (it == FramedTurnGate.NOTHING_ELSE_DONE && !gate.besideCommand) FramedTurnGate.REFUSAL else it }
+        val line = RefusedCallReply.line(refused, reply, startedContacts()).let { if (it == FramedTurnGate.NOTHING_ELSE_DONE && !gate.besideCommand) FramedTurnGate.REFUSAL else it }
         return if (own.isBlank()) "" else "$line\n\n$own"
     }
 
@@ -5784,8 +5785,14 @@ class ChatViewModel @Inject constructor(
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn, lead = pendingLeadSpeech)
                 hallucinationRetryAttempted = false
-                val asked = _messages.value.filter { it.role == ChatMessage.Role.USER }.map { it.content }
-                callClaims = CallClaimCheck((if (asked.lastOrNull() == text) asked else asked + text).takeLast(4), ::startedContacts)
+                // A danger ends when the dialler was opened for it, and lasts for ten more messages at most.
+                val dialled = if (EmergencyTalk.hasJustDialled()) -1 else _messages.value.indexOfLast { it.toolCall?.isSuccess == true && EmergencyTalk.isEmergencyCall(it.toolCall.requestJson) }
+                val asked = _messages.value.drop(dialled + 1).filter { it.role == ChatMessage.Role.USER }.map { it.content }
+                callClaims = CallClaimCheck(
+                    userTexts = (if (asked.lastOrNull() == text) asked else asked + text).takeLast(11),
+                    hasDialled = { EmergencyTalk.hasJustDialled() && startedContacts().any(EmergencyTalk::isEmergencyCall) },
+                    started = ::startedContacts,
+                )
                 askedSaveReport = null
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5977,9 +5984,10 @@ class ChatViewModel @Inject constructor(
                             // from its start, with the app's line.
                             val streamed = accumulatedContent.toString()
                             val checkedStream = callClaims.onScreen(streamed)
-                            if (callClaims.hasClaim) voicePresynthesis.retry()
+                            val speakable = callClaims.speakable(streamed)
+                            if (callClaims.isSpokenWrong(checkedStream)) voicePresynthesis.retry()
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
-                                text = callClaims.speakable(streamed),
+                                text = speakable,
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = toolTouchedReply(),
                             )
@@ -6054,13 +6062,13 @@ class ChatViewModel @Inject constructor(
                                 if (looksLikeUnambiguousToolCall(it)) return@let it
                                 val honest = honestReply(it, turnGate)
                                 // "Done! I've texted Sam": the model is asked once more, and may then really do it (#487).
-                                val isRetried = !callClaims.claimsHelp && !hallucinationRetryAttempted && kernelAIToolSet.gateRefusalsInTurn().isEmpty()
+                                val isRetried = !callClaims.speaksOfHelp && !hallucinationRetryAttempted && kernelAIToolSet.gateRefusalsInTurn().isEmpty()
                                 if (isRetried && looksLikeToolConfirmation(it, turnGate?.savedMemory)) it else honest
                             }
-                            val callClaimRemoved = callClaims.hasClaim && streamedReply != accumulatedContent.toString()
+                            val callClaimRemoved = callClaims.hasLine && streamedReply != accumulatedContent.toString()
                             if (callClaimRemoved) {
                                 Log.w("KernelAI", "call_claim_removed")
-                                voicePresynthesis.discard()
+                                if (callClaims.isSpokenWrong(streamedReply)) voicePresynthesis.discard()
                                 terminalToolStartOffset = 0
                                 afterTurnReplayReason = "unexecutedClaimReplaced"
                             }
@@ -6467,7 +6475,7 @@ class ChatViewModel @Inject constructor(
                                     unexecutedDataChange(fullContent, userAskedForDataChange = false, forgetAsked = forgetTurn) != null
                                 // Its text is already checked when the turn has a save report, which may quote the user (#3135).
                                 // After a refused call the claims are gone already, part by part (#3167).
-                                val isHallucination = askedSaveReport == null && !claimsForgotten && kernelAIToolSet.gateRefusalsInTurn().isEmpty() && !callClaimRemoved && looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
+                                val isHallucination = askedSaveReport == null && !claimsForgotten && kernelAIToolSet.gateRefusalsInTurn().isEmpty() && looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
                                 val isRawToolCall = if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
