@@ -52,23 +52,16 @@ object UnaskedSecrets {
     private fun SecretText.Secret.looksLikeCode() = text.all(Char::isDigit) ||
         (name?.kind in setOf(SecretText.Kind.PASSWORD, SecretText.Kind.LOGIN) && text.any(Char::isLetter) && !text.all(Char::isLetter))
 
-    /** The codes in [message] with what they are called ("code", "4386"), and the things they are for ("boat"). */
-    fun namesIn(message: String): Pair<Set<String>, Set<String>> {
-        val tokens = SecretText.tokens(message)
-        val secrets = SecretText.secrets(tokens)
-        val names = secrets.flatMap { secret -> secret.value.map { tokens[it].word } + listOfNotNull(secret.text, secret.name?.head) }.toSet()
-        return names to secrets.flatMap { it.name?.range?.map { at -> tokens[at].word.removeSuffix("'s") }.orEmpty() }.toSet() - names - OWNED_BY
-    }
+    /** The codes in [message], as the tools can get them: letters and digits only. */
+    fun codesIn(message: String): Set<String> =
+        SecretText.secrets(SecretText.tokens(message)).map { it.text.lowercase().filter(Char::isLetterOrDigit) }.filter { it.isNotEmpty() }.toSet()
 
     /** What [message] says to the app's own line in [reply]: true to keep the code after all, false not to, null when it says something else (#3162). */
     fun wantsKept(message: String, reply: String): Boolean? {
-        if (!reply.startsWith(SECRET_NOT_SAVED) || '?' in reply) return null
-        val words = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }
-        return when {
-            words.any { it in REFUSES } && words.all { it in REFUSES || it in KEEPS || it in POLITE } -> false
-            words.any { it in KEEPS } && words.all { it in KEEPS || it in POLITE } -> true
-            else -> null
-        }
+        // After an offer or an answer behind the line, a yes is about that. "Save 4387" is another code.
+        if (reply.trim() != SECRET_NOT_SAVED || message.length > MAX_YES || SecretText.tokens(message).any { it.word.any(Char::isDigit) || SecretText.isNumber(it) }) return null
+        val words = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }.joinToString(" ")
+        return if (KEEP_IT.matches(words)) true else if (LEAVE_IT.matches(words)) false else null
     }
 
     /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. */
@@ -307,12 +300,14 @@ object UnaskedSecrets {
     private val OWNED_BY = setOf("my", "our", "the", "his", "her", "their")
     private val QUESTIONS = setOf("what's", "who's", "where's", "how's", "when's", "there's")
     private val NO_LETTER = Regex("[^\\p{L}']+")
-    private val REFUSES = setOf("no", "nope", "nah", "not", "never", "don't", "dont", "leave")
-    private val KEEPS = setOf("yes", "yeah", "yep", "yup", "ya", "aye", "sure", "please", "do", "keep", "save", "remember", "store", "definitely", "absolutely")
-    private val POLITE = setOf(
-        "ok", "okay", "it", "that", "this", "them", "both", "thanks", "thank", "you", "cheers", "jandal", "then", "just", "can", "could", "would", "go", "ahead", "for", "me", "oh", "and", "so", "actually",
-        "need", "to", "mind", "worries", "all", "good", "fine", "it's", "that's", "of", "course", "mate",
-    )
+    private const val MAX_YES = 60
+    private const val PLEASE = "(?:ok|okay|oh|please|thanks|thank you|cheers|jandal|mate|then|just|and|for me)"
+    private const val KEEP = "(?:(?:can|could|would|will) you (?:please )?)?(?:keep|save|remember|store)(?: (?:it|that|this|them|both))?"
+    private const val YES = "(?:yes|yeah|yep|yup|ya|aye|sure|please|definitely|absolutely|of course|go ahead|(?:please )?do(?: it| that| so)?)"
+
+    /** A clear yes. "Sure, that's fine" and "yep, all good" ask for nothing. */
+    private val KEEP_IT = Regex("(?:$PLEASE )*(?:$YES(?: $YES)*(?: $KEEP)?|$KEEP)(?: $PLEASE)*")
+    private val LEAVE_IT = Regex("(?:$PLEASE )*(?:no|nope|nah|never mind|don't|dont|do not|leave it)(?: (?:$PLEASE|$KEEP|don't|need to|need|leave it))*")
     private val AROUND = SaveThat.GREETING + OWNED_BY + setOf(
         "and", "also", "so", "well", "um", "uh", "oh", "ok", "okay", "right", "thanks", "cheers", "btw", "fyi", "by", "way", "just", "you", "know", "letting",
         "number", "is", "are", "was", "now", "it's", "that's", "here's", "for", "to", "of", "as",

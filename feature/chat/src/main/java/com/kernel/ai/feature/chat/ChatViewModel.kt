@@ -946,7 +946,6 @@ class ChatViewModel @Inject constructor(
 
     /** The RAG tokens the previous turn injected: the reset projection uses them, since this turn's RAG is not built yet (B3). */
     private var lastRagTokenCost = 0
-    private var promptHasProfile = false
 
     /** Starts a new live window at [messageId] (or at nothing, when the native conversation holds no history). */
     private fun startLiveWindow(messageId: String?) {
@@ -1832,7 +1831,6 @@ class ChatViewModel @Inject constructor(
         includeProfile: Boolean = LockedActionGate.personalReadsAllowed(),
     ): String {
         val profile = if (includeProfile) userProfileRepository.get() else ""
-        promptHasProfile = profile.isNotBlank()
         val personaMode = jandalPersona.currentPersonaMode
         val dateTime = if (includeCurrentDateTime) {
             LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH))
@@ -2018,14 +2016,23 @@ class ChatViewModel @Inject constructor(
         val saveFailed = kernelAIToolSet.saveFailedInTurn()
         if ((!saveFailed && !kernelAIToolSet.codeRefusedInTurn()) || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
         val confirmations = kernelAIToolSet.saveConfirmationsInTurn()
-        if (kernelAIToolSet.codeRefusedInTurn()) {
-            // The code was only told, and the model could read memories: what it says of other things can be true.
-            val readMemory = !saveFailed && (kernelAIToolSet.searchedMemoryInTurn() || lastRagTokenCost > 0 || promptHasProfile)
-            val code = if (readMemory) UnaskedSecrets.namesIn(_messages.value.lastOrNull { it.role == ChatMessage.Role.USER }?.content.orEmpty()) else null
-            replyAfterRefusedCode(reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(), otherSaved = kernelAIToolSet.memorySavedInTurn()) { code != null && keepsOtherThing(it, code) }?.let { return it }
+        val checked = if (kernelAIToolSet.codeRefusedInTurn()) {
+            replyAfterRefusedCode(
+                reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(),
+                otherSaved = kernelAIToolSet.memorySavedInTurn(), told = kernelAIToolSet.codeToldInTurn(),
+            )
+        } else {
+            null
         }
-        if (!saveFailed) return reply
-        return replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations)
+        return withCodeLine(checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply)
+    }
+
+    /** #3162: the app's line comes before every reply to a message that tells an unasked code. So it doesn't depend on finding a claim. */
+    private fun withCodeLine(reply: String): String = when {
+        !kernelAIToolSet.codeToldInTurn() || reply.isBlank() || looksLikeUnambiguousToolCall(reply) -> reply
+        // The report on what the user did ask to keep already says that nothing was saved.
+        askedSaveReport?.let { it == ForgetMemoryReplies.JOINED || "isn't saved" in it } == true -> reply
+        else -> "$SECRET_NOT_SAVED\n\n${reply.replace(SECRET_NOT_SAVED, "").trim()}".trim()
     }
 
     /**
@@ -2070,7 +2077,9 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Puts the refusal the user asked about before a tool's own result, which replaces the model's text (#2452). */
-    private fun withSaveReport(modelReply: String, shown: String): String {
+    private fun withSaveReport(modelReply: String, shown: String): String = withCodeLine(withReport(modelReply, shown))
+
+    private fun withReport(modelReply: String, shown: String): String {
         val asked = askedSaveReport
         if (shown == modelReply || (asked == null && (!kernelAIToolSet.saveFailedInTurn() || !userAskedForSave()))) return shown
         val report = asked ?: kernelAIToolSet.saveReportInTurn()
@@ -2082,7 +2091,9 @@ class ChatViewModel @Inject constructor(
     }
 
     /** [spoken] for a reply shown as [shown]: voice also says the refusal that [withSaveReport] put on the screen (#2452). */
-    private fun spokenWithSaveReport(shown: String, spoken: String): String {
+    private fun spokenWithSaveReport(shown: String, spoken: String): String = withCodeLine(spokenWithReport(shown, spoken))
+
+    private fun spokenWithReport(shown: String, spoken: String): String {
         val report = askedSaveReport ?: kernelAIToolSet.takeIf { it.saveFailedInTurn() }?.saveReportInTurn()?.takeIf { it.isNotBlank() } ?: return spoken
         val said = report.replace("✓ ", "")
         return when {
@@ -2101,7 +2112,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun honestAboutAllSaves(reply: String, message: String, convId: String, blankRetried: Boolean): String {
         if (kernelAIToolSet.saveFailedInTurn()) return withAskedSave(honestAboutSaves(reply), message, convId, blankRetried)
         val asked = withAskedSave(reply, message, convId, blankRetried)
-        return if (askedSaveReport != null) asked else honestAboutSaves(asked)
+        return if (askedSaveReport != null) withCodeLine(asked) else honestAboutSaves(asked)
     }
 
     private fun chatForSecrets() = _messages.value.filter { it.forgetState == null && it.content.isNotBlank() }
@@ -2132,9 +2143,9 @@ class ChatViewModel @Inject constructor(
 
     /** [reply] without a false "your timer is running". The clock itself says whether one runs from an earlier turn. */
     private suspend fun honestAboutClock(reply: String, message: String): String {
-        if (!clockAskedAndNotSet(message)) return reply
+        if (!clockAskedAndNotSet(message)) return withCodeLine(reply)
         val earlierRuns = clockRepository?.let { it.getAllTimers().isNotEmpty() || it.observeActiveAlarms().first().isNotEmpty() } == true
-        return replyWithoutFalseClock(reply, earlierRuns) ?: reply
+        return withCodeLine(replyWithoutFalseClock(reply, earlierRuns) ?: reply)
     }
 
     /** The reply after a text-form save_memory call was refused, or null for any other failure (#2452). The words around the call are the answer. */
@@ -4287,7 +4298,7 @@ class ChatViewModel @Inject constructor(
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
             // #3135: a fact this turn did save is reported, so that the reply agrees with what is stored.
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = askedSaveReport ?: HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = withCodeLine(askedSaveReport ?: HONEST_ACTION_FAILURE), isModelText: Boolean = false) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 keepFailedTurnIndexable(convId, text)
@@ -5855,7 +5866,7 @@ class ChatViewModel @Inject constructor(
                     previousUserMessage = previousUserMessageBefore(text),
                     previousAssistantReply = previousAssistantReplyBefore(assistantMsgId),
                     calendarRequestConfirmed = turnCalendarConfirmed,
-                    codeToldUnasked = !safeRunIntentTest && UnaskedSecrets.namesOne(modelText) && UnaskedSecrets.isToldIn(modelText, chatForSecrets()),
+                    codesToldUnasked = if (!safeRunIntentTest && UnaskedSecrets.isToldIn(modelText, chatForSecrets())) UnaskedSecrets.codesIn(modelText) else emptySet(),
                 )
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
                 val previousReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content

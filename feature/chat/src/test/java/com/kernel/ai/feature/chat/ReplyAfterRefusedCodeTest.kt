@@ -76,8 +76,7 @@ class ReplyAfterRefusedCodeTest {
         assertEquals(null, replyAfterRefusedCode("Your dog's name is saved.", "", otherActionRan = false, otherSaved = true))
     }
 
-    private val boat = com.kernel.ai.core.skills.natives.UnaskedSecrets.namesIn("My boat code is 4386. What do you know about my dog?")
-    private fun told(reply: String) = replyAfterRefusedCode(reply, "", otherActionRan = false) { keepsOtherThing(it, boat) }
+    private fun told(reply: String) = replyAfterRefusedCode(reply, "", otherActionRan = false, told = true)
 
     @Test
     fun `what a memory says of other things stays beside a told code`() {
@@ -88,7 +87,6 @@ class ReplyAfterRefusedCodeTest {
             "The bins are noted for Tuesday.", "I've saved your phone number as 021 555 0142.", "I noted your favourite colour is green.", "Your holiday is logged for July.", "I've got it noted that you work at the port.", "I've stored your shoe size as 42.", "I've got your dog's food noted as chicken.",
         ).filter { told(it) != null }
         assertEquals(emptyList<String>(), lost)
-        assertEquals("$SECRET_NOT_SAVED\n\nYour dog is called Max.", told("That's saved, and your dog is called Max."))
         assertEquals("$SECRET_NOT_SAVED\n\nI've got it noted that your dog is called Max.", told("That's locked in. I've got it noted that your dog is called Max."))
     }
 

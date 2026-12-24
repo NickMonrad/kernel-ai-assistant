@@ -60,12 +60,15 @@ class UnaskedSecretsTest {
             assertEquals("My boat code is 4386", kept("$before / $yes", "My boat code is 4386"), yes)
             assertEquals("", kept("My boat code is 4386 / Jandal: $SECRET_NOT_SAVED / How are you? / Jandal: All good. / $yes", "My boat code is 4386").takeIf { yes.startsWith("y", true) }.orEmpty(), yes)
         }
-        for (no in listOf("No", "no thanks", "don't", "nah, all good", "no need to save it", "please don't")) {
+        for (no in listOf("No", "no thanks", "don't", "nah, don't save it", "no need to save it", "please don't")) {
             assertEquals(false, UnaskedSecrets.wantsKept(no, SECRET_NOT_SAVED), no)
             assertEquals("", kept("$before / $no", "My boat code is 4386"), no)
         }
-        for (other in listOf("ok", "thanks", "ok thanks", "no my boat code is 4387", "yes and what's the weather", "keep the change", "Do you like boats")) assertEquals(null, UnaskedSecrets.wantsKept(other, SECRET_NOT_SAVED), other)
+        for (other in listOf(
+            "sure, that's fine", "yep all good", "Save 4387", "yeah no worries", "yep, whatever", "sure, sounds good", "save four three eight seven", "yes 4387", "yeah fine", "please tell me a joke", "keep going", "save the date", "yes but not now", "remember when", "yep, cheers for that", "nah all good",
+            "ok", "thanks", "ok thanks", "no my boat code is 4387", "yes and what's the weather", "keep the change", "Do you like boats")) assertEquals(null, UnaskedSecrets.wantsKept(other, SECRET_NOT_SAVED), other)
         assertEquals(null, UnaskedSecrets.wantsKept("yes please", "Would you like a joke?"))
+        assertEquals(null, UnaskedSecrets.wantsKept("yes please", "$SECRET_NOT_SAVED\n\nTry the coast road. I can plan it."))
     }
 
     /** #2981: the model may not keep a login that was only told. */

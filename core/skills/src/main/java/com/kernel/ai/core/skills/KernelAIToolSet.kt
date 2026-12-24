@@ -473,7 +473,7 @@ class KernelAIToolSet @Inject constructor(
     /** What the user may be told about the last save, when it was refused. */
     @Volatile private var lastSaveRefusal: String? = null
     @Volatile private var codeRefusedThisTurn = false
-    @Volatile private var codeToldThisTurn = false
+    @Volatile private var codesToldThisTurn = emptySet<String>()
     @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -551,10 +551,10 @@ class KernelAIToolSet @Inject constructor(
         previousUserMessage: String? = null,
         previousAssistantReply: String? = null,
         calendarRequestConfirmed: Boolean = false,
-        codeToldUnasked: Boolean = false,
+        codesToldUnasked: Set<String> = emptySet(),
     ) {
         turnUserMessage = userMessage
-        codeToldThisTurn = codeToldUnasked
+        codesToldThisTurn = codesToldUnasked
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
@@ -654,11 +654,12 @@ class KernelAIToolSet @Inject constructor(
     /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
     fun saveFailedInTurn(): Boolean = saveFailedThisTurn
 
-    /**
-     * The message tells a code nobody asked to keep, or save_memory refused one (#3162). No later save in the turn stores it. An action
-     * that worked can have used the code, in a note or a text, so then only the refusal counts.
-     */
-    fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn || (codeToldThisTurn && !actionToolSucceededThisTurn)
+    /** The message tells a code nobody asked to keep, or save_memory refused one (#3162). No later save in the turn stores it. */
+    fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn || codeToldInTurn()
+
+    /** The message tells a code nobody asked to keep, and no action that worked used it, in a note or a text (#3162). */
+    fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
+        actionRequestsThisTurn.none { request -> request.lowercase().filter(Char::isLetterOrDigit).let { text -> codesToldThisTurn.any { it in text } } })
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
