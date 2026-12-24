@@ -297,7 +297,8 @@ class ForgetMemoryHandlerTest {
         )
 
         assertTrue(asked.content.contains("\"My old address was 1 Old Road\""), asked.content)
-        assertFalse(asked.content.contains("Kea"), "the new fact must not be matched or quoted: ${asked.content}")
+        // The new fact is saved (#3051), and it is not among what would be forgotten.
+        assertFalse(asked.content.substringAfter("I found").contains("Kea"), "the new fact must not be matched or quoted: ${asked.content}")
     }
 
     @Test
@@ -1760,5 +1761,77 @@ class ForgetMemoryHandlerTest {
     fun aForgetThatFindsNothingNamesTheNewStatementToo() {
         Store()
         assertEquals(ForgetMemoryReplies.NO_MATCH + notSaved, ask("my dog is called Biscuit, he's called Max"))
+    }
+
+    // ── "Forget my old address. My new one is …" (#3051) ──────────────────────────────────────────────────────────────
+
+    /** Stores what is saved in [this], as the repository does, and returns the saved texts. */
+    private fun Store.recordSaves(): MutableList<String> {
+        val saved = mutableListOf<String>()
+        coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf()
+        coEvery { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            saved += firstArg<String>()
+            "new${saved.size}".also { core[it] = firstArg() }
+        }
+        return saved
+    }
+
+    @Test
+    fun theNewOneIsSavedAndTheOldOneIsOffered() {
+        val rows = listOf(
+            Triple("my old address. My new one is 5 Kea Street", "Nick's address is 1 Old Road", "Nick's new address is 5 Kea Street"),
+            Triple("my old address my new one is 5 kea street", "Nick's address is 1 Old Road", "Nick's new address is 5 kea street"),
+            Triple("my old address, my new address is 5 Kea Street", "Nick's old address is 1 Old Road", "Nick's new address is 5 Kea Street"),
+            Triple("my previous job. The new one is at the library", "Nick's job is at the mill", "Nick's new job is at the library"),
+            Triple("Mum's old phone number. Her new one is 021 555 0188", "Mum's phone number is 021 555 0123", "Mum's new phone number is 021 555 0188"),
+        )
+        for ((request, old, new) in rows) {
+            val store = Store(core = listOf(old))
+            val saved = store.recordSaves()
+            store.turn("Forget $request.")
+            val question = ask(request)
+            assertEquals(listOf(new), saved, request)
+            assertTrue(question.startsWith("I've saved: \"$new\". I found this memory: \"$old\". Shall I forget it?"), question)
+            store.turn("yes")
+            assertEquals("Forgotten: \"$old\".", answer("yes"), request)
+            assertEquals(listOf(new), store.core.values.toList(), request)
+        }
+    }
+
+    @Test
+    fun theNewOneIsSavedWhenThereIsNothingToForget() {
+        val store = Store()
+        val saved = store.recordSaves()
+        assertEquals("I've saved: \"Nick's new address is 5 Kea Street\". " + ForgetMemoryReplies.NO_MATCH, ask("my old address. My new one is 5 Kea Street"))
+        assertEquals(1, saved.size)
+        // Said twice, it is saved once, and it is never offered as the old one.
+        assertLacks(ask("my old address. My new one is 5 Kea Street"), "Shall I forget")
+        assertEquals(1, saved.size)
+    }
+
+    @Test
+    fun aNewCodeOrAFailedSaveIsSaidToBeUnsaved() {
+        val store = Store(core = listOf("Nick's gate code is 7719", "Nick's address is 1 Old Road"))
+        val saved = store.recordSaves()
+        assertLacks(ask("my old gate code. The new one is 5521"), "I've saved")
+        assertHas(answer("yes"), "Forgotten", "I haven't saved the rest: \"The new one is 5521\"")
+        assertEquals(emptyList<String>(), saved)
+
+        coEvery { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        assertLacks(ask("my old address. My new one is 5 Kea Street"), "I've saved")
+        assertHas(answer("yes"), "Forgotten", "I haven't saved the rest: \"My new one is 5 Kea Street\"")
+    }
+
+    @Test
+    fun aStatementThatIsNoReplacementIsNotSaved() {
+        val store = Store(core = listOf("Nick's address is 1 Old Road"))
+        val saved = store.recordSaves()
+        for (request in listOf(
+            "my old address. I live at 5 Kea Street now", "my old address. My new car is red", "my old address. Her new one is 5 Kea Street",
+            "my old address. My new one is nice but my new number is 12", "my old address. Is my new one 5 Kea Street?", "my old address", "my new address",
+        )) {
+            assertLacks(ask(request), "I've saved")
+        }
+        assertEquals(emptyList<String>(), saved)
     }
 }

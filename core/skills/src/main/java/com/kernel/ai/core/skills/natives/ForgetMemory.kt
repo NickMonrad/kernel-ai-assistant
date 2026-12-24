@@ -210,6 +210,7 @@ object ForgetMemoryMatcher {
         val parts = splitAtNewSubject(sentence)
         val first = parts[0]
         val cut = SECOND_NAME.find(first)?.groups?.get(1)?.range
+            ?: SECOND_THING.find(first)?.groups?.get(1)?.range
             ?: CORRECTION_BREAK.find(first)?.range?.takeIf { COMPLETE.containsMatchIn(first.substring(0, it.first)) }
             ?: return parts
         return listOf(first.substring(0, cut.first).trim(), first.substring(cut.last + 1).trim()) + parts.drop(1)
@@ -240,6 +241,12 @@ object ForgetMemoryMatcher {
             "(?:(?:\\p{Lu}[^\\s,]* ){1,2}?\\p{Lu}[^\\s,]*|$W)" +
             "((?i:(?: and| but)?(?: remember(?: that)?)?) )" +
             "(?i:(?:he|she|it|they)(?:['’]?(?:s|re)| is| are) (?:now )?(?:called|named)|(?:his|her|its|their) name is) (?!(?i:that|this|so|after|by|what)\\b)\\S",
+    )
+
+    /** Speech without a stop: "my old address | my new one is 5 kea street" (#3051). Group 1 is what lies between. */
+    private val SECOND_THING = Regex(
+        "^(?:$OWNER|(?:$W )?\\p{L}+['’]s) (?:old|previous|former) (?:$W ){0,2}?$W((?: and| but)? )$OWNER new (?:$W ){1,3}?is \\S",
+        RegexOption.IGNORE_CASE,
     )
 
     /** A part that can stand alone: a statement, or a thing that belongs to someone ("my old address", "Mum's birthday"). */
@@ -350,8 +357,15 @@ object ForgetMemoryMatcher {
         val memories = core.map { it to ForgetText(it.text) }
         val strict = strictMatches(asked, memories, userName)
         // A request about the name itself has no looser form: "Nick's cat's name" is not Nick's name.
-        return if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
+        val found = if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
+        if (found.isNotEmpty()) return found
+        // "My old address" was saved as "my address": it became old later (#3051). A memory of the new one is not it.
+        val plain = OLD_RE.replace(query, "$1 ")
+        return if (plain == query) found else coreMatches(plain, core.filterNot { NEW_RE.containsMatchIn(it.text) }, userName)
     }
+
+    private val OLD_RE = Regex("^((?:$OWNER|(?:$W )?\\p{L}+['’]s)) (?:old|previous|former) (?=\\S)", RegexOption.IGNORE_CASE)
+    private val NEW_RE = Regex("\\bnew\\b", RegexOption.IGNORE_CASE)
 
     /** All the words count, naming words too, and a general verb is a word like any other. Never an opposite. */
     private fun looseMatches(
@@ -714,6 +728,9 @@ object ForgetMemoryReplies {
         val quote = statements.singleOrNull()?.trimEnd('.', '!', ',')?.takeIf { it.length <= MAX_REST_QUOTE }
         return " I haven't saved the rest" + (if (quote == null) " of your message." else ": \"$quote\".") + " Say it again if you want me to remember it."
     }
+
+    /** Before the question or the "no match", when the new thing in the request was saved (#3051). */
+    fun replaced(content: String): String = "I've saved: \"$content\". "
 
     private const val MAX_REST_QUOTE = 80
 

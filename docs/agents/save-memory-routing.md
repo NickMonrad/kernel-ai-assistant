@@ -24,3 +24,5 @@ A question, a request or another statement beside "remember X" no longer stops t
 Speech has no full stops. `SpokenRemember` adds one after a whole fact when a take-back, a question, a call for help or a sentence with its own subject starts there (#2986). A command in the same breath ("remember my gate code is 7719 turn on the torch") stays in the memory and never runs.
 
 A take-back ("actually, don't save that") counts after a comma, after "note that …" and "don't forget …", and for a birthday or a to-do. After two requests it is about the last one (#2956). When the model answers the rest of the turn, voice says after the answer whether the fact was saved.
+
+"Forget my old address. My new one is 5 Kea Street." saves "my new address is 5 Kea Street" and asks about the old one (`ForgetReplacement`, #3051). Any other new statement, and a new code, is not saved, and the reply says so.

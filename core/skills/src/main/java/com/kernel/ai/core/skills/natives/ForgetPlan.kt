@@ -110,6 +110,8 @@ data class ForgetPlan(
     val profile: String = "",
     /** What the request said beside the forget. It is not saved, and the reply after the yes says so (#3006). */
     val newStatements: List<String> = emptyList(),
+    /** The memory saved in place of the forgotten one (#3051). No later plan for this request may find it. */
+    val replacementId: String? = null,
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {

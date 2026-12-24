@@ -302,7 +302,7 @@ class NativeIntentHandler @Inject constructor(
                 "list_important_dates" -> listImportantDates()
                 "remove_important_date" -> removeImportantDate(params)
                 "save_memory" -> saveMemory(params, route, sourceMessageIds)
-                "forget_memory" -> forgetMemory(params)
+                "forget_memory" -> forgetMemory(params, route, sourceMessageIds)
                 "confirm_forget_memory" -> ForgetState.whileForgetting { confirmForgetMemory(params) }
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
@@ -4699,7 +4699,7 @@ class NativeIntentHandler @Inject constructor(
      * Finds the saved user memories, the chat summaries and the chat messages that match the phrase, and holds them for a
      * yes. Deletes nothing (#2581, #2939, #2954).
      */
-    private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
+    private suspend fun forgetMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["query"].orEmpty()
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
@@ -4717,8 +4717,14 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.DirectReply(it.reply)
         }
         return try {
-            val newStatements = ForgetMemoryMatcher.newStatements(raw)
-            val plan = planForget(query).copy(newStatements = newStatements)
+            val said = ForgetMemoryMatcher.newStatements(raw)
+            val found = planForget(query)
+            // The plan comes first, so it never holds the memory that is saved here (#3051).
+            val replacement = if (found.aboutDate) null else ForgetReplacement.of(query, said)
+            val saved = replacement?.let { saveReplacement(it.memory, route, sourceMessageIds) }
+            val savedNote = saved?.let { ForgetMemoryReplies.replaced(it.text) }.orEmpty()
+            val newStatements = if (saved == null) said else said - replacement.statement
+            val plan = found.copy(newStatements = newStatements, replacementId = saved?.id)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
                 // The profile can say it in a sentence that says more, which only the user can change (#3009).
@@ -4727,9 +4733,9 @@ class NativeIntentHandler @Inject constructor(
                 val notSaved = ForgetMemoryReplies.notSaved(newStatements)
                 if (plan.aboutDate) return approximateDateReply(query) ?: SkillResult.DirectReply(ForgetMemoryReplies.NO_DATE + inProfile + notSaved)
                 // A one-word phrase with no memory hides nothing: chat messages are not checked, and the reply says so (#2939).
-                SkillResult.DirectReply((if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT) + notSaved)
+                SkillResult.DirectReply(savedNote + (if (plan.specific) ForgetMemoryReplies.NO_MATCH + inProfile else ForgetMemoryReplies.NEEDS_WHOLE_FACT) + notSaved)
             } else {
-                askForget(ForgetAsk(plan))
+                askForget(ForgetAsk(plan), savedNote = savedNote)
             }
         } catch (e: Exception) {
             forgetMemoryPending.clear()
@@ -4741,7 +4747,7 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun planForget(query: String, before: ForgetPlan? = null): ForgetPlan {
         // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
         val core = memoryRepository.getAllCoreMemories()
-            .filter { it.category == "user" }
+            .filter { it.category == "user" && (before == null || it.id != before.replacementId) }
             .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) }
         val episodic = memoryRepository.observeEpisodicMemories().first().map {
             ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false, conversationId = it.conversationId)
@@ -4779,11 +4785,11 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /** Asks [ask] and holds it for the answer. Deletes nothing. */
-    private fun askForget(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE): SkillResult {
+    private fun askForget(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE, savedNote: String = ""): SkillResult {
         forgetMemoryPending.offer(ask)
         forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
         memoryRepository.forgetAsked()
-        return SkillResult.DirectReply(ForgetMemoryReplies.question(ask, changes))
+        return SkillResult.DirectReply(savedNote + ForgetMemoryReplies.question(ask, changes))
     }
 
     /**
@@ -4802,7 +4808,7 @@ class NativeIntentHandler @Inject constructor(
         }
         val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
         try {
-            val now = planForget(asked.plan.query, before = asked.plan).copy(newStatements = asked.plan.newStatements)
+            val now = planForget(asked.plan.query, before = asked.plan).copy(newStatements = asked.plan.newStatements, replacementId = asked.plan.replacementId)
             val notSaved = ForgetMemoryReplies.notSaved(now.newStatements)
             val answer = when (val a = asked.answer(choice, now)) {
                 is ForgetAnswer.AskAgain -> return askForget(a.ask, a.changes)
@@ -4853,6 +4859,38 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
+    /**
+     * Saves what takes the place of a forgotten thing (#3051), or returns null when it is not saved: a code nobody asked to keep, a text
+     * that needs a question first, or a failure. The reply then says that it isn't saved. The same request twice saves it once.
+     */
+    private suspend fun saveReplacement(fact: String, route: IntentRoute, sourceMessageIds: List<String>): ForgetMemoryCandidate? {
+        val userName = userProfileRepository.getName()
+        if (UnaskedSecrets.isIn(fact) || clarificationPromptForSaveMemory(fact, userName) != null) return null
+        val content = normaliseSaveContent(fact, userName)
+        memoryRepository.getAllCoreMemories().firstOrNull { it.category == "user" && it.content.equals(content, ignoreCase = true) }
+            ?.let { return ForgetMemoryCandidate(it.id, it.content, isCore = true) }
+        return try {
+            ForgetMemoryCandidate(storeMemory(content, route, sourceMessageIds, userName), content, isCore = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "saving the replacement failed", e)
+            null
+        }
+    }
+
+    private suspend fun storeMemory(content: String, route: IntentRoute, sourceMessageIds: List<String>, userName: String?): String {
+        val vector = embeddingEngine.embedDocument(content).takeIf { it.isNotEmpty() }
+        return memoryRepository.addCoreMemory(
+            content = content,
+            source = "agent",
+            embeddingVector = vector ?: floatArrayOf(),
+            origin = savedMemoryOrigin(route),
+            sourceMessageIds = sourceMessageIds,
+            statesFact = sourceCheck(route, content, userName),
+        )
+    }
+
     private fun saveMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("save_memory", "No content to save")
@@ -4863,15 +4901,7 @@ class NativeIntentHandler @Inject constructor(
                     return@runBlocking SkillResult.DirectReply(prompt)
                 }
                 val content = normaliseSaveContent(raw, userName)
-                val vector = embeddingEngine.embedDocument(content).takeIf { it.isNotEmpty() }
-                memoryRepository.addCoreMemory(
-                    content = content,
-                    source = "agent",
-                    embeddingVector = vector ?: floatArrayOf(),
-                    origin = savedMemoryOrigin(route),
-                    sourceMessageIds = sourceMessageIds,
-                    statesFact = sourceCheck(route, content, userName),
-                )
+                storeMemory(content, route, sourceMessageIds, userName)
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
             }
         } catch (e: Exception) {
