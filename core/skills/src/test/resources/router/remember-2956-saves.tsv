@@ -69,7 +69,7 @@ same	my shed code is 4417. Actually 4418	my shed code is 4417. Actually 4418	Rem
 same	my shed code is 4417. I mean 4418	my shed code is 4417. I mean 4418	Remember my shed code is 4417. I mean 4418.
 same	Wiremu can't take aspirin	Wiremu can't take aspirin	Remember Wiremu can't take aspirin.
 same	Wiremu can't take aspirin	Wiremu can't take aspirin	Remember Wiremu can't take aspirin. Don't tell him.
-same	my gate code is 7719. Don't save that	my gate code is 7719. Don't save that	Note that my gate code is 7719. Don't save that.
+takeback	my gate code is 7719. Don't save that		Note that my gate code is 7719. Don't save that.
 takeback			Remember my dog's name. Never mind.
 same	I'm allergic to nuts, I'm also coeliac	I'm allergic to nuts, I'm also coeliac	Remember I'm allergic to nuts, I'm also coeliac.
 same	when I'm tired, I'm grumpy.	when I'm tired, I'm grumpy.	Remember that when I'm tired, I'm grumpy.
@@ -254,7 +254,7 @@ same	my gate code is 7719. It's new. Turn on the torch	my gate code is 7719. It'
 same	my gate code is 7719. It's new. Call 111	my gate code is 7719. It's new. Call 111	Remember my gate code is 7719. It's new. Call 111.
 same	my gate code is 7719. Turn on the torch. It's dark	my gate code is 7719. Turn on the torch. It's dark	Remember my gate code is 7719. Turn on the torch. It's dark.
 same	Isla likes trucks. Thanks	Isla likes trucks. Thanks	Note that Isla likes trucks. Thanks.
-same	Isla likes trucks. Actually, don't save that	Isla likes trucks. Actually, don't save that	Note that Isla likes trucks. Actually, don't save that.
+takeback	Isla likes trucks. Actually, don't save that		Note that Isla likes trucks. Actually, don't save that.
 same	my gate code is 7719	my gate code is 7719	Remember my gate code is 7719. Text Aroha I'm late. Don't save that.
 same	Dad's on warfarin. He can't have ibuprofen	Dad's on warfarin. He can't have ibuprofen	Remember Dad's on warfarin. He can't have ibuprofen.
 same	Dad's on warfarin. I have a list of his pills in the drawer	Dad's on warfarin. I have a list of his pills in the drawer	Remember Dad's on warfarin. I have a list of his pills in the drawer.

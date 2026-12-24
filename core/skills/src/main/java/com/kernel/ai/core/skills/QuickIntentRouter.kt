@@ -6303,7 +6303,23 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return emergencyCallFirst(input, RouteResult.FallThrough(input = input.trim()))
-        return emergencyCallFirst(input, besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)))
+        return emergencyCallFirst(input, besideForget(input, withoutRefusedSave(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))))
+    }
+
+    /**
+     * #3162: "My dog is called Max, don't save that." The router saves such a statement on its own, but not against the user's will: it is
+     * left to the model, read-only like any refusal. A command beside it still runs. After "Remember X" [takenBack] reads the refusal.
+     */
+    private fun withoutRefusedSave(input: String, routed: RouteResult): RouteResult {
+        fun savesStatement(text: String, result: RouteResult) = isMemorySave(result) && !RouterClauses.isExplicitSave(RouterLeads.strip(text).text)
+        val refused = RouteResult.FallThrough(input = input.trim(), frame = FallThroughFrame.Negation)
+        return when {
+            !savesStatement(input, routed) && (routed as? RouteResult.Clauses)?.clauses?.any { savesStatement(it.text, it.result) } != true -> routed
+            RememberTurn.isRememberHead(RouterLeads.strip(input).text) || !SaveRequest.isRefused(input) -> routed
+            routed is RouteResult.Clauses -> routed.clauses.filterNot { savesStatement(it.text, it.result) }
+                .let { left -> if (left.isEmpty()) refused else routed.copy(clauses = left) }
+            else -> refused
+        }
     }
 
     /**
@@ -6578,12 +6594,7 @@ class QuickIntentRouter(
                     if (tail is RouteResult.RegexMatch && content != null) {
                         // A code said before "remember" is kept only when the request points back to it (#3162).
                         val kept = UnaskedSecrets.without(head, listOf(UnaskedSecrets.Said(byUser = true, input)))
-                        val joined = when {
-                            kept.isBlank() -> content
-                            // "Remember that code."
-                            SaveRequest.isOnlyAskWords(content) && UnaskedSecrets.namesOne(kept) -> kept
-                            else -> joinStatement(kept, content)
-                        }
+                        val joined = if (kept.isBlank()) content else joinStatement(kept, content)
                         return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joined)))
                     }
                 }

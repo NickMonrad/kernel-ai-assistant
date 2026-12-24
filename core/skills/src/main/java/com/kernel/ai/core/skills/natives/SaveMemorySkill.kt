@@ -151,6 +151,7 @@ bulk_add_to_list (two or more items) for that instead.
      * as the model's own call. Null when the message does not ask.
      */
     suspend fun saveAsked(message: String, conversationId: String): SkillResult? {
+        if (SaveRequest.isOnlyRefused(message)) return null
         val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId) }
         return when (reading) {
             AskedFact.Reading.NotAsked -> null

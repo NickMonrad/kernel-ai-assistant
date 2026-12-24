@@ -53,10 +53,15 @@ internal object SecretText {
     /** Before "code" these are no thing that has a code: "I write code", "use code KEA20". */
     private val NO_THING = setOf("i", "we", "you", "they", "can", "write", "writes", "writing", "wrote", "written", "read", "reading", "some", "more", "use", "using")
 
-    /** "My oven shows code E204": an error on a device. Not "Mum gave me the code 4821". */
+    /** "My oven shows code E204": an error on one of [DEVICES]. Not "Mum says code 4821". */
     private val SHOWS = setOf(
         "show", "shows", "showing", "showed", "says", "saying", "gives", "giving", "displays", "displaying", "displayed", "flashes", "flashing", "flashed", "blinks", "blinking", "throws", "throwing",
     )
+
+    private val DEVICES = setOf(
+        "it", "it's", "oven", "stove", "cooktop", "microwave", "dryer", "washer", "machine", "dishwasher", "pump", "heater", "boiler", "fridge", "freezer", "car", "printer", "scanner", "tv",
+    )
+    private val HELPERS = setOf("is", "was", "has", "keeps", "kept", "started", "starts", "just", "now", "still", "always", "sometimes", "only", "been", "again")
 
     /** "My code editor", "the code review". */
     private val CODE_AS_WORK = setOf("editor", "review", "club")
@@ -201,8 +206,9 @@ internal object SecretText {
     private fun isPossessive(word: String?) = word != null && word.endsWith("'s") && word !in LINKS && word !in POINTS && word !in setOf("what's", "there's")
 
     private fun isShown(tokens: List<Token>, at: Int): Boolean {
-        val before = tokens.subList(maxOf(0, at - 2), at).takeLastWhile { it.sentence == tokens[at].sentence && !it.breaks }.map { it.word }
-        return (if (before.lastOrNull() in setOf("me", "us")) before.dropLast(1) else before).lastOrNull() in SHOWS
+        val before = tokens.subList(maxOf(0, at - PLACE_WORDS), at).takeLastWhile { it.sentence == tokens[at].sentence && !it.breaks }.map { it.word }
+        val upToVerb = if (before.lastOrNull() in setOf("me", "us")) before.dropLast(1) else before
+        return upToVerb.lastOrNull() in SHOWS && upToVerb.dropLast(1).lastOrNull { it !in HELPERS } in DEVICES
     }
 
     private fun isHarmlessFor(tokens: List<Token>, at: Int): Boolean {

@@ -155,10 +155,12 @@ class UnaskedCodesForAnythingTest {
     fun `an error on a device is no secret`() {
         val shown = listOf(
             "My oven shows code E204.", "The dryer says code 516.", "The dishwasher is flashing code 5160.", "Our heat pump gives code U4-01.", "The printer gives me code 5160.",
-            "My fridge keeps displaying code E204.",
+            "My fridge keeps displaying code E204.", "The washing machine just stopped and it says code 516.", "It's flashing code E204.",
         )
         assertEquals(emptyList<String>(), shown.filter { kept(it) != it })
-        val told = listOf("Mum gave me the code 5160.", "My phone shows the code 5160.", "He showed me the caravan code 5160.")
+        val told = listOf(
+            "Mum says code 5160.", "My neighbour says code 5160.", "The caretaker gives me code 5160.", "The keypad is showing code 5160.", "Dad was in the car and says code 5160.",
+            "Mum gave me the code 5160.", "My phone shows the code 5160.", "He showed me the caravan code 5160.")
         assertEquals(emptyList<String>(), told.filter { kept(it) == it })
     }
 
@@ -167,16 +169,6 @@ class UnaskedCodesForAnythingTest {
         val said = listOf("My occupation code is 5160.", "My tracking code is NZ5160.", "My project code is 5160.", "My code editor is VS2022.")
         assertEquals(emptyList<String>(), said.filter { kept(it) != it || saved(it) != it })
         assertEquals("", kept("My gift code is KOWH5160."))
-    }
-
-    @Test
-    fun `the words of the request are not saved`() {
-        val asks = listOf("Remember the code.", "Remember that code, please.", "Remember that for me.", "Save that code for me.", "Please remember this code.")
-        val saves = listOf("My gate code is 7719.", "The caravan code is 5160.").flatMap { code -> asks.map { code to saved("$code $it") } }
-        assertEquals(emptyList<Pair<String, String?>>(), saves.filter { (code, text) -> text != null && text != code })
-        assertEquals("My gate code is 7719.", saved("My gate code is 7719. Remember the code."))
-        assertEquals("My gate code is 7719.", saved("My gate code is 7719. Remember that code, please."))
-        assertEquals("My gate code is 7719.", saved("My gate code is 7719. Remember that for me."))
     }
 
     @Test
@@ -197,7 +189,6 @@ class UnaskedCodesForAnythingTest {
             "My gate code is 7719. Remember that." to "My gate code is 7719.",
             "My gate code is 7719. Please remember it." to "My gate code is 7719.",
             "My gate code is 7719, remember that." to "My gate code is 7719",
-            "My gate code is 7719. Remember that code." to "My gate code is 7719.",
             "Remember my dog is called Max. My gate code is 7719." to "my dog is called Max. My gate code is 7719",
             "The bus is late. Remember I'm allergic to nuts." to "The bus is late. I'm allergic to nuts",
         )

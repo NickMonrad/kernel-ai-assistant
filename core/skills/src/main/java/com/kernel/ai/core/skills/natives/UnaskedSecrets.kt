@@ -28,9 +28,6 @@ object UnaskedSecrets {
     /** [message], on its own, says a secret without asking to keep it. */
     fun isIn(message: String): Boolean = without(message, listOf(Said(byUser = true, message))) != message
 
-    /** [text] says a secret, asked for or not. */
-    fun namesOne(text: String): Boolean = SecretText.secrets(SecretText.tokens(text)).isNotEmpty()
-
     /** What is left of [tokens] without the sentences of [held]. A clause beside the secret stays when it is a statement of its own. */
     private fun rest(tokens: List<Token>, held: List<IntRange>): String {
         val dropped = held.flatten().toSet()
@@ -66,7 +63,7 @@ object UnaskedSecrets {
     }
 
     /** One message, with the secrets it names and the places where it says one of the values [looksFor] without a name. */
-    private class Message(val byUser: Boolean, text: String, looksFor: Set<String>) {
+    private class Message(val byUser: Boolean, private val text: String, looksFor: Set<String>) {
         val tokens = SecretText.tokens(text)
         val nouns = SecretText.nouns(tokens)
         val secrets = SecretText.secrets(tokens).let { named ->
@@ -99,7 +96,7 @@ object UnaskedSecrets {
 
         /** False when nothing in the message asks to keep anything, so that most messages need no closer look. */
         val mayAsk by lazy { KeepRequest.mayAsk(plain(tokens.indices)) }
-        val isUnwanted by lazy { NOT_WANTED.containsMatchIn(plain(tokens.indices)) }
+        val isUnwanted by lazy { NOT_WANTED.containsMatchIn(plain(tokens.indices)) || SaveRequest.isRefused(text) }
     }
 
     /** Which secrets of a chat the user asked to keep. When the request is clear but its object is not, the secret counts as asked. */

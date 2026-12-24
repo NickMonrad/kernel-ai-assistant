@@ -48,6 +48,8 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals("", kept("The gate code is 4821", "you don't need to remember the gate code 4821"))
         assertEquals("", kept("Nick's PIN is 0001", "my PIN is triple zero one"))
         assertEquals("", kept("Nick's caravan code is 5160", "my caravan code is 5160"))
+        assertEquals(true, SaveRequest.isRefused("My dog is called Max, I don't want you to keep that"))
+        assertEquals(false, SaveRequest.isRefused("My shoe size is 11, I can never remember it"))
         assertEquals("My gate code is 7719.", SaveRequest.withoutAsk("My gate code is 7719. Remember that."))
         assertEquals(AskedFact.Reading.Unclear("she's allergic to nuts", needsName = true), AskedFact.read("btw she's allergic to nuts, so please keep that in mind"))
         assertEquals(AskedFact.Reading.Fact("I have got a cat"), AskedFact.read("Keep in mind that I've got a cat, thanks!"))
