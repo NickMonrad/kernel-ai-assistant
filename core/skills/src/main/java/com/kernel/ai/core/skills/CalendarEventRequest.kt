@@ -56,11 +56,11 @@ object CalendarEventRequest {
      * another one, or the day in the message is unclear. Then the app asks, and a yes runs the held call.
      */
     internal fun decideDay(args: Map<String, String>, userText: String?, previousReply: String? = null, clock: Clock = Clock.systemDefaultZone()): ClockRequest.Decision {
-        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), previousReply, clock)
         // Without a date the action itself asks for it.
         val callText = args["date"]?.ifBlank { null } ?: return ClockRequest.Decision.Run
         // The call's date can hold the time too: "tomorrow at 3pm".
         val (callDate, callTime) = resolveCalendarSchedule(callText, args["time"]?.ifBlank { null }, clock) ?: (null to null)
+        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), previousReply, callDate, clock)
         val time = calendarModelTime(callTime ?: args["time"], userText)?.let { resolveTime(it) }
         val today = LocalDate.now(clock)
         val other = (named as? RequestedDay.One)?.date?.takeIf {

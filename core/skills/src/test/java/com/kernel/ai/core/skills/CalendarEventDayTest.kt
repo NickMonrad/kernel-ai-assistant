@@ -63,10 +63,14 @@ class CalendarEventDayTest {
     }
 
     @Test
-    fun `a yes to an offer means the day of the offer`() {
-        val ask = CalendarEventRequest.decideDay(
-            mapOf("title" to "Dentist", "date" to "tomorrow", "time" to "15:00"), "yes please", "Want me to add the dentist on Tuesday to your calendar?", clock,
-        ) as Decision.Ask
-        assertEquals("Did you mean Tuesday 29 December, 3 pm?", ask.question)
+    fun `an answer to an offer of a day gets the day of the offer`() {
+        fun answer(text: String, date: String) = CalendarEventRequest.decideDay(
+            mapOf("title" to "Dentist", "date" to date, "time" to "15:00"), text, "Want me to add the dentist on Tuesday to your calendar?", clock,
+        )
+        for (text in listOf("yes please", "rightio", "at 3")) {
+            assertEquals("Did you mean Tuesday 29 December, 3 pm?", (answer(text, "tomorrow") as Decision.Ask).question, text)
+            assertEquals(Decision.Run, answer(text, "tuesday"), text)
+        }
+        assertEquals(Decision.Run, answer("add golf at 3 to my calendar", "tomorrow"))
     }
 }
