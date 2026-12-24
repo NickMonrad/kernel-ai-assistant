@@ -187,4 +187,12 @@ class RouterRememberStatementDeviceTest {
         assertEquals("my favourite song is where is the love", saveContent(router.route("remember my favourite song is where is the love")))
         router.route("remember my gate code is 7719 " + "is my ".repeat(60))
     }
+
+    /** #2844 */
+    @Test
+    fun aNamedBirthdayIsSaved() {
+        val result = router.route("arohas birthday is on the 14th of may") as RouteResult.RegexMatch
+        assertEquals("save_important_date", result.intent.intentName)
+        assertTrue(router.route("Aroha's birthday is 2 weeks away") !is RouteResult.RegexMatch)
+    }
 }

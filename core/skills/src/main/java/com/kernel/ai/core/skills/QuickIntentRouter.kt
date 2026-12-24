@@ -766,6 +766,20 @@ class QuickIntentRouter(
     private val importantDateValuePattern =
         "(?:\\d{1,2}(?:st|nd|rd|th)?(?:\\s+of)?\\s+[a-zA-Z]+(?:\\s+\\d{4})?|[a-zA-Z]+\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty(?:-|\\s+)first|twenty(?:-|\\s+)second|twenty(?:-|\\s+)third|twenty(?:-|\\s+)fourth|twenty(?:-|\\s+)fifth|twenty(?:-|\\s+)sixth|twenty(?:-|\\s+)seventh|twenty(?:-|\\s+)eighth|twenty(?:-|\\s+)ninth|thirtieth|thirty(?:-|\\s+)first)(?:\\s+of)?\\s+[a-zA-Z]+(?:\\s+\\d{4})?|${DATE_MONTH_WORD}\\s+(?:the\\s+)?${SpokenDayOrdinals.PATTERN}(?:\\s+\\d{4})?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-]\\d{4})"
 
+    /** A day and a real month. [importantDateValuePattern] also takes "2 weeks", which is no date without a "remember" before it (#2844). */
+    private val dayAndMonthPattern =
+        "(?:\\d{1,2}(?:st|nd|rd|th)?(?:\\s+of)?\\s+$DATE_MONTH_WORD|$DATE_MONTH_WORD\\s+\\d{1,2}(?:st|nd|rd|th)?" +
+            "|${SpokenDayOrdinals.PATTERN}(?:\\s+of)?\\s+$DATE_MONTH_WORD|$DATE_MONTH_WORD\\s+(?:the\\s+)?${SpokenDayOrdinals.PATTERN})(?:,?\\s+\\d{4})?"
+
+    /**
+     * Whose day it is: "Aroha's birthday", "arohas birthday" (speech), "Mum and Dad's wedding anniversary", "the boss's birthday", "our
+     * anniversary" (#2844). At most two names of two words, so "Jo said Aroha's birthday" is not one. "Her birthday" doesn't say whose.
+     */
+    private val namedDayPattern =
+        "(?!(?:when|what|who|whose|which|how|is|was|does|do|did|if|that|this|its?|it['\u2019]s|i|you|he|she|they|we|his|her|their|your|my|maybe|not|think|says?|said|today['\u2019]?s)\\b)" +
+            "(?:our|(?:(?:the|our)\\s+)?(?:[^\\s,.?!'\u2019]+\\s+){0,1}(?:[^\\s,.?!'\u2019]+\\s+(?:and|&)\\s+)?[^\\s,.?!'\u2019]+(?:['\u2019]s|s['\u2019]?))" +
+            "\\s+(?:(?:wedding|work)\\s+)?(?:birthday|anniversary)"
+
     private val unitConversionValuePattern = "-?\\d+(?:\\.\\d+)?"
     private val unitConversionUnitPattern = UnitConversionEvaluator.supportedRouterRegexPattern()
     private val ingredientQualifiedMassUnitPattern = UnitConversionEvaluator.supportedMassRouterRegexPattern()
@@ -5227,7 +5241,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_important_date",
             regex = Regex(
-                """^(?:remember|save|store|note|don't\s+forget|add|create)(?:\s+that)?\s+(?:(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?\s+)?(.+?)\s+(?:is|as|on)(?:\s+the)?\s+($importantDateValuePattern)$""",
+                """^(?:remember|save|store|note|don't\s+forget|add|create)(?:\s+that)?\s+(?:(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?\s+)?(.+?)\s+(?:is|as|on)(?:\s+the)?\s+($importantDateValuePattern)[.!]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5241,9 +5255,21 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_important_date",
             regex = Regex(
-                """^my\s+(.+?)\s+is(?:\s+on)?(?:\s+the)?\s+($importantDateValuePattern)$""",
+                """^my\s+(.+?)\s+is(?:\s+on)?(?:\s+the)?\s+($importantDateValuePattern)[.!]*$""",
                 RegexOption.IGNORE_CASE,
             ),
+            paramExtractor = { match, _ ->
+                extractImportantDateParams(
+                    label = match.groupValues[1],
+                    date = match.groupValues[2],
+                )
+            },
+            requiredSlots = slotContract("save_important_date"),
+        ),
+        IntentPattern(
+            intentName = "save_important_date",
+            // #2844: only "my mum's birthday is …" was saved. The model said that it noted "Aroha's birthday is …", and saved nothing.
+            regex = Regex("""^($namedDayPattern)\s+is(?:\s+on)?(?:\s+the)?\s+($dayAndMonthPattern)[.!]*$""", RegexOption.IGNORE_CASE),
             paramExtractor = { match, _ ->
                 extractImportantDateParams(
                     label = match.groupValues[1],

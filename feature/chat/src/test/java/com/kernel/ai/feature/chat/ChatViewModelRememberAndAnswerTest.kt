@@ -519,6 +519,31 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf(advice), spoken)
     }
 
+    /** #2844: "Aroha's birthday is …" ended in a "noted" from the model, with nothing saved. */
+    @Test
+    fun `a named birthday is saved by the app, and a claim about any other form is not shown`() = runTest(dispatcher) {
+        val dates = mutableListOf<Map<String, String>>()
+        every { skillRegistry.get("save_important_date") } returns object : Skill {
+            override val name = "save_important_date"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                dates += call.arguments
+                return SkillResult.DirectReply("Saved Aroha's birthday.")
+            }
+        }
+        model("Got it, I've noted Aroha's birthday for you.")
+        send("arohas birthday is on the 14th of may")
+        assertEquals(listOf(mapOf("label" to "arohas birthday", "date" to "14th of may")), dates)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        shown.clear()
+        send("Aroha's birthday is in May.")
+        assertEquals(1, dates.size)
+        assertEquals(emptyList<String>(), contents)
+        assertTrue(shown.isNotEmpty() && shown.none { "noted" in it }, "$shown")
+    }
+
     /** #2986: speech has no stops, so the help was saved as a part of the code and nobody answered it. */
     @Test
     fun `speech without punctuation is saved and answered too`() = runTest(dispatcher) {

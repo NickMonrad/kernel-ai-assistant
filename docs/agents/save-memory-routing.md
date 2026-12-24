@@ -26,3 +26,5 @@ Speech has no full stops. `SpokenRemember` adds one after a whole fact when a ta
 A take-back ("actually, don't save that") counts after a comma, after "note that …" and "don't forget …", and for a birthday or a to-do. After two requests it is about the last one (#2956). When the model answers the rest of the turn, voice says after the answer whether the fact was saved.
 
 "Forget my old address. My new one is 5 Kea Street." saves "my new address is 5 Kea Street" and asks about the old one (`ForgetReplacement`, #3051). Any other new statement, and a new code, is not saved, and the reply says so.
+
+"Aroha's birthday is 14 May" saves an important date without a "remember" (#2844): a named owner and a real day and month. "Her birthday", a weekday, "in May" and a question go to the model.
