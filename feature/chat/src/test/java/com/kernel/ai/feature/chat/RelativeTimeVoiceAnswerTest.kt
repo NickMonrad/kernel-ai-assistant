@@ -81,6 +81,16 @@ class RelativeTimeVoiceAnswerTest {
     }
 
     @Test
+    fun `spoken half five answers read as half past at 14 00 (#2997)`() {
+        assertAnswer("half five tomorrow", "14:00", "T=17:30 D=tomorrow")
+        assertAnswer("half five this arvo", "14:00", "T=17:30 D=today")
+        // A morning time already past at 14:00 is today, as the digits "5:30 in the morning" are read (existing rule).
+        assertEquals("T=05:30 D=today", outcome("5:30 in the morning", "14:00"))
+        assertAnswer("half five in the morning", "14:00", "T=05:30 D=today")
+        assertAnswer("half five o'clock", "14:00", "T=17:30 D=today")
+    }
+
+    @Test
     fun `spoken lengths it must refuse at 14 00`() {
         assertAnswer("in one twenty minutes", "14:00", "INVALID")
         assertAnswer("a ten minutes", "14:00", "INVALID")

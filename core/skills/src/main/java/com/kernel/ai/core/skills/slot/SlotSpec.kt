@@ -2,15 +2,15 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
-import com.kernel.ai.core.skills.RouterFrames
-import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
+import com.kernel.ai.core.skills.RouterFrames
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.alarmClockParams
 import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.dayAfterIso
 import com.kernel.ai.core.skills.hasEveningCue
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import com.kernel.ai.core.skills.reminderScheduleParams
@@ -318,6 +318,9 @@ fun scheduleSlotReply(
         null
     }
 
+/** A bare 24-hour alarm answer, "20" or "at 20" (#2993): 13 to 23, read as that clock on the hour. */
+private val BARE_24_HOUR_ALARM_RE = Regex("""(?:at\s+)?(1[3-9]|2[0-3])""")
+
 /**
  * A set_alarm `time` reply that is a bare hour (#2229): the schedule params that ask morning or evening. Null when the reply
  * is an explicit time or the slot is not set_alarm's `time`. Shared by the chat slot filler and the Actions screen (#2234).
@@ -340,6 +343,10 @@ fun bareAlarmTimeSchedule(
     }
     // A lone "noon", "midday", "midnight" or "twelve" is the clock it means (#2523), so it is read as that clock.
     val trimmed = message.trim().trimEnd('.', '!', '?')
+    // A bare 24-hour hour, "20" or "at 20", is that clock on the hour: it has no am or pm to ask (#2993).
+    BARE_24_HOUR_ALARM_RE.matchEntire(trimmed.lowercase())?.let { m ->
+        return alarmClockParams("${m.groupValues[1]}:00", now)
+    }
     val lone = loneNoonOrMidnightAsDigits(trimmed)
     if (lone != trimmed) return alarmTimeParams(lone, now)
     return alarmTimeParams(message, now).takeIf { it.containsKey(BARE_TIME_PARAM) }
